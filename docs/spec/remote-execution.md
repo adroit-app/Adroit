@@ -206,7 +206,8 @@ A remote work host admits changes by an ID bound to its instance and both
 hosts' incarnations. Repeating the same ID and payload does not repeat the
 change; changing its payload is refused. A client can ask for the outcome
 without applying the change again. An accepted change may still finish after
-its caller stops waiting.
+its caller stops waiting. Keeping an image pasted into the prompt is not such
+a change: one whose answer is lost is pasted again.
 
 An outcome can become unknown after retention expires or a host is replaced.
 An old ID cannot be reused to apply that change again. An unknown outcome

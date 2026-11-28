@@ -33,7 +33,8 @@ impl Ask {
     /// Whether it is sent so that a reply lost is found again, for which a
     /// client keeps it and its answer in a journal. Giving a key is not: its
     /// answer is the key, and one whose answer was lost is taken back from
-    /// the list of them.
+    /// the list of them. Nor is keeping a pasted image: one whose answer was
+    /// lost is pasted again, and its bytes would outgrow a journal's record.
     pub fn mutates(&self) -> bool {
         if let Self::Run { args, .. } = self {
             return !reads(args);
@@ -41,6 +42,7 @@ impl Ask {
         !matches!(
             self,
             Self::TerminalHost
+                | Self::KeepImage { .. }
                 | Self::PathEntries { .. }
                 | Self::Drafts
                 | Self::OutsideKeys
@@ -88,6 +90,15 @@ impl Request {
             | Self::DropWorkspace { .. } => true,
             _ => false,
         }
+    }
+
+    /// Whether a journal may hold it: what mutates, and keeping a pasted
+    /// image, which earlier windows journaled. Their records are still read
+    /// and their changes still taken, so an outcome left unknown can be
+    /// checked and an earlier window can still paste.
+    pub fn may_be_journaled(&self) -> bool {
+        self.mutates()
+            || matches!(self, Self::Ask { ask, .. } if matches!(ask.as_ref(), Ask::KeepImage { .. }))
     }
 }
 
@@ -144,5 +155,24 @@ mod tests {
         ] {
             assert!(run(acts).mutates(), "{acts:?}");
         }
+    }
+
+    #[test]
+    fn a_pasted_image_is_kept_in_no_journal_but_one_journaled_before_is_still_taken() {
+        let pasted = Request::Ask {
+            asked: 1,
+            ask: Box::new(Ask::KeepImage {
+                mime: "image/png".into(),
+                data: String::new(),
+            }),
+        };
+        assert!(!pasted.mutates());
+        assert!(pasted.may_be_journaled());
+        assert!(Request::Release { id: 1 }.may_be_journaled());
+        let read = Request::Ask {
+            asked: 1,
+            ask: Box::new(Ask::TerminalHost),
+        };
+        assert!(!read.may_be_journaled());
     }
 }

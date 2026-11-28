@@ -168,7 +168,7 @@ impl Service {
         if !Self::matches(&stamp, work, &terminal) {
             return MutationState::Unknown;
         }
-        if !adroit_protocol::is_generation(&stamp.id) || !request.mutates() {
+        if !adroit_protocol::is_generation(&stamp.id) || !request.may_be_journaled() {
             return MutationState::Rejected {
                 text: "invalid mutation ID or nested/read-only payload".into(),
             };

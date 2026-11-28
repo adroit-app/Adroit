@@ -323,6 +323,13 @@ fn retry_after(failures: u32, fatal: bool) -> Option<Duration> {
     })
 }
 
+/// Whether `request` is asked on a connection of its own, as a pasted image
+/// is: its bytes would hold up the events the link reads while they are
+/// sent, and the link would be dropped when they cannot be.
+fn apart(request: &Request) -> bool {
+    matches!(request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::KeepImage { .. }))
+}
+
 struct Keep {
     remote: Remote,
     scope: Option<String>,
@@ -338,6 +345,28 @@ struct Keep {
 }
 
 impl Keep {
+    fn ask_apart(&self, request: Request) {
+        let Request::Ask { asked, ask } = request else {
+            return;
+        };
+        let work = lock(&self.shared.work).clone();
+        let waiting = self.waiting.clone();
+        tokio::spawn(async move {
+            let answer = match work {
+                Some(work) => work
+                    .read(*ask)
+                    .await
+                    .unwrap_or_else(|text| Answer::Failed { text }),
+                None => Answer::Failed {
+                    text: "The remote host cannot be asked yet; the request was not sent".into(),
+                },
+            };
+            if let Some(waiting) = lock(&waiting).remove(&asked) {
+                let _ = waiting.send(answer);
+            }
+        });
+    }
+
     fn offline(&self, command: Command, shown: &mut Shown) {
         let Command::Work { request, .. } = command else {
             self.shared.control(command);
@@ -522,6 +551,7 @@ impl Keep {
                         let Command::Work { request, prompt } = command else { self.shared.control(command); continue; };
                         let (request, prompt) = (*request, prompt.map(|p| *p));
                         if request.mutates() { self.shared.change(request, prompt, self.waiting.clone()); continue; }
+                        if apart(&request) { self.ask_apart(request); continue; }
                         shown.note(&request);
                         if let Request::Ask { asked, .. } = &request {
                             if pending.len() >= 32 {
@@ -717,6 +747,19 @@ mod tests {
         );
         assert!(matches!(answered.await.unwrap(), Answer::Failed { .. }));
         assert!(lock(&waiting).is_empty());
+    }
+
+    #[test]
+    fn a_pasted_image_is_asked_apart_from_the_link_and_a_read_on_it() {
+        let ask = |ask| Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        };
+        assert!(apart(&ask(Ask::KeepImage {
+            mime: "image/png".into(),
+            data: String::new(),
+        })));
+        assert!(!apart(&ask(Ask::TerminalHost)));
     }
 
     #[test]
