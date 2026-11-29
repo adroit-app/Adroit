@@ -327,6 +327,76 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_pasted_image_is_asked_apart_whatever_a_journal_would_take() {
+        let dir = tempfile::Builder::new()
+            .prefix("adroit-w-")
+            .tempdir_in(adroit_sys::local::temp_dir())
+            .unwrap();
+        let socket = dir.path().join("work.sock");
+        let listener = adroit_sys::local::Listener::bind(&socket).unwrap();
+        let info = info();
+        let server_info = info.clone();
+        let server = tokio::spawn(async move {
+            let mut stream = listener.accept().await.unwrap();
+            stream
+                .write_all(
+                    encode(&Hello {
+                        speaks: SPOKEN.to_vec(),
+                        build: "test".into(),
+                        endpoint: Some(server_info.work.clone()),
+                        terminal: Some(server_info.terminal.clone()),
+                        mutation_epoch: Some(1),
+                    })
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            let (read, mut write) = tokio::io::split(stream);
+            let mut read = BufReader::new(read);
+            adroit_protocol::client::read_line(&mut read).await.unwrap();
+            write
+                .write_all(encode(&Event::Welcome { version: SPOKEN[0] }).as_bytes())
+                .await
+                .unwrap();
+            let line = adroit_protocol::client::read_line(&mut read)
+                .await
+                .unwrap()
+                .unwrap();
+            let Request::Ask { asked, ask } = adroit_protocol::decode(&line).unwrap() else {
+                panic!("expected ask");
+            };
+            let Ask::KeepImage { data, .. } = *ask else {
+                panic!("expected the image itself, not {ask:?}");
+            };
+            let answer = Answer::Kept {
+                path: format!("/work/{}.png", data.len()).into(),
+            };
+            write
+                .write_all(encode(&Event::Answer { asked, answer }).as_bytes())
+                .await
+                .unwrap();
+        });
+        let journal = Arc::new(Journal::open(&dir.path().join("journal"), &info.instance).unwrap());
+        let client = Work::new(socket, info, journal, None).unwrap();
+        let data = "A".repeat(2 * 1024 * 1024);
+        let answer = client
+            .read(Ask::KeepImage {
+                mime: "image/png".into(),
+                data,
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            answer,
+            Answer::Kept {
+                path: format!("/work/{}.png", 2 * 1024 * 1024).into()
+            }
+        );
+        assert!(client.journal.records().unwrap().is_empty());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
     async fn two_lost_replies_and_two_client_restarts_never_apply_the_intent_again() {
         let dir = tempfile::Builder::new()
             .prefix("adroit-w-")

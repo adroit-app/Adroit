@@ -190,7 +190,8 @@ impl Journal {
             .map_err(|e| format!("cannot recover mutation journal: {e}"))?;
         let intent = &record.intent;
         let pending = self.record(&intent.stamp)?;
-        if (pending != path && pending.with_extension("draft") != path) || !intent.request.mutates()
+        if (pending != path && pending.with_extension("draft") != path)
+            || !intent.request.may_be_journaled()
         {
             return Err("mutation journal payload does not match its identity".into());
         }
@@ -504,6 +505,34 @@ mod tests {
             Some(MutationState::Result { .. })
         ));
         journal.acknowledge(&intent(1).stamp).unwrap();
+        assert!(journal.pending().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_pasted_image_an_earlier_window_journaled_is_listed_until_it_is_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = Journal::open(&dir.path().join("journal"), &"a".repeat(32)).unwrap();
+        let mut pasted = intent(1);
+        pasted.request = Request::Ask {
+            asked: 1,
+            ask: Box::new(adroit_protocol::Ask::KeepImage {
+                mime: "image/png".into(),
+                data: "AAAA".into(),
+            }),
+        };
+        assert!(journal.prepare(&pasted).is_err(), "no longer journaled");
+        let record = Record {
+            intent: pasted.clone(),
+            outcome: Some(MutationState::Unknown),
+        };
+        adroit_sys::fs::create_whole(
+            journal.record(&pasted.stamp).unwrap(),
+            serde_json::to_vec(&record).unwrap(),
+            0o600,
+        )
+        .unwrap();
+        assert_eq!(journal.pending().unwrap(), vec![pasted.clone()]);
+        journal.discard_after_check(&pasted.stamp).unwrap();
         assert!(journal.pending().unwrap().is_empty());
     }
 
