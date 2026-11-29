@@ -639,6 +639,19 @@ impl Pane {
         self.state.lock().unwrap().shadow.mouse_protocol_active()
     }
 
+    /// The address of the link the program wrote over the cell at `col`
+    /// and `row`, counted from 0, as the view is scrolled now.
+    pub fn link_at(&self, col: usize, row: usize) -> Option<String> {
+        let s = self.state.lock().unwrap();
+        let id = s
+            .shadow
+            .screen()
+            .row_content(u16::try_from(row).ok()?)?
+            .get(col)?
+            .link?;
+        Some(s.shadow.hyperlink(id)?.uri.as_str().to_owned())
+    }
+
     fn mouse(&self, button: MouseButton, action: MouseAction, col: usize, row: usize) {
         self.send(Self::mouse_message(button, action, col, row));
     }

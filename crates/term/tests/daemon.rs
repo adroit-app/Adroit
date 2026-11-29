@@ -473,6 +473,30 @@ async fn a_resize_reaches_the_program() {
 }
 
 #[tokio::test]
+async fn a_cell_names_the_link_the_program_wrote_over_it() {
+    let (d, _dir) = daemon().await;
+    let id = d
+        .spawn(sh(
+            r"printf 'go \033]8;;https://example.com/a?b=c\033\\here\033]8;;\033\\ now'; sleep 5",
+        ))
+        .await
+        .unwrap();
+    let pane = attach(&d, id).await;
+    until(&pane, |t| t[0] == "go here now").await;
+    // (column, link)
+    let cases = [
+        (2, None),
+        (3, Some("https://example.com/a?b=c")),
+        (6, Some("https://example.com/a?b=c")),
+        (7, None),
+    ];
+    for (col, link) in cases {
+        assert_eq!(pane.link_at(col, 0).as_deref(), link, "column {col}");
+    }
+    assert_eq!(pane.link_at(3, 9), None);
+}
+
+#[tokio::test]
 async fn a_click_goes_to_a_program_that_asked_for_the_mouse() {
     let (d, _dir) = daemon().await;
     let id = d

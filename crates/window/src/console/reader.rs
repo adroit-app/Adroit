@@ -326,7 +326,7 @@ impl Reader {
         let (top, left) = *self.reader_view.peek();
         let (held, screen) = *self.read_rows.peek();
         if let Some(row) = (top + row).checked_sub(held.saturating_sub(screen)) {
-            p.click(left + col, row);
+            super::click(&p, (left + col, row));
         }
     }
 }
