@@ -35,7 +35,9 @@ question, the keys help or the sheet adding an environment, closes it as
 
 A click on the console, live or read, reaches a program that reads the mouse,
 as Claude Code does, at the cell clicked; a program that does not read it is
-told nothing.
+told nothing. A click on a web address the program wrote as a link, as Claude
+Code writes the one to sign in at, opens it in the default browser of the
+computer the window runs on instead, whichever machine the program runs on.
 
 ## Over the window
 

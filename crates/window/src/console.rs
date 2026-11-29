@@ -205,7 +205,7 @@ pub fn ConsoleScreen(tab: Tab, frame: Signal<u64>, cell_width: f64, focused: boo
         let (pane, pictures) = (pane.clone(), pictures.clone());
         move |at: (usize, usize)| match drawn_at(&tab, &pictures, at) {
             Some(thing) => app.dispatch(Msg::LightboxOpen(thing)),
-            None => pane.click(at.0, at.1),
+            None => click(&pane, at),
         }
     };
     let onwheel = {
@@ -319,6 +319,28 @@ fn drawn_at(tab: &Tab, pictures: &[adroit_term::Picture], at: (usize, usize)) ->
         id: p.shows,
         width: p.size[0],
         height: p.size[1],
+    })
+}
+
+/// A click on the cell `at` of `pane`, by column and row: a web address the
+/// program linked there opens in the browser, as the program on a work
+/// machine cannot open one here; any other click goes to the program.
+pub(crate) fn click(pane: &Pane, at: (usize, usize)) {
+    match pane.link_at(at.0, at.1).filter(|l| opens(l)) {
+        Some(link) => crate::bridge::open([link]),
+        None => pane.click(at.0, at.1),
+    }
+}
+
+/// Whether a click opens `link`, written over the console by its program, in
+/// the browser. A path or another scheme is left alone: it names something on
+/// the machine the program runs on, which may not be this one.
+fn opens(link: &str) -> bool {
+    ["https://", "http://"].iter().any(|scheme| {
+        link.len() > scheme.len()
+            && link
+                .get(..scheme.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
     })
 }
 
@@ -628,6 +650,24 @@ mod tests {
         assert_eq!(lines_height(3, Some(3), 17.0), 51.0);
         // A grid drawn taller for a moment is not cut.
         assert_eq!(lines_height(3, Some(5), 17.0), 85.0);
+    }
+
+    #[test]
+    fn a_click_opens_a_web_address_the_program_linked_and_nothing_else() {
+        // (link, opened)
+        let cases = [
+            ("https://claude.ai/oauth/authorize?code=1", true),
+            ("http://localhost:8080/", true),
+            ("HTTPS://example.com", true),
+            ("file:///etc/passwd", false),
+            ("ssh://host", false),
+            ("javascript:alert(1)", false),
+            ("https:", false),
+            ("", false),
+        ];
+        for (link, want) in cases {
+            assert_eq!(opens(link), want, "{link:?}");
+        }
     }
 
     #[test]
