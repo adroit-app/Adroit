@@ -1,9 +1,7 @@
 //! Whether the window can work with the hosts listening, judged by the
 //! versions of their protocols they say they speak, and which build each is.
 
-use std::path::{Path, PathBuf};
-
-use adroit_term::Daemon;
+use adroit_term::{Daemon, Said, said, say};
 
 /// Which source this build was made from, as `git describe` tells it; none
 /// for one built outside a checkout, which its version alone names.
@@ -57,15 +55,6 @@ pub async fn settled(daemon: &Daemon) -> Standing {
     stands
 }
 
-/// What a terminal host said beside its socket.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Said {
-    /// The process that said it.
-    pid: u32,
-    build: String,
-    speaks: Vec<u32>,
-}
-
 /// How a terminal host stands, from the process listening and what was said
 /// last beside its socket.
 fn judge(listening: Option<u32>, said: Option<Said>, ours: &[u32]) -> Standing {
@@ -78,45 +67,6 @@ fn judge(listening: Option<u32>, said: Option<Said>, ours: &[u32]) -> Standing {
         // What another process said is left from a host gone before.
         _ => Standing::Incompatible(None),
     }
-}
-
-/// Where the terminal host at `socket` says what it speaks. A host from
-/// before protocols had versions wrote its build elsewhere, and so says none.
-fn says_path(socket: &Path) -> PathBuf {
-    socket.with_extension("speaks")
-}
-
-/// Say beside `socket` what the process serving there speaks.
-fn say(socket: &Path, said: &Said) -> std::io::Result<()> {
-    let versions: Vec<String> = said.speaks.iter().map(u32::to_string).collect();
-    adroit_sys::fs::replace(
-        says_path(socket),
-        format!(
-            "pid {}\nbuild {}\nspeaks {}\n",
-            said.pid,
-            said.build,
-            versions.join(" ")
-        ),
-        0o644,
-    )
-}
-
-/// What was said last beside `socket`.
-fn said(socket: &Path) -> Option<Said> {
-    let text = std::fs::read_to_string(says_path(socket)).ok()?;
-    let field = |key: &str| {
-        text.lines()
-            .find_map(|line| line.strip_prefix(key)?.strip_prefix(' '))
-    };
-    Some(Said {
-        pid: field("pid")?.parse().ok()?,
-        build: field("build")?.into(),
-        speaks: field("speaks")?
-            .split_whitespace()
-            .map(str::parse)
-            .collect::<Result<_, _>>()
-            .ok()?,
-    })
 }
 
 /// Say `build` and the terminal protocol's versions beside the socket once
@@ -176,6 +126,8 @@ pub(crate) async fn keep_saying(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     fn said(pid: u32, build: &str, speaks: &[u32]) -> Option<Said> {
@@ -233,24 +185,6 @@ mod tests {
         assert_eq!(judge(None, said(42, "0.3.0", &[1]), &[1]), Standing::Absent);
     }
 
-    #[test]
-    fn what_a_terminal_host_says_beside_its_socket_is_read_back() {
-        let dir = tempfile::tempdir().unwrap();
-        let socket = dir.path().join("daemon.sock");
-        assert_eq!(super::said(&socket), None);
-        let saying = said(42, "0.3.0 (v0.2.0-4-gabc)", &[1, 2]).unwrap();
-        say(&socket, &saying).unwrap();
-        assert_eq!(super::said(&socket), Some(saying));
-    }
-
-    #[test]
-    fn the_build_a_host_from_before_versions_wrote_says_no_version() {
-        let dir = tempfile::tempdir().unwrap();
-        let socket = dir.path().join("daemon.sock");
-        std::fs::write(socket.with_extension("build"), "42\n0.3.0\n").unwrap();
-        assert_eq!(super::said(&socket), None);
-    }
-
     /// A folder for a socket, whose path has to be short.
     fn short_dir() -> tempfile::TempDir {
         tempfile::Builder::new()
@@ -279,7 +213,7 @@ mod tests {
         let _listening = listening(&socket);
         say_when_listening(&Daemon::new(&socket), "0.3.0", &[1]).await;
         assert_eq!(
-            super::said(&socket),
+            adroit_term::said(&socket),
             said(std::process::id(), "0.3.0", &[1])
         );
         assert_eq!(standing(&Daemon::new(&socket)), Standing::Compatible);
@@ -292,7 +226,7 @@ mod tests {
         let _listening = listening(&socket);
         let daemon = Daemon::new(&socket);
         say_when_listening(&daemon, "0.3.0", &[1]).await;
-        std::fs::remove_file(says_path(&socket)).unwrap();
+        std::fs::remove_file(adroit_term::says_path(&socket)).unwrap();
         let keeping = {
             let daemon = daemon.clone();
             crate::environment::spawn(async move {
@@ -301,7 +235,7 @@ mod tests {
         };
         let mut said_again = false;
         for _ in 0..100 {
-            if super::said(&socket).is_some() {
+            if adroit_term::said(&socket).is_some() {
                 said_again = true;
                 break;
             }
@@ -356,7 +290,7 @@ mod tests {
         say_when_listening(&Daemon::new(&socket), "0.3.0", &[1]).await;
         let _ = other.kill();
         let _ = other.wait();
-        assert_eq!(super::said(&socket), None);
+        assert_eq!(adroit_term::said(&socket), None);
     }
 
     #[tokio::test]

@@ -14,6 +14,7 @@ mod pane;
 mod permission;
 pub mod picture;
 mod presence;
+mod said;
 mod screen;
 pub mod tags;
 
@@ -28,6 +29,7 @@ pub use palette::{Palette, Rgb};
 pub use pane::{Drawn, Pane, Picture, Size};
 pub use permission::InputPermission;
 pub use presence::Presence;
+pub use said::{Said, said, say, says_path};
 pub use screen::{Cursor, CursorShape, Line, Part, Run, Screen, Style, block, set_apart};
 
 /// The versions of the terminal protocol this build speaks: felis's wire

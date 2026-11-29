@@ -111,7 +111,13 @@ impl Link {
     }
     /// What the programs the link reaches last said they are built as.
     pub(crate) fn builds(&self) -> Builds {
-        lock(&self.builds).clone()
+        let mut builds = lock(&self.builds).clone();
+        // The terminal host on this computer is read where it says its
+        // build, afresh, as it can be replaced while the work host stays.
+        if let Sending::Local(_) = &self.requests {
+            builds.terminal = self.daemon.build();
+        }
+        builds
     }
     pub(crate) fn remote_status(&self) -> Option<RemoteStatus> {
         match &self.requests {
@@ -373,8 +379,7 @@ impl Keep {
             .map_err(|e| format!("cannot reach the work host: {e}"))?;
         *lock(&self.builds) = Builds {
             work: Some(connection.hello.build.clone()),
-            terminal: connection.hello.terminal.as_ref().map(|t| t.build.clone()),
-            gateway: None,
+            ..Builds::default()
         };
         Ok(connection)
     }
@@ -738,7 +743,7 @@ mod tests {
                 terminal: None,
                 gateway: None,
             },
-            "a host that names no terminal host leaves its build unsaid"
+            "a terminal host that is not listening says no build"
         );
     }
 
