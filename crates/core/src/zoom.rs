@@ -1,7 +1,6 @@
 //! How far the window is zoomed, a level at a time.
 
-/// The zoom levels, from the smallest to the largest; 1.0 is as designed.
-pub const LEVELS: [f64; 9] = [0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75];
+pub use adroit_protocol::settings::ZOOM_LEVELS as LEVELS;
 
 /// What a key asks of the zoom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

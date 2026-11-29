@@ -8,7 +8,7 @@ pub(crate) fn written_and_read(settings: &Settings) -> Settings {
 
 #[test]
 fn a_file_missing_reads_as_designed_and_one_that_cannot_be_had_names_itself() {
-    use adroit_protocol::{ConfigFile, FileText};
+    use crate::{ConfigFile, FileText};
     let file = |text| ConfigFile {
         path: "/c/settings.toml".into(),
         text,
@@ -218,7 +218,7 @@ fn the_theme_earlier_versions_called_adroit_s_own_is_nightfox() {
 #[test]
 fn the_built_in_font_named_is_the_font_left_unnamed() {
     let s = Settings {
-        font_family: format!(" {} ", crate::fonts::FAMILY),
+        font_family: format!(" {} ", FONT_FAMILY),
         ..Settings::default()
     }
     .sane();
@@ -295,7 +295,7 @@ fn the_console_s_font_comes_first_with_the_built_in_ones_behind_it() {
 fn the_console_is_drawn_in_the_built_in_nerd_font_with_a_japanese_one_behind_it() {
     let family = Settings::default().console_font();
     assert!(
-        family.starts_with(&format!("\"{}\", ", crate::fonts::FAMILY)),
+        family.starts_with(&format!("\"{}\", ", FONT_FAMILY)),
         "{family}"
     );
     assert!(family.contains("\"Hiragino Kaku Gothic ProN\""), "{family}");
@@ -370,10 +370,10 @@ fn settings_written_read_back_the_same() {
             links_kept: 20,
             links_shown: 3,
         },
-        panel: crate::details::DetailsLayout {
-            environment: Some(crate::details::Surface {
+        panel: DetailsLayout {
+            environment: Some(Surface {
                 foot: Vec::new(),
-                ..crate::details::Surface::environment()
+                ..Surface::environment()
             }),
             ..Default::default()
         },

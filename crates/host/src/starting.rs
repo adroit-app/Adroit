@@ -51,7 +51,7 @@ pub(crate) fn fresh_name(
         .map(|s| s.name)
         .collect();
     let taken: Vec<&str> = names.iter().map(String::as_str).collect();
-    crate::content::fresh_name(label, &taken)
+    adroit_model::naming::fresh_name(label, &taken)
 }
 
 /// The name a session goes by beside the sessions `listed`: the one given,
@@ -62,8 +62,8 @@ pub(crate) fn name_for(
     listed: &[adroit_term::Session],
 ) -> String {
     let label = given
-        .and_then(crate::content::label_of)
-        .unwrap_or_else(|| crate::content::label_from(prompt));
+        .and_then(adroit_model::naming::label_of)
+        .unwrap_or_else(|| adroit_model::naming::label_from(prompt));
     fresh_name(&label, listed, None)
 }
 

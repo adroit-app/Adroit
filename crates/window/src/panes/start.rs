@@ -7,9 +7,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use adroit_core::content::{Area, Tab, TerminalAsk, file_name, fresh_name, label_from};
+use adroit_core::content::{Area, Tab, TerminalAsk, file_name};
 use adroit_core::msg::Msg;
 use adroit_core::prompt::send::Start;
+use adroit_model::naming::{fresh_name, label_from};
 use adroit_protocol::{Answer, Ask, HostPath, Request, SessionStart, TerminalStart};
 use adroit_term::{Pane, Size};
 use dioxus::prelude::*;

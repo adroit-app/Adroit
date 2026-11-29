@@ -57,8 +57,6 @@ pub mod work;
 pub mod work_host;
 pub mod workspaces;
 
-use adroit_core::content;
-
 pub use adroit_term::gate::run as startup_lease;
 #[cfg(windows)]
 pub use adroit_term::{HOLD, hold};

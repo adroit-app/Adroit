@@ -9,12 +9,13 @@ use adroit_model::Agent;
 use adroit_protocol::{Request, Typing};
 
 use crate::chrome::status_line;
-use crate::content::{Area, DraftOptions, Tab, fresh_name, label_from, named, shows_prompt};
+use crate::content::{Area, DraftOptions, Tab, shows_prompt};
 use crate::effect::Effect;
 use crate::msg::Msg;
 use crate::state::ViewState;
 use crate::tree;
 use crate::update::step;
+use adroit_model::naming::{fresh_name, label_from, named};
 
 /// How long the host is given to compose a prompt before it is put back.
 pub const COMPOSE_WAIT: Duration = Duration::from_secs(5);

@@ -3,9 +3,14 @@
 
 use std::fmt;
 
-use adroit_model::Key;
+use thiserror::Error;
 
-use super::Error;
+use crate::Key;
+
+/// Why a chord's text names no key.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("{0}")]
+pub struct ChordError(String);
 
 /// The keys that are not one character, by the names the window reports them.
 const NAMED: &[&str] = &[
@@ -48,14 +53,14 @@ pub struct Chord {
 }
 
 impl Chord {
-    pub fn parse(text: &str) -> Result<Self, Error> {
+    pub fn parse(text: &str) -> Result<Self, ChordError> {
         Self::parse_on(text, MOD_IS_CMD)
     }
 
     /// `text` read with `Mod` as Command, or as Ctrl with Shift unless
     /// `mod_is_cmd`.
-    fn parse_on(text: &str, mod_is_cmd: bool) -> Result<Self, Error> {
-        let bad = || Error(format!("{text:?} is not a key"));
+    fn parse_on(text: &str, mod_is_cmd: bool) -> Result<Self, ChordError> {
+        let bad = || ChordError(format!("{text:?} is not a key"));
         let (mods, name) = match text.rsplit_once('+') {
             Some((mods, name)) => (mods, name),
             None => ("", text),
@@ -113,7 +118,7 @@ impl Chord {
             }
         }
         if (c.meta || held_mod) && menu_key(&c.key) {
-            return Err(Error(format!("{text:?} stays with the menu")));
+            return Err(ChordError(format!("{text:?} stays with the menu")));
         }
         Ok(c)
     }
@@ -208,26 +213,6 @@ impl fmt::Display for Chord {
             k => f.write_str(k),
         }
     }
-}
-
-pub(super) fn parse_sequence(text: &str) -> Result<Vec<Chord>, Error> {
-    let chords: Vec<Chord> = text
-        .split(' ')
-        .filter(|t| !t.is_empty())
-        .map(Chord::parse)
-        .collect::<Result<_, _>>()?;
-    if chords.is_empty() {
-        return Err(Error(format!("{text:?} is not a key")));
-    }
-    Ok(chords)
-}
-
-pub(super) fn show_sequence(chords: &[Chord]) -> String {
-    chords
-        .iter()
-        .map(Chord::to_string)
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 #[cfg(test)]

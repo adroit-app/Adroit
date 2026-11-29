@@ -88,7 +88,6 @@ name = "adroit-host"
 version = "0.0.0"
 dependencies = [
  "adroit-agents",
- "adroit-core",
  "adroit-model",
  "adroit-net",
  "adroit-nvim",
@@ -179,10 +178,12 @@ dependencies = [
  "adroit-model",
  "adroit-sys",
  "felis-transport",
+ "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "toml 1.1.8+spec-1.1.0",
 ]
 
 [[package]]

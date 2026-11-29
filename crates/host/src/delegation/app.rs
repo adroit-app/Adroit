@@ -243,7 +243,7 @@ pub fn notes(
     record: SessionId,
     sessions: &[super::Session],
     messages: &[Message],
-) -> Vec<crate::details::Note> {
+) -> Vec<adroit_model::Note> {
     let name = |id: SessionId| {
         sessions
             .iter()
@@ -254,7 +254,7 @@ pub fn notes(
         .iter()
         .map(|message| {
             let outgoing = message.sender.session() == Some(record);
-            crate::details::Note {
+            adroit_model::Note {
                 id: message.id.to_string(),
                 outgoing,
                 other: if outgoing {
@@ -292,7 +292,7 @@ pub async fn relays_at(root: &Path) -> Result<Vec<adroit_model::Relay>> {
 }
 
 /// [`notes`] read from the record at `root`.
-pub async fn notes_at(root: &Path, record: SessionId) -> Vec<crate::details::Note> {
+pub async fn notes_at(root: &Path, record: SessionId) -> Vec<adroit_model::Note> {
     with_store(root, move |store| {
         Ok(notes(
             record,

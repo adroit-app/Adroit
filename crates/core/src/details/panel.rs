@@ -15,10 +15,10 @@ use adroit_protocol::{
 };
 
 use super::{
-    Component, DetailsLayout, DetailsTab, Drill, Entry, Fact, Gauge, Group, ItemRow, Listing,
-    Placed, Related, Scope, SessionTree, Shot, Source, Subject, Surface, TaskDetail, TaskLine,
-    TreeCard, View, about, context_gauge, file_link, gauges, grouped, newest_first, related,
-    running, session_tree_at, task_detail, timeline_entries, tree_at,
+    Component, DetailsLayout, DetailsTab, Drill, Entry, Fact, Gauge, Gauged, Group, ItemRow,
+    Listing, Placed, Related, Scope, SessionTree, Shot, Source, Subject, Surface, TaskDetail,
+    TaskLine, TreeCard, View, about, context_gauge, file_link, gauges, grouped, newest_first,
+    related, running, session_tree_at, task_detail, timeline_entries, tree_at,
 };
 use crate::content::{Opening, Showing, Tab};
 use crate::effect::Effect;

@@ -90,7 +90,7 @@ async fn terminal_resources_can_be_started_read_and_stopped_without_a_window() {
 async fn a_terminal_started_without_a_window_is_told_the_theme_s_background_however_late_it_asks() {
     let (daemon, dir) = daemon().await;
     let mut settings = Settings::default();
-    settings.appearance = adroit_core::settings::Appearance::Dark;
+    settings.appearance = adroit_protocol::settings::Appearance::Dark;
     // Asked once the program has started up, as Codex asks, its reply shown
     // with the escape as `E`.
     settings.shell.command = vec![
