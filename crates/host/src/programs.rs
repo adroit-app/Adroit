@@ -481,7 +481,7 @@ agent = "codex"
         let started_with = settings();
         let mut now = started_with.clone();
         now.profile = id("claude");
-        adroit_core::profiles::delete_profile(&mut now, &id("claude-work")).unwrap();
+        adroit_protocol::profiles::delete_profile(&mut now, &id("claude-work")).unwrap();
         assert!(for_profile(&now, &id("claude-work")).is_err());
         let work = recorded(
             &started_with,
@@ -492,7 +492,7 @@ agent = "codex"
         assert_eq!(work.home, Some("/Users/me/claude-work".into()));
         assert_eq!(work.profile_name, "Claude Work");
         // Nor does a profile given its id since stand in for it.
-        adroit_core::profiles::add_profile(&mut now, "Claude Work", Agent::Codex).unwrap();
+        adroit_protocol::profiles::add_profile(&mut now, "Claude Work", Agent::Codex).unwrap();
         assert_eq!(
             recorded(
                 &started_with,
@@ -507,7 +507,7 @@ agent = "codex"
 
     #[test]
     fn every_agent_starts_from_the_profile_offered_whatever_settings_delete_or_move() {
-        use adroit_core::profiles::{change_agent, delete_profile};
+        use adroit_protocol::profiles::{change_agent, delete_profile};
         let s = settings();
         let mut deleted = s.clone();
         delete_profile(&mut deleted, &id("codex-review")).unwrap();

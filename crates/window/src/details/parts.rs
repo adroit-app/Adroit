@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use adroit_core::details::Gauged;
 use adroit_core::msg::Msg;
 use adroit_model::{Agent, Process, Session};
 use dioxus::prelude::*;

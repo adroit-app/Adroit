@@ -2,6 +2,7 @@
 //! what adroit's daemon reports of the shells it runs, and what git says
 //! about the directories they run in.
 
+mod chord;
 mod clone;
 mod code;
 mod command;
@@ -17,6 +18,7 @@ mod launch;
 pub mod links;
 mod metrics;
 mod models;
+pub mod naming;
 mod note;
 mod outside;
 mod past;
@@ -35,6 +37,7 @@ pub mod timeline;
 mod tree;
 pub mod usage;
 
+pub use chord::*;
 pub use clone::*;
 pub use code::*;
 pub use command::*;

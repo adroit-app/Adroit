@@ -12,7 +12,6 @@ tracing.workspace = true
 adroit-sys.workspace = true
 adroit-agents.workspace = true
 adroit-net.workspace = true
-adroit-core.workspace = true
 adroit-model.workspace = true
 adroit-nvim.workspace = true
 adroit-protocol = { workspace = true, features = ["client"] }

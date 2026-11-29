@@ -8,7 +8,7 @@ use adroit_term::Palette;
 
 use crate::settings::Settings;
 
-pub use adroit_core::palette::ANSI;
+pub use adroit_protocol::palette::ANSI;
 
 /// The themes adroit comes with, by name: the dark ones, then the light.
 const PRESETS: &[(&str, &str)] = &[

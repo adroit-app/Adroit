@@ -7,7 +7,7 @@ use std::sync::{LazyLock, RwLock};
 use tokio::sync::broadcast;
 
 use crate::paths::config_dir;
-pub use adroit_core::settings::*;
+pub use adroit_protocol::settings::*;
 
 /// Where scratch sessions run as `settings` say, `~` standing for `home`.
 pub fn scratch_folder(settings: &Settings, home: &Path) -> PathBuf {

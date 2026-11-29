@@ -36,7 +36,7 @@ pub(super) async fn delete_login(profile: &ProfileId) -> Result<Answer, String> 
         ));
     };
     let data = crate::paths::data_dir();
-    if !adroit_core::profiles::made_by_adroit(&home, &data, |p| {
+    if !adroit_protocol::profiles::made_by_adroit(&home, &data, |p| {
         adroit_sys::fs::canonicalize(p).ok()
     }) {
         return Err(format!(

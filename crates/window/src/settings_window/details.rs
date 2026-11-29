@@ -4,7 +4,7 @@
 //! given onto it.
 
 use adroit_core::details::{
-    Component, DetailsLayout, Kind, Part, Placed, Scope, Slot, Subject, Surface, Tone, runs,
+    Component, DetailsLayout, Gauged, Kind, Part, Placed, Scope, Slot, Subject, Surface, Tone, runs,
 };
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;

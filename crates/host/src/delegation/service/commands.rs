@@ -87,7 +87,7 @@ pub(super) async fn rename(
             format!("the user named this session {}; keep the name", caller.name),
         ));
     }
-    let label = crate::content::label_of(&asked.name)
+    let label = adroit_model::naming::label_of(&asked.name)
         .ok_or_else(|| Error::new(Code::Invalid, "the name holds no letters or digits"))?;
     let terminal = caller
         .terminal

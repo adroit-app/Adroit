@@ -1,4 +1,4 @@
-//! Turns the file tree's icon tables into Rust.
+//! Turns the file tree's icon tables and the window's icons into Rust.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -9,6 +9,31 @@ fn main() {
     let icons = manifest.join("../../assets/file-icons");
     println!("cargo:rerun-if-changed={}", icons.display());
     file_icons(&icons);
+    tabler_icons(&manifest.join("icons/tabler"));
+}
+
+/// Every SVG in `dir` by its file's stem, the name Tabler gives the icon.
+fn tabler_icons(dir: &Path) {
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|e| e == "svg"))
+        .collect();
+    paths.sort();
+    let rows: String = paths
+        .iter()
+        .map(|path| {
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            format!(
+                "({name:?}, include_str!({:?})),",
+                path.display().to_string()
+            )
+        })
+        .collect();
+    let out = format!("static SVGS: &[(&str, &str)] = &[{rows}];\n");
+    let path = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("icons.rs");
+    std::fs::write(path, out).unwrap();
 }
 
 fn file_icons(dir: &Path) {

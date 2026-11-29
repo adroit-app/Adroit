@@ -7,11 +7,12 @@ use adroit_model::{Agent, Key};
 use crate::actions::Action;
 
 pub mod by_action;
-mod chord;
 pub mod edit;
 pub mod help;
+mod sequence;
 
-pub use chord::*;
+pub use adroit_model::{Chord, ChordError, MENU_KEYS};
+use sequence::*;
 
 /// The bindings adroit ships, in the format of the user's file.
 pub const DEFAULTS: &str = include_str!("keymap/defaults.toml");
@@ -27,6 +28,12 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+impl From<ChordError> for Error {
+    fn from(e: ChordError) -> Self {
+        Error(e.to_string())
+    }
+}
 
 /// The areas of the window that bindings belong to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

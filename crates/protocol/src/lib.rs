@@ -11,14 +11,18 @@ mod config;
 mod console;
 mod details;
 mod drafts;
+pub mod icons;
 mod message;
 mod mutation;
 mod newer;
+pub mod palette;
 mod past;
 mod pick;
 mod place;
+pub mod profiles;
 mod prompt;
 mod remote;
+pub mod settings;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod tree;

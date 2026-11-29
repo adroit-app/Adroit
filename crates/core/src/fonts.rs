@@ -1,9 +1,7 @@
 //! The fonts the console can be drawn in: the monospace families installed
 //! on this machine and adroit's own.
 
-/// The family adroit's own font is named as, by the window and by the
-/// system when the user has it installed as well.
-pub const FAMILY: &str = "JetBrainsMono Nerd Font Mono";
+pub use adroit_protocol::settings::FONT_FAMILY as FAMILY;
 
 /// One entry the Settings window's Font row offers.
 #[derive(Debug, Clone, PartialEq, Eq)]

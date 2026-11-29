@@ -236,7 +236,7 @@ enum Operation {
 /// A key written as the keys file writes it, as the window sends it; `None`
 /// for one that never reaches a program.
 fn key(text: &str) -> Option<Input> {
-    let key = adroit_core::keymap::Chord::parse(text).ok()?.key();
+    let key = adroit_model::Chord::parse(text).ok()?.key();
     (!key.meta).then_some(Input::Key(key))
 }
 
@@ -418,7 +418,7 @@ async fn execute(
                 .collect();
             let names: Vec<_> = taken.iter().map(String::as_str).collect();
             let base = name.unwrap_or_else(|| base_name(program, &command));
-            let name = crate::content::fresh_name(&base, &names);
+            let name = adroit_model::naming::fresh_name(&base, &names);
             let terminal = start(
                 daemon,
                 &crate::settings::current(),
