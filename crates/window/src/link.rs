@@ -31,6 +31,17 @@ enum Sending {
     Remote(remote::Sender),
 }
 
+/// The builds the programs an environment runs said they are of, each none
+/// until it says.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Builds {
+    pub(crate) work: Option<String>,
+    pub(crate) terminal: Option<String>,
+    /// The work machine's gateway: none for this computer, and `Some(None)`
+    /// where the gateway is too old to say.
+    pub(crate) gateway: Option<Option<String>>,
+}
+
 /// What an ask in flight is answered when the host goes before answering.
 pub(crate) const GONE: &str = "The work host went away before it answered; try again";
 
@@ -65,6 +76,7 @@ pub(crate) struct Link {
     daemon: adroit_term::Daemon,
     /// The name the environment was last called through the link.
     called: Arc<Mutex<Option<String>>>,
+    builds: Arc<Mutex<Builds>>,
 }
 
 impl Link {
@@ -96,6 +108,10 @@ impl Link {
 
     pub(crate) fn daemon(&self) -> adroit_term::Daemon {
         self.daemon.clone()
+    }
+    /// What the programs the link reaches last said they are built as.
+    pub(crate) fn builds(&self) -> Builds {
+        lock(&self.builds).clone()
     }
     pub(crate) fn remote_status(&self) -> Option<RemoteStatus> {
         match &self.requests {
@@ -173,6 +189,7 @@ impl Link {
         let (requests, asked) = mpsc::unbounded_channel();
         let (told, events) = mpsc::unbounded_channel();
         let (greeted, first) = std::sync::mpsc::channel();
+        let builds = Arc::<Mutex<Builds>>::default();
         let waiting = Waiting::default();
         let keeping = Keep {
             to,
@@ -180,6 +197,7 @@ impl Link {
             asked,
             told,
             waiting: waiting.clone(),
+            builds: builds.clone(),
             greeted: Some(greeted),
         };
         let started = std::thread::Builder::new()
@@ -202,6 +220,7 @@ impl Link {
             waiting,
             daemon: adroit_term::Daemon::new(terminal),
             called: Arc::default(),
+            builds,
         };
         (link, Events::Local(events), first)
     }
@@ -319,6 +338,7 @@ struct Keep {
     asked: mpsc::UnboundedReceiver<Request>,
     told: mpsc::UnboundedSender<Event>,
     waiting: Waiting,
+    builds: Arc<Mutex<Builds>>,
     greeted: Option<std::sync::mpsc::Sender<()>>,
 }
 
@@ -348,9 +368,15 @@ impl Keep {
         ensure(&self.to)
             .await
             .map_err(|e| format!("cannot start the work host: {e}"))?;
-        Connection::open_in(&self.to.socket, self.scope.as_deref())
+        let connection = Connection::open_in(&self.to.socket, self.scope.as_deref())
             .await
-            .map_err(|e| format!("cannot reach the work host: {e}"))
+            .map_err(|e| format!("cannot reach the work host: {e}"))?;
+        *lock(&self.builds) = Builds {
+            work: Some(connection.hello.build.clone()),
+            terminal: connection.hello.terminal.as_ref().map(|t| t.build.clone()),
+            gateway: None,
+        };
+        Ok(connection)
     }
 
     /// Pass what the window asks to the host and what it tells to the
@@ -705,6 +731,15 @@ mod tests {
         first
             .recv_timeout(Duration::from_secs(5))
             .expect("not told of the first snapshot");
+        assert_eq!(
+            link.builds(),
+            Builds {
+                work: Some(BUILD.into()),
+                terminal: None,
+                gateway: None,
+            },
+            "a host that names no terminal host leaves its build unsaid"
+        );
     }
 
     #[tokio::test]

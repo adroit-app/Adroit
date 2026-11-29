@@ -204,7 +204,9 @@ The rows of every environment but the one of the selected row, or else of what
 is shown, are drawn dimmer, all but the sessions waiting on you.
 Selecting a heading shows its environment in the details: how its connection
 stands, what went wrong, a way to try again at once or to pair with its work
-machine again, the address and key of its work machine, its agents, the
+machine again, the address and key of its work machine, the version each of
+its hosts and its work machine's gateway runs, marked where it is not the
+window's, its agents, the
 drafts and changes waiting for it, and a way to its settings. The
 sessions waiting on you are gathered from every environment, and going to the
 next waiting session reaches each of them. A session, a shell or a Neovim

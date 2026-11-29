@@ -380,9 +380,12 @@ impl Remote {
         }
         .map_err(|e| e.to_string())?;
         greet(&info, &self.work_socket(), &self.terminal()).await?;
+        // Only shown: a gateway that cannot say still reaches the hosts.
+        let gateway = net.build().await.ok().flatten();
         Ok(Tunnel {
             remote: self.clone(),
             info,
+            gateway,
             reached: net.address().to_string(),
             _forwarding: forwarding,
         })
@@ -532,6 +535,9 @@ impl Remote {
 pub struct Tunnel {
     remote: Remote,
     info: RemoteInfo,
+    /// The build the work machine's gateway runs as, none where it is too
+    /// old to say.
+    gateway: Option<String>,
     /// The address the work machine answered at, which may not be the saved one.
     reached: String,
     _forwarding: adroit_net::Forwarding,
@@ -550,6 +556,12 @@ impl Tunnel {
 
     pub fn info(&self) -> &RemoteInfo {
         &self.info
+    }
+
+    /// The build the work machine's gateway runs as, none where it is too
+    /// old to say.
+    pub fn gateway(&self) -> Option<&str> {
+        self.gateway.as_deref()
     }
 
     /// The address the work machine answered at.
@@ -597,7 +609,8 @@ mod tests {
             peers.clone(),
         ));
         let gateway =
-            adroit_net::Gateway::new(&server, peers, pairing.clone(), Arc::new(NoHosts)).unwrap();
+            adroit_net::Gateway::new(&server, peers, pairing.clone(), Arc::new(NoHosts), "test")
+                .unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
         let listening = tokio::spawn(async move {

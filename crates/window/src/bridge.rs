@@ -449,6 +449,11 @@ impl AppCtx {
         self.link_of(environment).remote_status()
     }
 
+    /// What the programs `environment` runs last said they are built as.
+    pub(crate) fn builds_of(&self, environment: &EnvironmentId) -> crate::link::Builds {
+        self.link_of(environment).builds()
+    }
+
     /// How the window stands now with each environment it shows that is on
     /// a work machine.
     pub(crate) fn remote_statuses(&self) -> BTreeMap<EnvironmentId, crate::link::RemoteStatus> {

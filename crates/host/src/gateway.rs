@@ -47,8 +47,14 @@ pub async fn start(
     let identity = Identity::load_or_create(&files.key).map_err(std::io::Error::other)?;
     let peers = Arc::new(PeerFile::open(&files.peers).map_err(std::io::Error::other)?);
     let pairing = Arc::new(Pairing::new(identity.fingerprint(), peers.clone()));
-    let gateway = Gateway::new(&identity, peers.clone(), pairing.clone(), hosts)
-        .map_err(std::io::Error::other)?;
+    let gateway = Gateway::new(
+        &identity,
+        peers.clone(),
+        pairing.clone(),
+        hosts,
+        crate::standing::build(),
+    )
+    .map_err(std::io::Error::other)?;
     let mut tasks = Vec::new();
     let mut listening = Vec::new();
     for address in listen {
