@@ -736,6 +736,10 @@ fn environment() -> Element {
                     span { class: "details-facts-value", "Connected" }
                     span { class: "details-facts-key", "Address" }
                     span { class: "details-facts-value environment-card-mono", "192.168.1.20:7140" }
+                    span { class: "details-facts-key", "Work host" }
+                    span { class: "details-facts-value environment-card-mono", "0.9.0" }
+                    span { class: "details-facts-key", "Gateway" }
+                    span { class: "details-facts-value environment-card-mono environment-card-differs", "0.8.0 (this window: 0.9.0)" }
                 }
             }
         }

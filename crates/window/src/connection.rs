@@ -19,7 +19,7 @@ use crate::bridge::AppCtx;
 use crate::components::{Button, CopyValue, LinkButton, PlacedButton, Spacer};
 use crate::details::Gauges;
 use crate::icons::{Icon, IconView};
-use crate::link::{RemotePhase, RemoteStatus};
+use crate::link::{Builds, RemotePhase, RemoteStatus};
 
 /// Where an environment works.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -272,6 +272,8 @@ pub(crate) fn EnvironmentCard(environment: EnvironmentId) -> Element {
         let work = hosts.work(&environment)?;
         work.tree.failing.clone()
     });
+    // Read again whenever the card is drawn, as the clock draws it often.
+    let builds = build_rows(&app.builds_of(&environment), &crate::build::build());
     rsx! {
         div { class: "environment-card",
             div { class: "environment-card-head",
@@ -302,6 +304,14 @@ pub(crate) fn EnvironmentCard(environment: EnvironmentId) -> Element {
                         span { class: "details-facts-value environment-card-mono", title: "{machine.server}",
                             "{crate::serving_pane::short(&machine.server)}"
                             CopyValue { text: machine.server.to_string() }
+                        }
+                    }
+                    for row in builds {
+                        span { class: "details-facts-key", "{row.key}" }
+                        span {
+                            class: if row.differs { "details-facts-value environment-card-mono environment-card-differs" } else { "details-facts-value environment-card-mono" },
+                            "{row.text}"
+                            CopyValue { text: row.text.clone() }
                         }
                     }
                 }
@@ -646,6 +656,45 @@ fn machine_in(catalog: &Catalog, environment: &EnvironmentId) -> Option<Machine>
     }
 }
 
+/// A line of the card saying the build one program of an environment runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BuildRow {
+    pub(crate) key: &'static str,
+    pub(crate) text: String,
+    /// It is not of this window's build, or cannot say.
+    pub(crate) differs: bool,
+}
+
+/// The card's lines for `builds`, set beside `ours`, this window's build:
+/// a program that has not said its build yet has none.
+pub(crate) fn build_rows(builds: &Builds, ours: &str) -> Vec<BuildRow> {
+    let said = |key, build: &str| BuildRow {
+        key,
+        text: match build == ours {
+            true => build.to_string(),
+            false => format!("{build} (this window: {ours})"),
+        },
+        differs: build != ours,
+    };
+    let mut rows = Vec::new();
+    if let Some(work) = &builds.work {
+        rows.push(said("Work host", work));
+    }
+    if let Some(terminal) = &builds.terminal {
+        rows.push(said("Terminal host", terminal));
+    }
+    match &builds.gateway {
+        Some(Some(gateway)) => rows.push(said("Gateway", gateway)),
+        Some(None) => rows.push(BuildRow {
+            key: "Gateway",
+            text: "unknown: too old to say".into(),
+            differs: true,
+        }),
+        None => {}
+    }
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -678,6 +727,44 @@ mod tests {
         );
         assert_eq!(kept(&here), None);
         assert_eq!(machine_in(&catalog, &EnvironmentId::new("gone")), None);
+    }
+
+    #[test]
+    fn the_card_says_each_program_s_build_and_marks_one_not_of_this_window() {
+        let row = |key, text: &str, differs| BuildRow {
+            key,
+            text: text.into(),
+            differs,
+        };
+        let here = Builds {
+            work: Some("0.9.0".into()),
+            terminal: Some("0.8.0".into()),
+            gateway: None,
+        };
+        assert_eq!(
+            build_rows(&here, "0.9.0"),
+            vec![
+                row("Work host", "0.9.0", false),
+                row("Terminal host", "0.8.0 (this window: 0.9.0)", true),
+            ]
+        );
+        let machine = Builds {
+            gateway: Some(Some("0.8.0".into())),
+            ..here.clone()
+        };
+        assert_eq!(
+            build_rows(&machine, "0.9.0").last(),
+            Some(&row("Gateway", "0.8.0 (this window: 0.9.0)", true))
+        );
+        let silent = Builds {
+            gateway: Some(None),
+            ..here
+        };
+        assert_eq!(
+            build_rows(&silent, "0.9.0").last(),
+            Some(&row("Gateway", "unknown: too old to say", true))
+        );
+        assert_eq!(build_rows(&Builds::default(), "0.9.0"), Vec::new());
     }
 
     fn remote(edit: impl FnOnce(&mut RemoteStatus)) -> RemoteStatus {

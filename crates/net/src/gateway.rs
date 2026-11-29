@@ -44,6 +44,9 @@ pub enum Channel {
     Restart = b'r',
     /// Asks that Adroit be updated on this machine; answered once it was.
     Update = b'u',
+    /// Asks the build this gateway runs as, which may be older than the one
+    /// installed: a gateway keeps running the binary it started from.
+    Build = b'b',
 }
 
 impl Channel {
@@ -54,6 +57,7 @@ impl Channel {
             Self::Terminal,
             Self::Restart,
             Self::Update,
+            Self::Build,
         ]
         .into_iter()
         .find(|channel| *channel as u8 == byte)
@@ -92,6 +96,8 @@ pub struct Gateway {
     pairing_config: Arc<rustls::ServerConfig>,
     pairing: Arc<Pairing>,
     hosts: Arc<dyn Hosts>,
+    /// The build this process runs as.
+    build: String,
     live: Mutex<HashMap<Fingerprint, watch::Sender<()>>>,
 }
 
@@ -101,12 +107,14 @@ impl Gateway {
         peers: Arc<dyn Peers>,
         pairing: Arc<Pairing>,
         hosts: Arc<dyn Hosts>,
+        build: impl Into<String>,
     ) -> Result<Arc<Self>, Error> {
         Ok(Arc::new(Self {
             work: server_config(identity, peers)?,
             pairing_config: pairing_server_config(identity)?,
             pairing,
             hosts,
+            build: build.into(),
             live: Mutex::default(),
         }))
     }
@@ -199,6 +207,7 @@ impl Gateway {
         let carried = match channel {
             Channel::Restart => Some(self.hosts.restart_work().await.map(|()| String::new())),
             Channel::Update => Some(self.hosts.update().await),
+            Channel::Build => Some(Ok(self.build.clone())),
             Channel::Info | Channel::Work | Channel::Terminal => None,
         };
         if let Some(carried) = carried {
@@ -210,7 +219,9 @@ impl Gateway {
         }
         let hosts = self.hosts.current().map_err(|_| Error::Protocol)?;
         match channel {
-            Channel::Restart | Channel::Update => unreachable!("answered without the hosts"),
+            Channel::Restart | Channel::Update | Channel::Build => {
+                unreachable!("answered without the hosts")
+            }
             Channel::Info => {
                 stream.write_all(&hosts.info).await?;
                 stream.shutdown().await?;
@@ -233,6 +244,19 @@ impl Gateway {
             }
         }
         Ok(())
+    }
+}
+
+/// The build a gateway answered with: none where it hung up without a word,
+/// as one that does not know the channel does.
+fn build_said(answer: &[u8]) -> Result<Option<String>, Error> {
+    if answer.is_empty() {
+        return Ok(None);
+    }
+    match serde_json::from_slice(answer) {
+        Ok(Carried::Done(build)) => Ok(Some(build)),
+        Ok(Carried::Failed(why)) => Err(Error::Gateway(why)),
+        Err(_) => Err(Error::Protocol),
     }
 }
 
@@ -338,6 +362,22 @@ impl Remote {
             return Err(Error::Protocol);
         }
         Ok(info)
+    }
+
+    /// The build the gateway runs as, none from one too old to say.
+    pub async fn build(&self) -> Result<Option<String>, Error> {
+        let stream = self.open(Channel::Build).await?;
+        let mut answer = Vec::new();
+        let read = tokio::time::timeout(HANDSHAKE, stream.take(MAX_INFO).read_to_end(&mut answer))
+            .await
+            .map_err(|_| Error::Protocol)?;
+        match read {
+            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {}
+            read => {
+                read?;
+            }
+        }
+        build_said(&answer)
     }
 
     /// Has the gateway restart the work host; returns once it runs again.
@@ -580,7 +620,14 @@ mod tests {
         let peers = Arc::new(PeerFile::open(state.path().join("peers.json")).unwrap());
         let pairing = Arc::new(Pairing::new(server.fingerprint(), peers.clone()));
         let hosts = FakeHosts::start();
-        let gateway = Gateway::new(&server, peers.clone(), pairing.clone(), hosts.clone()).unwrap();
+        let gateway = Gateway::new(
+            &server,
+            peers.clone(),
+            pairing.clone(),
+            hosts.clone(),
+            "9.9.9 (gateway)",
+        )
+        .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
         {
@@ -682,6 +729,29 @@ mod tests {
                 "{\"ask\":1}".to_string()
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_paired_client_hears_the_build_the_gateway_runs_as() {
+        let setup = setup().await;
+        let (_, remote) = paired(&setup);
+        assert_eq!(
+            remote.build().await.unwrap().as_deref(),
+            Some("9.9.9 (gateway)")
+        );
+        let stranger = Identity::generate().unwrap();
+        let stranger = Remote::new(stranger, setup.server.fingerprint(), &setup.address);
+        assert!(stranger.build().await.is_err());
+    }
+
+    #[test]
+    fn a_gateway_that_hangs_up_without_a_word_is_too_old_to_say_its_build() {
+        assert_eq!(build_said(b"").unwrap(), None);
+        assert_eq!(
+            build_said(br#"{"done":"0.9.0"}"#).unwrap().as_deref(),
+            Some("0.9.0")
+        );
+        assert!(build_said(b"garbage").is_err());
     }
 
     #[tokio::test]

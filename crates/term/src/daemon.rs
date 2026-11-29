@@ -204,6 +204,13 @@ impl Daemon {
         }
     }
 
+    /// The build the local daemon listening said it is, none where none
+    /// listens, it said nothing or the endpoint is forwarded.
+    pub fn build(&self) -> Option<String> {
+        let said = crate::said(&self.socket)?;
+        (self.pid()? == said.pid).then_some(said.build)
+    }
+
     /// What tells the local daemon running now from any before or after it,
     /// if one runs; none for a forwarded endpoint, as for [`Daemon::pid`].
     pub fn generation(&self) -> Option<String> {

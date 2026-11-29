@@ -2,7 +2,7 @@
 
 mod changes;
 
-use super::{Events, Link, Sending, Shown, Waiting, lock};
+use super::{Builds, Events, Link, Sending, Shown, Waiting, lock};
 use adroit_connect::journal::{Journal, PromptContext, Record};
 use adroit_connect::work::Work;
 use adroit_connect::{Remote, Tunnel};
@@ -246,6 +246,7 @@ pub(super) fn open(
         .map(|r| r.terminal())
         .unwrap_or_else(|_| adroit_term::Daemon::forwarded(std::path::PathBuf::new()))
         .with_input(shared.input.clone());
+    let builds = Arc::<std::sync::Mutex<Builds>>::default();
     let waiting = Waiting::default();
     let link = Link {
         requests: Sending::Remote(Sender {
@@ -257,6 +258,7 @@ pub(super) fn open(
         waiting: waiting.clone(),
         daemon,
         called: Arc::default(),
+        builds: builds.clone(),
     };
     match remote {
         Err(text) => {
@@ -282,6 +284,7 @@ pub(super) fn open(
                                 shared,
                                 waiting,
                                 greeted: Some(greeted),
+                                builds,
                                 expected: None,
                                 tunnel: None,
                             }
@@ -340,6 +343,8 @@ struct Keep {
     waiting: Waiting,
     greeted: Option<std::sync::mpsc::Sender<()>>,
     expected: Option<RemoteInfo>,
+    /// What the programs on the work machine said they are built as.
+    builds: Arc<std::sync::Mutex<Builds>>,
     /// Held only so the forwarded sockets stay open while connected.
     tunnel: Option<Tunnel>,
 }
@@ -402,6 +407,11 @@ impl Keep {
             return Err("remote host identity changed before opening the window".into());
         }
         self.expected = Some(tunnel.info().clone());
+        *lock(&self.builds) = Builds {
+            work: Some(tunnel.info().work.build.clone()),
+            terminal: Some(tunnel.info().terminal.build.clone()),
+            gateway: Some(tunnel.gateway().map(str::to_string)),
+        };
         let journal = lock(&self.shared.journal).clone();
         let journal = match journal {
             Some(journal) => Ok(journal),
@@ -628,6 +638,7 @@ mod tests {
             waiting: waiting.clone(),
             greeted: None,
             expected: None,
+            builds: Arc::default(),
             tunnel: None,
         };
         let server = tokio::spawn(async move {
