@@ -255,6 +255,7 @@ mod tests {
                 subject: Subject::Machine,
                 contributions: vec![Contribution::Status {
                     id: "memory".into(),
+                    title: None,
                     text: "12 GB".into(),
                     level: None,
                     tone: Some(Tone::Warn),

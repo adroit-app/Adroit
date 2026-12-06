@@ -14,6 +14,7 @@ import { chooseFolder } from "./folder-dialog.ts";
 import type { FileReply } from "./folders.ts";
 import { askGithub } from "./github.ts";
 import { keepLinked } from "./linked.ts";
+import { meters } from "./meters.ts";
 import { pairScreen } from "./pair-screen.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
 import {
@@ -28,7 +29,7 @@ import { type Shell, shell } from "./shell.ts";
 import { sidebar } from "./sidebar.ts";
 import { startScreen } from "./start-screen.ts";
 import { standing } from "./tree-rows.ts";
-import { watchWork } from "./work.ts";
+import { addedAbout, type WorkWatch, watchWork } from "./work.ts";
 
 const app = document.getElementById("app") as HTMLElement;
 
@@ -61,6 +62,8 @@ async function main(): Promise<void> {
   const frame = shell(localStorage);
   const tree = sidebar();
   frame.sidebar.append(tree.element);
+  const machineMeters = meters();
+  tree.element.append(machineMeters.element);
   // Put away on the click rather than on the move: a link to what is
   // already shown moves nowhere, yet the user asked to see it.
   tree.element.addEventListener("click", (event) => {
@@ -70,6 +73,7 @@ async function main(): Promise<void> {
   app.replaceChildren(frame.element);
   let link: Link | undefined;
   let watch: SessionsWatch | undefined;
+  let machineWork: WorkWatch | undefined;
   const route = async () => {
     // Each move leaves what was shown before, and only the latest move
     // draws: one still opening when the user moves on is given up.
@@ -106,6 +110,11 @@ async function main(): Promise<void> {
         const session = listed.find((one) => one.id === id);
         if (session !== undefined) shownSession?.update(session);
       });
+      machineWork?.close();
+      machineMeters.update([]);
+      machineWork = watchWork(made.open("work"));
+      machineWork.look({ subjects: [{ kind: "machine" }], client: "web" });
+      machineWork.watch((work) => machineMeters.update(addedAbout(work, { kind: "machine" })));
       const watched = watch;
       void watched.ended.then((reason) => {
         if (reason !== null && watch === watched) failed(frame, reason);
@@ -114,6 +123,9 @@ async function main(): Promise<void> {
     },
     lost: (reason) => {
       link = undefined;
+      machineWork?.close();
+      machineWork = undefined;
+      machineMeters.update([]);
       banner.textContent = `Linking again… (${reason})`;
       document.body.prepend(banner);
     },

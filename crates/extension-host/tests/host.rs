@@ -49,6 +49,7 @@ async fn next(changes: &mut broadcast::Receiver<Added>) -> Added {
 fn load() -> Vec<Contribution> {
     vec![Contribution::Status {
         id: "load".into(),
+        title: Some("Load".into()),
         text: "busy".into(),
         level: None,
         tone: None,

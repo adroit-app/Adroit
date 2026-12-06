@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  addedAbout,
   applyWork,
   type Folder,
   MAX_FOLDERS,
@@ -50,6 +51,47 @@ function listed(...names: Array<string>): Folder {
     truncated: false,
   };
 }
+
+describe("what extensions add", () => {
+  const load = { kind: "status" as const, id: "load", title: "Load", text: "1.2" };
+  const machine = { kind: "machine" as const };
+  const added = (extension: string, contributions: (typeof load)[]) => ({
+    part: "added" as const,
+    extension,
+    subject: machine,
+    contributions,
+  });
+
+  it("is kept by extension and subject, and taken away when none is added", () => {
+    const shown = applyWork(
+      { folders: new Map() },
+      { op: "patch", changes: [added("me.b", [load]), added("me.a", [load])] },
+    );
+
+    expect(addedAbout(shown, machine).map((one) => one.extension)).toEqual(["me.a", "me.b"]);
+    expect(addedAbout(shown, { kind: "session", id: "s" })).toEqual([]);
+
+    const after = applyWork(shown, { op: "patch", changes: [added("me.a", [])] });
+    expect(addedAbout(after, machine).map((one) => one.extension)).toEqual(["me.b"]);
+    expect(applyWork(after, { op: "patch", changes: [added("me.b", [])] }).added).toBeUndefined();
+  });
+
+  it("about a worktree is kept apart from what is about another", () => {
+    const at = (path: string) => ({ kind: "worktree" as const, path });
+    const shown = applyWork(
+      { folders: new Map() },
+      {
+        op: "patch",
+        changes: [
+          { part: "added", extension: "me.a", subject: at("/a"), contributions: [load] },
+          { part: "added", extension: "me.a", subject: at("/b"), contributions: [load] },
+        ],
+      },
+    );
+
+    expect(addedAbout(shown, at("/a"))).toHaveLength(1);
+  });
+});
 
 describe("what the work stream shows", () => {
   it("is nothing at first, then each patch applied in turn", () => {

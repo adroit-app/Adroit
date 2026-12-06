@@ -27,6 +27,9 @@ pub enum Contribution {
     /// A meter: how full something is, or how it stands.
     Status {
         id: String,
+        /// The title its manifest declares, which the host fills in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
         /// What it says, short enough for a header.
         text: String,
         /// How full it is, from 0 to 1, when it measures something.
@@ -112,6 +115,7 @@ mod tests {
         round_trip(
             Contribution::Status {
                 id: "memory".into(),
+                title: None,
                 text: "12 of 32 GB".into(),
                 level: Some(0.375),
                 tone: Some(Tone::Ok),
@@ -121,6 +125,7 @@ mod tests {
         round_trip(
             Contribution::Status {
                 id: "load".into(),
+                title: None,
                 text: "1.2".into(),
                 level: None,
                 tone: None,

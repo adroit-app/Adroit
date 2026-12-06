@@ -113,6 +113,7 @@ async fn a_window_is_shown_what_extensions_add_to_what_it_looks_at_until_it_look
 
     let load = vec![Contribution::Status {
         id: "load".into(),
+        title: Some("Load".into()),
         text: "busy".into(),
         level: None,
         tone: None,

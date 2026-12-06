@@ -1,5 +1,6 @@
 import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vite";
 import { fileView } from "../src/file-view.ts";
+import { meters } from "../src/meters.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { shell } from "../src/shell.ts";
 import { sidebar } from "../src/sidebar.ts";
@@ -10,6 +11,7 @@ import {
   fakeConversation,
   fakeFileStreams,
   fakeFind,
+  ADDED,
   fakeWork,
   NOW,
   README,
@@ -25,6 +27,9 @@ function framed(shown: string | undefined) {
   const tree = sidebar(() => NOW);
   frame.sidebar.append(tree.element);
   tree.update(SESSIONS, shown);
+  const machine = meters();
+  tree.element.append(machine.element);
+  machine.update(ADDED);
   frame.standing(standing(SESSIONS));
   return frame;
 }

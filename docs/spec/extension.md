@@ -155,7 +155,8 @@ A meter:
 ```
 
 `level`, from 0 to 1, is how full it is, and `tone` (`ok`, `warn`, `fail`) how
-it stands; both are optional.
+it stands; both are optional. A window is told each meter with the `title` its
+manifest declares; a title the extension gives is replaced.
 
 A section of the subject's details, handed to one of the core's viewers:
 

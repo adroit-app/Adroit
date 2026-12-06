@@ -1389,3 +1389,46 @@ adroit-chat[hidden],
 .pane-toggle[hidden] {
   display: none;
 }
+
+/* The meters extensions add about the machine, under the tree. */
+.meters {
+  flex: none;
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.meters[hidden] {
+  display: none;
+}
+.meter {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 8px;
+  align-items: baseline;
+  color: var(--text-2);
+}
+.meter-title {
+  color: var(--text-3);
+}
+.meter-text {
+  font-variant-numeric: tabular-nums;
+}
+.meter-bar {
+  grid-column: 1 / -1;
+  height: 3px;
+  border-radius: 2px;
+  background:
+    linear-gradient(to right, var(--meter, var(--text-3)) calc(var(--level) * 100%), transparent 0),
+    var(--line);
+}
+.meter.ok {
+  --meter: var(--done);
+}
+.meter.warn {
+  --meter: var(--wait);
+}
+.meter.fail {
+  --meter: var(--fail);
+}

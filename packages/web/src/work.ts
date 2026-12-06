@@ -10,6 +10,34 @@ export interface Sight {
   folders: string[];
   /** The repository it looks into, and at what. */
   repository?: RepositorySight;
+  /** What it looks at that extensions add to. */
+  subjects?: Subject[];
+  /** The kind of client it is, for extensions to narrow what they add to. */
+  client?: string;
+}
+
+/** What extensions may add to (crates/protocol/src/extension.rs). */
+export type Subject =
+  | { kind: "machine" }
+  | { kind: "workspace"; path: string }
+  | { kind: "worktree"; path: string }
+  | { kind: "session"; id: string }
+  | { kind: "account"; agent: string };
+
+export type Tone = "ok" | "warn" | "fail";
+
+export type View = { as: "text"; text: string } | { as: "markdown"; markdown: string };
+
+/** A meter, or a section of a subject's details. */
+export type Contribution =
+  | { kind: "status"; id: string; title?: string; text: string; level?: number; tone?: Tone }
+  | { kind: "details"; id: string; title: string; view: View };
+
+/** Everything one extension adds about one subject. */
+export interface Added {
+  extension: string;
+  subject: Subject;
+  contributions: Contribution[];
 }
 
 /** What the page looks at in the repository holding `path`. */
@@ -82,7 +110,8 @@ export interface Repository {
 
 export type WorkChange =
   | { part: "folder"; path: string; folder?: Folder }
-  | { part: "repository"; repository?: Repository };
+  | { part: "repository"; repository?: Repository }
+  | ({ part: "added" } & Added);
 
 export type WorkMessage = { op: "patch"; changes: WorkChange[] };
 
@@ -93,18 +122,52 @@ export type Folders = ReadonlyMap<string, Folder>;
 export interface Work {
   folders: Folders;
   repository?: Repository;
+  /** What extensions add, by extension and subject; none when they add nothing. */
+  added?: ReadonlyMap<string, Added>;
 }
 
 /** What is shown once `message` is applied to what `shown` was. */
 export function applyWork(shown: Work, message: WorkMessage): Work {
   const folders = new Map(shown.folders);
+  const added = new Map(shown.added);
   let repository = shown.repository;
   for (const change of message.changes) {
     if (change.part === "repository") repository = change.repository;
-    else if (change.folder === undefined) folders.delete(change.path);
+    else if (change.part === "added") {
+      const { extension, subject, contributions } = change;
+      const key = `${extension} ${subjectKey(subject)}`;
+      if (contributions.length === 0) added.delete(key);
+      else added.set(key, { extension, subject, contributions });
+    } else if (change.folder === undefined) folders.delete(change.path);
     else folders.set(change.path, change.folder);
   }
-  return repository === undefined ? { folders } : { folders, repository };
+  return {
+    folders,
+    ...(repository === undefined ? {} : { repository }),
+    ...(added.size === 0 ? {} : { added }),
+  };
+}
+
+/** What the extensions add about `subject`, by extension. */
+export function addedAbout(work: Work, subject: Subject): Added[] {
+  const key = subjectKey(subject);
+  return [...(work.added?.values() ?? [])]
+    .filter((one) => subjectKey(one.subject) === key)
+    .sort((a, b) => a.extension.localeCompare(b.extension));
+}
+
+function subjectKey(subject: Subject): string {
+  switch (subject.kind) {
+    case "machine":
+      return "machine";
+    case "workspace":
+    case "worktree":
+      return `${subject.kind}:${subject.path}`;
+    case "session":
+      return `session:${subject.id}`;
+    case "account":
+      return `account:${subject.agent}`;
+  }
 }
 
 export interface WorkWatch {

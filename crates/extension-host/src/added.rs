@@ -56,7 +56,8 @@ pub const MAX_ADDED: usize = 1 << 20;
 
 /// What of `contributions` the extension may add about `subject`: those its
 /// manifest declares for that kind of subject, each once, with a meter's
-/// level from 0 to 1, as many as fit in [`MAX_ADDED`] in the order told.
+/// level from 0 to 1, as many as fit in [`MAX_ADDED`] in the order told; each
+/// meter with the title its manifest declares.
 pub fn accepted(
     manifest: &Manifest,
     subject: &Subject,
@@ -66,25 +67,26 @@ pub fn accepted(
     let mut bytes = 0;
     contributions
         .into_iter()
-        .filter(|contribution| {
-            let Some(declared) = declared(manifest, subject, contribution) else {
-                return false;
-            };
+        .filter_map(|mut contribution| {
+            let declared = declared(manifest, subject, &contribution)?;
+            if let Contribution::Status { title, .. } = &mut contribution {
+                *title = Some(declared.title.clone());
+            }
             if let Contribution::Status {
                 level: Some(level), ..
-            } = contribution
+            } = &contribution
                 && !(0.0..=1.0).contains(level)
             {
-                return false;
+                return None;
             }
-            let size = serde_json::to_vec(contribution).map_or(usize::MAX, |json| json.len());
+            let size = serde_json::to_vec(&contribution).map_or(usize::MAX, |json| json.len());
             if size > MAX_ADDED - bytes
-                || !seen.insert((std::mem::discriminant(contribution), declared.id.clone()))
+                || !seen.insert((std::mem::discriminant(&contribution), declared.id.clone()))
             {
-                return false;
+                return None;
             }
             bytes += size;
-            true
+            Some(contribution)
         })
         .collect()
 }
@@ -145,9 +147,18 @@ subjects = ["worktree"]
         Manifest::parse(SOURCE, false).unwrap()
     }
 
+    /// A meter as the host keeps it, with the title its manifest declares.
     fn status(id: &str, level: Option<f64>) -> Contribution {
         Contribution::Status {
             id: id.into(),
+            title: Some(
+                match id {
+                    "load" => "Load",
+                    "memory" => "Memory",
+                    other => other,
+                }
+                .into(),
+            ),
             text: "1".into(),
             level,
             tone: None,
@@ -181,6 +192,22 @@ subjects = ["worktree"]
                 vec![status("load", None), details("top")]
             ),
             vec![details("top")]
+        );
+    }
+
+    #[test]
+    fn a_meter_is_kept_with_the_title_its_manifest_declares() {
+        let told = Contribution::Status {
+            id: "load".into(),
+            title: Some("Mine".into()),
+            text: "1".into(),
+            level: None,
+            tone: None,
+        };
+
+        assert_eq!(
+            accepted(&manifest(), &Subject::Machine, vec![told]),
+            vec![status("load", None)]
         );
     }
 

@@ -4,12 +4,40 @@
 import type { FileReply } from "../src/folders.ts";
 import type { ByteChannel } from "../src/opened.ts";
 import type { Session } from "../src/sessions.ts";
-import type { Commit, DiffLine, Folder, Repository, Sight, Work, WorkWatch } from "../src/work.ts";
+import type {
+  Added,
+  Commit,
+  DiffLine,
+  Folder,
+  Repository,
+  Sight,
+  Work,
+  WorkWatch,
+} from "../src/work.ts";
 
 /** The moment the stories are drawn at, so a time reads the same each time. */
 export const NOW = new Date(2026, 11, 7, 15, 0).getTime();
 
 const HOUR = 3_600_000;
+/** What adroit.resources adds about the machine. */
+export const ADDED: Added[] = [
+  {
+    extension: "adroit.resources",
+    subject: { kind: "machine" },
+    contributions: [
+      { kind: "status", id: "cpu", title: "Processor", text: "42%", level: 0.42, tone: "ok" },
+      {
+        kind: "status",
+        id: "memory",
+        title: "Memory",
+        text: "26.1 GB of 32.0 GB",
+        level: 0.82,
+        tone: "warn",
+      },
+    ],
+  },
+];
+
 export const ROOT = "/Users/me/src/next-Adroit";
 
 export const SESSIONS: Session[] = [

@@ -91,6 +91,7 @@ fn meters(busy: f32, used: u64, total: u64) -> Vec<Contribution> {
     let cpu = f64::from(busy.clamp(0.0, 100.0)) / 100.0;
     let mut meters = vec![Contribution::Status {
         id: "cpu".into(),
+        title: None,
         text: format!("{:.0}%", cpu * 100.0),
         level: Some(cpu),
         tone: Some(tone(cpu)),
@@ -99,6 +100,7 @@ fn meters(busy: f32, used: u64, total: u64) -> Vec<Contribution> {
         let memory = (used.min(total) as f64) / (total as f64);
         meters.push(Contribution::Status {
             id: "memory".into(),
+            title: None,
             text: format!("{} of {}", gigabytes(used.min(total)), gigabytes(total)),
             level: Some(memory),
             tone: Some(tone(memory)),
@@ -136,6 +138,7 @@ mod tests {
                     text,
                     level,
                     tone,
+                    ..
                 } if of == id => Some((text.clone(), *level, *tone)),
                 _ => None,
             })
