@@ -621,12 +621,23 @@ mod tests {
         assert!(gone(&socket));
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         assert!(!gone(&socket));
+
+        // Left by a process that has gone: one closed here may live on in a
+        // child another test spawned before this one's socket was marked
+        // close-on-exec.
+        let stale = dir.path().join("stale.sock");
+        let status = std::process::Command::new("perl")
+            .args([
+                "-MIO::Socket::UNIX",
+                "-e",
+                "IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 1) or die",
+            ])
+            .arg(&stale)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(gone(&stale));
         drop(listener);
-        assert!(
-            gone(&socket),
-            "{:?}",
-            std::os::unix::net::UnixStream::connect(&socket).map_err(|e| e.kind())
-        );
     }
 
     #[tokio::test]
