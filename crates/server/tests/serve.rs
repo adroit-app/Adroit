@@ -650,7 +650,7 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 #[tokio::test]
-async fn a_folder_whose_repository_is_not_on_github_is_answered_why() {
+async fn a_folder_no_provider_of_version_control_keeps_is_answered_why() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
     tokio::spawn(serve(config(&state)));
@@ -674,12 +674,10 @@ async fn a_folder_whose_repository_is_not_on_github_is_answered_why() {
         .unwrap()
         .expect("the github stream ended");
 
-    assert_eq!(
-        serde_json::from_slice::<GithubReply>(&reply).unwrap(),
-        GithubReply::Failed {
-            reason: "the repository has no remote on GitHub".into()
-        }
-    );
+    let GithubReply::Failed { reason } = serde_json::from_slice(&reply).unwrap() else {
+        panic!("expected a failure");
+    };
+    assert!(reason.contains("in no repository"), "{reason}");
 }
 
 #[tokio::test]

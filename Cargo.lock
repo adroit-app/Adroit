@@ -71,11 +71,9 @@ version = "0.0.0"
 dependencies = [
  "adroit-link",
  "adroit-protocol",
- "adroit-vcs",
  "base64",
  "serde",
  "serde_json",
- "tempfile",
  "thiserror",
  "tokio",
 ]

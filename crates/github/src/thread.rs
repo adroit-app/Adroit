@@ -10,8 +10,7 @@ use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 use super::{
-    Check, Did, FileChange, Image, Item, Label, Listing, Outcome, Place, Post, Pull, Thread,
-    reason, remote,
+    Check, Did, FileChange, Image, Item, Label, Listing, Outcome, Place, Post, Pull, Thread, reason,
 };
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -57,14 +56,11 @@ const BOUNDS: Bounds = Bounds {
 /// working.
 pub async fn thread(
     root: impl AsRef<Path>,
+    slug: impl AsRef<str>,
     listing: Listing,
     number: u64,
 ) -> Result<Thread, String> {
-    let root = root.as_ref();
-    let remote = remote(root)
-        .await
-        .ok_or("the repository has no remote on GitHub")?;
-    let slug = &remote.slug;
+    let (root, slug) = (root.as_ref(), slug.as_ref());
     let issue = api(root, &format!("repos/{slug}/issues/{number}"), None).await?;
     let comments = api(
         root,

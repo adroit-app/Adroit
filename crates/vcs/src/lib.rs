@@ -118,6 +118,43 @@ impl Repo {
     pub async fn files(&self) -> Result<Files, Error> {
         git::files(self.path()).await
     }
+
+    /// The repository's remotes, each once: read by git, which a jj
+    /// workspace colocates with, and by jj where git cannot read them.
+    pub async fn remotes(&self) -> Result<Vec<Remote>, Error> {
+        let root = self.path();
+        let listed = match (run("git", &["remote", "-v"], Some(root)).await, self) {
+            (Ok(listed), _) => listed,
+            (Err(_), Repo::Jj(_)) => run("jj", &["git", "remote", "list"], Some(root)).await?,
+            (Err(error), Repo::Git(_)) => return Err(error),
+        };
+        Ok(remotes(&listed))
+    }
+}
+
+/// A remote of a repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Remote {
+    pub name: String,
+    pub url: String,
+}
+
+/// Each remote `git remote -v` or `jj git remote list` names, once.
+fn remotes(listed: &str) -> Vec<Remote> {
+    let mut found: Vec<Remote> = Vec::new();
+    for line in listed.lines() {
+        let mut words = line.split_whitespace();
+        let (Some(name), Some(url)) = (words.next(), words.next()) else {
+            continue;
+        };
+        if !found.iter().any(|r| r.name == name) {
+            found.push(Remote {
+                name: name.into(),
+                url: url.into(),
+            });
+        }
+    }
+    found
 }
 
 /// What `program` prints, run with `args` in `cwd`, or why it failed.
@@ -255,6 +292,20 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn remotes_are_read_once_each_from_git_s_and_jj_s_listings() {
+        let git = "origin\tgit@github.com:o/r.git (fetch)\norigin\tgit@github.com:o/r.git (push)\n";
+        assert_eq!(
+            remotes(git),
+            [Remote {
+                name: "origin".into(),
+                url: "git@github.com:o/r.git".into()
+            }]
+        );
+        let jj = "origin https://github.com/o/r.git\nupstream https://github.com/u/r.git\n";
+        assert_eq!(remotes(jj).len(), 2);
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("adroit-vcs-{name}-{}", std::process::id()));

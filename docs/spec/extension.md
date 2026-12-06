@@ -188,9 +188,10 @@ name their `call`:
 
 | Call | Params | Answer |
 | --- | --- | --- |
-| `root` | `path` | `{"root": "…", "vcs": "git"}`, or `null` when it does not keep the folder |
+| `root` | `path`, or where its links lead when no worktree holds it as named | `{"root": "…", "vcs": "git"}`, or `null` when it does not keep the folder |
 | `read` | `root`, `look` | `{"revision": …, "shown": …}`, as a work stream's repository has them |
 | `files` | `root` | `{"paths": […], "truncated": false}` |
+| `remotes` | `root` | `[{"name": "origin", "url": "…"}]`, each remote once |
 | `create_worktree` | `path`, `name` | `{"path": "…", "worktree": …}` |
 | `remove_worktree` | `worktree` | `null` |
 

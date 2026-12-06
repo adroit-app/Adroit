@@ -413,3 +413,21 @@ async fn a_provider_that_does_not_answer_keeps_nothing_after_a_while() {
     assert_eq!(kept.unwrap().provider, "me.git");
     host.shutdown().await;
 }
+
+#[tokio::test]
+async fn roots_are_compared_where_their_links_lead() {
+    let dir = Dir::new();
+    let (outer, inner) = (dir.at("a/b/outer"), dir.at("a/b/outer/inner"));
+    std::fs::create_dir_all(&inner).unwrap();
+    std::os::unix::fs::symlink(&inner, dir.at("r")).unwrap();
+    let linked = dir.at("r").display().to_string();
+    let host = Host::start([
+        keeping(&dir, "me.outer", 10, &outer.display().to_string()),
+        keeping(&dir, "me.inner", 0, &linked),
+    ]);
+
+    let kept = host.vcs_root(&linked).await;
+
+    assert_eq!(kept.unwrap().provider, "me.inner");
+    host.shutdown().await;
+}

@@ -11,9 +11,10 @@
 # the provider and what was asked; with `refuse`, it refuses; with `gone`,
 # it ends instead; with `last`, it ends right after it answers. As a
 # provider of version control, it keeps the folder `root=PATH` and what is
-# under it; with `mute`, it answers nothing.
+# under it, as named or where links lead; with `mute`, it answers nothing.
 use strict;
 use warnings;
+use Cwd qw(realpath);
 use JSON::PP;
 
 $| = 1;
@@ -49,7 +50,9 @@ while (my $line = <STDIN>) {
         exit 1 if $mode{gone};
         next if $mode{mute};
         my $path = $msg->{params}{request}{path};
-        my $kept = $mode{root} && index("$path/", "$mode{root}/") == 0;
+        my $under = sub { my ($p, $r) = @_; defined $p && defined $r && index("$p/", "$r/") == 0 };
+        my $kept = $mode{root}
+            && ($under->($path, $mode{root}) || $under->(realpath($path), realpath($mode{root})));
         send_line({id => $msg->{id}, result => ($kept ? {root => $mode{root}, vcs => 'fake'} : undef)});
     } elsif ($method eq 'provide') {
         exit 1 if $mode{gone};

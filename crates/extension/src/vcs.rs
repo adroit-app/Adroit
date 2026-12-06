@@ -19,6 +19,9 @@ pub enum Request {
     Read { root: String, look: Look },
     /// The files of the worktree at `root`; answered with [`Files`].
     Files { root: String },
+    /// The remotes of the repository the worktree at `root` belongs to;
+    /// answered with a list of [`Remote`].
+    Remotes { root: String },
     /// Makes a worktree named `name` of the repository the folder `path`
     /// belongs to, once links in it are followed, from what is being worked
     /// on there; answered with [`Made`].
@@ -52,6 +55,13 @@ pub struct Files {
     /// More were there than were listed.
     #[serde(default)]
     pub truncated: bool,
+}
+
+/// A remote of a repository.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Remote {
+    pub name: String,
+    pub url: String,
 }
 
 /// A worktree made.

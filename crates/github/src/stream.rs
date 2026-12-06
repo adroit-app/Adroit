@@ -4,14 +4,33 @@ use std::collections::VecDeque;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::Arc;
 
 use adroit_link::{MAX_MESSAGE, Stream};
 use adroit_protocol::github::{GithubReply, GithubRequest};
-use adroit_vcs::Repo;
 
-use crate::{list, remote, thread};
+use crate::{Remote, choose, list, thread};
 
 type Answering = Pin<Box<dyn Future<Output = GithubReply> + Send>>;
+
+/// A future that can be sent, borrowing for `'a`.
+pub type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// A folder a window names, as the version control keeping it tells of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Located {
+    /// The root of the worktree holding it, where `gh` is run.
+    pub root: PathBuf,
+    /// Its repository's remotes, by name and URL.
+    pub remotes: Vec<(String, String)>,
+}
+
+/// Finds the repository a window's folder lies in, for the version control
+/// keeping it to tell.
+pub trait Repositories: Send + Sync {
+    /// The repository the absolute `path` lies in, or why none was found.
+    fn locate<'a>(&'a self, path: &'a str) -> Boxed<'a, Result<Located, String>>;
+}
 
 /// The most requests waiting their turn. A window that asks more is cut
 /// off: one that waits for its answers never comes near it, and not reading
@@ -21,14 +40,14 @@ const WAITING: usize = 8;
 /// Serves one `github` stream until the window ends it. A request still
 /// being answered when the window leaves is given up, and the `gh` it waits
 /// on with it.
-pub async fn serve(mut stream: Stream) {
+pub async fn serve(mut stream: Stream, repositories: Arc<dyn Repositories>) {
     let mut asked = VecDeque::new();
     let mut answering: Option<Answering> = None;
     loop {
         if answering.is_none()
             && let Some(request) = asked.pop_front()
         {
-            answering = Some(Box::pin(answer(request)));
+            answering = Some(Box::pin(answer(request, repositories.clone())));
         }
         tokio::select! {
             message = stream.recv() => match message {
@@ -59,16 +78,13 @@ pub async fn serve(mut stream: Stream) {
     }
 }
 
-async fn answer(request: GithubRequest) -> GithubReply {
+async fn answer(request: GithubRequest, repositories: Arc<dyn Repositories>) -> GithubReply {
     let failed = |reason: String| GithubReply::Failed { reason };
     match request {
         GithubRequest::List { path, listing } => {
-            let root = match root(&path) {
-                Ok(root) => root,
+            let (root, remote) = match on_github(&*repositories, &path).await {
+                Ok(found) => found,
                 Err(reason) => return failed(reason),
-            };
-            let Some(remote) = remote(&root).await else {
-                return failed("the repository has no remote on GitHub".into());
             };
             match list(&root, &remote.slug, listing).await {
                 Ok(items) => GithubReply::Listed {
@@ -83,11 +99,11 @@ async fn answer(request: GithubRequest) -> GithubReply {
             listing,
             number,
         } => {
-            let root = match root(&path) {
-                Ok(root) => root,
+            let (root, remote) = match on_github(&*repositories, &path).await {
+                Ok(found) => found,
                 Err(reason) => return failed(reason),
             };
-            match thread(&root, listing, number).await {
+            match thread(&root, &remote.slug, listing, number).await {
                 Ok(thread) => GithubReply::Thread {
                     thread: Box::new(thread),
                 },
@@ -97,13 +113,18 @@ async fn answer(request: GithubRequest) -> GithubReply {
     }
 }
 
-/// The root of the worktree holding `path`, which `gh` and git are run in.
-fn root(path: &str) -> Result<PathBuf, String> {
-    let path = Path::new(path);
-    if !path.is_absolute() {
-        return Err(format!("{} is not an absolute path", path.display()));
+/// The root of the worktree holding `path`, which `gh` is run in, and the
+/// remote on GitHub its pull requests and issues are read of.
+async fn on_github(
+    repositories: &dyn Repositories,
+    path: &str,
+) -> Result<(PathBuf, Remote), String> {
+    if !Path::new(path).is_absolute() {
+        return Err(format!("{path} is not an absolute path"));
     }
-    Ok(Repo::open(path).path().to_path_buf())
+    let located = repositories.locate(path).await?;
+    let remote = choose(&located.remotes).ok_or("the repository has no remote on GitHub")?;
+    Ok((located.root, remote))
 }
 
 /// `reply` encoded within `bound` bytes: a thread too large for it is sent
@@ -205,8 +226,30 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn a_relative_path_is_refused() {
-        assert!(root("src").is_err());
+    struct Kept(Vec<(String, String)>);
+
+    impl Repositories for Kept {
+        fn locate<'a>(&'a self, path: &'a str) -> Boxed<'a, Result<Located, String>> {
+            Box::pin(async move {
+                Ok(Located {
+                    root: PathBuf::from(path),
+                    remotes: self.0.clone(),
+                })
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_relative_path_or_a_repository_off_github_is_refused() {
+        let on = Kept(vec![("origin".into(), "git@github.com:o/r.git".into())]);
+        let off = Kept(vec![("origin".into(), "git@gitlab.com:o/r.git".into())]);
+
+        let found = on_github(&on, "/w").await;
+        let relative = on_github(&on, "src").await;
+        let elsewhere = on_github(&off, "/w").await;
+
+        assert_eq!(found.unwrap().1.slug, "o/r");
+        assert!(relative.is_err());
+        assert!(elsewhere.is_err());
     }
 }

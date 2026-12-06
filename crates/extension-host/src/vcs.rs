@@ -28,8 +28,9 @@ pub struct Kept {
 
 impl Host {
     /// The worktree holding the absolute `path`: the nearest root a provider
-    /// of version control keeps, of the higher-ranked provider where two
-    /// keep the same. A provider that gives no answer keeps nothing.
+    /// of version control keeps, where its links lead, of the higher-ranked
+    /// provider where two keep the same. A provider that gives no answer
+    /// keeps nothing.
     pub async fn vcs_root(&self, path: &str) -> Option<Kept> {
         let mut nearest: Option<(usize, Kept)> = None;
         for provider in self.providers(KIND) {
@@ -38,7 +39,14 @@ impl Host {
             let Ok(Some(rooted)) = asked.await else {
                 continue;
             };
-            let depth = Path::new(&rooted.root).components().count();
+            // Measured where it leads: one provider may tell a root as the
+            // folder was named, another where its links lead.
+            let real = tokio::fs::canonicalize(&rooted.root).await;
+            let depth = real
+                .as_deref()
+                .unwrap_or(Path::new(&rooted.root))
+                .components()
+                .count();
             if nearest.as_ref().is_none_or(|(deepest, _)| depth > *deepest) {
                 let kept = Kept {
                     provider: provider.into(),

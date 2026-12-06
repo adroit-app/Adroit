@@ -10,6 +10,7 @@ use std::time::Duration;
 use adroit_link::{Identity, byte_stream, connect, local};
 use adroit_protocol::extension::{ClientKind, Contribution, Subject};
 use adroit_protocol::file::{FileReply, FileRequest};
+use adroit_protocol::github::{GithubReply, GithubRequest, Listing};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
 use adroit_protocol::work::{
     FileChange, Look, RepositorySight, Shown, Sight, WorkChange, WorkMessage,
@@ -363,4 +364,36 @@ async fn a_worktree_is_made_of_the_repository_a_linked_folder_leads_to() {
         panic!("expected a refusal, got {reply:?}");
     };
     assert!(!reason.contains("no repository"), "{reason}");
+}
+
+#[tokio::test]
+async fn a_repository_s_remotes_are_read_by_git_for_github() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let _server = serve(&state, &dir.path().join("no-settings.toml"));
+    let connection = link(&state).await;
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(work.join("src")).unwrap();
+    git(&work, &["init", "-q", "-b", "main"]);
+    git(
+        &work,
+        &["remote", "add", "origin", "git@gitlab.com:o/r.git"],
+    );
+
+    let reply: GithubReply = ask(
+        &connection,
+        "github",
+        &GithubRequest::List {
+            path: work.join("src").display().to_string(),
+            listing: Listing::Pulls,
+        },
+    )
+    .await;
+
+    assert_eq!(
+        reply,
+        GithubReply::Failed {
+            reason: "the repository has no remote on GitHub".into()
+        }
+    );
 }

@@ -1,9 +1,8 @@
 //! What GitHub holds open of a repository, asked of `gh`, which keeps the
 //! login: Adroit holds no token of its own.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use adroit_vcs::{Backend, worktree};
 use serde::Deserialize;
 
 use crate::command::{Error, run};
@@ -32,18 +31,6 @@ pub struct Remote {
 /// Whether `gh` can be run.
 pub async fn installed() -> bool {
     run("gh", &["--version"], None).await.is_ok()
-}
-
-/// The remote of the repository at `root` that is on GitHub, if one is.
-pub async fn remote(root: impl AsRef<Path>) -> Option<Remote> {
-    let root = root.as_ref();
-    let listed = match run("git", &["remote", "-v"], Some(root)).await {
-        Ok(listed) => listed,
-        Err(_) => run("jj", &["git", "remote", "list"], Some(root))
-            .await
-            .ok()?,
-    };
-    choose(&remotes(&listed))
 }
 
 /// What is open of `listing` in the repository `slug`, asked in `root`.
@@ -189,125 +176,9 @@ fn counted(out: &str) -> Result<Counts, String> {
     })
 }
 
-/// A new worktree of the repository at `root` for its pull request `number`
-/// on GitHub: on the pull request's own branch when it comes from the
-/// repository itself, or else, as for a fork's, at its head, named after
-/// it; `title` describes the change a jj workspace starts.
-pub async fn pull_worktree(
-    root: impl AsRef<Path>,
-    number: u64,
-    title: impl AsRef<str>,
-) -> Result<PathBuf, String> {
-    let (root, title) = (root.as_ref(), title.as_ref());
-    let remote = remote(root)
-        .await
-        .ok_or("the repository has no remote on GitHub")?;
-    if let Some(branch) = own_branch(root, &remote.slug, number).await
-        && fetch_branch(root, &remote.name, &branch).await.is_ok()
-        && let Ok(made) = worktree::create_on_branch(root, &branch, &remote.name, title).await
-    {
-        return Ok(made.path);
-    }
-    let head = fetch_pull(root, &remote.name, number).await?;
-    worktree::create(root, &format!("pr-{number}"), Some(&head), title)
-        .await
-        .map(|w| w.path)
-}
-
-/// The branch the pull request `number` of the repository `slug` comes
-/// from, when it comes from that repository rather than a fork.
-async fn own_branch(root: &Path, slug: &str, number: u64) -> Option<String> {
-    let path = format!("repos/{slug}/pulls/{number}");
-    let out = run("gh", &["api", &path], Some(root)).await.ok()?;
-    branch_of(slug, &out)
-}
-
-/// The branch of the pull request GitHub's API answered, when its head is
-/// in `slug` itself.
-fn branch_of(slug: &str, out: &str) -> Option<String> {
-    #[derive(Deserialize)]
-    struct Repo {
-        full_name: String,
-    }
-    #[derive(Deserialize)]
-    struct Head {
-        #[serde(rename = "ref")]
-        name: String,
-        repo: Option<Repo>,
-    }
-    #[derive(Deserialize)]
-    struct Pull {
-        head: Head,
-    }
-    let pull: Pull = serde_json::from_str(out).ok()?;
-    pull.head
-        .repo
-        .is_some_and(|r| r.full_name.eq_ignore_ascii_case(slug))
-        .then_some(pull.head.name)
-}
-
-/// The branch `branch` of `remote` fetched into the repository at `root`,
-/// where jj sees it too once imported.
-async fn fetch_branch(root: &Path, remote: &str, branch: &str) -> Result<(), String> {
-    let spec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
-    let failed = |e: Error| e.to_string();
-    run("git", &["fetch", "--quiet", remote, &spec], Some(root))
-        .await
-        .map_err(failed)?;
-    if Backend::of(root) == Some(Backend::Jj) {
-        run("jj", &["git", "import"], Some(root))
-            .await
-            .map_err(failed)?;
-    }
-    Ok(())
-}
-
-/// The commit the pull request `number` ends at on `remote`, fetched into
-/// the repository at `root`. GitHub keeps it as `refs/pull/<number>/head`,
-/// which a fork's pull request has too; it is kept as the remote's
-/// `pull/<number>`, where jj, which reads only branches and tags, sees it
-/// once imported.
-async fn fetch_pull(root: &Path, remote: &str, number: u64) -> Result<String, String> {
-    let tracking = format!("refs/remotes/{remote}/pull/{number}");
-    let spec = format!("+refs/pull/{number}/head:{tracking}");
-    let failed = |e: Error| e.to_string();
-    run("git", &["fetch", "--quiet", remote, &spec], Some(root))
-        .await
-        .map_err(failed)?;
-    if Backend::of(root) == Some(Backend::Jj) {
-        run("jj", &["git", "import"], Some(root))
-            .await
-            .map_err(failed)?;
-    }
-    let commit = run(
-        "git",
-        &["rev-parse", "--verify", &format!("{tracking}^{{commit}}")],
-        Some(root),
-    )
-    .await
-    .map_err(failed)?;
-    Ok(commit.trim().into())
-}
-
-/// Each remote `git remote -v` or `jj git remote list` names, by its name
-/// and its URL, once.
-fn remotes(listed: &str) -> Vec<(String, String)> {
-    let mut found: Vec<(String, String)> = Vec::new();
-    for line in listed.lines() {
-        let mut words = line.split_whitespace();
-        let (Some(name), Some(url)) = (words.next(), words.next()) else {
-            continue;
-        };
-        if !found.iter().any(|(n, _)| n == name) {
-            found.push((name.into(), url.into()));
-        }
-    }
-    found
-}
-
 /// The remote on GitHub that pull requests and issues are read of: as `gh`
 /// picks it, `upstream` before `github` before `origin` before any other.
-fn choose(remotes: &[(String, String)]) -> Option<Remote> {
+pub fn choose(remotes: &[(String, String)]) -> Option<Remote> {
     let rank = |name: &str| match name {
         "upstream" => 0,
         "github" => 1,
@@ -492,27 +363,6 @@ fn reason(stderr: &str) -> String {
 mod tests {
     use super::*;
 
-    fn sh(dir: &Path, program: &str, args: &[&str]) -> String {
-        let output = std::process::Command::new(program)
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
-            .env("JJ_USER", "Test")
-            .env("JJ_EMAIL", "test@example.invalid")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8(output.stdout).unwrap()
-    }
-
     #[test]
     fn an_owners_repositories_are_read_by_name_in_the_order_gh_lists_them() {
         assert_eq!(
@@ -528,115 +378,6 @@ mod tests {
             logins("me\n", "org\n\nother\norg\n"),
             ["me", "org", "other"]
         );
-    }
-
-    #[test]
-    fn a_pull_request_has_a_branch_of_its_own_only_when_it_comes_from_the_repository() {
-        let from = |repo: &str| {
-            format!(
-                r#"{{"head": {{"ref": "fix/parser", "repo": {repo}}}, "base": {{"ref": "main"}}}}"#
-            )
-        };
-        assert_eq!(
-            branch_of("o/r", &from(r#"{"full_name": "O/r"}"#)).as_deref(),
-            Some("fix/parser")
-        );
-        assert_eq!(branch_of("o/r", &from(r#"{"full_name": "fork/r"}"#)), None);
-        assert_eq!(branch_of("o/r", &from("null")), None);
-    }
-
-    #[tokio::test]
-    async fn a_git_worktree_on_a_pull_request_s_branch_checks_it_out_tracking_the_remote() {
-        let dir = tempfile::tempdir().unwrap();
-        let (clone, head) = cloned_with_a_pull(dir.path());
-        fetch_branch(&clone, "origin", "fix").await.unwrap();
-        let made = worktree::create_on_branch(&clone, "fix", "origin", "t")
-            .await
-            .unwrap();
-        assert_eq!(made.base, head);
-        let on = sh(&made.path, "git", &["rev-parse", "--abbrev-ref", "HEAD"]);
-        assert_eq!(on.trim(), "fix");
-        let upstream = sh(
-            &made.path,
-            "git",
-            &["rev-parse", "--abbrev-ref", "@{upstream}"],
-        );
-        assert_eq!(upstream.trim(), "origin/fix");
-    }
-
-    #[tokio::test]
-    #[cfg_attr(windows, ignore = "runs jj")]
-    async fn a_jj_workspace_on_a_pull_request_s_branch_tracks_its_bookmark_and_starts_on_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let (clone, head) = cloned_with_a_pull(dir.path());
-        sh(&clone, "jj", &["git", "init", "--colocate"]);
-        fetch_branch(&clone, "origin", "fix").await.unwrap();
-        let made = worktree::create_on_branch(&clone, "fix", "origin", "t")
-            .await
-            .unwrap();
-        let parent = sh(
-            &made.path,
-            "jj",
-            &["log", "--no-graph", "-r", "@-", "-T", "commit_id"],
-        );
-        assert_eq!(parent.trim(), head);
-        let tracked = sh(
-            &clone,
-            "jj",
-            &["bookmark", "list", "--tracked", "-T", "name ++ \"\\n\""],
-        );
-        assert!(tracked.lines().any(|l| l == "fix"), "{tracked}");
-    }
-
-    /// A repository standing for GitHub's, holding pull request 7 as GitHub
-    /// keeps it, and a clone of it; the head of the pull request.
-    fn cloned_with_a_pull(dir: &Path) -> (std::path::PathBuf, String) {
-        let hub = dir.join("hub");
-        std::fs::create_dir(&hub).unwrap();
-        sh(&hub, "git", &["init", "-q", "-b", "main"]);
-        std::fs::write(hub.join("a.txt"), "a").unwrap();
-        sh(&hub, "git", &["add", "a.txt"]);
-        sh(&hub, "git", &["commit", "-q", "-m", "first"]);
-        let clone = dir.join("clone");
-        sh(dir, "git", &["clone", "-q", "hub", "clone"]);
-        sh(&hub, "git", &["switch", "-q", "-c", "fix"]);
-        std::fs::write(hub.join("b.txt"), "b").unwrap();
-        sh(&hub, "git", &["add", "b.txt"]);
-        sh(&hub, "git", &["commit", "-q", "-m", "fix"]);
-        let head = sh(&hub, "git", &["rev-parse", "HEAD"]).trim().to_string();
-        sh(&hub, "git", &["update-ref", "refs/pull/7/head", &head]);
-        (clone, head)
-    }
-
-    #[tokio::test]
-    async fn a_pull_request_s_head_is_fetched_as_its_remote_s_pull_ref() {
-        let dir = tempfile::tempdir().unwrap();
-        let (clone, head) = cloned_with_a_pull(dir.path());
-        assert_eq!(fetch_pull(&clone, "origin", 7).await.unwrap(), head);
-        let kept = sh(&clone, "git", &["rev-parse", "refs/remotes/origin/pull/7"]);
-        assert_eq!(kept.trim(), head);
-    }
-
-    #[tokio::test]
-    #[cfg_attr(windows, ignore = "runs jj")]
-    async fn a_pull_request_s_head_fetched_into_a_jj_repository_is_seen_by_jj() {
-        let dir = tempfile::tempdir().unwrap();
-        let (clone, head) = cloned_with_a_pull(dir.path());
-        sh(&clone, "jj", &["git", "init", "--colocate"]);
-        assert_eq!(fetch_pull(&clone, "origin", 7).await.unwrap(), head);
-        let seen = sh(
-            &clone,
-            "jj",
-            &["log", "--no-graph", "-r", &head, "-T", "commit_id"],
-        );
-        assert_eq!(seen.trim(), head);
-    }
-
-    #[tokio::test]
-    async fn a_pull_request_that_does_not_exist_cannot_be_fetched() {
-        let dir = tempfile::tempdir().unwrap();
-        let (clone, _) = cloned_with_a_pull(dir.path());
-        assert!(fetch_pull(&clone, "origin", 8).await.is_err());
     }
 
     #[test]
@@ -661,17 +402,6 @@ mod tests {
         for (url, want) in cases {
             assert_eq!(slug_of(url).as_deref(), want, "{url}");
         }
-    }
-
-    #[test]
-    fn remotes_are_read_once_each_from_git_s_and_jj_s_listings() {
-        let git = "origin\tgit@github.com:o/r.git (fetch)\norigin\tgit@github.com:o/r.git (push)\n";
-        assert_eq!(
-            remotes(git),
-            [("origin".into(), "git@github.com:o/r.git".into())]
-        );
-        let jj = "origin https://github.com/o/r.git\nupstream https://github.com/u/r.git\n";
-        assert_eq!(remotes(jj).len(), 2);
     }
 
     #[test]

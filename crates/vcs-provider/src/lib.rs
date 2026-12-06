@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use adroit_extension::vcs::{Files, KIND, Made, Request, Rooted};
+use adroit_extension::vcs::{Files, KIND, Made, Remote, Request, Rooted};
 use adroit_extension::{Event, Link, RpcError};
 use adroit_vcs::worktree::{self, Worktree};
 use adroit_vcs::{Backend, Repo};
@@ -141,7 +141,16 @@ impl Provider {
         let answer = match request {
             Request::Root { path } => {
                 let path = absolute(&path)?;
-                let rooted = self.vcs.root(&path).map(|root| Rooted {
+                // Found as named first, so a root is told as the window
+                // names its folders.
+                let root = match self.vcs.root(&path) {
+                    Some(root) => Some(root),
+                    None => match tokio::fs::canonicalize(&path).await {
+                        Ok(real) => self.vcs.root(&real),
+                        Err(_) => None,
+                    },
+                };
+                let rooted = root.map(|root| Rooted {
                     root: root.display().to_string(),
                     vcs: self.vcs.name().into(),
                 });
@@ -158,6 +167,18 @@ impl Provider {
                     paths: files.paths,
                     truncated: files.truncated,
                 })
+            }
+            Request::Remotes { root } => {
+                let repo = self.vcs.repo(absolute(&root)?);
+                let remotes = repo.remotes().await.map_err(failed)?;
+                let remotes: Vec<Remote> = remotes
+                    .into_iter()
+                    .map(|r| Remote {
+                        name: r.name,
+                        url: r.url,
+                    })
+                    .collect();
+                serde_json::to_value(remotes)
             }
             Request::CreateWorktree { path, name } => {
                 let made =
@@ -237,6 +258,50 @@ mod tests {
         provider
             .answer(serde_json::to_value(request).unwrap())
             .await
+    }
+
+    #[tokio::test]
+    async fn a_linked_folder_is_kept_where_its_link_leads() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("work");
+        std::fs::create_dir_all(work.join("src")).unwrap();
+        repository(&work);
+        std::os::unix::fs::symlink(work.join("src"), dir.path().join("alias")).unwrap();
+
+        let rooted = ask(
+            Provider { vcs: Vcs::Git },
+            Request::Root {
+                path: dir.path().join("alias").display().to_string(),
+            },
+        )
+        .await
+        .unwrap();
+
+        let real = std::fs::canonicalize(&work).unwrap();
+        assert_eq!(rooted["root"], json!(real.display().to_string()));
+    }
+
+    #[tokio::test]
+    async fn the_remotes_are_named_with_their_urls() {
+        let dir = tempfile::tempdir().unwrap();
+        repository(dir.path());
+        git(
+            dir.path(),
+            &["remote", "add", "origin", "https://github.com/o/r.git"],
+        );
+
+        let remotes = ask(
+            Provider { vcs: Vcs::Git },
+            Request::Remotes {
+                root: dir.path().display().to_string(),
+            },
+        )
+        .await;
+
+        assert_eq!(
+            remotes,
+            Ok(json!([{"name": "origin", "url": "https://github.com/o/r.git"}]))
+        );
     }
 
     #[test]
