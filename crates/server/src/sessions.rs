@@ -14,7 +14,7 @@ use std::process::Stdio;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use adroit_protocol::session::{SessionReply, SessionRequest};
-use adroit_protocol::sessions::{Session, SessionsReply, SessionsRequest};
+use adroit_protocol::sessions::{KeptSession, Session, SessionsReply, SessionsRequest};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -25,6 +25,10 @@ const START: Duration = Duration::from_secs(10);
 
 /// How long a host has to tell whether its agent waits.
 const STATUS: Duration = Duration::from_secs(1);
+
+/// How long an agent has to list the sessions it kept, which may mean
+/// reading through many of them.
+const LIST: Duration = Duration::from_secs(30);
 
 /// An agent the machine's settings name.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -39,6 +43,21 @@ pub enum Agent {
         /// The ACP SDK release it is built with, named to every client.
         acp_sdk: String,
     },
+}
+
+impl Agent {
+    /// The arguments that name it to `adroit-next session-host`, last on its
+    /// command line.
+    fn host_args(&self) -> Vec<String> {
+        match self {
+            Self::Adapter { adapter } => vec!["--adapter".into(), adapter.name().into()],
+            Self::Command { command, acp_sdk } => {
+                let mut args = vec!["--acp-sdk".into(), acp_sdk.clone(), "--".into()];
+                args.extend(command.iter().cloned());
+                args
+            }
+        }
+    }
 }
 
 /// The agents acp-adapter serves.
@@ -93,12 +112,18 @@ impl Sessions {
                     reason: format!("the sessions could not be read: {e}"),
                 },
             },
-            SessionsRequest::Start { cwd, agent } => match self.start(&cwd, &agent).await {
-                Ok(session) => SessionsReply::Started { session },
-                Err(reason) => SessionsReply::Refused { reason },
-            },
+            SessionsRequest::Start { cwd, agent, resume } => {
+                match self.start(&cwd, &agent, resume.as_deref()).await {
+                    Ok(session) => SessionsReply::Started { session },
+                    Err(reason) => SessionsReply::Refused { reason },
+                }
+            }
             SessionsRequest::Agents => SessionsReply::Agents {
                 agents: self.agents.keys().cloned().collect(),
+            },
+            SessionsRequest::Kept { agent, cwd } => match self.kept(&agent, &cwd).await {
+                Ok(sessions) => SessionsReply::Kept { sessions },
+                Err(reason) => SessionsReply::Refused { reason },
             },
         }
     }
@@ -156,17 +181,13 @@ impl Sessions {
 
     /// Starts a session of `agent` in `cwd`, and answers once its host
     /// listens; with why, in words for the user, when it does not.
-    pub async fn start(&self, cwd: &str, agent: &str) -> Result<Session, String> {
-        let Some(found) = self.agents.get(agent) else {
-            return Err(format!("no agent named {agent} is set up on this machine"));
-        };
-        let path = Path::new(cwd);
-        if !path.is_absolute() {
-            return Err(format!("{cwd} is not an absolute path"));
-        }
-        if !path.is_dir() {
-            return Err(format!("{cwd} is not a directory on this machine"));
-        }
+    pub async fn start(
+        &self,
+        cwd: &str,
+        agent: &str,
+        resume: Option<&str>,
+    ) -> Result<Session, String> {
+        let found = self.agent_in(agent, cwd)?;
         let record = Record {
             // Time-ordered, so ids sort as sessions started.
             id: uuid::Uuid::now_v7().simple().to_string(),
@@ -175,7 +196,7 @@ impl Sessions {
             started: now(),
             host: self.host.first().cloned().unwrap_or_default(),
         };
-        let result = self.launch(&record, found).await;
+        let result = self.launch(&record, found, resume).await;
         if let Err(reason) = result {
             self.forget(&record.id);
             return Err(reason);
@@ -184,7 +205,12 @@ impl Sessions {
         Ok(session(record, status))
     }
 
-    async fn launch(&self, record: &Record, agent: &Agent) -> Result<(), String> {
+    async fn launch(
+        &self,
+        record: &Record,
+        agent: &Agent,
+        resume: Option<&str>,
+    ) -> Result<(), String> {
         let file = |ext: &str| self.dir.join(format!("{}.{ext}", record.id));
         let failed = |e: io::Error| format!("the session could not be started: {e}");
         std::fs::write(
@@ -211,13 +237,10 @@ impl Sessions {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(err);
-        match agent {
-            Agent::Adapter { adapter } => command.args(["--adapter", adapter.name()]),
-            Agent::Command {
-                command: program,
-                acp_sdk,
-            } => command.args(["--acp-sdk", acp_sdk, "--"]).args(program),
-        };
+        if let Some(resume) = resume {
+            command.arg("--resume").arg(resume);
+        }
+        command.args(agent.host_args());
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command.spawn().map_err(failed)?;
@@ -253,6 +276,65 @@ impl Sessions {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+
+    /// The sessions `agent` kept that worked in `cwd`, as its session host
+    /// lists them; with why, in words for the user, when it cannot.
+    pub async fn kept(&self, agent: &str, cwd: &str) -> Result<Vec<KeptSession>, String> {
+        let found = self.agent_in(agent, cwd)?;
+        let Some((program, args)) = self.host.split_first() else {
+            return Err("no program to run a session host with".into());
+        };
+        let mut command = Command::new(program);
+        command
+            .args(args)
+            .arg("--list")
+            .arg("--cwd")
+            .arg(cwd)
+            .args(found.host_args())
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        #[cfg(unix)]
+        command.process_group(0);
+        let listed = tokio::time::timeout(LIST, command.output())
+            .await
+            .map_err(|_| "the agent did not list its sessions in time".to_string())?
+            .map_err(|e| format!("the agent's sessions could not be listed: {e}"))?;
+        if !listed.status.success() {
+            let said = String::from_utf8_lossy(&listed.stderr);
+            return Err(format!(
+                "the agent's sessions could not be listed: {}",
+                said.trim()
+            ));
+        }
+        let kept: Vec<serde_json::Value> = serde_json::from_slice(&listed.stdout)
+            .map_err(|e| format!("the agent's sessions did not read: {e}"))?;
+        Ok(kept
+            .iter()
+            .filter_map(|session| {
+                Some(KeptSession {
+                    id: session["sessionId"].as_str()?.to_string(),
+                    title: session["title"].as_str().map(str::to_string),
+                    updated_at: session["updatedAt"].as_str().map(str::to_string),
+                })
+            })
+            .collect())
+    }
+
+    /// The agent named `agent`, to run in `cwd`; why not, in words for the
+    /// user.
+    fn agent_in(&self, agent: &str, cwd: &str) -> Result<&Agent, String> {
+        let Some(found) = self.agents.get(agent) else {
+            return Err(format!("no agent named {agent} is set up on this machine"));
+        };
+        let path = Path::new(cwd);
+        if !path.is_absolute() {
+            return Err(format!("{cwd} is not an absolute path"));
+        }
+        if !path.is_dir() {
+            return Err(format!("{cwd} is not a directory on this machine"));
+        }
+        Ok(found)
     }
 
     /// Removes every file of the session `id`.
@@ -371,7 +453,7 @@ mod tests {
         );
         let cwd = workspace(&dir);
 
-        let session = sessions.start(&cwd, "codex").await.unwrap();
+        let session = sessions.start(&cwd, "codex", None).await.unwrap();
 
         let socket = sessions.dir.join(format!("{}.sock", session.id));
         let args: Vec<String> =
@@ -385,7 +467,7 @@ mod tests {
         let (sessions, dir) = sessions(fake_host());
         let cwd = workspace(&dir);
 
-        let session = sessions.start(&cwd, "claude").await.unwrap();
+        let session = sessions.start(&cwd, "claude", None).await.unwrap();
 
         assert!(session.running);
         assert_eq!(
@@ -421,8 +503,8 @@ mod tests {
     async fn the_list_holds_each_started_session_in_the_order_they_started() {
         let (sessions, dir) = sessions(fake_host());
         let cwd = workspace(&dir);
-        let first = sessions.start(&cwd, "claude").await.unwrap();
-        let second = sessions.start(&cwd, "claude").await.unwrap();
+        let first = sessions.start(&cwd, "claude", None).await.unwrap();
+        let second = sessions.start(&cwd, "claude", None).await.unwrap();
 
         let list = sessions.list().await.unwrap();
 
@@ -432,7 +514,10 @@ mod tests {
     #[tokio::test]
     async fn a_session_whose_host_is_gone_is_listed_as_not_running() {
         let (sessions, dir) = sessions(fake_host());
-        let session = sessions.start(&workspace(&dir), "claude").await.unwrap();
+        let session = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
         std::fs::remove_file(sessions.dir.join(format!("{}.sock", session.id))).unwrap();
 
         let list = sessions.list().await.unwrap();
@@ -445,7 +530,7 @@ mod tests {
         let (sessions, dir) = sessions(fake_host());
 
         let refusal = sessions
-            .start(&workspace(&dir), "nobody")
+            .start(&workspace(&dir), "nobody", None)
             .await
             .unwrap_err();
 
@@ -464,7 +549,7 @@ mod tests {
             dir.path().join("missing").display().to_string(),
             file.display().to_string(),
         ] {
-            assert!(sessions.start(&cwd, "claude").await.is_err(), "{cwd}");
+            assert!(sessions.start(&cwd, "claude", None).await.is_err(), "{cwd}");
         }
         assert_eq!(sessions.list().await.unwrap(), vec![]);
     }
@@ -480,7 +565,7 @@ mod tests {
         let (sessions, dir) = sessions(failing);
 
         let refusal = sessions
-            .start(&workspace(&dir), "claude")
+            .start(&workspace(&dir), "claude", None)
             .await
             .unwrap_err();
 
@@ -497,6 +582,7 @@ mod tests {
             .answer(SessionsRequest::Start {
                 cwd,
                 agent: "claude".into(),
+                resume: None,
             })
             .await;
         let SessionsReply::Started { session } = started else {
@@ -512,6 +598,7 @@ mod tests {
             .answer(SessionsRequest::Start {
                 cwd: "relative".into(),
                 agent: "claude".into(),
+                resume: None,
             })
             .await;
         assert!(matches!(refused, SessionsReply::Refused { .. }));

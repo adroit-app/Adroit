@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use adroit_link::{Identity, byte_stream, connect, local};
 use adroit_protocol::session::{Lines, SessionReply, SessionRequest, line};
-use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
+use adroit_protocol::sessions::{KeptSession, SessionsReply, SessionsRequest};
 use tokio::net::UnixStream;
 
 /// A child process killed when the test ends, however it ends.
@@ -198,6 +198,7 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
             serde_json::to_vec(&SessionsRequest::Start {
                 cwd: dir.path().display().to_string(),
                 agent: "fake".into(),
+                resume: None,
             })
             .unwrap(),
         )
@@ -262,6 +263,7 @@ async fn with_no_agent_set_up_claude_code_runs_through_acp_adapter_inside_the_se
             serde_json::to_vec(&SessionsRequest::Start {
                 cwd: dir.path().display().to_string(),
                 agent: "claude".into(),
+                resume: None,
             })
             .unwrap(),
         )
@@ -336,6 +338,7 @@ async fn a_stopped_session_is_listed_as_not_running() {
     let SessionsReply::Started { session } = ask(SessionsRequest::Start {
         cwd: dir.path().display().to_string(),
         agent: "fake".into(),
+        resume: None,
     })
     .await
     else {
@@ -411,6 +414,7 @@ async fn a_session_whose_agent_asks_for_permission_is_listed_as_waiting_until_an
     let SessionsReply::Started { session } = ask(SessionsRequest::Start {
         cwd: dir.path().display().to_string(),
         agent: "fake".into(),
+        resume: None,
     })
     .await
     else {
@@ -478,6 +482,7 @@ async fn a_session_host_runs_from_a_copy_that_outlives_a_restart_while_stale_cop
             serde_json::to_vec(&SessionsRequest::Start {
                 cwd: dir.path().display().to_string(),
                 agent: "fake".into(),
+                resume: None,
             })
             .unwrap(),
         )
@@ -556,6 +561,7 @@ async fn the_sessions_command_lists_each_session_with_its_state() {
             serde_json::to_vec(&SessionsRequest::Start {
                 cwd: dir.path().display().to_string(),
                 agent: "fake".into(),
+                resume: None,
             })
             .unwrap(),
         )
@@ -578,4 +584,88 @@ async fn the_sessions_command_lists_each_session_with_its_state() {
         listed,
         format!("{}  running  fake  {}\n", session.id, dir.path().display())
     );
+}
+
+#[tokio::test]
+async fn a_client_continues_a_session_the_agent_kept_in_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let agent: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "..",
+        "session-host",
+        "tests",
+        "fake-agent.pl",
+    ]
+    .iter()
+    .collect();
+    let settings = dir.path().join("settings.toml");
+    std::fs::write(
+        &settings,
+        format!(
+            "[agents.fake]\ncommand = [\"perl\", {:?}]\nacp_sdk = \"test\"\n",
+            agent.display().to_string()
+        ),
+    )
+    .unwrap();
+    let _server = adroit_next(&[
+        "serve",
+        "--no-listen",
+        "--no-listen-web",
+        "--state",
+        state.to_str().unwrap(),
+        "--settings",
+        settings.to_str().unwrap(),
+    ]);
+    let connection = link(&state).await;
+    let cwd = dir.path().canonicalize().unwrap().display().to_string();
+
+    let mut asking = connection.open("sessions").unwrap();
+    asking
+        .send(
+            serde_json::to_vec(&SessionsRequest::Kept {
+                agent: "fake".into(),
+                cwd: cwd.clone(),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let reply: SessionsReply = serde_json::from_slice(&next(&mut asking).await).unwrap();
+    assert_eq!(
+        reply,
+        SessionsReply::Kept {
+            sessions: vec![KeptSession {
+                id: "kept-1".into(),
+                title: Some("earlier".into()),
+                updated_at: None,
+            }]
+        }
+    );
+
+    let mut starting = connection.open("sessions").unwrap();
+    starting
+        .send(
+            serde_json::to_vec(&SessionsRequest::Start {
+                cwd,
+                agent: "fake".into(),
+                resume: Some("kept-1".into()),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let reply: SessionsReply = serde_json::from_slice(&next(&mut starting).await).unwrap();
+    let SessionsReply::Started { session } = reply else {
+        panic!("expected started, got {reply:?}");
+    };
+    let mut stream = Session::open(&connection, &session.id);
+    stream.send(SessionRequest::Subscribe { from: 1 }).await;
+    let hello: SessionReply = serde_json::from_slice(&stream.next().await).unwrap();
+    assert!(matches!(hello, SessionReply::Hello { .. }));
+    let replayed: SessionReply = serde_json::from_slice(&stream.next().await).unwrap();
+    let SessionReply::Entry(replayed) = replayed else {
+        panic!("expected the replayed update, got {replayed:?}");
+    };
+    assert_eq!(replayed.acp["params"]["said"], "before");
 }

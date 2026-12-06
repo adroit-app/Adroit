@@ -1,7 +1,7 @@
 // The `sessions` stream's messages (crates/protocol/src/sessions.rs), and
 // watching the list on it.
 
-import type { StartAgent } from "@adroit-app/session-start";
+import type { SessionChoice, StartAgent } from "@adroit-app/session-start";
 
 export interface Session {
   id: string;
@@ -16,10 +16,18 @@ export interface Session {
   waiting: boolean;
 }
 
+/** A session an agent kept, as the machine names it. */
+export interface KeptSession {
+  id: string;
+  title?: string;
+  updated_at?: string;
+}
+
 export type SessionsReply =
   | { op: "sessions"; sessions: Session[] }
   | { op: "started"; session: Session }
   | { op: "agents"; agents: string[] }
+  | { op: "kept"; sessions: KeptSession[] }
   | { op: "refused"; reason: string };
 
 /** A stream that carries one JSON message per link message; a link's `Stream` is one. */
@@ -71,9 +79,22 @@ export function watchSessions(
 
 const LABELS: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
 
-/** The agents the machine names, as the start form offers them. */
+/**
+ * The agents the machine names, as the start form offers them. Each may
+ * continue a session it kept; one that keeps none offers none to continue.
+ */
 export function startAgents(names: readonly string[]): StartAgent[] {
-  return names.map((id) => ({ id, label: LABELS[id] ?? id }));
+  return names.map((id) => ({ id, label: LABELS[id] ?? id, resume: "Session" }));
+}
+
+/** The sessions to offer to continue, from the machine's answer to `kept`. */
+export function keptChoices(reply: SessionsReply): SessionChoice[] {
+  if (reply.op !== "kept") return [];
+  return reply.sessions.map((session) => ({
+    id: session.id,
+    title: session.title ?? null,
+    updatedAt: session.updated_at ?? null,
+  }));
 }
 
 export interface WorktreeSessions {

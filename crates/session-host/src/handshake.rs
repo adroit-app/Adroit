@@ -14,6 +14,7 @@ use crate::line::{Line, Lines};
 /// the router gives clients' requests.
 const INITIALIZE: &str = "adroit-host-initialize";
 const NEW_SESSION: &str = "adroit-host-session-new";
+const RESUME_SESSION: &str = "adroit-host-session-resume";
 
 /// The session the host opened.
 #[derive(Debug, PartialEq)]
@@ -26,17 +27,97 @@ pub struct Opened {
     pub early: Vec<Value>,
 }
 
-/// Initializes the agent over ACP v2 and opens a session working in `cwd`.
+/// Initializes the agent over ACP v2 and opens a session working in `cwd`:
+/// the one the agent kept as `resume`, whose conversation it replays, or else
+/// a new one.
 pub async fn open(
     to: &mut (impl AsyncWrite + Unpin),
     from: &mut Lines<impl AsyncBufRead + Unpin>,
     cwd: &Path,
+    resume: Option<&str>,
 ) -> io::Result<Opened> {
     let mut early = Vec::new();
-    let initialized = ask(
+    let initialized = initialize(to, from, &mut early).await?;
+    let session = match resume {
+        Some(resume) => {
+            ask(
+                to,
+                from,
+                &mut early,
+                RESUME_SESSION,
+                "session/resume",
+                json!({"sessionId": resume, "cwd": cwd, "replayFrom": {"type": "start"}}),
+            )
+            .await?;
+            resume.to_string()
+        }
+        None => {
+            let opened = ask(
+                to,
+                from,
+                &mut early,
+                NEW_SESSION,
+                "session/new",
+                json!({"cwd": cwd}),
+            )
+            .await?;
+            opened["sessionId"]
+                .as_str()
+                .ok_or_else(|| {
+                    io::Error::other(format!("session/new answered no sessionId: {opened}"))
+                })?
+                .to_string()
+        }
+    };
+    Ok(Opened {
+        initialized,
+        session,
+        early,
+    })
+}
+
+const LIST_SESSIONS: &str = "adroit-host-session-list";
+
+/// The most pages of sessions one listing reads, so an agent that keeps
+/// naming a next page cannot hold the listing for good.
+const MOST_PAGES: usize = 20;
+
+/// Initializes the agent over ACP v2 and lists the sessions it kept that
+/// worked in `cwd`, as `session/list` gives them, every page read.
+pub async fn kept(
+    to: &mut (impl AsyncWrite + Unpin),
+    from: &mut Lines<impl AsyncBufRead + Unpin>,
+    cwd: &Path,
+) -> io::Result<Vec<Value>> {
+    let mut early = Vec::new();
+    initialize(to, from, &mut early).await?;
+    let mut sessions = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..MOST_PAGES {
+        let mut params = json!({"cwd": cwd});
+        if let Some(cursor) = &cursor {
+            params["cursor"] = json!(cursor);
+        }
+        let page = ask(to, from, &mut early, LIST_SESSIONS, "session/list", params).await?;
+        sessions.extend(page["sessions"].as_array().into_iter().flatten().cloned());
+        cursor = page["nextCursor"].as_str().map(str::to_string);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    Ok(sessions)
+}
+
+/// Initializes the agent over ACP v2; what it answered.
+async fn initialize(
+    to: &mut (impl AsyncWrite + Unpin),
+    from: &mut Lines<impl AsyncBufRead + Unpin>,
+    early: &mut Vec<Value>,
+) -> io::Result<Value> {
+    ask(
         to,
         from,
-        &mut early,
+        early,
         INITIALIZE,
         "initialize",
         json!({
@@ -45,25 +126,7 @@ pub async fn open(
             "capabilities": {},
         }),
     )
-    .await?;
-    let opened = ask(
-        to,
-        from,
-        &mut early,
-        NEW_SESSION,
-        "session/new",
-        json!({"cwd": cwd}),
-    )
-    .await?;
-    let session = opened["sessionId"]
-        .as_str()
-        .ok_or_else(|| io::Error::other(format!("session/new answered no sessionId: {opened}")))?
-        .to_string();
-    Ok(Opened {
-        initialized,
-        session,
-        early,
-    })
+    .await
 }
 
 /// Sends a request and waits for its result, keeping whatever else arrives.
@@ -137,7 +200,7 @@ mod tests {
             }
         });
         let mut lines = Lines::new(BufReader::new(host_read), 4096);
-        open(&mut host_write, &mut lines, Path::new("/work")).await
+        open(&mut host_write, &mut lines, Path::new("/work"), None).await
     }
 
     fn result(request: &Value, result: Value) -> Value {
@@ -167,6 +230,102 @@ mod tests {
                 session: "s1".into(),
                 early: vec![],
             }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_session_to_continue_is_resumed_from_its_start_and_its_replay_kept_in_order() {
+        let (host, agent) = duplex(1 << 16);
+        let (host_read, mut host_write) = tokio::io::split(host);
+        let (agent_read, mut agent_write) = tokio::io::split(agent);
+        tokio::spawn(async move {
+            let mut requests = BufReader::new(agent_read).lines();
+            while let Ok(Some(line)) = requests.next_line().await {
+                let request: Value = serde_json::from_str(&line).unwrap();
+                let replies = match request["method"].as_str() {
+                    Some("initialize") => vec![result(&request, json!({}))],
+                    Some("session/resume") => {
+                        assert_eq!(request["params"]["sessionId"], "kept");
+                        assert_eq!(request["params"]["replayFrom"], json!({"type": "start"}));
+                        assert_eq!(request["params"]["cwd"], "/work");
+                        vec![
+                            json!({"jsonrpc": "2.0", "method": "session/update", "params": {"said": "before"}}),
+                            result(&request, json!({})),
+                        ]
+                    }
+                    _ => vec![],
+                };
+                for reply in replies {
+                    let mut out = serde_json::to_vec(&reply).unwrap();
+                    out.push(b'\n');
+                    agent_write.write_all(&out).await.unwrap();
+                }
+            }
+        });
+        let mut lines = Lines::new(BufReader::new(host_read), 4096);
+
+        let opened = open(
+            &mut host_write,
+            &mut lines,
+            Path::new("/work"),
+            Some("kept"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(opened.session, "kept");
+        assert_eq!(
+            opened.early,
+            vec![
+                json!({"jsonrpc": "2.0", "method": "session/update", "params": {"said": "before"}})
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_sessions_kept_in_a_folder_are_listed_page_by_page() {
+        let (host, agent) = duplex(1 << 16);
+        let (host_read, mut host_write) = tokio::io::split(host);
+        let (agent_read, mut agent_write) = tokio::io::split(agent);
+        tokio::spawn(async move {
+            let mut requests = BufReader::new(agent_read).lines();
+            while let Ok(Some(line)) = requests.next_line().await {
+                let request: Value = serde_json::from_str(&line).unwrap();
+                let reply = match request["method"].as_str() {
+                    Some("initialize") => result(&request, json!({})),
+                    Some("session/list") => {
+                        assert_eq!(request["params"]["cwd"], "/work");
+                        match request["params"]["cursor"].as_str() {
+                            None => result(
+                                &request,
+                                json!({"sessions": [{"sessionId": "a", "cwd": "/work"}], "nextCursor": "2"}),
+                            ),
+                            Some("2") => result(
+                                &request,
+                                json!({"sessions": [{"sessionId": "b", "cwd": "/work"}]}),
+                            ),
+                            Some(other) => panic!("cursor {other}"),
+                        }
+                    }
+                    _ => continue,
+                };
+                let mut out = serde_json::to_vec(&reply).unwrap();
+                out.push(b'\n');
+                agent_write.write_all(&out).await.unwrap();
+            }
+        });
+        let mut lines = Lines::new(BufReader::new(host_read), 4096);
+
+        let kept = kept(&mut host_write, &mut lines, Path::new("/work"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            kept,
+            vec![
+                json!({"sessionId": "a", "cwd": "/work"}),
+                json!({"sessionId": "b", "cwd": "/work"})
+            ]
         );
     }
 

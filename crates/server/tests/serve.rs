@@ -35,6 +35,7 @@ fn start_host(sessions: &Path, id: &str) {
             agent.display().to_string(),
         ]),
         cwd: None,
+        resume: None,
         acp: AcpRevision {
             protocol: 2,
             sdk: "test".into(),
@@ -189,6 +190,7 @@ async fn a_client_starts_a_session_then_finds_it_in_the_list() {
         SessionsRequest::Start {
             cwd: dir.path().display().to_string(),
             agent: "claude".into(),
+            resume: None,
         },
     )
     .await;
@@ -259,6 +261,7 @@ async fn a_watching_client_is_sent_the_list_then_each_change_to_it() {
         SessionsRequest::Start {
             cwd: dir.path().display().to_string(),
             agent: "claude".into(),
+            resume: None,
         },
     )
     .await
@@ -318,6 +321,7 @@ async fn a_host_that_does_not_start_in_time_is_stopped_with_what_it_started() {
             serde_json::to_vec(&SessionsRequest::Start {
                 cwd: dir.path().display().to_string(),
                 agent: "claude".into(),
+                resume: None,
             })
             .unwrap(),
         )

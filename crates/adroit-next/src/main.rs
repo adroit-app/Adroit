@@ -134,11 +134,11 @@ enum Command {
     /// Run one session: its agent, its log, and every client that watches it.
     SessionHost {
         /// Where clients connect.
-        #[arg(long)]
-        socket: PathBuf,
+        #[arg(long, required_unless_present = "list")]
+        socket: Option<PathBuf>,
         /// The session's log.
-        #[arg(long)]
-        log: PathBuf,
+        #[arg(long, required_unless_present = "list")]
+        log: Option<PathBuf>,
         /// About how many bytes the log keeps.
         #[arg(long, default_value_t = 64 << 20)]
         cap: u64,
@@ -149,6 +149,13 @@ enum Command {
         /// The directory the agent runs in [default: this one].
         #[arg(long)]
         cwd: Option<PathBuf>,
+        /// The session the agent kept to continue, instead of a new one.
+        #[arg(long)]
+        resume: Option<String>,
+        /// Print the sessions the agent kept in the directory, as JSON, instead
+        /// of running one.
+        #[arg(long, conflicts_with_all = ["socket", "log", "resume"])]
+        list: bool,
         /// The agent acp-adapter serves, run inside the session host.
         #[arg(long, value_enum, conflicts_with_all = ["acp_sdk", "agent"])]
         adapter: Option<AdapterArg>,
@@ -312,6 +319,8 @@ fn run(command: Command) -> Result<(), String> {
             cap,
             max_entry,
             cwd,
+            resume,
+            list,
             adapter,
             acp_protocol,
             acp_sdk,
@@ -327,6 +336,20 @@ fn run(command: Command) -> Result<(), String> {
                     },
                 ),
             };
+            if list {
+                let cwd = match cwd {
+                    Some(cwd) => std::path::absolute(cwd).map_err(|e| e.to_string())?,
+                    None => std::env::current_dir().map_err(|e| e.to_string())?,
+                };
+                let kept = runtime
+                    .block_on(adroit_session_host::run::kept(agent, &cwd))
+                    .map_err(|e| e.to_string())?;
+                println!("{}", serde_json::Value::Array(kept));
+                return Ok(());
+            }
+            let (Some(socket), Some(log)) = (socket, log) else {
+                return Err("a session host needs --socket and --log".into());
+            };
             runtime
                 .block_on(adroit_session_host::run::run(
                     adroit_session_host::run::Config {
@@ -336,6 +359,7 @@ fn run(command: Command) -> Result<(), String> {
                         max_entry,
                         agent,
                         cwd,
+                        resume,
                         acp,
                     },
                 ))

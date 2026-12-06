@@ -73,6 +73,7 @@ fn config(dir: &Path) -> Config {
         max_entry: adroit_session_host::run::MAX_ENTRY,
         agent: Agent::Program(vec!["perl".into(), agent.display().to_string()]),
         cwd: None,
+        resume: None,
         acp: AcpRevision {
             protocol: 2,
             sdk: "test".into(),
@@ -158,6 +159,7 @@ async fn the_agent_runs_in_the_session_s_workspace() {
     std::fs::create_dir(&workspace).unwrap();
     let config = Config {
         cwd: Some(workspace.clone()),
+        resume: None,
         ..config(dir.path())
     };
     let socket = config.socket.clone();
@@ -300,6 +302,7 @@ async fn acp_adapter_runs_inside_the_host_and_claude_answers_through_it() {
     let config = Config {
         agent: Agent::Claude(claude),
         cwd: Some(dir.path().to_path_buf()),
+        resume: None,
         ..config(dir.path())
     };
     let socket = config.socket.clone();
@@ -494,4 +497,39 @@ async fn a_client_that_sends_a_line_longer_than_an_entry_may_be_is_let_go_and_th
     assert!(matches!(end, Ok(None) | Err(_)), "{end:?}");
     other.send(SessionRequest::Status).await;
     assert!(matches!(other.next().await, SessionReply::Status { .. }));
+}
+
+#[tokio::test]
+async fn the_sessions_the_agent_kept_in_a_folder_are_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = config(dir.path());
+
+    let kept = adroit_session_host::run::kept(config.agent, dir.path())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        kept,
+        vec![json!({"sessionId": "kept-1", "cwd": dir.path(), "title": "earlier"})]
+    );
+}
+
+#[tokio::test]
+async fn a_session_continued_starts_with_what_the_agent_replays_of_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = Config {
+        resume: Some("kept-1".into()),
+        ..config(dir.path())
+    };
+    let socket = config.socket.clone();
+    tokio::spawn(run(config));
+
+    let mut client = Client::connect(&socket).await;
+    client.send(SessionRequest::Subscribe { from: 1 }).await;
+    assert!(matches!(client.next().await, SessionReply::Hello { .. }));
+
+    assert_eq!(
+        client.entry().await,
+        json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "kept-1", "said": "before"}})
+    );
 }

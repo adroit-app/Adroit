@@ -11,8 +11,16 @@ pub enum SessionsRequest {
     /// Every session the machine has, running or not.
     List,
     /// Starts a session of `agent`, one of the agents the machine's settings
-    /// name, working in `cwd`, an absolute path on the machine.
-    Start { cwd: String, agent: String },
+    /// name, working in `cwd`, an absolute path on the machine: the one the
+    /// agent kept as `resume`, or else a new one.
+    Start {
+        cwd: String,
+        agent: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resume: Option<String>,
+    },
+    /// The sessions `agent` kept that worked in `cwd`, to continue one.
+    Kept { agent: String, cwd: String },
     /// The list, then the list again each time it changes, until the client
     /// ends the stream.
     Watch,
@@ -33,10 +41,26 @@ pub enum SessionsReply {
     Agents {
         agents: Vec<String>,
     },
+    /// The sessions the agent kept, as it listed them.
+    Kept {
+        sessions: Vec<KeptSession>,
+    },
     /// The request was not carried out, and why, in words for the user.
     Refused {
         reason: String,
     },
+}
+
+/// A session an agent kept, as it names it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptSession {
+    /// The agent's id for it, to continue it by.
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// When it last changed, in RFC 3339.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
 }
 
 /// A session as the machine keeps it.
@@ -117,6 +141,7 @@ mod tests {
             SessionsRequest::Start {
                 cwd: "/src/adroit".into(),
                 agent: "claude".into(),
+                resume: None,
             },
             json!({"op": "start", "cwd": "/src/adroit", "agent": "claude"}),
         );
@@ -139,6 +164,39 @@ mod tests {
         round_trip_reply(
             SessionsReply::Started { session },
             json!({"op": "started", "session": wire}),
+        );
+    }
+
+    #[test]
+    fn a_start_names_the_session_to_continue_when_it_continues_one() {
+        round_trip_request(
+            SessionsRequest::Start {
+                cwd: "/src/adroit".into(),
+                agent: "claude".into(),
+                resume: Some("kept-1".into()),
+            },
+            json!({"op": "start", "cwd": "/src/adroit", "agent": "claude", "resume": "kept-1"}),
+        );
+    }
+
+    #[test]
+    fn the_sessions_an_agent_kept_are_named_with_what_it_told_of_them() {
+        round_trip_request(
+            SessionsRequest::Kept {
+                agent: "claude".into(),
+                cwd: "/src/adroit".into(),
+            },
+            json!({"op": "kept", "agent": "claude", "cwd": "/src/adroit"}),
+        );
+        round_trip_reply(
+            SessionsReply::Kept {
+                sessions: vec![KeptSession {
+                    id: "kept-1".into(),
+                    title: Some("earlier".into()),
+                    updated_at: None,
+                }],
+            },
+            json!({"op": "kept", "sessions": [{"id": "kept-1", "title": "earlier"}]}),
         );
     }
 

@@ -39,6 +39,8 @@ pub struct Config {
     pub agent: Agent,
     /// The directory the agent runs in; the session host's own when `None`.
     pub cwd: Option<PathBuf>,
+    /// The session the agent kept to continue; a new one when `None`.
+    pub resume: Option<String>,
     /// The revision of ACP the agent speaks, named to every client.
     pub acp: AcpRevision,
 }
@@ -140,6 +142,15 @@ enum Event {
     AgentTooLarge,
 }
 
+/// The sessions `agent` kept that worked in `cwd`, as ACP's `session/list`
+/// names them; the agent is stopped once it has said.
+pub async fn kept(agent: Agent, cwd: &Path) -> io::Result<Vec<serde_json::Value>> {
+    let (mut agent_in, agent_out, _running) = start(agent, Some(cwd))?;
+    let max_entry = usize::try_from(MAX_ENTRY).unwrap_or(usize::MAX);
+    let mut agent_out = crate::line::Lines::new(BufReader::new(agent_out), max_entry);
+    crate::handshake::kept(&mut agent_in, &mut agent_out, cwd).await
+}
+
 /// Runs the session until its agent ends or a client stops it; the agent is
 /// stopped with it.
 pub async fn run(config: Config) -> io::Result<()> {
@@ -155,7 +166,13 @@ pub async fn run(config: Config) -> io::Result<()> {
         Some(cwd) => std::path::absolute(cwd)?,
         None => std::env::current_dir()?,
     };
-    let opened = crate::handshake::open(&mut agent_in, &mut agent_out, &cwd).await?;
+    let opened = crate::handshake::open(
+        &mut agent_in,
+        &mut agent_out,
+        &cwd,
+        config.resume.as_deref(),
+    )
+    .await?;
     let mut hub = Hub::new(log, config.acp, opened.session, opened.initialized);
     for acp in opened.early {
         hub.from_agent(acp, now())?;

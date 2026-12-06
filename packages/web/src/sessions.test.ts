@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { type Session, startAgents, watchSessions, sessionTree, worktreeName } from "./sessions.ts";
+import {
+  keptChoices,
+  type Session,
+  sessionTree,
+  startAgents,
+  watchSessions,
+  worktreeName,
+} from "./sessions.ts";
 
 class FakeStream {
   readonly sent: unknown[] = [];
@@ -97,9 +104,9 @@ describe("watching the sessions", () => {
 describe("the agents offered to start", () => {
   it("name the agents acp-adapter serves as their makers do, and any other by its name", () => {
     expect(startAgents(["claude", "codex", "gemini"])).toEqual([
-      { id: "claude", label: "Claude Code" },
-      { id: "codex", label: "Codex" },
-      { id: "gemini", label: "gemini" },
+      { id: "claude", label: "Claude Code", resume: "Session" },
+      { id: "codex", label: "Codex", resume: "Session" },
+      { id: "gemini", label: "gemini", resume: "Session" },
     ]);
   });
 });
@@ -147,5 +154,20 @@ describe("the session tree", () => {
       ".claude/worktrees/oauth",
     );
     expect(worktreeName("/src/api", "/elsewhere/oauth")).toBe("/elsewhere/oauth");
+  });
+});
+
+describe("the sessions an agent kept", () => {
+  it("are offered with their titles and times, and nothing when the machine refused", () => {
+    expect(
+      keptChoices({
+        op: "kept",
+        sessions: [{ id: "a", title: "earlier", updated_at: "2026-12-06T01:00:00Z" }, { id: "b" }],
+      }),
+    ).toEqual([
+      { id: "a", title: "earlier", updatedAt: "2026-12-06T01:00:00Z" },
+      { id: "b", title: null, updatedAt: null },
+    ]);
+    expect(keptChoices({ op: "refused", reason: "no" })).toEqual([]);
   });
 });

@@ -11,6 +11,7 @@ import { chooseFolder } from "./folder-dialog.ts";
 import type { FileReply } from "./folders.ts";
 import { keepLinked } from "./linked.ts";
 import {
+  keptChoices,
   type Session,
   type SessionsReply,
   sessionTree,
@@ -105,6 +106,8 @@ async function showSessions(link: Link, current: () => boolean): Promise<void> {
   const start = document.createElement("adroit-session-start");
   start.agents = startAgents(agents.op === "agents" ? agents.agents : []);
   start.defaults = { agent: start.agents[0]?.id ?? null };
+  start.listSessions = async (agent, cwd) =>
+    keptChoices(await link.ask<SessionsReply>("sessions", { op: "kept", agent, cwd }));
   start.pickFolder = (from) =>
     chooseFolder(
       (path, hidden) =>
@@ -115,11 +118,14 @@ async function showSessions(link: Link, current: () => boolean): Promise<void> {
       from,
     );
   start.addEventListener("start", (event) => {
-    const { agent, cwd } = (event as CustomEvent<StartChoice>).detail;
+    const { agent, cwd, resume } = (event as CustomEvent<StartChoice>).detail;
     start.starting = true;
     start.problem = null;
     void (async () => {
-      const started = await link.ask<SessionsReply>("sessions", { op: "start", cwd, agent });
+      const started = await link.ask<SessionsReply>(
+        "sessions",
+        resume === null ? { op: "start", cwd, agent } : { op: "start", cwd, agent, resume },
+      );
       if (!current()) return;
       start.starting = false;
       if (started.op === "started") location.hash = `#/session/${started.session.id}`;

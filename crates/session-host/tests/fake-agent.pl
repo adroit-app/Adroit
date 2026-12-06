@@ -5,7 +5,8 @@
 # With `notify`, it tells an update while it opens the session; with
 # `refuse`, it refuses to open one. With `deaf`, it reads nothing more once
 # the session is open. With `big=N`, each prompt is first answered with an
-# update N bytes long.
+# update N bytes long. It keeps one earlier session, `kept-1`, which
+# `session/list` names and `session/resume` opens, replaying one update.
 use strict;
 use warnings;
 use JSON::PP;
@@ -33,6 +34,11 @@ while (my $line = <STDIN>) {
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => 'commands'}}), "\n" if $mode{notify};
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {sessionId => 'fake-1', cwd => $msg->{params}{cwd}}}), "\n";
         sleep 30 if $mode{deaf};
+    } elsif ($method eq 'session/list') {
+        print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {sessions => [{sessionId => 'kept-1', cwd => $msg->{params}{cwd}, title => 'earlier'}]}}), "\n";
+    } elsif ($method eq 'session/resume') {
+        print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => $msg->{params}{sessionId}, said => 'before'}}), "\n";
+        print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {}}), "\n";
     } elsif ($method eq 'session/prompt') {
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {pad => 'x' x $mode{big}}}), "\n" if $mode{big};
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {text => "thinking", cwd => getcwd()}}), "\n";

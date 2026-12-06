@@ -33,6 +33,7 @@ fn host(dir: &Path) -> PathBuf {
             agent.display().to_string(),
         ]),
         cwd: None,
+        resume: None,
         acp: AcpRevision {
             protocol: 2,
             sdk: "test".into(),
