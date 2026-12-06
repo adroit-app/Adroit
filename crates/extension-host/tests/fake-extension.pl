@@ -9,7 +9,7 @@
 # something before it answers shutdown, and answers only once refused. With
 # `big=N`, its meter says N bytes. Asked what it provides, it answers with
 # the provider and what was asked; with `refuse`, it refuses; with `gone`,
-# it ends instead.
+# it ends instead; with `last`, it ends right after it answers.
 use strict;
 use warnings;
 use JSON::PP;
@@ -49,6 +49,7 @@ while (my $line = <STDIN>) {
             send_line({id => $msg->{id}, error => {code => -32000, message => 'not now'}});
         } else {
             send_line({id => $msg->{id}, result => {provider => $msg->{params}{provider}, asked => $msg->{params}{request}}});
+            exit 1 if $mode{last};
         }
     } elsif ($method eq "shutdown") {
         if ($mode{asking}) {

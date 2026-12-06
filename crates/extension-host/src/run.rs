@@ -24,6 +24,8 @@ use crate::host::Shared;
 /// How long an extension has to answer `initialize` or `shutdown`, and to
 /// end after `exit`.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// How long what an extension said before it ended is read after it has.
+const LAST_WORDS: Duration = Duration::from_millis(500);
 /// The wait before running an extension again, doubled each time it ends
 /// soon after it started.
 const FIRST_WAIT: Duration = Duration::from_millis(200);
@@ -224,10 +226,14 @@ impl Process {
                     };
                     let _ = queue.send(notification_line(&told));
                 }
-                _ = &mut writer => return Ended::Failed,
-                // Its output can stay open after it ends, held by a process
-                // it started.
-                _ = child.wait() => return Ended::Failed,
+                _ = &mut writer => {
+                    last_words(manifest, shared, &watching, &mut pending, &mut stdout).await;
+                    return Ended::Failed;
+                }
+                _ = child.wait() => {
+                    last_words(manifest, shared, &watching, &mut pending, &mut stdout).await;
+                    return Ended::Failed;
+                }
                 line = stdout.next_line() => {
                     let Ok(Some(line)) = line else {
                         return Ended::Failed;
@@ -280,6 +286,25 @@ impl Process {
         let _ = child.kill().await;
         Ended::Asked
     }
+}
+
+/// Hears what an extension that has ended, or can no longer be told
+/// anything, said before. Its output can stay open after it ends, held by a
+/// process it started, so it is read to its end for a moment only: what it
+/// said before it ended is already there.
+async fn last_words(
+    manifest: &Manifest,
+    shared: &Shared,
+    watching: &BTreeSet<Subject>,
+    pending: &mut HashMap<u64, Waiting>,
+    stdout: &mut Lines<BufReader<ChildStdout>>,
+) {
+    let _ = timeout(LAST_WORDS, async {
+        while let Ok(Some(line)) = stdout.next_line().await {
+            heard(manifest, shared, watching, pending, line.as_bytes());
+        }
+    })
+    .await;
 }
 
 /// What `line` asks an answer to, if anything, having kept what it tells.

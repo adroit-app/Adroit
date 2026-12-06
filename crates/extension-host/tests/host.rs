@@ -326,3 +326,17 @@ async fn the_providers_of_a_kind_come_highest_rank_first() {
     assert_eq!(host.providers("echo"), ["me.high", "me.low", "me.mid"]);
     host.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_provider_s_answer_is_heard_though_it_ends_right_after() {
+    let dir = Dir::new();
+
+    for _ in 0..5 {
+        let host = Host::start([fake(&dir.at("log"), &["last".into()])]);
+        let answer = host
+            .provide("me.fake", "echo", serde_json::Value::Null)
+            .await;
+        assert!(answer.is_ok(), "{answer:?}");
+        host.shutdown().await;
+    }
+}
