@@ -122,8 +122,11 @@ name = "adroit-next"
 version = "0.0.0"
 dependencies = [
  "acp-adapter",
+ "adroit-extension",
+ "adroit-extension-host",
  "adroit-link",
  "adroit-protocol",
+ "adroit-resources",
  "adroit-server",
  "adroit-session-host",
  "adroit-sessions",

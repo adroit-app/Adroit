@@ -28,6 +28,14 @@
 //!
 //! [link]
 //! max_queued = 8388608
+//!
+//! # Adroit's own extensions are on unless turned off.
+//! [extensions."adroit.resources"]
+//! every = 10
+//!
+//! # Another, from its manifest, beside this file or by absolute path.
+//! [extensions."me.load"]
+//! manifest = "load/extension.toml"
 //! ```
 
 use std::collections::BTreeMap;
@@ -47,6 +55,10 @@ pub struct Settings {
     pub sessions: SessionSettings,
     #[serde(default)]
     pub link: LinkSettings,
+    /// The extensions' tables, by id: whether each is on, its manifest, and
+    /// its settings.
+    #[serde(default)]
+    pub extensions: BTreeMap<String, toml::Table>,
 }
 
 impl Default for Settings {
@@ -55,6 +67,7 @@ impl Default for Settings {
             agents: agents(),
             sessions: SessionSettings::default(),
             link: LinkSettings::default(),
+            extensions: BTreeMap::new(),
         }
     }
 }

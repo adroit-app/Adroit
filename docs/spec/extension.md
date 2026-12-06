@@ -15,6 +15,12 @@ Protocol version: `0.1.0`.
   phones have none.
 
 A host runs each extension the user has turned on as a process of its own.
+Adroit's own extensions are on unless their table in the settings file says
+`enabled = false`. Another runs once its table names its manifest, by a path
+from the settings file's folder; a machine refuses one that runs beside the
+desktop app. A program a manifest names by a relative path is taken from the
+manifest's folder.
+
 An extension that ends by itself, or cannot be run, is run again after a
 wait that grows while it keeps failing; while it is down, what it added is
 taken away.
@@ -88,7 +94,9 @@ default = "GB"
   `session`, `account`.
 - Settings are drawn by the core; their values are kept in the extension's
   table of the settings file and handed over when the extension starts. Each
-  `key` is declared once, and a choice's default is one of its choices.
+  `key` is declared once, and a choice's default is one of its choices. A
+  value of the wrong type, or for a key the manifest does not declare, keeps
+  the machine from serving.
 
 ## Messages
 

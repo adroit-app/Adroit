@@ -14,6 +14,7 @@ use adroit_protocol::terminals::TerminalsRequest;
 use adroit_session_host::run::Agent;
 use clap::{Args, Parser, Subcommand};
 
+mod extensions;
 mod operator;
 mod settings;
 
@@ -222,6 +223,12 @@ enum Command {
         /// Where the session's acp-adapter listens for the questions.
         address: String,
     },
+    /// Run one of Adroit's own extensions; the server starts it itself.
+    #[command(hide = true)]
+    Extension {
+        #[command(subcommand)]
+        which: Bundled,
+    },
     /// List, start and stop this machine's terminals.
     Terminal {
         #[command(subcommand)]
@@ -304,6 +311,10 @@ fn run(command: Command) -> Result<(), String> {
                     )
                 })
                 .ok_or("no settings file: set HOME or pass --settings")?;
+            let folder = settings
+                .parent()
+                .map(std::path::Path::to_path_buf)
+                .unwrap_or_default();
             let settings = settings::load(&settings)?;
             // Session hosts are this same program, so a host always speaks
             // the envelope of the server that started it. The terminal host
@@ -342,7 +353,7 @@ fn run(command: Command) -> Result<(), String> {
                     tcp,
                     web,
                     page,
-                    extensions: Vec::new(),
+                    extensions: extensions::turned_on(&settings.extensions, &folder, &program)?,
                 }))
                 .map_err(|e| e.to_string())
         }
@@ -419,6 +430,11 @@ fn run(command: Command) -> Result<(), String> {
                 ))
                 .map_err(|e| e.to_string())
         }
+        Command::Extension {
+            which: Bundled::Resources,
+        } => runtime
+            .block_on(adroit_resources::run())
+            .map_err(|e| e.to_string()),
         Command::AcpPermissionTool { address } => runtime
             .block_on(acp_adapter::claude::permission::serve(
                 &address,
@@ -471,6 +487,12 @@ fn run(command: Command) -> Result<(), String> {
 /// `~/.local/state`.
 fn default_state(xdg_state_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
     Some(settings::base(xdg_state_home, home, ".local/state")?.join("adroit-next"))
+}
+
+#[derive(Subcommand)]
+enum Bundled {
+    /// adroit.resources: the machine's processor and memory.
+    Resources,
 }
 
 #[cfg(test)]
