@@ -15,7 +15,9 @@ Protocol version: `0.1.0`.
   phones have none.
 
 A host runs each extension the user has turned on as a process of its own.
-
+An extension that ends by itself, or cannot be run, is run again after a
+wait that grows while it keeps failing; while it is down, what it added is
+taken away.
 ## The manifest
 
 An extension comes with `extension.toml`. A host reads it before running the
@@ -109,6 +111,8 @@ is kept as its log.
 - `watch` says a window now looks at a subject; `unwatch` says none does any
   more. An extension tells what it adds only about watched subjects.
 - `shutdown` asks it to let go of what it holds; `exit` follows the answer.
+  An extension that does not answer, or has not ended soon after, is stopped.
+- An extension asks its host nothing; a request from it is refused.
 
 ### From the extension
 
@@ -117,7 +121,10 @@ is kept as its log.
 | `update` | notification | `subject`, `contributions` |
 
 `update` is everything the extension adds about a subject now, replacing what
-it told before; an empty list takes it all away.
+it told before; an empty list takes it all away. What its manifest does not
+declare for that kind of subject, a meter whose `level` is outside 0 to 1, and
+anything about a subject no window watches, is dropped. When no window watches
+a subject any more, what was added about it is taken away.
 
 ### Subjects
 

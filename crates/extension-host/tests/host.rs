@@ -1,0 +1,229 @@
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use adroit_extension::Manifest;
+use adroit_extension_host::{Added, Extension, Host};
+use adroit_protocol::extension::{Contribution, Subject};
+use tokio::sync::broadcast;
+use tokio::time::timeout;
+
+fn fake(log: &Path, mode: &[String]) -> Extension {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-extension.pl");
+    let mut command = vec![
+        "perl".to_string(),
+        script.display().to_string(),
+        format!("log={}", log.display()),
+    ];
+    command.extend(mode.iter().cloned());
+    let manifest = format!(
+        r#"
+id = "me.fake"
+version = "1.0.0"
+runs = "machine"
+
+[engines]
+adroit = "^0.1"
+
+[entry]
+command = {command:?}
+
+[[contributes.status]]
+id = "load"
+title = "Load"
+subjects = ["machine", "session"]
+"#
+    );
+    Extension {
+        manifest: Manifest::parse(&manifest, false).unwrap(),
+        settings: Default::default(),
+    }
+}
+
+async fn next(changes: &mut broadcast::Receiver<Added>) -> Added {
+    timeout(Duration::from_secs(10), changes.recv())
+        .await
+        .expect("a change in time")
+        .expect("the host is running")
+}
+
+fn load() -> Vec<Contribution> {
+    vec![Contribution::Status {
+        id: "load".into(),
+        text: "busy".into(),
+        level: None,
+        tone: None,
+    }]
+}
+
+fn told(log: &Path) -> Vec<String> {
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+struct Dir(tempfile::TempDir);
+
+impl Dir {
+    fn new() -> Self {
+        Self(tempfile::tempdir().unwrap())
+    }
+
+    fn at(&self, name: &str) -> PathBuf {
+        self.0.path().join(name)
+    }
+}
+
+#[tokio::test]
+async fn what_an_extension_adds_about_a_watched_subject_reaches_the_subscribers() {
+    let dir = Dir::new();
+    let host = Host::start([fake(&dir.at("log"), &[])]);
+    let (now, mut changes) = host.subscribe();
+    assert_eq!(now, vec![]);
+
+    host.watch(&Subject::Machine);
+
+    assert_eq!(
+        next(&mut changes).await,
+        Added {
+            extension: "me.fake".into(),
+            subject: Subject::Machine,
+            contributions: load(),
+        }
+    );
+    assert_eq!(host.subscribe().0.len(), 1);
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn only_what_is_declared_about_a_watched_subject_is_kept() {
+    let dir = Dir::new();
+    let host = Host::start([fake(&dir.at("log"), &["stray".into()])]);
+    let (_, mut changes) = host.subscribe();
+
+    host.watch(&Subject::Machine);
+
+    let added = next(&mut changes).await;
+    assert_eq!(added.subject, Subject::Machine);
+    assert_eq!(added.contributions, load());
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_subject_two_windows_watch_is_told_once_and_kept_until_both_let_go() {
+    let dir = Dir::new();
+    let log = dir.at("log");
+    let host = Host::start([fake(&log, &[])]);
+    let (_, mut changes) = host.subscribe();
+
+    host.watch(&Subject::Machine);
+    host.watch(&Subject::Machine);
+    next(&mut changes).await;
+    host.unwatch(&Subject::Machine);
+    assert_eq!(host.subscribe().0.len(), 1);
+    host.unwatch(&Subject::Machine);
+
+    assert_eq!(next(&mut changes).await.contributions, vec![]);
+    host.shutdown().await;
+    assert_eq!(
+        told(&log),
+        ["initialize", "watch", "unwatch", "shutdown", "exit"]
+    );
+}
+
+#[tokio::test]
+async fn an_extension_that_ends_is_run_again_and_told_again_what_is_watched() {
+    let dir = Dir::new();
+    let log = dir.at("log");
+    let host = Host::start([fake(&log, &[format!("once={}", dir.at("ended").display())])]);
+    let (_, mut changes) = host.subscribe();
+
+    host.watch(&Subject::Machine);
+
+    assert_eq!(next(&mut changes).await.contributions, load());
+    assert_eq!(next(&mut changes).await.contributions, vec![]);
+    assert_eq!(next(&mut changes).await.contributions, load());
+    host.shutdown().await;
+    assert_eq!(
+        told(&log),
+        [
+            "initialize",
+            "watch",
+            "initialize",
+            "watch",
+            "shutdown",
+            "exit"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_extension_is_known_to_have_ended_even_while_what_it_started_holds_its_output() {
+    let dir = Dir::new();
+    let host = Host::start([fake(
+        &dir.at("log"),
+        &[
+            format!("once={}", dir.at("ended").display()),
+            "orphan".into(),
+        ],
+    )]);
+    let (_, mut changes) = host.subscribe();
+
+    host.watch(&Subject::Machine);
+
+    assert_eq!(next(&mut changes).await.contributions, load());
+    assert_eq!(next(&mut changes).await.contributions, vec![]);
+    assert_eq!(next(&mut changes).await.contributions, load());
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_extension_that_does_not_answer_shutdown_is_stopped() {
+    let dir = Dir::new();
+    let host = Host::start([fake(&dir.at("log"), &["deaf".into()])]);
+    host.watch(&Subject::Machine);
+
+    timeout(Duration::from_secs(15), host.shutdown())
+        .await
+        .expect("the host ends in time");
+}
+
+#[tokio::test]
+async fn what_an_extension_asks_while_it_is_shutting_down_is_refused() {
+    let dir = Dir::new();
+    let log = dir.at("log");
+    let host = Host::start([fake(&log, &["asking".into()])]);
+    host.watch(&Subject::Machine);
+    let (_, mut changes) = host.subscribe();
+    next(&mut changes).await;
+
+    timeout(Duration::from_secs(4), host.shutdown())
+        .await
+        .expect("it ends without being stopped");
+    assert_eq!(
+        told(&log),
+        ["initialize", "watch", "shutdown", "refused", "exit"]
+    );
+}
+
+#[tokio::test]
+async fn an_extension_that_says_much_while_it_is_told_much_is_heard_out() {
+    let dir = Dir::new();
+    let host = Host::start([fake(&dir.at("log"), &["big=200000".into()])]);
+    let (_, mut changes) = host.subscribe();
+    let sessions: Vec<Subject> = (0..8)
+        .map(|n| Subject::Session {
+            id: format!("s{n}"),
+        })
+        .collect();
+
+    for session in &sessions {
+        host.watch(session);
+    }
+
+    for _ in &sessions {
+        assert_eq!(next(&mut changes).await.contributions.len(), 1);
+    }
+    host.shutdown().await;
+}

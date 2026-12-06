@@ -1,0 +1,54 @@
+#!/usr/bin/env perl
+# A stand-in extension for the host's tests. It writes each method it is
+# sent to `log=PATH`, and on each watch tells a meter, `load`, about the
+# subject. With `once=PATH`, it ends after its first update unless PATH
+# exists, which it makes. With `stray`, it also tells a meter its manifest
+# does not declare, and one about a subject nobody watches. With `orphan`,
+# what it starts outlives it and holds its output open. With `deaf`, it
+# reads nothing once it has answered initialize. With `asking`, it asks its host
+# something before it answers shutdown, and answers only once refused. With
+# `big=N`, its meter says N bytes.
+use strict;
+use warnings;
+use JSON::PP;
+
+$| = 1;
+# Left behind by a test that failed, it ends by itself.
+alarm 30;
+my $json = JSON::PP->new->canonical;
+my %mode = map { /^([^=]+)=(.*)$/ ? ($1 => $2) : ($_ => 1) } @ARGV;
+open my $log, '>>', $mode{log} or die "no log: $!";
+$log->autoflush(1);
+
+sub send_line { print $json->encode({jsonrpc => '2.0', %{$_[0]}}), "\n" }
+
+while (my $line = <STDIN>) {
+    my $msg = $json->decode($line);
+    my $method = $msg->{method};
+    print $log "$method\n";
+    if ($method eq 'initialize') {
+        send_line({id => $msg->{id}, result => {protocol => "0.1.0"}});
+        sleep 30 if $mode{deaf};
+    } elsif ($method eq 'watch') {
+        my $subject = $msg->{params}{subject};
+        my @meters = ({kind => 'status', id => 'load', text => ($mode{big} ? "x" x $mode{big} : "busy")});
+        push @meters, {kind => 'status', id => 'cpu', text => 'hot'} if $mode{stray};
+        send_line({method => 'update', params => {subject => {kind => 'session', id => 'nobody'}, contributions => [$meters[0]]}}) if $mode{stray};
+        send_line({method => 'update', params => {subject => $subject, contributions => \@meters}});
+        if ($mode{once} && !-e $mode{once}) {
+            open my $mark, '>', $mode{once} or die;
+            close $mark;
+            system("sleep 20 &") if $mode{orphan};
+            exit 1;
+        }
+    } elsif ($method eq "shutdown") {
+        if ($mode{asking}) {
+            send_line({id => "q", method => "anything"});
+            my $refused = $json->decode(scalar <STDIN>);
+            print $log "refused\n" if $refused->{error};
+        }
+        send_line({id => $msg->{id}, result => undef});
+    } elsif ($method eq 'exit') {
+        exit 0;
+    }
+}

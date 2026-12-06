@@ -1,0 +1,236 @@
+//! What an extension's updates may add, held against what its manifest
+//! declares, and what of it a window of a kind is shown.
+
+use adroit_extension::{Declared, Manifest, SubjectKind};
+use adroit_protocol::extension::{ClientKind, Contribution, Subject};
+
+/// What an extension adds about a subject, as a window is shown it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Added {
+    pub extension: String,
+    pub subject: Subject,
+    pub contributions: Vec<Contribution>,
+}
+
+pub fn kind_of(subject: &Subject) -> SubjectKind {
+    match subject {
+        Subject::Machine => SubjectKind::Machine,
+        Subject::Workspace { .. } => SubjectKind::Workspace,
+        Subject::Worktree { .. } => SubjectKind::Worktree,
+        Subject::Session { .. } => SubjectKind::Session,
+        Subject::Account { .. } => SubjectKind::Account,
+    }
+}
+
+/// Whether `manifest` declares anything about subjects of `subject`'s kind,
+/// so the extension is to be told when one is watched.
+pub fn cares_about(manifest: &Manifest, subject: &Subject) -> bool {
+    let kind = kind_of(subject);
+    let contributes = &manifest.contributes;
+    [&contributes.status, &contributes.details]
+        .into_iter()
+        .flatten()
+        .any(|declared| declared.subjects.contains(&kind))
+}
+
+/// The declaration `contribution` answers to about `subject`, if its
+/// manifest has one.
+pub fn declared<'a>(
+    manifest: &'a Manifest,
+    subject: &Subject,
+    contribution: &Contribution,
+) -> Option<&'a Declared> {
+    let (declared, id) = match contribution {
+        Contribution::Status { id, .. } => (&manifest.contributes.status, id),
+        Contribution::Details { id, .. } => (&manifest.contributes.details, id),
+    };
+    let kind = kind_of(subject);
+    declared
+        .iter()
+        .find(|one| &one.id == id && one.subjects.contains(&kind))
+}
+
+/// What of `contributions` the extension may add about `subject`: those its
+/// manifest declares for that kind of subject, each once, with a meter's
+/// level from 0 to 1.
+pub fn accepted(
+    manifest: &Manifest,
+    subject: &Subject,
+    contributions: Vec<Contribution>,
+) -> Vec<Contribution> {
+    let mut seen = std::collections::HashSet::new();
+    contributions
+        .into_iter()
+        .filter(|contribution| {
+            let Some(declared) = declared(manifest, subject, contribution) else {
+                return false;
+            };
+            let level_holds = match contribution {
+                Contribution::Status {
+                    level: Some(level), ..
+                } => (0.0..=1.0).contains(level),
+                _ => true,
+            };
+            level_holds && seen.insert((std::mem::discriminant(contribution), declared.id.clone()))
+        })
+        .collect()
+}
+
+/// What of `contributions` is for a window of the kind `client`.
+pub fn for_client(
+    manifest: &Manifest,
+    subject: &Subject,
+    contributions: &[Contribution],
+    client: &ClientKind,
+) -> Vec<Contribution> {
+    contributions
+        .iter()
+        .filter(|contribution| {
+            declared(manifest, subject, contribution)
+                .is_some_and(|declared| manifest.is_for(declared, client))
+        })
+        .cloned()
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use adroit_protocol::extension::View;
+
+    use super::*;
+
+    fn manifest() -> Manifest {
+        Manifest::parse(
+            r#"
+id = "me.load"
+version = "1.0.0"
+runs = "machine"
+
+[engines]
+adroit = "^0.1"
+
+[entry]
+command = ["me-load"]
+
+[[contributes.status]]
+id = "load"
+title = "Load"
+subjects = ["machine"]
+
+[[contributes.status]]
+id = "memory"
+title = "Memory"
+subjects = ["machine"]
+clients = ["desktop"]
+
+[[contributes.details]]
+id = "top"
+title = "Top"
+subjects = ["worktree"]
+"#,
+            false,
+        )
+        .unwrap()
+    }
+
+    fn status(id: &str, level: Option<f64>) -> Contribution {
+        Contribution::Status {
+            id: id.into(),
+            text: "1".into(),
+            level,
+            tone: None,
+        }
+    }
+
+    fn details(id: &str) -> Contribution {
+        Contribution::Details {
+            id: id.into(),
+            title: "T".into(),
+            view: View::Text { text: "t".into() },
+        }
+    }
+
+    #[test]
+    fn only_what_the_manifest_declares_for_that_kind_of_subject_is_kept() {
+        let worktree = Subject::Worktree { path: "/w".into() };
+
+        assert_eq!(
+            accepted(
+                &manifest(),
+                &Subject::Machine,
+                vec![status("load", None), status("cpu", None), details("top")]
+            ),
+            vec![status("load", None)]
+        );
+        assert_eq!(
+            accepted(
+                &manifest(),
+                &worktree,
+                vec![status("load", None), details("top")]
+            ),
+            vec![details("top")]
+        );
+    }
+
+    #[test]
+    fn a_meter_whose_level_is_not_from_0_to_1_is_dropped() {
+        let told = vec![status("load", Some(1.5)), status("memory", Some(f64::NAN))];
+
+        assert_eq!(accepted(&manifest(), &Subject::Machine, told), vec![]);
+        assert_eq!(
+            accepted(
+                &manifest(),
+                &Subject::Machine,
+                vec![status("load", Some(1.0))]
+            ),
+            vec![status("load", Some(1.0))]
+        );
+    }
+
+    #[test]
+    fn a_contribution_told_twice_in_one_update_is_kept_once() {
+        let told = vec![status("load", Some(0.1)), status("load", Some(0.2))];
+
+        assert_eq!(
+            accepted(&manifest(), &Subject::Machine, told),
+            vec![status("load", Some(0.1))]
+        );
+    }
+
+    #[test]
+    fn a_window_is_shown_only_what_is_for_its_kind() {
+        let added = [status("load", None), status("memory", None)];
+
+        assert_eq!(
+            for_client(
+                &manifest(),
+                &Subject::Machine,
+                &added,
+                &ClientKind::new("web")
+            ),
+            vec![status("load", None)]
+        );
+        assert_eq!(
+            for_client(
+                &manifest(),
+                &Subject::Machine,
+                &added,
+                &ClientKind::new("desktop")
+            ),
+            added.to_vec()
+        );
+    }
+
+    #[test]
+    fn an_extension_is_told_only_of_the_subjects_it_adds_to() {
+        assert!(cares_about(&manifest(), &Subject::Machine));
+        assert!(cares_about(
+            &manifest(),
+            &Subject::Worktree { path: "/w".into() }
+        ));
+        assert!(!cares_about(
+            &manifest(),
+            &Subject::Session { id: "s".into() }
+        ));
+    }
+}

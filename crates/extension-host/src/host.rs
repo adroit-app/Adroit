@@ -1,0 +1,256 @@
+//! The host: what windows watch, what the extensions add, and the extensions
+//! it runs.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use adroit_extension::Manifest;
+use adroit_protocol::extension::{ClientKind, Contribution, Subject};
+use serde_json::{Map, Value};
+use tokio::sync::{broadcast, mpsc};
+use tokio::task::JoinHandle;
+
+use crate::added::{Added, cares_about, for_client};
+use crate::run::{Told, run};
+
+/// An extension the user turned on, with the settings the user gave it.
+#[derive(Clone, Debug)]
+pub struct Extension {
+    pub manifest: Manifest,
+    pub settings: Map<String, Value>,
+}
+
+/// The extensions a host runs, and what they add.
+pub struct Host {
+    shared: Arc<Shared>,
+    running: Vec<Running>,
+}
+
+struct Running {
+    manifest: Arc<Manifest>,
+    told: mpsc::UnboundedSender<Told>,
+    task: JoinHandle<()>,
+}
+
+pub(crate) struct Shared {
+    pub(crate) state: Mutex<State>,
+    pub(crate) changes: broadcast::Sender<Added>,
+}
+
+#[derive(Default)]
+pub(crate) struct State {
+    /// How many windows watch each subject.
+    pub(crate) watched: BTreeMap<Subject, usize>,
+    /// What each extension adds about each subject, never empty.
+    pub(crate) added: BTreeMap<(String, Subject), Vec<Contribution>>,
+}
+
+impl Shared {
+    /// Keeps `contributions` as what `extension` adds about `subject`, while
+    /// a window watches it, and tells the subscribers.
+    pub(crate) fn update(
+        &self,
+        extension: &str,
+        subject: &Subject,
+        contributions: Vec<Contribution>,
+    ) {
+        let mut state = self.state.lock().expect("the host's state is not poisoned");
+        if !state.watched.contains_key(subject) {
+            return;
+        }
+        Self::keep(&mut state, &self.changes, extension, subject, contributions);
+    }
+
+    /// Takes away what `extension` adds about `subject`.
+    pub(crate) fn take_away(&self, extension: &str, subject: &Subject) {
+        let mut state = self.state.lock().expect("the host's state is not poisoned");
+        Self::keep(&mut state, &self.changes, extension, subject, Vec::new());
+    }
+
+    pub(crate) fn keep(
+        state: &mut State,
+        changes: &broadcast::Sender<Added>,
+        extension: &str,
+        subject: &Subject,
+        contributions: Vec<Contribution>,
+    ) {
+        let key = (extension.to_string(), subject.clone());
+        let unchanged = state
+            .added
+            .get(&key)
+            .map_or(contributions.is_empty(), |kept| kept == &contributions);
+        if unchanged {
+            return;
+        }
+        if contributions.is_empty() {
+            state.added.remove(&key);
+        } else {
+            state.added.insert(key, contributions.clone());
+        }
+        let _ = changes.send(Added {
+            extension: extension.to_string(),
+            subject: subject.clone(),
+            contributions,
+        });
+    }
+
+    /// Takes away everything `extension` adds.
+    pub(crate) fn clear(&self, extension: &str) {
+        let subjects: Vec<Subject> = {
+            let state = self.state.lock().expect("the host's state is not poisoned");
+            state
+                .added
+                .keys()
+                .filter(|(of, _)| of == extension)
+                .map(|(_, subject)| subject.clone())
+                .collect()
+        };
+        for subject in subjects {
+            self.take_away(extension, &subject);
+        }
+    }
+
+    pub(crate) fn watched(&self) -> Vec<Subject> {
+        let state = self.state.lock().expect("the host's state is not poisoned");
+        state.watched.keys().cloned().collect()
+    }
+}
+
+impl Host {
+    /// Starts every extension in `extensions`.
+    pub fn start(extensions: impl IntoIterator<Item = Extension>) -> Self {
+        let shared = Arc::new(Shared {
+            state: Mutex::default(),
+            changes: broadcast::channel(256).0,
+        });
+        let running = extensions
+            .into_iter()
+            .map(|extension| {
+                let manifest = Arc::new(extension.manifest);
+                let (told, hears) = mpsc::unbounded_channel();
+                let task = tokio::spawn(run(
+                    manifest.clone(),
+                    extension.settings,
+                    shared.clone(),
+                    hears,
+                ));
+                Running {
+                    manifest,
+                    told,
+                    task,
+                }
+            })
+            .collect();
+        Self { shared, running }
+    }
+
+    /// One more window looks at `subject`.
+    pub fn watch(&self, subject: &Subject) {
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .expect("the host's state is not poisoned");
+        let windows = state.watched.entry(subject.clone()).or_default();
+        *windows += 1;
+        if *windows == 1 {
+            self.tell(subject, Told::Watch(subject.clone()));
+        }
+    }
+
+    /// A window no longer looks at `subject`.
+    pub fn unwatch(&self, subject: &Subject) {
+        {
+            let mut state = self
+                .shared
+                .state
+                .lock()
+                .expect("the host's state is not poisoned");
+            let Some(windows) = state.watched.get_mut(subject) else {
+                return;
+            };
+            *windows -= 1;
+            if *windows > 0 {
+                return;
+            }
+            state.watched.remove(subject);
+            self.tell(subject, Told::Unwatch(subject.clone()));
+            for running in &self.running {
+                Shared::keep(
+                    &mut state,
+                    &self.shared.changes,
+                    &running.manifest.id,
+                    subject,
+                    Vec::new(),
+                );
+            }
+        }
+    }
+
+    fn tell(&self, subject: &Subject, told: Told) {
+        for running in &self.running {
+            if cares_about(&running.manifest, subject) {
+                let _ = running.told.send(told.clone());
+            }
+        }
+    }
+
+    /// What the extensions add now, and every change after it.
+    pub fn subscribe(&self) -> (Vec<Added>, broadcast::Receiver<Added>) {
+        let state = self
+            .shared
+            .state
+            .lock()
+            .expect("the host's state is not poisoned");
+        let now = state
+            .added
+            .iter()
+            .map(|((extension, subject), contributions)| Added {
+                extension: extension.clone(),
+                subject: subject.clone(),
+                contributions: contributions.clone(),
+            })
+            .collect();
+        (now, self.shared.changes.subscribe())
+    }
+
+    /// What of `added` a window of the kind `client` is shown.
+    pub fn for_client(&self, added: &Added, client: &ClientKind) -> Added {
+        let contributions = self
+            .running
+            .iter()
+            .find(|running| running.manifest.id == added.extension)
+            .map(|running| {
+                for_client(
+                    &running.manifest,
+                    &added.subject,
+                    &added.contributions,
+                    client,
+                )
+            })
+            .unwrap_or_default();
+        Added {
+            contributions,
+            ..added.clone()
+        }
+    }
+
+    /// Asks every extension to end, and waits until each has.
+    pub async fn shutdown(mut self) {
+        let running = std::mem::take(&mut self.running);
+        for one in &running {
+            let _ = one.told.send(Told::Shutdown);
+        }
+        for running in running {
+            let _ = running.task.await;
+        }
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        for running in &self.running {
+            running.task.abort();
+        }
+    }
+}
