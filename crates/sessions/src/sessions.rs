@@ -23,6 +23,10 @@ use tokio::process::Command;
 /// How long a starting host has to listen before the start is given up.
 const START: Duration = Duration::from_secs(10);
 
+/// How long a released session's host has to name its agent's session and
+/// stop.
+const RELEASE: Duration = Duration::from_secs(10);
+
 /// How long a host has to tell whether its agent waits.
 const STATUS: Duration = Duration::from_secs(1);
 
@@ -150,6 +154,12 @@ struct Record {
     /// The program its host runs from.
     #[serde(default)]
     host: String,
+    /// Whether it was released to be continued elsewhere.
+    #[serde(default)]
+    released: bool,
+    /// Its host's process, which leads the process group its agent runs in.
+    #[serde(default)]
+    pid: Option<u32>,
 }
 
 impl Sessions {
@@ -185,6 +195,10 @@ impl Sessions {
             },
             SessionsRequest::Kept { agent, cwd } => match self.kept(&agent, &cwd).await {
                 Ok(sessions) => SessionsReply::Kept { sessions },
+                Err(reason) => SessionsReply::Refused { reason },
+            },
+            SessionsRequest::Release { id } => match self.release(&id).await {
+                Ok(reply) => reply,
                 Err(reason) => SessionsReply::Refused { reason },
             },
         }
@@ -250,15 +264,17 @@ impl Sessions {
         resume: Option<&str>,
     ) -> Result<Session, String> {
         let found = self.agent_in(agent, cwd)?;
-        let record = Record {
+        let mut record = Record {
             // Time-ordered, so ids sort as sessions started.
             id: uuid::Uuid::now_v7().simple().to_string(),
             cwd: cwd.to_string(),
             agent: agent.to_string(),
             started: now(),
             host: self.host.first().cloned().unwrap_or_default(),
+            released: false,
+            pid: None,
         };
-        let result = self.launch(&record, found, resume).await;
+        let result = self.launch(&mut record, found, resume).await;
         if let Err(reason) = result {
             self.forget(&record.id);
             return Err(reason);
@@ -294,7 +310,7 @@ impl Sessions {
 
     async fn launch(
         &self,
-        record: &Record,
+        record: &mut Record,
         agent: &Agent,
         resume: Option<&str>,
     ) -> Result<(), String> {
@@ -331,6 +347,19 @@ impl Sessions {
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command.spawn().map_err(failed)?;
+        record.pid = child.id();
+        let recorded = serde_json::to_vec(&*record)
+            .map_err(io::Error::from)
+            .and_then(|json| std::fs::write(file("json"), json));
+        if let Err(e) = recorded {
+            // A host its record does not name could be neither listed nor
+            // released, so it does not run on.
+            if let Some(pid) = record.pid {
+                end_group(pid);
+            }
+            let _ = child.kill().await;
+            return Err(failed(e));
+        }
 
         let deadline = tokio::time::Instant::now() + START;
         loop {
@@ -363,6 +392,54 @@ impl Sessions {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+
+    /// Stops the running session `id` so another client can continue it,
+    /// and marks its record released; answers with the agent's own id of
+    /// it, and why not, in words for the user, when it cannot.
+    pub async fn release(&self, id: &str) -> Result<SessionsReply, String> {
+        let missing = || format!("there is no session {id}");
+        // A session id is a UUID's hex; anything else could step outside the
+        // sessions folder.
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            return Err(missing());
+        }
+        let path = self.dir.join(format!("{id}.json"));
+        let mut record: Record = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .ok_or_else(missing)?;
+        // Without its host's process group, nothing tells when every process
+        // of the session has ended, and two agents must never write one
+        // session at once.
+        let Some(pid) = record.pid else {
+            return Err("the session was started by an earlier version and cannot be released; stop it and continue it from its agent's record".into());
+        };
+        let socket = self.socket(id);
+        let stopped = async {
+            let session = stop(&socket).await?;
+            // What the agent started may outlive the host, an adapter's agent
+            // among them; it belongs to the session that has just ended.
+            end_group(pid);
+            while group_runs(pid) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Ok::<_, String>(session)
+        };
+        let session = tokio::time::timeout(RELEASE, stopped)
+            .await
+            .map_err(|_| "the session did not stop in time".to_string())??;
+        record.released = true;
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&record).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| format!("the session stopped but could not be marked released: {e}"))?;
+        Ok(SessionsReply::Released {
+            agent: record.agent,
+            cwd: record.cwd,
+            session,
+        })
     }
 
     /// The sessions `agent` kept that worked in `cwd`, as its session host
@@ -488,6 +565,7 @@ fn session(record: Record, status: Option<bool>) -> Session {
         started: record.started,
         running: status.is_some(),
         waiting: status.unwrap_or(false),
+        released: record.released,
     }
 }
 
@@ -514,6 +592,58 @@ async fn status(socket: &Path) -> Option<bool> {
             .flatten()
             .unwrap_or(false),
     )
+}
+
+/// Asks the host listening on `socket` for its agent's id of the session,
+/// then stops it, and answers once it no longer listens.
+async fn stop(socket: &Path) -> Result<String, String> {
+    let stream = UnixStream::connect(socket)
+        .await
+        .map_err(|_| "the session is not running".to_string())?;
+    let failed = |e: io::Error| format!("the session could not be stopped: {e}");
+    let (read, mut write) = stream.into_split();
+    let send = |request: SessionRequest| {
+        let mut line = serde_json::to_vec(&request).expect("a request serializes");
+        line.push(b'\n');
+        line
+    };
+    // From past any entry: only the hello that names the session is wanted.
+    write
+        .write_all(&send(SessionRequest::Subscribe { from: u64::MAX }))
+        .await
+        .map_err(failed)?;
+    let line = BufReader::new(read)
+        .lines()
+        .next_line()
+        .await
+        .map_err(failed)?
+        .ok_or("the session ended before it named itself")?;
+    let Ok(SessionReply::Hello { session, .. }) = serde_json::from_str(&line) else {
+        return Err("the session did not name itself".into());
+    };
+    write
+        .write_all(&send(SessionRequest::Stop))
+        .await
+        .map_err(failed)?;
+    while !gone(socket) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    Ok(session)
+}
+
+/// Kills every process left in the group `pid` led.
+fn end_group(pid: u32) {
+    if let Ok(group) = libc::pid_t::try_from(pid) {
+        unsafe { libc::killpg(group, libc::SIGKILL) };
+    }
+}
+
+/// Whether a process of the group `pid` leads still runs.
+fn group_runs(pid: u32) -> bool {
+    let Ok(group) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    unsafe { libc::killpg(group, 0) == 0 }
 }
 
 /// Whether no session host can listen on `socket`: there is no socket, or
@@ -583,6 +713,8 @@ mod tests {
             agent: "claude".into(),
             started: 0,
             host: String::new(),
+            released: false,
+            pid: None,
         };
         let json = sessions.dir.join(format!("{id}.json"));
         let log = sessions.dir.join(format!("{id}.jsonl"));
@@ -773,6 +905,91 @@ mod tests {
         let list = sessions.list().await.unwrap();
 
         assert!(!list[0].running);
+    }
+
+    #[tokio::test]
+    async fn a_released_session_is_named_as_its_agent_names_it_and_stays_listed_as_released() {
+        let (sessions, dir) = sessions(fake_host());
+        let cwd = workspace(&dir);
+        let session = sessions.start(&cwd, "claude", None).await.unwrap();
+
+        let released = sessions
+            .answer(SessionsRequest::Release {
+                id: session.id.clone(),
+            })
+            .await;
+
+        assert_eq!(
+            released,
+            SessionsReply::Released {
+                agent: "claude".into(),
+                cwd,
+                session: "agent-session-1".into(),
+            }
+        );
+        let record: Record = serde_json::from_slice(
+            &std::fs::read(sessions.dir.join(format!("{}.json", session.id))).unwrap(),
+        )
+        .unwrap();
+        assert!(
+            !group_runs(record.pid.unwrap()),
+            "released while a process of the session still runs"
+        );
+        let list = sessions.list().await.unwrap();
+        assert!(!list[0].running);
+        assert!(list[0].released);
+    }
+
+    #[tokio::test]
+    async fn a_session_whose_host_s_process_is_not_recorded_is_not_released_and_runs_on() {
+        let (sessions, dir) = sessions(fake_host());
+        let session = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+        let json = sessions.dir.join(format!("{}.json", session.id));
+        let mut record: Record = serde_json::from_slice(&std::fs::read(&json).unwrap()).unwrap();
+        record.pid = None;
+        std::fs::write(&json, serde_json::to_vec(&record).unwrap()).unwrap();
+
+        let released = sessions
+            .answer(SessionsRequest::Release {
+                id: session.id.clone(),
+            })
+            .await;
+
+        assert!(matches!(released, SessionsReply::Refused { .. }));
+        assert!(sessions.list().await.unwrap()[0].running);
+    }
+
+    #[tokio::test]
+    async fn a_session_that_is_not_running_is_not_released() {
+        let (sessions, _dir) = sessions(fake_host());
+        stopped(&sessions, "s1", SystemTime::now());
+
+        let released = sessions
+            .answer(SessionsRequest::Release { id: "s1".into() })
+            .await;
+
+        assert!(matches!(released, SessionsReply::Refused { .. }));
+        assert!(!sessions.list().await.unwrap()[0].released);
+    }
+
+    #[tokio::test]
+    async fn an_id_that_names_no_session_is_not_released() {
+        let (sessions, _dir) = sessions(fake_host());
+
+        for id in ["missing", "../outside", ""] {
+            let released = sessions
+                .answer(SessionsRequest::Release { id: id.into() })
+                .await;
+            assert_eq!(
+                released,
+                SessionsReply::Refused {
+                    reason: format!("there is no session {id}")
+                }
+            );
+        }
     }
 
     #[tokio::test]

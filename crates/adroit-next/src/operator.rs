@@ -164,6 +164,32 @@ pub async fn sessions(state: &Path) -> Result<(), String> {
     }
 }
 
+pub async fn release(state: &Path, id: String) -> Result<(), String> {
+    let connection = link(state).await?;
+    let mut stream = connection.open("sessions").map_err(|e| e.to_string())?;
+    let request =
+        serde_json::to_vec(&SessionsRequest::Release { id }).map_err(|e| e.to_string())?;
+    stream.send(request).await.map_err(|e| e.to_string())?;
+    let reply = stream
+        .recv()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("the server ended the stream with no answer")?;
+    match serde_json::from_slice(&reply).map_err(|e| e.to_string())? {
+        SessionsReply::Released {
+            agent,
+            cwd,
+            session,
+        } => {
+            let released = serde_json::json!({"agent": agent, "cwd": cwd, "session": session});
+            println!("{released}");
+            Ok(())
+        }
+        SessionsReply::Refused { reason } => Err(reason),
+        _ => Err("the server answered something other than the release".into()),
+    }
+}
+
 async fn ask_terminals(
     connection: &Connection,
     request: TerminalsRequest,
@@ -232,10 +258,11 @@ fn terminal_line(terminal: &Terminal) -> String {
 /// A session as `sessions` shows it: its id, whether it runs and waits on
 /// the user, its agent and where it works.
 fn line(session: &Session) -> String {
-    let state = match (session.running, session.waiting) {
-        (true, true) => "waiting",
-        (true, false) => "running",
-        (false, _) => "stopped",
+    let state = match (session.running, session.waiting, session.released) {
+        (true, true, _) => "waiting",
+        (true, false, _) => "running",
+        (false, _, true) => "released",
+        (false, _, false) => "stopped",
     };
     format!(
         "{}  {state}  {}  {}",
@@ -257,6 +284,7 @@ mod tests {
             started: 0,
             running,
             waiting,
+            released: false,
         }
     }
 
@@ -265,6 +293,11 @@ mod tests {
         assert_eq!(line(&session(true, false)), "s1  running  claude  /work");
         assert_eq!(line(&session(true, true)), "s1  waiting  claude  /work");
         assert_eq!(line(&session(false, false)), "s1  stopped  claude  /work");
+        let released = Session {
+            released: true,
+            ..session(false, false)
+        };
+        assert_eq!(line(&released), "s1  released  claude  /work");
     }
 
     fn terminal(running: bool, cwd: Option<&str>, title: Option<&str>) -> Terminal {

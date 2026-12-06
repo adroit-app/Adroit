@@ -30,6 +30,9 @@ pub enum SessionsRequest {
     Watch,
     /// The names of the agents sessions can be started with.
     Agents,
+    /// Ends the running session `id` so another client can continue it: its
+    /// agent stops, and the record stays, marked as released.
+    Release { id: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +51,13 @@ pub enum SessionsReply {
     /// The sessions the agent kept, as it listed them.
     Kept {
         sessions: Vec<KeptSession>,
+    },
+    /// The session was released: `session` is the agent's own id of it, to
+    /// continue it by with `agent` in `cwd`.
+    Released {
+        agent: String,
+        cwd: String,
+        session: String,
     },
     /// The request was not carried out, and why, in words for the user.
     Refused {
@@ -89,6 +99,10 @@ pub struct Session {
     /// Whether its agent waits on the user: a permission to give or a
     /// question to answer. Never so for a session that is not running.
     pub waiting: bool,
+    /// Whether it was released to be continued elsewhere: its agent's own
+    /// record goes on there, not here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub released: bool,
 }
 
 #[cfg(test)]
@@ -124,6 +138,7 @@ mod tests {
                 started: 1_700_000_000_000,
                 running: true,
                 waiting: false,
+                released: false,
             },
             json!({"id": "s1", "cwd": "/src/adroit", "workspace": "/src/adroit", "worktree": "/src/adroit", "agent": "claude", "started": 1_700_000_000_000u64, "running": true, "waiting": false}),
         )
@@ -231,6 +246,39 @@ mod tests {
                 agents: vec!["claude".into(), "codex".into()],
             },
             json!({"op": "agents", "agents": ["claude", "codex"]}),
+        );
+    }
+
+    #[test]
+    fn releasing_names_the_session() {
+        round_trip_request(
+            SessionsRequest::Release { id: "s1".into() },
+            json!({"op": "release", "id": "s1"}),
+        );
+    }
+
+    #[test]
+    fn a_released_session_is_named_as_its_agent_names_it_to_continue_it_by() {
+        round_trip_reply(
+            SessionsReply::Released {
+                agent: "claude".into(),
+                cwd: "/src/adroit".into(),
+                session: "sess-1".into(),
+            },
+            json!({"op": "released", "agent": "claude", "cwd": "/src/adroit", "session": "sess-1"}),
+        );
+    }
+
+    #[test]
+    fn a_released_session_says_so_in_the_list() {
+        let (mut session, mut wire) = session();
+        session.released = true;
+        wire["released"] = json!(true);
+        round_trip_reply(
+            SessionsReply::Sessions {
+                sessions: vec![session],
+            },
+            json!({"op": "sessions", "sessions": [wire]}),
         );
     }
 

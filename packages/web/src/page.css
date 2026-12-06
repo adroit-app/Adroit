@@ -482,6 +482,7 @@ button.list-row:hover {
 .state-glyph.done {
   color: var(--done);
 }
+.state-glyph.moved,
 .state-glyph.idle {
   color: var(--text-3);
 }

@@ -4,8 +4,8 @@
 import { agentLabel, type Session, sessionTree, worktreeName } from "./sessions.ts";
 import type { Crumb } from "./shell.ts";
 
-/** How a session stands, as Adroit marks it: waiting on the user, working, or neither. */
-export type SessionState = "wait" | "run" | "idle";
+/** How a session stands, as Adroit marks it: waiting on the user, working, stopped, or moved on to be continued elsewhere. */
+export type SessionState = "wait" | "run" | "idle" | "moved";
 
 export type TreeRow =
   | { kind: "workspace"; depth: 0; name: string; path: string }
@@ -21,7 +21,7 @@ export type TreeRow =
     };
 
 export function sessionState(session: Session): SessionState {
-  if (!session.running) return "idle";
+  if (!session.running) return session.released ? "moved" : "idle";
   return session.waiting ? "wait" : "run";
 }
 

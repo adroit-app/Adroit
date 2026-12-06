@@ -2,6 +2,7 @@
 
 import alertTriangle from "@tabler/icons/outline/alert-triangle.svg?raw";
 import arrowLeft from "@tabler/icons/outline/arrow-left.svg?raw";
+import arrowForwardUp from "@tabler/icons/outline/arrow-forward-up.svg?raw";
 import bell from "@tabler/icons/outline/bell.svg?raw";
 import brandGithub from "@tabler/icons/outline/brand-github.svg?raw";
 import check from "@tabler/icons/outline/check.svg?raw";
@@ -29,6 +30,7 @@ import x from "@tabler/icons/outline/x.svg?raw";
 const SVGS = {
   "alert-triangle": alertTriangle,
   "arrow-left": arrowLeft,
+  "arrow-forward-up": arrowForwardUp,
   bell,
   "brand-github": brandGithub,
   check,

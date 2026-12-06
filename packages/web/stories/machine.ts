@@ -52,6 +52,7 @@ export const SESSIONS: Session[] = [
     started: NOW - 50 * HOUR,
     running: false,
     waiting: false,
+    released: true,
   },
 ];
 

@@ -14,6 +14,8 @@ export interface Session {
   started: number;
   running: boolean;
   waiting: boolean;
+  /** Released to be continued elsewhere: the agent's own record goes on there. */
+  released?: boolean;
 }
 
 /** A session an agent kept, as the machine names it. */

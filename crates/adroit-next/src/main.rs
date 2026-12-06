@@ -145,6 +145,15 @@ enum Command {
         #[command(flatten)]
         state: State,
     },
+    /// Stop a session so another client can continue it, and print what
+    /// that client resumes it by: the agent, its folder and the agent's own
+    /// id of the session, as JSON.
+    Release {
+        #[command(flatten)]
+        state: State,
+        /// The session's id, as `sessions` lists it.
+        id: String,
+    },
     /// Pair a device: accept its request and type the code it shows.
     Pair {
         #[command(flatten)]
@@ -343,6 +352,10 @@ fn run(command: Command) -> Result<(), String> {
         Command::Sessions { state } => {
             let state = state.resolve()?;
             runtime.block_on(operator::sessions(&state))
+        }
+        Command::Release { state, id } => {
+            let state = state.resolve()?;
+            runtime.block_on(operator::release(&state, id))
         }
         Command::Devices { state } => {
             let state = state.resolve()?;

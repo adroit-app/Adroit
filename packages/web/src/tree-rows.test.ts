@@ -40,12 +40,13 @@ describe("treeRows", () => {
     ]);
   });
 
-  it("tells a session waiting on the user from one working and one stopped", () => {
+  it("tells a session waiting on the user from one working, one stopped and one released", () => {
     const rows = treeRows(
       [
         session({ id: "w", started: 3, running: true, waiting: true }),
         session({ id: "r", started: 2, running: true }),
         session({ id: "i", started: 1 }),
+        session({ id: "m", started: 0, released: true }),
       ],
       "",
     );
@@ -53,6 +54,7 @@ describe("treeRows", () => {
       ["w", "wait"],
       ["r", "run"],
       ["i", "idle"],
+      ["m", "moved"],
     ]);
   });
 

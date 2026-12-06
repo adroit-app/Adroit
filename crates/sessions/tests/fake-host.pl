@@ -16,9 +16,26 @@ close $out;
 my $listener = IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => $socket, Listen => 8)
     or die "listen on $socket: $!";
 # Answers the status request a listing sends, as a host with nothing
-# waiting does.
+# waiting does; names its agent's session to a subscriber, and ends when
+# that subscriber asks it to stop.
 while (my $client = $listener->accept) {
-    if (defined(my $line = <$client>)) {
+    $client->autoflush(1);
+    my $line = <$client>;
+    if (defined $line && $line =~ /"op":"subscribe"/) {
+        print $client qq({"op":"hello","acp":{"protocol":2,"sdk":"5.6.1"},"session":"agent-session-1"}\n);
+        my $next = <$client>;
+        if (defined $next && $next =~ /"op":"stop"/) {
+            close $listener;
+            # Something its agent started, in its process group, goes on
+            # after it ends.
+            if (fork) {
+                unlink $socket;
+                exit 0;
+            }
+            sleep 30;
+            exit 0;
+        }
+    } elsif (defined $line) {
         print $client qq({"op":"status","waiting":false,"last":0}\n);
     }
     close $client;

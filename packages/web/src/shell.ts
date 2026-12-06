@@ -180,8 +180,14 @@ function paneToggle(name: IconName, title: string): HTMLButtonElement {
 }
 
 /** How a session stands, drawn as Adroit marks it. */
-export function glyph(state: "wait" | "run" | "idle", size = 14): HTMLElement {
-  const name: IconName = state === "wait" ? "bell" : state === "run" ? "loader" : "circle";
-  const words = state === "wait" ? "Waiting on you" : state === "run" ? "Working" : "Stopped";
+export function glyph(state: "wait" | "run" | "idle" | "moved", size = 14): HTMLElement {
+  const [name, words] = GLYPHS[state];
   return element("span", { className: `state-glyph ${state}`, title: words }, icon(name, size));
 }
+
+const GLYPHS: Record<"wait" | "run" | "idle" | "moved", [IconName, string]> = {
+  wait: ["bell", "Waiting on you"],
+  run: ["loader", "Working"],
+  idle: ["circle", "Stopped"],
+  moved: ["arrow-forward-up", "Released to be continued elsewhere"],
+};

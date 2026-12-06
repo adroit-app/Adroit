@@ -593,6 +593,82 @@ async fn the_sessions_command_lists_each_session_with_its_state() {
 }
 
 #[tokio::test]
+async fn the_release_command_stops_a_session_and_names_it_to_continue_elsewhere() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let agent: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "..",
+        "session-host",
+        "tests",
+        "fake-agent.pl",
+    ]
+    .iter()
+    .collect();
+    let settings = dir.path().join("settings.toml");
+    std::fs::write(
+        &settings,
+        format!(
+            "[agents.fake]\ncommand = [\"perl\", {:?}]\nacp_sdk = \"test\"\n",
+            agent.display().to_string()
+        ),
+    )
+    .unwrap();
+    let _server = adroit_next(&[
+        "serve",
+        "--no-listen",
+        "--no-listen-web",
+        "--state",
+        state.to_str().unwrap(),
+        "--settings",
+        settings.to_str().unwrap(),
+    ]);
+    let connection = link(&state).await;
+    let mut stream = connection.open("sessions").unwrap();
+    stream
+        .send(
+            serde_json::to_vec(&SessionsRequest::Start {
+                cwd: dir.path().display().to_string(),
+                agent: "fake".into(),
+                resume: None,
+                worktree: None,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let SessionsReply::Started { session } =
+        serde_json::from_slice(&next(&mut stream).await).unwrap()
+    else {
+        panic!("expected started");
+    };
+
+    let output = Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        .args(["release", "--state", state.to_str().unwrap(), &session.id])
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let released: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        released,
+        serde_json::json!({"agent": "fake", "cwd": dir.path().display().to_string(), "session": "fake-1"})
+    );
+    let listed = Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        .args(["sessions", "--state", state.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(listed.stdout).unwrap(),
+        format!("{}  released  fake  {}\n", session.id, dir.path().display())
+    );
+}
+
+#[tokio::test]
 async fn a_client_continues_a_session_the_agent_kept_in_the_folder() {
     let dir = tempfile::tempdir().unwrap();
     let state = common::seeded(dir.path());
