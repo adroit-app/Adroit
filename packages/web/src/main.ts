@@ -7,6 +7,7 @@ import "@adroit-app/session-start";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Device, loadDevice, saveDevice } from "./device.ts";
+import { keepLinked } from "./linked.ts";
 import { type Session, type SessionsReply, startAgents, watchSessions } from "./sessions.ts";
 
 const app = document.getElementById("app") as HTMLElement;
@@ -22,8 +23,7 @@ const linkUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.h
 async function main(): Promise<void> {
   await init();
   const device = loadDevice(localStorage) ?? (await pairDevice());
-  const link = await connect(linkUrl, device.secret, device.server);
-  void link.closed().then((reason) => show(`The link closed: ${reason}`));
+  let link: Link | undefined;
   const route = async () => {
     // Each move leaves the session shown before, and only the latest move
     // draws: one still opening when the user moves on is given up.
@@ -32,6 +32,7 @@ async function main(): Promise<void> {
     showing = undefined;
     const current = () => move === moves;
     const id = /^#\/session\/(.+)$/.exec(location.hash)?.[1];
+    if (!link) return;
     try {
       if (id) await showSession(link, decodeURIComponent(id), current);
       else await showSessions(link, current);
@@ -40,8 +41,24 @@ async function main(): Promise<void> {
     }
   };
   addEventListener("hashchange", () => void route());
-  await route();
+  await keepLinked({
+    connect: () => connect(linkUrl, device.secret, device.server),
+    linked: (made) => {
+      link = made;
+      banner.remove();
+      void route();
+    },
+    lost: (reason) => {
+      link = undefined;
+      banner.textContent = `Linking again… (${reason})`;
+      document.body.prepend(banner);
+    },
+    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  });
 }
+
+/** Says the page is not linked, above whatever it shows meanwhile. */
+const banner = element("p", { className: "banner", role: "status" });
 
 /** Pairs a new key with the machine: the user types the code shown here on it. */
 async function pairDevice(): Promise<Device> {
