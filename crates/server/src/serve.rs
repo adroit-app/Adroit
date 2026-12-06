@@ -28,15 +28,15 @@ use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, UnixListener};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
-use crate::blobs::{Blobs, Stored};
-use crate::relay::{relay, socket_for};
-use crate::sessions::{Agent, Sessions};
 use crate::terminals::Terminals;
 use adroit_files::Files;
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::file::FileReply;
 use adroit_protocol::sessions::SessionsRequest;
 use adroit_protocol::terminals::TerminalsRequest;
+use adroit_sessions::blobs::{Blobs, Stored};
+use adroit_sessions::relay::{relay, socket_for};
+use adroit_sessions::sessions::{Agent, Sessions};
 
 /// How long a browser has to finish its WebSocket upgrade.
 const UPGRADE: std::time::Duration = std::time::Duration::from_secs(10);
@@ -144,7 +144,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
     let mut keep = shared.sessions.running_hosts().await?;
     keep.extend(shared.sessions.host.first().map(PathBuf::from));
     keep.extend(shared.terminals.running_host().await);
-    crate::hosts::sweep(&hosts_in(&state), &keep)?;
+    adroit_sessions::hosts::sweep(&hosts_in(&state), &keep)?;
     let local = {
         let shared = shared.clone();
         async move {
@@ -335,7 +335,7 @@ async fn answer_blob(mut stream: Stream, blobs: &Blobs) {
         } => {
             let reply = match store(&mut stream, blobs, &session, &mime_type, size).await {
                 Ok(stored) => BlobReply::Stored {
-                    uri: crate::blobs::file_uri(&stored.path),
+                    uri: adroit_sessions::blobs::file_uri(&stored.path),
                     name: stored.name,
                 },
                 Err(reason) => BlobReply::Refused { reason },

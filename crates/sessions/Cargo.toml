@@ -1,0 +1,24 @@
+[package]
+name = "adroit-sessions"
+description = "The sessions a machine runs, each in a session host of its own, and reaching one through its host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+adroit-files.workspace = true
+adroit-link = { workspace = true, features = ["native"] }
+adroit-protocol.workspace = true
+hex.workspace = true
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+uuid = { version = "1.29.3", features = ["v7"] }
+
+[dev-dependencies]
+adroit-session-host.workspace = true

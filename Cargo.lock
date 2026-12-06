@@ -81,6 +81,7 @@ dependencies = [
  "adroit-protocol",
  "adroit-server",
  "adroit-session-host",
+ "adroit-sessions",
  "adroit-term",
  "clap",
  "felis-client-core",
@@ -108,17 +109,14 @@ dependencies = [
  "adroit-link",
  "adroit-protocol",
  "adroit-session-host",
+ "adroit-sessions",
  "adroit-term",
  "adroit-work",
- "hex",
- "libc",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "tempfile",
  "tokio",
  "tokio-tungstenite",
- "uuid",
 ]
 
 [[package]]
@@ -132,6 +130,24 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "adroit-sessions"
+version = "0.0.0"
+dependencies = [
+ "adroit-files",
+ "adroit-link",
+ "adroit-protocol",
+ "adroit-session-host",
+ "hex",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

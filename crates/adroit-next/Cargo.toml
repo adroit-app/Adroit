@@ -13,6 +13,7 @@ adroit-link = { workspace = true, features = ["native"] }
 serde_json.workspace = true
 adroit-protocol.workspace = true
 adroit-server.workspace = true
+adroit-sessions.workspace = true
 adroit-term.workspace = true
 adroit-session-host.workspace = true
 clap = { version = "4.6.10", features = ["derive"] }

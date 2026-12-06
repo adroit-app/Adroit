@@ -26,7 +26,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use adroit_server::sessions::{Adapter, Agent};
+use adroit_sessions::sessions::{Adapter, Agent};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -130,7 +130,7 @@ pub fn base(xdg: Option<OsString>, home: Option<OsString>, fallback: &str) -> Op
 mod tests {
     use std::path::PathBuf;
 
-    use adroit_server::sessions::{Adapter, Agent};
+    use adroit_sessions::sessions::{Adapter, Agent};
 
     use super::*;
 

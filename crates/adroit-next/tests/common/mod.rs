@@ -14,7 +14,7 @@ pub fn seeded(dir: &Path) -> PathBuf {
     let shared = SHARED.get_or_init(|| {
         let hosts = tempfile::tempdir().unwrap().keep();
         let copy =
-            adroit_server::hosts::install(Path::new(env!("CARGO_BIN_EXE_adroit-next")), &hosts)
+            adroit_sessions::hosts::install(Path::new(env!("CARGO_BIN_EXE_adroit-next")), &hosts)
                 .unwrap();
         Command::new(&copy).arg("--version").output().unwrap();
         copy

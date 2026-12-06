@@ -279,7 +279,7 @@ fn run(command: Command) -> Result<(), String> {
             // Hosts run from a copy kept per version, so updating this
             // program leaves the hosts that run untouched.
             let program =
-                adroit_server::hosts::install(&exe, &adroit_server::serve::hosts_in(&state))
+                adroit_sessions::hosts::install(&exe, &adroit_server::serve::hosts_in(&state))
                     .map_err(|e| format!("cannot copy {} for session hosts: {e}", exe.display()))?;
             runtime
                 .block_on(adroit_server::serve::serve(adroit_server::serve::Config {

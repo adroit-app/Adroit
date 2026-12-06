@@ -1,6 +1,6 @@
 [package]
 name = "adroit-server"
-description = "What a machine serves over Adroit Link: its sessions, reached through their session hosts, and its terminals, kept in its terminal host"
+description = "What a machine serves over Adroit Link: admitting clients and routing each stream they open to the part of the machine that answers it"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,20 +9,16 @@ publish = false
 
 [dependencies]
 adroit-files.workspace = true
+adroit-link = { workspace = true, features = ["native"] }
 adroit-protocol.workspace = true
-adroit-work.workspace = true
+adroit-sessions.workspace = true
 adroit-term.workspace = true
+adroit-work.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-uuid = { version = "1.29.3", features = ["v7"] }
-tempfile.workspace = true
-sha2 = "0.11.3"
-hex = "0.4.3"
-adroit-link = { workspace = true, features = ["native"] }
 tokio.workspace = true
 tokio-tungstenite.workspace = true
-libc.workspace = true
 
 [dev-dependencies]
-serde.workspace = true
 adroit-session-host.workspace = true
+tempfile.workspace = true

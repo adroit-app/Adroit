@@ -11,8 +11,8 @@ use adroit_protocol::session::{AcpRevision, Lines, SessionReply, SessionRequest,
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
 use adroit_protocol::work::{Folder, Sight, WorkChange, WorkMessage};
 use adroit_server::serve::{Config, serve};
-use adroit_server::sessions::Agent;
 use adroit_session_host::run::{Config as HostConfig, run};
+use adroit_sessions::sessions::Agent;
 use tokio::net::UnixStream;
 
 fn start_host(sessions: &Path, id: &str) {
@@ -167,9 +167,15 @@ async fn ask(connection: &Connection, request: SessionsRequest) -> SessionsReply
 async fn a_client_starts_a_session_then_finds_it_in_the_list() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
-    let host: PathBuf = [env!("CARGO_MANIFEST_DIR"), "tests", "fake-host.pl"]
-        .iter()
-        .collect();
+    let host: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "..",
+        "sessions",
+        "tests",
+        "fake-host.pl",
+    ]
+    .iter()
+    .collect();
     let agents = [(
         "claude".to_string(),
         Agent::Command {
@@ -232,9 +238,15 @@ async fn next_list(stream: &mut adroit_link::Stream) -> Vec<adroit_protocol::ses
 async fn a_watching_client_is_sent_the_list_then_each_change_to_it() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
-    let host: PathBuf = [env!("CARGO_MANIFEST_DIR"), "tests", "fake-host.pl"]
-        .iter()
-        .collect();
+    let host: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "..",
+        "sessions",
+        "tests",
+        "fake-host.pl",
+    ]
+    .iter()
+    .collect();
     let agents = [(
         "claude".to_string(),
         Agent::Command {

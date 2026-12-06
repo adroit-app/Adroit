@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use adroit_link::{Accepted, Identity, Origin, PeerFile, Server, byte_stream, connect};
 use adroit_protocol::session::{AcpRevision, Lines, SessionReply, SessionRequest, line};
-use adroit_server::relay::{relay, socket_for};
 use adroit_session_host::run::{Config, run};
+use adroit_sessions::relay::{relay, socket_for};
 use serde_json::json;
 
 fn host(dir: &Path) -> PathBuf {

@@ -1,0 +1,9 @@
+//! The sessions a machine runs: starting each in a session host of its own,
+//! keeping its record, the images its prompts hold and the copies of the
+//! program its hosts run from, and reaching a running one through its host.
+
+pub mod blobs;
+pub mod hosts;
+pub mod relay;
+pub mod sessions;
+mod workspace;
