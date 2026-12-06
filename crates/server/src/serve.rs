@@ -457,6 +457,26 @@ async fn answer_file(mut stream: Stream, files: &Arc<Files>, tickets: &Arc<Ticke
                 });
             send(&stream, &reply).await;
         }
+        FileRequest::Find { path } => {
+            let reply = if Path::new(&path).is_absolute() {
+                let repo = adroit_vcs::Repo::open(&path);
+                match repo.files().await {
+                    Ok(listed) => FileReply::Found {
+                        root: repo.path().display().to_string(),
+                        files: listed.paths,
+                        truncated: listed.truncated,
+                    },
+                    Err(error) => FileReply::Refused {
+                        reason: format!("the files of {path} cannot be listed: {error}"),
+                    },
+                }
+            } else {
+                FileReply::Refused {
+                    reason: format!("{path} is not an absolute path"),
+                }
+            };
+            send(&stream, &reply).await;
+        }
         FileRequest::Repositories => {
             let paths = adroit_vcs::ghq::list()
                 .await

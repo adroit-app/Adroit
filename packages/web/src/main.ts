@@ -255,7 +255,9 @@ async function showSession(link: Link, id: string, current: () => boolean): Prom
     const toggle = element("button", { type: "button" }, "Files");
     toggle.addEventListener("click", () => {
       if (files === undefined) {
-        files = fileTree(watch(), cwd, openView);
+        files = fileTree(watch(), cwd, openView, () =>
+          link.ask<FileReply>("file", { op: "find", path: cwd }),
+        );
         body.prepend(files.element);
       } else if (files.element.hidden) files.show();
       else files.hide();

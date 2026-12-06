@@ -23,6 +23,9 @@ pub enum FileRequest {
     Open { path: String },
     /// The repositories ghq keeps, to choose a session's folder among.
     Repositories,
+    /// The files of the repository holding the folder `path`, to find one
+    /// by name: those git tracks or would track.
+    Find { path: String },
 }
 
 /// One thing in a listed folder.
@@ -61,6 +64,14 @@ pub enum FileReply {
     Repositories {
         paths: Vec<String>,
     },
+    /// The files found, relative to the repository's `root`, as many as are
+    /// listed at once.
+    Found {
+        root: String,
+        files: Vec<String>,
+        /// More were there than were listed.
+        truncated: bool,
+    },
     Refused {
         reason: String,
     },
@@ -73,6 +84,28 @@ pub const MAX_ENTRIES: usize = 2000;
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_files_of_a_folder_s_repository_are_found_relative_to_its_root() {
+        let request: FileRequest =
+            serde_json::from_value(json!({"op": "find", "path": "/src/api/docs"})).unwrap();
+        let reply = FileReply::Found {
+            root: "/src/api".into(),
+            files: vec!["docs/a.md".into()],
+            truncated: false,
+        };
+
+        assert_eq!(
+            request,
+            FileRequest::Find {
+                path: "/src/api/docs".into()
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(&reply).unwrap(),
+            json!({"op": "found", "root": "/src/api", "files": ["docs/a.md"], "truncated": false})
+        );
+    }
 
     #[test]
     fn the_repositories_ghq_keeps_are_asked_for_and_answered_by_path() {

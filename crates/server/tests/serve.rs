@@ -757,3 +757,35 @@ async fn the_repositories_ghq_keeps_are_answered_on_the_file_stream() {
         "expected the repositories, got {reply:?}"
     );
 }
+
+#[tokio::test]
+async fn the_files_of_a_folder_s_repository_are_found_on_the_file_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(work.join("docs")).unwrap();
+    git(&work, &["init", "-q", "-b", "main"]);
+    std::fs::write(work.join("docs/guide.md"), "# Guide\n").unwrap();
+
+    let mut stream = connection.open("file").unwrap();
+    let request = FileRequest::Find {
+        path: work.join("docs").display().to_string(),
+    };
+    stream
+        .send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    let reply: FileReply =
+        serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+
+    let FileReply::Found { root, files, .. } = reply else {
+        panic!("expected the files found, got {reply:?}");
+    };
+    assert_eq!(
+        std::fs::canonicalize(root).unwrap(),
+        std::fs::canonicalize(&work).unwrap()
+    );
+    assert_eq!(files, ["docs/guide.md"]);
+}

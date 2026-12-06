@@ -1,6 +1,8 @@
 // A tree of a folder's files, kept up to date on the `work` stream: each
 // folder the user opens is added to the sight, and closing it takes it out.
 
+import { findFiles } from "./find.ts";
+import type { FileReply } from "./folders.ts";
 import { type Folders, mayOpen, plainFolder, stillOpen, treeRows, type WorkWatch } from "./work.ts";
 
 export interface FileTree {
@@ -11,16 +13,50 @@ export interface FileTree {
   hide(): void;
 }
 
-/** The tree of `folder`, read through `watch` while it is shown; `opened` is told of each file clicked. */
+/**
+ * The tree of `folder`, read through `watch` while it is shown; `opened` is
+ * told of each file clicked. A file of the folder's repository may be found
+ * by name instead, among those `find` lists.
+ */
 export function fileTree(
   watch: WorkWatch,
   folder: string,
   opened: (path: string) => void,
+  find: () => Promise<FileReply>,
 ): FileTree {
   const root = plainFolder(folder);
   let notice: string | null = null;
   const element = document.createElement("aside");
   element.className = "files";
+  const search = document.createElement("input");
+  search.type = "search";
+  search.placeholder = "Find a file";
+  const list = document.createElement("div");
+  element.append(search, list);
+  // Listed once each time the tree is shown, when first searched.
+  let listed: Promise<FileReply> | undefined;
+  let found: FileReply | undefined;
+  search.addEventListener("input", () => {
+    if (search.value.trim() !== "" && listed === undefined) {
+      const listing = find();
+      listed = listing;
+      void listing.then(
+        (reply) => {
+          if (listed !== listing) return;
+          found = reply;
+          draw();
+        },
+        (error: unknown) => {
+          if (listed !== listing) return;
+          // Listed again on the next search: the stream may answer then.
+          listed = undefined;
+          found = { op: "refused", reason: `The files cannot be listed: ${String(error)}` };
+          draw();
+        },
+      );
+    }
+    draw();
+  });
   let open = new Set<string>();
   let folders: Folders = new Map();
   watch.watch((shown) => {
@@ -45,7 +81,39 @@ export function fileTree(
     look();
     draw();
   };
+  const results = (): Node[] => {
+    if (found === undefined) return [note("Listing the files…")];
+    if (found.op !== "found")
+      return [note(found.op === "refused" ? found.reason : "The files cannot be listed")];
+    const root = found.root;
+    const { found: files, more } = findFiles(found.files, search.value);
+    if (files.length === 0)
+      return [
+        note(
+          found.truncated
+            ? "No file matches among those listed; only part of the files is listed"
+            : "No file matches",
+        ),
+      ];
+    const rows: Node[] = files.map((file) => {
+      const button = document.createElement("button");
+      button.className = "row file";
+      button.title = file;
+      button.textContent = file;
+      button.addEventListener("click", () => opened(`${root}/${file}`));
+      return button;
+    });
+    if (more > 0) rows.push(note(`…and ${more} more; type more to narrow them`));
+    else if (found.truncated) rows.push(note("Only part of the files is listed"));
+    return rows;
+  };
   const draw = () => {
+    // Drawn again when shown: the work stream keeps telling while it is hidden.
+    if (element.hidden) return;
+    if (search.value.trim() !== "") {
+      list.replaceChildren(...results());
+      return;
+    }
     const shown = treeRows(root, open, folders).map((row) => {
       const button = document.createElement("button");
       button.style.paddingLeft = `${0.5 + row.depth * 1.1}em`;
@@ -71,14 +139,20 @@ export function fileTree(
         Object.assign(document.createElement("p"), { className: "row note", textContent: notice }),
       );
     for (const row of shown) rows.append(row);
-    element.replaceChildren(rows);
+    list.replaceChildren(rows);
   };
+  const note = (text: string) =>
+    Object.assign(document.createElement("p"), { className: "row note", textContent: text });
   look();
   draw();
   return {
     element,
     show() {
       element.hidden = false;
+      listed = undefined;
+      found = undefined;
+      if (search.value.trim() !== "") search.dispatchEvent(new Event("input"));
+      draw();
       look();
     },
     hide() {

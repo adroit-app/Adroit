@@ -9,6 +9,7 @@ export interface Entry {
 export type FileReply =
   | { op: "listed"; path: string; parent?: string; entries: Entry[]; truncated: boolean }
   | { op: "repositories"; paths: string[] }
+  | { op: "found"; root: string; files: string[]; truncated: boolean }
   | { op: "refused"; reason: string };
 
 /** Lists the folder `path` on the machine, or its user's home folder with none. */

@@ -114,7 +114,7 @@ impl Repo {
     }
 
     /// The files git tracks or would track, relative to the root, at most [`FILES`].
-    pub async fn files(&self) -> Result<Vec<String>, Error> {
+    pub async fn files(&self) -> Result<Files, Error> {
         git::files(self.path()).await
     }
 }
@@ -141,6 +141,14 @@ async fn run(program: &str, args: &[&str], cwd: Option<&Path>) -> Result<String,
         });
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Files listed, relative to the worktree's root.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Files {
+    pub paths: Vec<String>,
+    /// More were there than were listed.
+    pub truncated: bool,
 }
 
 /// What [`run`] prints, up to `max_lines` lines and `max_bytes` bytes: the
@@ -297,7 +305,7 @@ mod tests {
         let marks = repo.marks().await;
         assert_eq!(marks.of(root.join("top.txt"), false), Some('?'));
         assert_eq!(marks.of(root.join("sub/deep/u.txt"), false), Some('?'));
-        let mut files = repo.files().await.unwrap();
+        let mut files = repo.files().await.unwrap().paths;
         files.sort();
         assert_eq!(files, ["sub/deep/u.txt", "top.txt"]);
         let under = Change {

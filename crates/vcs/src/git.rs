@@ -4,7 +4,8 @@
 use std::path::{Component, Path};
 
 use crate::{
-    Change, Commit, DIFF_BYTES, DiffKind, DiffLine, Error, FILES, Revision, Worktree, run, run_head,
+    Change, Commit, DIFF_BYTES, DiffKind, DiffLine, Error, FILES, Files, Revision, Worktree, run,
+    run_head,
 };
 
 pub(crate) fn parse_revision(out: &str) -> Option<Revision> {
@@ -193,6 +194,26 @@ fn nul_paths(out: &str) -> Vec<String> {
         .map(str::to_string)
         .collect()
 }
+
+/// The paths of a `-z` listing that may have been cut short, at most
+/// [`FILES`]: the piece after its last NUL may be part of a path, and is left.
+fn whole_paths(out: &str) -> Files {
+    let cut = out.len() >= FILES_BYTES || !(out.is_empty() || out.ends_with('\0'));
+    let whole = out.rfind('\0').map_or("", |end| &out[..end]);
+    let mut paths: Vec<String> = whole
+        .split('\0')
+        .filter(|f| !f.is_empty())
+        .take(FILES + 1)
+        .map(str::to_string)
+        .collect();
+    let truncated = cut || paths.len() > FILES;
+    paths.truncate(FILES);
+    Files { paths, truncated }
+}
+
+/// The most of a file listing read: enough for [`FILES`] paths of any usual
+/// length, and no more however many files the worktree holds.
+const FILES_BYTES: usize = FILES * 256;
 
 /// The files changed in a worktree, staged or not, and every untracked one,
 /// each file of an untracked directory too.
@@ -413,19 +434,18 @@ pub async fn worktrees(repo: impl AsRef<Path>) -> Result<Vec<Worktree>, Error> {
 }
 
 /// The files of a worktree git tracks or would track, at most [`FILES`].
-pub(crate) async fn files(path: &Path) -> Result<Vec<String>, Error> {
-    let out = git(
-        path,
-        &[
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ],
-    )
-    .await?;
-    Ok(nul_paths(&out))
+pub(crate) async fn files(path: &Path) -> Result<Files, Error> {
+    let args = [
+        "-C",
+        git_dir(path)?,
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ];
+    let out = run_head("git", &args, None, usize::MAX, FILES_BYTES).await?;
+    Ok(whole_paths(&out))
 }
 
 /// The paths in a worktree git ignores, relative to it; a directory ignored
@@ -561,7 +581,7 @@ mod tests {
             .success();
         assert!(ok);
         std::fs::write(dir.join("日本語.md"), "x").unwrap();
-        assert_eq!(files(&dir).await.unwrap(), ["日本語.md"]);
+        assert_eq!(files(&dir).await.unwrap().paths, ["日本語.md"]);
         assert_eq!(changes(&dir).await.unwrap()[0].path, "日本語.md");
     }
 
@@ -579,7 +599,7 @@ mod tests {
             .success();
         assert!(ok);
         std::fs::write(dir.join("a\"b\\c.md"), "x").unwrap();
-        assert_eq!(files(&dir).await.unwrap(), ["a\"b\\c.md"]);
+        assert_eq!(files(&dir).await.unwrap().paths, ["a\"b\\c.md"]);
         assert_eq!(changes(&dir).await.unwrap()[0].path, "a\"b\\c.md");
     }
 
@@ -596,6 +616,20 @@ mod tests {
         assert_eq!(nul_paths("a\0b c\0\0dir/\0"), ["a", "b c", "dir/"]);
         let many = "f\0".repeat(FILES + 3);
         assert_eq!(nul_paths(&many).len(), FILES);
+    }
+
+    #[test]
+    fn a_listing_cut_short_keeps_only_the_paths_it_ends() {
+        let cut = whole_paths("a\0b c\0di");
+        assert_eq!(cut.paths, ["a", "b c"]);
+        assert!(cut.truncated);
+        let whole = whole_paths("a\0");
+        assert_eq!(whole.paths, ["a"]);
+        assert!(!whole.truncated);
+        assert!(whole_paths("partial").paths.is_empty());
+        let many = whole_paths(&"f\0".repeat(FILES + 1));
+        assert_eq!(many.paths.len(), FILES);
+        assert!(many.truncated);
     }
 
     #[test]
