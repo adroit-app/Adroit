@@ -38,6 +38,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "adroit-github"
+version = "0.0.0"
+dependencies = [
+ "adroit-vcs",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "adroit-link"
 version = "0.0.0"
 dependencies = [
@@ -163,6 +175,16 @@ dependencies = [
  "felis-protocol",
  "felis-transport",
  "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "adroit-vcs"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "tempfile",
+ "thiserror",
  "tokio",
 ]
 

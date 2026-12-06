@@ -1,0 +1,18 @@
+[package]
+name = "adroit-github"
+description = "What `gh` says of a repository on GitHub: its open pull requests and issues, one of them read whole with its images, and the owners it is logged in as"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+adroit-vcs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

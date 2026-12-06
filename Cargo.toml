@@ -21,6 +21,7 @@ adroit-server = { path = "crates/server", version = "0.0.0" }
 adroit-sessions = { path = "crates/sessions", version = "0.0.0" }
 adroit-work = { path = "crates/work", version = "0.0.0" }
 adroit-term = { path = "crates/term", version = "0.0.0" }
+adroit-vcs = { path = "crates/vcs", version = "0.0.0" }
 # The terminal emulator terminals run in, pinned by revision: felis is not
 # Adroit's, so it is used as it is and never patched here.
 felis-client-core = { git = "https://github.com/felis-terminal/felis", rev = "bf9a63ea174e1833b55e815739bf7b1264ca16a2" }
