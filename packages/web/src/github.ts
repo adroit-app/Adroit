@@ -159,32 +159,3 @@ export function withImages(markdown: string, images: readonly Image[]): string {
     return image === undefined ? address : `data:${image.mime_type};base64,${image.data}`;
   });
 }
-
-/**
- * `markdown` as GitHub shows it, for a renderer that shows HTML as written:
- * comments left out and `<img>` tags made Markdown images. Other HTML is
- * left to be shown as text rather than drawn, since a post is anyone's.
- */
-export function readable(markdown: string): string {
-  // Code is matched first and kept as written: a fence runs to its closing
-  // fence or to the end, a span to the same run of backticks.
-  const code = /(^|\n)(```|~~~)[\s\S]*?(\n\2[^\n]*(?=\n|$)|$)|(`+)[^`][\s\S]*?\4/g;
-  let shown = "";
-  let from = 0;
-  for (const kept of markdown.matchAll(code)) {
-    shown += html(markdown.slice(from, kept.index)) + kept[0];
-    from = kept.index + kept[0].length;
-  }
-  return shown + html(markdown.slice(from));
-}
-
-function html(text: string): string {
-  return text.replace(/<!--[\s\S]*?-->/g, "").replace(/<img\b[^>]*>/gi, (tag) => {
-    const attribute = (name: string) =>
-      new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(tag);
-    const src = attribute("src");
-    if (src === null) return tag;
-    const alt = attribute("alt");
-    return `![${alt?.[1] ?? alt?.[2] ?? ""}](${src[1] ?? src[2]})`;
-  });
-}

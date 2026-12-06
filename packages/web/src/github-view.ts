@@ -11,9 +11,9 @@ import {
   type Listing,
   type Post,
   type Thread,
-  readable,
   withImages,
 } from "./github.ts";
+import { keepLinksInView, readable } from "./markdown.ts";
 
 export interface GithubView {
   readonly element: HTMLElement;
@@ -36,6 +36,7 @@ const DID: Record<Post["did"], string> = {
 export function githubView(github: Github, path: string): GithubView {
   const element = document.createElement("aside");
   element.className = "github";
+  keepLinksInView(element);
   let place: Place = { at: "list", listing: "pulls" };
   let reply: GithubReply | undefined;
   // One ask at a time, for the latest place gone to: places passed through

@@ -185,7 +185,7 @@ describe("shownAs", () => {
     expect(shownAs("audio/mpeg", 10)).toBe("audio");
     expect(shownAs("application/pdf", 10)).toBe("pdf");
     expect(shownAs("text/html", 10)).toBe("html");
-    expect(shownAs("text/markdown", 10)).toBe("text");
+    expect(shownAs("text/markdown", 10)).toBe("markdown");
     expect(shownAs("text/plain", 10)).toBe("text");
     expect(shownAs("application/octet-stream", 10)).toBe("none");
   });
@@ -193,6 +193,7 @@ describe("shownAs", () => {
   it("shows no whole file past the bound, but text from its start", () => {
     expect(shownAs("video/mp4", MEDIA_SHOWN + 1)).toBe("none");
     expect(shownAs("text/plain", MEDIA_SHOWN + 1)).toBe("text");
+    expect(shownAs("text/markdown", MEDIA_SHOWN + 1)).toBe("markdown");
   });
 });
 

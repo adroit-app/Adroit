@@ -103,7 +103,16 @@ export async function openFile(
  * drawn apart from other images: a script in it must find no origin of the
  * page's, even opened in a tab of its own.
  */
-export type ShownAs = "image" | "svg" | "video" | "audio" | "pdf" | "html" | "text" | "none";
+export type ShownAs =
+  | "image"
+  | "svg"
+  | "video"
+  | "audio"
+  | "pdf"
+  | "html"
+  | "markdown"
+  | "text"
+  | "none";
 
 /** The most bytes of a file drawn whole: images, media, PDF and HTML are read entire. */
 export const MEDIA_SHOWN = 64 << 20;
@@ -112,6 +121,7 @@ export const MEDIA_SHOWN = 64 << 20;
 export const TEXT_SHOWN = 1 << 20;
 
 export function shownAs(mimeType: string, size: number): ShownAs {
+  if (mimeType === "text/markdown") return "markdown";
   if (mimeType.startsWith("text/") && mimeType !== "text/html") return "text";
   if (size > MEDIA_SHOWN) return "none";
   if (mimeType === "image/svg+xml") return "svg";

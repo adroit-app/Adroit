@@ -64,6 +64,8 @@
       .file-view > header { display: flex; gap: 1em; align-items: center; padding: 0.3em 1em; border-bottom: 1px solid #8884; }
       .file-view > header .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .file-view > header .close { font: inherit; }
+      .file-view > header .source { font: inherit; }
+      .file-view > .content .markdown { display: block; padding: 0.5em 1.5em; max-width: 52em; overflow-wrap: anywhere; }
       .file-view > .content { flex: 1; min-height: 0; overflow: auto; }
       .file-view > .content pre { margin: 0; padding: 0.5em 1em; font: 0.85em/1.45 ui-monospace, monospace; }
       .file-view > .content img, .file-view > .content video { display: block; max-width: 100%; margin: 0 auto; }
@@ -71,6 +73,9 @@
       .file-view > .content .note { padding: 0.5em 1em; font-style: italic; opacity: 0.7; }
       ul { list-style: none; padding: 0; }
       li { margin: 0.5em 0; }
+      adroit-markdown ul { list-style: disc; padding-left: 1.6em; }
+      adroit-markdown ol { padding-left: 1.6em; }
+      adroit-markdown li { margin: 0.2em 0; }
       a { color: inherit; }
       .code { font: 600 2em/1.2 ui-monospace, monospace; letter-spacing: 0.1em; }
       .muted { opacity: 0.7; }

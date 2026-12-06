@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { askGithub, checksSummary, type Item, readable, withImages } from "./github.ts";
+import { askGithub, checksSummary, type Item, withImages } from "./github.ts";
 
 class FakeStream {
   readonly sent: unknown[] = [];
@@ -113,21 +113,5 @@ describe("an image's address", () => {
     expect(withImages("![s](https://x/a.png) ![l](https://x/a.png?size=large)", images)).toBe(
       "![s](data:image/png;base64,SMALL) ![l](data:image/png;base64,LARGE)",
     );
-  });
-});
-
-describe("a post's HTML", () => {
-  it("loses its comments and keeps its images as Markdown, the rest shown as written", () => {
-    expect(
-      readable('<!-- a template\nnote -->Fixed.<img width="200" alt="shot" src="https://x/a.png">'),
-    ).toBe("Fixed.![shot](https://x/a.png)");
-    expect(readable("<img src='https://x/b.png' />")).toBe("![](https://x/b.png)");
-    expect(readable("<details>more</details>")).toBe("<details>more</details>");
-  });
-
-  it("leaves code as it was written", () => {
-    const code = '```html\n<!-- marker -->\n<img src="logo.png">\n```\n`<img src="a.png">`';
-    expect(readable(code)).toBe(code);
-    expect(readable("~~~\n<!-- kept -->\n~~~\n<!-- gone -->")).toBe("~~~\n<!-- kept -->\n~~~\n");
   });
 });

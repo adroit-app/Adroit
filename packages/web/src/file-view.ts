@@ -1,6 +1,8 @@
 // A file shown in the page, read through the ticket it is opened with and
 // closed with the view.
 
+import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import { keepLinksInView, readable } from "./markdown.ts";
 import { type ByteChannel, dataUrl, decodeText, openFile, shownAs, TEXT_SHOWN } from "./opened.ts";
 
 export interface FileView {
@@ -31,6 +33,7 @@ export function fileView(
   const header = document.createElement("header");
   header.append(title, close);
   const content = Object.assign(document.createElement("div"), { className: "content" });
+  keepLinksInView(content);
   content.append(note("Loading…"));
   element.append(header, content);
 
@@ -44,17 +47,39 @@ export function fileView(
     const as = shownAs(file.mimeType, file.size);
     if (as === "none")
       return content.replaceChildren(note(`Not shown: ${file.mimeType}, ${size(file.size)}`));
-    if (as === "text") {
+    if (as === "text" || as === "markdown") {
       const bytes = await file.read(0, Math.min(file.size, TEXT_SHOWN));
       const text = decodeText(bytes);
       if (gone()) return;
       if (text === undefined)
         return content.replaceChildren(note(`Not shown: not text, ${size(file.size)}`));
       const pre = Object.assign(document.createElement("pre"), { textContent: text });
-      content.replaceChildren(pre);
-      if (file.size > TEXT_SHOWN)
-        content.append(note(`Only the first ${size(TEXT_SHOWN)} of ${size(file.size)} shown`));
-      return;
+      const cut =
+        file.size > TEXT_SHOWN
+          ? [note(`Only the first ${size(TEXT_SHOWN)} of ${size(file.size)} shown`)]
+          : [];
+      if (as === "text") return content.replaceChildren(pre, ...cut);
+      // Drawn as the GitHub view draws a post: no HTML of its own runs.
+      const drawn = document.createElement("adroit-markdown");
+      Object.assign(drawn, {
+        source: readable(text),
+        policy: SAFE_MARKDOWN,
+        host: { basePath: "/" },
+      });
+      drawn.className = "markdown";
+      const source = Object.assign(document.createElement("button"), {
+        type: "button",
+        className: "source",
+        textContent: "Source",
+      });
+      let showingSource = false;
+      source.addEventListener("click", () => {
+        showingSource = !showingSource;
+        source.textContent = showingSource ? "Drawn" : "Source";
+        content.replaceChildren(showingSource ? pre : drawn, ...cut);
+      });
+      header.insertBefore(source, close);
+      return content.replaceChildren(drawn, ...cut);
     }
     const bytes = await file.read(0, file.size);
     if (gone()) return;
