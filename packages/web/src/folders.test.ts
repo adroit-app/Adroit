@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { browse, type FileReply } from "./folders.ts";
+import { browse, type FileReply, places } from "./folders.ts";
 
 /** A machine with the folders given, each listing the entries named. */
 function machine(folders: Record<string, Array<[string, boolean]>>, home = "/home/me") {
@@ -91,5 +91,40 @@ describe("browsing the machine's folders", () => {
     });
 
     expect((await browse(list, "/src", true)).folders).toEqual([".config", "api"]);
+  });
+});
+
+describe("the places offered", () => {
+  const sessions = [
+    { cwd: "/src/api", started: 10 },
+    { cwd: "/src/web", started: 12 },
+    { cwd: "/src/api", started: 11 },
+  ];
+  const repositories = ["/ghq/github.com/o/api", "/ghq/github.com/o/Web", "/ghq/gitlab.com/p/api"];
+
+  it("are the folders sessions worked in, latest first, and every repository", () => {
+    expect(places(sessions, repositories, "")).toEqual({
+      recent: ["/src/web", "/src/api"],
+      repositories,
+      more: 0,
+    });
+  });
+
+  it("are narrowed to those holding every word typed, in any case", () => {
+    expect(places(sessions, repositories, " WEB ")).toEqual({
+      recent: ["/src/web"],
+      repositories: ["/ghq/github.com/o/Web"],
+      more: 0,
+    });
+    expect(places(sessions, repositories, "github api").repositories).toEqual([
+      "/ghq/github.com/o/api",
+    ]);
+  });
+
+  it("stop at a screenful, saying how many more there are", () => {
+    const many = Array.from({ length: 70 }, (_, n) => `/ghq/r${n}`);
+    const offered = places([], many, "");
+    expect(offered.repositories).toHaveLength(50);
+    expect(offered.more).toBe(20);
   });
 });

@@ -79,9 +79,14 @@
       .tree > li { margin-bottom: 0.8em; }
       dialog.folders { width: min(36em, 92vw); height: min(32em, 80vh); box-sizing: border-box; padding: 1em; border: 1px solid #8886; border-radius: 8px; }
       dialog.folders[open] { display: flex; flex-direction: column; }
+      dialog.folders .walker { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+      dialog.folders .filter { font: inherit; padding: 0.3em 0.5em; margin-bottom: 0.4em; }
+      dialog.folders .places { max-height: 40%; overflow: auto; flex-shrink: 0; border-bottom: 1px solid #8884; margin-bottom: 0.4em; }
+      dialog.folders .places h3 { font-size: 0.85em; opacity: 0.7; margin: 0.4em 0 0; }
       dialog.folders .path { font-family: ui-monospace, monospace; word-break: break-all; margin: 0 0 0.4em; }
       dialog.folders .problem { color: #b42318; margin: 0; }
       dialog.folders ul { list-style: none; padding: 0; margin: 0.6em 0; flex: 1; overflow: auto; }
+      dialog.folders .places ul { flex: none; margin: 0.2em 0; }
       dialog.folders .entry { display: block; width: 100%; text-align: left; padding: 0.35em 0.5em; border: 0; background: none; font: inherit; cursor: pointer; }
       dialog.folders .entry:hover { background: #8882; }
       dialog.folders .actions { display: flex; gap: 0.6em; align-items: center; justify-content: flex-end; }

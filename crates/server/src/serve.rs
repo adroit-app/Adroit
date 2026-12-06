@@ -457,6 +457,14 @@ async fn answer_file(mut stream: Stream, files: &Arc<Files>, tickets: &Arc<Ticke
                 });
             send(&stream, &reply).await;
         }
+        FileRequest::Repositories => {
+            let paths = adroit_vcs::ghq::list()
+                .await
+                .into_iter()
+                .map(|path| path.display().to_string())
+                .collect();
+            send(&stream, &FileReply::Repositories { paths }).await;
+        }
         FileRequest::Open { path } => {
             let tickets = tickets.clone();
             let opened = tokio::task::spawn_blocking(move || tickets.open(path))

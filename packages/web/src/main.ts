@@ -114,13 +114,21 @@ async function showSessions(link: Link, current: () => boolean): Promise<void> {
   start.defaults = { agent: start.agents[0]?.id ?? null };
   start.listSessions = async (agent, cwd) =>
     keptChoices(await link.ask<SessionsReply>("sessions", { op: "kept", agent, cwd }));
+  let known: Session[] = [];
   start.pickFolder = (from) =>
     chooseFolder(
-      (path, hidden) =>
-        link.ask<FileReply>(
-          "file",
-          path === null ? { op: "list", hidden } : { op: "list", path, hidden },
-        ),
+      {
+        list: (path, hidden) =>
+          link.ask<FileReply>(
+            "file",
+            path === null ? { op: "list", hidden } : { op: "list", path, hidden },
+          ),
+        sessions: known,
+        repositories: async () => {
+          const reply = await link.ask<FileReply>("file", { op: "repositories" });
+          return reply.op === "repositories" ? reply.paths : [];
+        },
+      },
       from,
     );
   start.addEventListener("start", (event) => {
@@ -142,6 +150,7 @@ async function showSessions(link: Link, current: () => boolean): Promise<void> {
   });
   const list = element("ul", { className: "tree" });
   const watch = watchSessions(link.open("sessions"), (sessions) => {
+    known = sessions;
     list.replaceChildren(...sessionTree(sessions).map(workspaceItem));
   });
   showing = watch;

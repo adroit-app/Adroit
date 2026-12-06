@@ -1,10 +1,20 @@
 // The folder chooser the start form opens: a dialog that walks the
 // machine's folders and answers with the one chosen.
 
-import { browse, type ListFolder, type ShownFolder } from "./folders.ts";
+import { browse, type ListFolder, places, type ShownFolder } from "./folders.ts";
+
+/** Where the chooser finds folders besides walking to them. */
+export interface Sources {
+  list: ListFolder;
+  /** The sessions there are, whose folders are offered as recent ones. */
+  sessions: ReadonlyArray<{ cwd: string; started: number }>;
+  /** The repositories ghq keeps on the machine. */
+  repositories: () => Promise<string[]>;
+}
 
 /** Asks the user for a folder on the machine, starting from `from`; null when they cancel. */
-export function chooseFolder(list: ListFolder, from: string): Promise<string | null> {
+export function chooseFolder(sources: Sources, from: string): Promise<string | null> {
+  const list = sources.list;
   return new Promise((resolve) => {
     const dialog = document.createElement("dialog");
     dialog.className = "folders";
@@ -12,6 +22,21 @@ export function chooseFolder(list: ListFolder, from: string): Promise<string | n
     let shown: ShownFolder | undefined;
     // Only the latest move draws: one overtaken by a quicker click is dropped.
     let moves = 0;
+    let repositories: string[] = [];
+    let typed = "";
+    const filter = document.createElement("input");
+    filter.type = "search";
+    filter.placeholder = "Find a recent folder or a repository";
+    filter.className = "filter";
+    filter.addEventListener("input", () => {
+      typed = filter.value;
+      drawPlaces();
+    });
+    const placesList = document.createElement("div");
+    placesList.className = "places";
+    const walker = document.createElement("div");
+    walker.className = "walker";
+    dialog.append(filter, placesList, walker);
 
     const done = (chosen: string | null) => {
       dialog.close();
@@ -32,6 +57,22 @@ export function chooseFolder(list: ListFolder, from: string): Promise<string | n
       made.className = className;
       made.addEventListener("click", act);
       return made;
+    };
+    const drawPlaces = () => {
+      const offered = places(sources.sessions, repositories, typed);
+      const section = (title: string, paths: string[], more = 0) => {
+        if (paths.length === 0) return [];
+        const items = document.createElement("ul");
+        for (const path of paths) items.append(item(button(path, () => done(path), "entry")));
+        if (more > 0) items.append(item(`…and  more; type to narrow them`));
+        const heading = document.createElement("h3");
+        heading.textContent = title;
+        return [heading, items];
+      };
+      placesList.replaceChildren(
+        ...section("Recent", offered.recent),
+        ...section("Repositories", offered.repositories, offered.more),
+      );
     };
     const draw = () => {
       if (!shown) return;
@@ -70,7 +111,7 @@ export function chooseFolder(list: ListFolder, from: string): Promise<string | n
         button("Cancel", () => done(null)),
         choose,
       );
-      dialog.replaceChildren(heading, problem, items, actions);
+      walker.replaceChildren(heading, problem, items, actions);
     };
 
     dialog.addEventListener("cancel", (event) => {
@@ -79,7 +120,12 @@ export function chooseFolder(list: ListFolder, from: string): Promise<string | n
     });
     document.body.append(dialog);
     dialog.showModal();
+    drawPlaces();
     void go(from);
+    void sources.repositories().then((paths) => {
+      repositories = paths;
+      drawPlaces();
+    });
   });
 }
 

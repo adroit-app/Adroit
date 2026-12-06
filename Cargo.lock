@@ -131,6 +131,7 @@ dependencies = [
  "adroit-session-host",
  "adroit-sessions",
  "adroit-term",
+ "adroit-vcs",
  "adroit-work",
  "serde",
  "serde_json",

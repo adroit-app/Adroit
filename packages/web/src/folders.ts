@@ -8,6 +8,7 @@ export interface Entry {
 
 export type FileReply =
   | { op: "listed"; path: string; parent?: string; entries: Entry[]; truncated: boolean }
+  | { op: "repositories"; paths: string[] }
   | { op: "refused"; reason: string };
 
 /** Lists the folder `path` on the machine, or its user's home folder with none. */
@@ -39,8 +40,8 @@ export async function browse(
   let problem: string | null = null;
   for (const path of [...new Set(tried), null]) {
     const reply = await list(path, hidden);
-    if (reply.op === "refused") {
-      problem ??= reply.reason;
+    if (reply.op !== "listed") {
+      problem ??= reply.op === "refused" ? reply.reason : "the machine answered something else";
       continue;
     }
     return {
@@ -57,4 +58,42 @@ export async function browse(
 function above(path: string): string | null {
   const cut = path.replace(/\/+$/, "").lastIndexOf("/");
   return cut < 0 ? null : path.slice(0, cut) || "/";
+}
+
+/** The most repositories offered at once; more are reached by typing. */
+const OFFERED = 50;
+
+/** The places a folder may be chosen from without walking to it. */
+export interface Places {
+  /** The folders sessions worked in, the latest first. */
+  recent: string[];
+  repositories: string[];
+  /** How many more repositories match than are offered. */
+  more: number;
+}
+
+/**
+ * The folders `sessions` worked in and the `repositories` ghq keeps, those
+ * holding every word of `typed`.
+ */
+export function places(
+  sessions: ReadonlyArray<{ cwd: string; started: number }>,
+  repositories: readonly string[],
+  typed: string,
+): Places {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (path: string) => {
+    const lower = path.toLowerCase();
+    return words.every((word) => lower.includes(word));
+  };
+  const recent = [...sessions]
+    .sort((a, b) => b.started - a.started)
+    .map((session) => session.cwd)
+    .filter((cwd, n, all) => all.indexOf(cwd) === n && matches(cwd));
+  const matching = repositories.filter(matches);
+  return {
+    recent,
+    repositories: matching.slice(0, OFFERED),
+    more: Math.max(0, matching.length - OFFERED),
+  };
 }

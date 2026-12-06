@@ -21,6 +21,8 @@ pub enum FileRequest {
     /// Opens the file `path` to be shown: its contents are then read on
     /// `blob` streams through the ticket the answer carries, never by path.
     Open { path: String },
+    /// The repositories ghq keeps, to choose a session's folder among.
+    Repositories,
 }
 
 /// One thing in a listed folder.
@@ -55,6 +57,10 @@ pub enum FileReply {
         mime_type: String,
         size: u64,
     },
+    /// The repositories ghq keeps, by path; none when ghq is not installed.
+    Repositories {
+        paths: Vec<String>,
+    },
     Refused {
         reason: String,
     },
@@ -67,6 +73,20 @@ pub const MAX_ENTRIES: usize = 2000;
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_repositories_ghq_keeps_are_asked_for_and_answered_by_path() {
+        let request: FileRequest = serde_json::from_value(json!({"op": "repositories"})).unwrap();
+        let reply = FileReply::Repositories {
+            paths: vec!["/src/github.com/o/api".into()],
+        };
+
+        assert_eq!(request, FileRequest::Repositories);
+        assert_eq!(
+            serde_json::to_value(&reply).unwrap(),
+            json!({"op": "repositories", "paths": ["/src/github.com/o/api"]})
+        );
+    }
 
     #[test]
     fn a_listing_with_no_path_asks_for_the_home_folder() {

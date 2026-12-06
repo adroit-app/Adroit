@@ -733,3 +733,24 @@ async fn a_folder_whose_repository_is_not_on_github_is_answered_why() {
         }
     );
 }
+
+#[tokio::test]
+async fn the_repositories_ghq_keeps_are_answered_on_the_file_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+
+    let mut stream = connection.open("file").unwrap();
+    stream
+        .send(serde_json::to_vec(&FileRequest::Repositories).unwrap())
+        .await
+        .unwrap();
+    let reply: FileReply =
+        serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+
+    assert!(
+        matches!(reply, FileReply::Repositories { .. }),
+        "expected the repositories, got {reply:?}"
+    );
+}
