@@ -1,7 +1,7 @@
 //! One extension's process, run again whenever it ends until it is asked to
 //! end.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -15,7 +15,7 @@ use adroit_protocol::extension::Subject;
 use serde_json::{Map, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::added::{accepted, cares_about};
@@ -32,10 +32,18 @@ const LONGEST_WAIT: Duration = Duration::from_secs(30);
 /// if it were the first.
 const STEADY: Duration = Duration::from_secs(60);
 
-#[derive(Clone, Debug)]
+/// An answer the core waits on.
+pub(crate) type Waiting = oneshot::Sender<Result<Value, RpcError>>;
+
+#[derive(Debug)]
 pub(crate) enum Told {
     Watch(Subject),
     Unwatch(Subject),
+    Provide {
+        provider: String,
+        request: Value,
+        answer: Waiting,
+    },
     Shutdown,
 }
 
@@ -171,8 +179,9 @@ impl Process {
             mut child,
             stdin,
             mut stdout,
-            next_id,
+            mut next_id,
         } = self;
+        let mut pending: HashMap<u64, Waiting> = HashMap::new();
         // Written from a task of its own, so that what it says is read while
         // what it is told waits to be taken in.
         let (queue, mut writer) = {
@@ -203,6 +212,14 @@ impl Process {
                         Some(Told::Unwatch(subject)) if watching.remove(&subject) => {
                             HostNotification::Unwatch { subject }
                         }
+                        Some(Told::Provide { provider, request, answer }) => {
+                            pending.retain(|_, waiting| !waiting.is_closed());
+                            pending.insert(next_id, answer);
+                            let asked = HostRequest::Provide { provider, request };
+                            let _ = queue.send(request_line(next_id, &asked));
+                            next_id += 1;
+                            continue;
+                        }
                         Some(_) => continue,
                     };
                     let _ = queue.send(notification_line(&told));
@@ -215,12 +232,13 @@ impl Process {
                     let Ok(Some(line)) = line else {
                         return Ended::Failed;
                     };
-                    if let Some(answer) = heard(manifest, shared, &watching, line.as_bytes()) {
+                    if let Some(answer) = heard(manifest, shared, &watching, &mut pending, line.as_bytes()) {
                         let _ = queue.send(answer);
                     }
                 }
             }
         }
+        drop(pending);
         // Asked to end, it is still heard while it lets go, so it is never
         // left unable to write what it says before it answers.
         let _ = queue.send(request_line(next_id, &HostRequest::Shutdown));
@@ -269,6 +287,7 @@ fn heard(
     manifest: &Manifest,
     shared: &Shared,
     watching: &BTreeSet<Subject>,
+    pending: &mut HashMap<u64, Waiting>,
     line: &[u8],
 ) -> Option<Vec<u8>> {
     match read_line::<HostRequest, ExtensionNotification>(line)? {
@@ -283,7 +302,12 @@ fn heard(
             None
         }
         Incoming::Request { id, .. } | Incoming::Refused { id, .. } => Some(refusal(&id)),
-        Incoming::Response { .. } => None,
+        Incoming::Response { id, outcome } => {
+            if let Some(waiting) = id.as_u64().and_then(|id| pending.remove(&id)) {
+                let _ = waiting.send(outcome);
+            }
+            None
+        }
     }
 }
 

@@ -63,6 +63,10 @@ id = "refresh"
 title = "Read again"
 subjects = ["machine"]
 
+[[contributes.providers]]
+kind = "vcs"                   # a part of the core's work it does
+rank = 10                      # optional; 0 when left out
+
 [[contributes.settings]]
 key = "every"
 title = "Seconds between readings"
@@ -92,6 +96,9 @@ default = "GB"
 - Each contribution has an `id` unique among its kind, a `title`, and the
   kinds of subject it is made about: `machine`, `workspace`, `worktree`,
   `session`, `account`.
+- A provider does a part of the core's work, asked in the terms of its
+  `kind`; one kind is provided once. Where providers of one kind would both
+  do, the one of the higher `rank` is asked.
 - Settings are drawn by the core; their values are kept in the extension's
   table of the settings file and handed over when the extension starts. Each
   `key` is declared once, and a choice's default is one of its choices. A
@@ -112,6 +119,7 @@ is kept as its log.
 | `watch` | notification | `subject` | |
 | `unwatch` | notification | `subject` | |
 | `command` | request | `id`, `subject` | `{"message": "…"}`, message optional |
+| `provide` | request | `provider`, `request` | in the provider kind's terms |
 | `shutdown` | request | | `null` |
 | `exit` | notification | | |
 
@@ -119,6 +127,9 @@ is kept as its log.
   extension answers with the protocol version it speaks.
 - `watch` says a window now looks at a subject; `unwatch` says none does any
   more. An extension tells what it adds only about watched subjects.
+- `provide` is sent only for a kind the manifest provides; the core waits for
+  its answer while the extension runs, and an extension that ends leaves it
+  unanswered.
 - `shutdown` asks it to let go of what it holds; `exit` follows the answer.
   An extension that does not answer, or has not ended soon after, is stopped.
 - An extension asks its host nothing; a request from it is refused.

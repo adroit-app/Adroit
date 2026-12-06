@@ -21,6 +21,9 @@ pub enum HostRequest {
     },
     /// Runs the command `id` the extension declares, about `subject`.
     Command { id: String, subject: Subject },
+    /// Asks what it declares it provides as `provider` for `request`, in
+    /// the terms of that kind of provider.
+    Provide { provider: String, request: Value },
     /// Asks it to let go of what it holds; `exit` follows the answer.
     Shutdown,
 }
@@ -180,7 +183,7 @@ pub trait Methods {
 }
 
 impl Methods for HostRequest {
-    const METHODS: &'static [&'static str] = &["initialize", "command", "shutdown"];
+    const METHODS: &'static [&'static str] = &["initialize", "command", "provide", "shutdown"];
 }
 
 impl Methods for HostNotification {
@@ -223,6 +226,29 @@ mod tests {
             wire(&line),
             json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocol": "0.1.0", "settings": {"every": 5}}})
         );
+    }
+
+    #[test]
+    fn a_provider_is_asked_what_it_provides_in_its_own_terms() {
+        let line = request_line(
+            3,
+            &HostRequest::Provide {
+                provider: "vcs".into(),
+                request: json!({"call": "root", "path": "/w"}),
+            },
+        );
+
+        assert_eq!(
+            wire(&line),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "provide", "params": {"provider": "vcs", "request": {"call": "root", "path": "/w"}}})
+        );
+        assert!(matches!(
+            read_line::<HostRequest, HostNotification>(&line),
+            Some(Incoming::Request {
+                request: HostRequest::Provide { .. },
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -346,6 +372,10 @@ mod tests {
             HostRequest::Command {
                 id: "x".into(),
                 subject: subject.clone(),
+            },
+            HostRequest::Provide {
+                provider: "vcs".into(),
+                request: Value::Null,
             },
             HostRequest::Shutdown,
         ]

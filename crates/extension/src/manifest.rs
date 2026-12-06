@@ -88,6 +88,20 @@ pub struct Contributes {
     pub commands: Vec<Declared>,
     #[serde(default)]
     pub settings: Vec<Setting>,
+    #[serde(default)]
+    pub providers: Vec<Provides>,
+}
+
+/// A part of the core's work the extension does, such as reading
+/// repositories as a `vcs`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Provides {
+    pub kind: String,
+    /// Of several providers of one kind, the one of the highest rank is
+    /// preferred where both would do.
+    #[serde(default)]
+    pub rank: i64,
 }
 
 /// A contribution an extension may make.
@@ -261,6 +275,11 @@ impl Manifest {
         }
         once(
             id,
+            "the provider",
+            contributes.providers.iter().map(|one| &one.kind),
+        )?;
+        once(
+            id,
             "the setting",
             contributes.settings.iter().map(|one| &one.key),
         )?;
@@ -309,6 +328,14 @@ impl Manifest {
                 .or_insert_with(|| setting.value.default());
         }
         Ok(settings)
+    }
+
+    /// What it declares it provides as `kind`, if anything.
+    pub fn provides(&self, kind: &str) -> Option<&Provides> {
+        self.contributes
+            .providers
+            .iter()
+            .find(|provides| provides.kind == kind)
     }
 
     /// Whether what it declares as `declared` is for the client `kind`; with
@@ -524,6 +551,39 @@ default = 5
             Manifest::parse(&text, true),
             Err(ManifestError::Unreadable(why)) if why.contains("not a finite number")
         ));
+    }
+
+    #[test]
+    fn an_extension_may_provide_part_of_the_core_s_work() {
+        let text = format!("{RESOURCES}\n[[contributes.providers]]\nkind = \"vcs\"\nrank = 10\n");
+
+        let manifest = Manifest::parse(&text, true).unwrap();
+
+        assert_eq!(
+            manifest.contributes.providers,
+            [Provides {
+                kind: "vcs".into(),
+                rank: 10
+            }]
+        );
+        assert_eq!(manifest.provides("vcs").map(|one| one.rank), Some(10));
+        assert_eq!(manifest.provides("editor"), None);
+    }
+
+    #[test]
+    fn a_provider_is_declared_once_for_a_kind() {
+        let text = format!(
+            "{RESOURCES}\n[[contributes.providers]]\nkind = \"vcs\"\n\n[[contributes.providers]]\nkind = \"vcs\"\n"
+        );
+
+        assert_eq!(
+            Manifest::parse(&text, true),
+            Err(ManifestError::Twice {
+                id: "adroit.resources".into(),
+                what: "the provider",
+                name: "vcs".into(),
+            })
+        );
     }
 
     #[test]

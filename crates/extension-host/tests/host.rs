@@ -1,13 +1,18 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use adroit_extension::Manifest;
-use adroit_extension_host::{Added, Extension, Host};
+use adroit_extension::{Manifest, RpcError};
+use adroit_extension_host::{Added, Extension, Host, ProvideError};
 use adroit_protocol::extension::{Contribution, Subject};
 use tokio::sync::broadcast;
 use tokio::time::timeout;
 
 fn fake(log: &Path, mode: &[String]) -> Extension {
+    fake_as("me.fake", 0, log, mode)
+}
+
+/// The fake as the extension `id`, providing `echo` at `rank`.
+fn fake_as(id: &str, rank: i64, log: &Path, mode: &[String]) -> Extension {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-extension.pl");
     let mut command = vec![
         "perl".to_string(),
@@ -17,7 +22,7 @@ fn fake(log: &Path, mode: &[String]) -> Extension {
     command.extend(mode.iter().cloned());
     let manifest = format!(
         r#"
-id = "me.fake"
+id = "{id}"
 version = "1.0.0"
 runs = "machine"
 
@@ -31,6 +36,10 @@ command = {command:?}
 id = "load"
 title = "Load"
 subjects = ["machine", "session"]
+
+[[contributes.providers]]
+kind = "echo"
+rank = {rank}
 "#
     );
     Extension {
@@ -226,5 +235,94 @@ async fn an_extension_that_says_much_while_it_is_told_much_is_heard_out() {
     for _ in &sessions {
         assert_eq!(next(&mut changes).await.contributions.len(), 1);
     }
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_provider_answers_what_the_core_asks_of_it() {
+    let dir = Dir::new();
+    let host = Host::start([fake(&dir.at("log"), &[])]);
+
+    let answer = host
+        .provide("me.fake", "echo", serde_json::json!({"call": "root"}))
+        .await;
+
+    assert_eq!(
+        answer,
+        Ok(serde_json::json!({"provider": "echo", "asked": {"call": "root"}}))
+    );
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_provider_s_refusal_reaches_the_core() {
+    let dir = Dir::new();
+    let host = Host::start([fake(&dir.at("log"), &["refuse".into()])]);
+
+    let answer = host
+        .provide("me.fake", "echo", serde_json::Value::Null)
+        .await;
+
+    assert_eq!(
+        answer,
+        Err(ProvideError::Refused {
+            extension: "me.fake".into(),
+            error: RpcError {
+                code: -32000,
+                message: "not now".into(),
+            },
+        })
+    );
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_provider_that_ends_before_it_answers_is_not_waited_on() {
+    let dir = Dir::new();
+    let host = Host::start([fake(&dir.at("log"), &["gone".into()])]);
+
+    let answer = timeout(
+        Duration::from_secs(10),
+        host.provide("me.fake", "echo", serde_json::Value::Null),
+    )
+    .await
+    .expect("an answer in time");
+
+    assert_eq!(answer, Err(ProvideError::Ended("me.fake".into())));
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn only_an_extension_that_provides_a_kind_is_asked_for_it() {
+    let dir = Dir::new();
+    let host = Host::start([fake(&dir.at("log"), &[])]);
+
+    assert_eq!(
+        host.provide("me.fake", "vcs", serde_json::Value::Null)
+            .await,
+        Err(ProvideError::NotProvided {
+            extension: "me.fake".into(),
+            kind: "vcs".into(),
+        })
+    );
+    assert!(matches!(
+        host.provide("me.other", "echo", serde_json::Value::Null)
+            .await,
+        Err(ProvideError::NotProvided { .. })
+    ));
+    assert!(host.providers("vcs").is_empty());
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_providers_of_a_kind_come_highest_rank_first() {
+    let dir = Dir::new();
+    let host = Host::start([
+        fake_as("me.low", 0, &dir.at("low"), &[]),
+        fake_as("me.high", 5, &dir.at("high"), &[]),
+        fake_as("me.mid", 0, &dir.at("mid"), &[]),
+    ]);
+
+    assert_eq!(host.providers("echo"), ["me.high", "me.low", "me.mid"]);
     host.shutdown().await;
 }

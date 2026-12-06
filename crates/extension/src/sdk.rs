@@ -26,6 +26,13 @@ pub enum Event {
         id: String,
         subject: Subject,
     },
+    /// The host asks what it provides as `provider`, `asked` in that kind of
+    /// provider's terms, to be answered with [`Link::provided`].
+    Provide {
+        request: Value,
+        provider: String,
+        asked: Value,
+    },
     /// The host asks it to let go of what it holds, and to say so with
     /// [`Link::let_go`]; [`Event::End`] follows.
     Shutdown {
@@ -118,6 +125,15 @@ impl<W: AsyncWrite + Unpin + Send + 'static> Link<W> {
         write(&self.out, &response_line(request, Ok(Value::Null))).await
     }
 
+    /// Answers the provider's `request`.
+    pub async fn provided(
+        &self,
+        request: &Value,
+        outcome: Result<Value, RpcError>,
+    ) -> io::Result<()> {
+        write(&self.out, &response_line(request, outcome)).await
+    }
+
     /// Answers the command `request`.
     pub async fn answer(
         &self,
@@ -155,6 +171,14 @@ async fn hear<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 request: id,
                 id: command,
                 subject,
+            },
+            Some(Incoming::Request {
+                id,
+                request: HostRequest::Provide { provider, request },
+            }) => Event::Provide {
+                request: id,
+                provider,
+                asked: request,
             },
             Some(Incoming::Request {
                 id,
@@ -296,6 +320,40 @@ mod tests {
         let answer: Value =
             serde_json::from_str(&answers.next_line().await.unwrap().unwrap()).unwrap();
         assert_eq!(answer["error"]["code"], RpcError::METHOD_NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn what_it_provides_is_asked_and_answered() {
+        let (mut link, _, mut host, mut answers) = started(json!({})).await;
+        host.write_all(&request_line(
+            5,
+            &HostRequest::Provide {
+                provider: "vcs".into(),
+                request: json!({"call": "root", "path": "/w"}),
+            },
+        ))
+        .await
+        .unwrap();
+
+        let Event::Provide {
+            request,
+            provider,
+            asked,
+        } = link.next().await
+        else {
+            panic!("nothing asked");
+        };
+        assert_eq!(provider, "vcs");
+        assert_eq!(asked, json!({"call": "root", "path": "/w"}));
+        link.provided(&request, Ok(json!({"root": "/w"})))
+            .await
+            .unwrap();
+        let answer: Value =
+            serde_json::from_str(&answers.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            answer,
+            json!({"jsonrpc": "2.0", "id": 5, "result": {"root": "/w"}})
+        );
     }
 
     #[tokio::test]

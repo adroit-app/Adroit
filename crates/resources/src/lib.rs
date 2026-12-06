@@ -4,7 +4,7 @@
 use std::io;
 use std::time::Duration;
 
-use adroit_extension::{Event, Link};
+use adroit_extension::{Event, Link, RpcError};
 use adroit_protocol::extension::{Contribution, Subject, Tone};
 use sysinfo::System;
 
@@ -68,6 +68,13 @@ pub async fn run() -> io::Result<()> {
                 }
                 Event::Unwatch(Subject::Machine) => watched = false,
                 Event::Shutdown { request } => link.let_go(&request).await?,
+                Event::Provide { request, provider, .. } => {
+                    let refused = RpcError {
+                        code: RpcError::METHOD_NOT_FOUND,
+                        message: format!("it provides no {provider}"),
+                    };
+                    link.provided(&request, Err(refused)).await?;
+                }
                 Event::End => return Ok(()),
                 Event::Watch(_) | Event::Unwatch(_) | Event::Command { .. } => {}
             },

@@ -12,6 +12,7 @@ adroit-extension.workspace = true
 adroit-protocol.workspace = true
 semver = "1.0.28"
 serde_json.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

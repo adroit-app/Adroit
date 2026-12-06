@@ -4,10 +4,10 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use adroit_extension::Manifest;
+use adroit_extension::{Manifest, RpcError};
 use adroit_protocol::extension::{ClientKind, Contribution, Subject};
 use serde_json::{Map, Value};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::added::{Added, cares_about, for_client};
@@ -18,6 +18,17 @@ use crate::run::{Told, run};
 pub struct Extension {
     pub manifest: Manifest,
     pub settings: Map<String, Value>,
+}
+
+/// Why a provider gave no answer.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum ProvideError {
+    #[error("{extension} provides no {kind}")]
+    NotProvided { extension: String, kind: String },
+    #[error("{0} ended before it answered")]
+    Ended(String),
+    #[error("{extension} refused: {error}")]
+    Refused { extension: String, error: RpcError },
 }
 
 /// The extensions a host runs, and what they add.
@@ -154,7 +165,7 @@ impl Host {
         let windows = state.watched.entry(subject.clone()).or_default();
         *windows += 1;
         if *windows == 1 {
-            self.tell(subject, Told::Watch(subject.clone()));
+            self.tell(subject, || Told::Watch(subject.clone()));
         }
     }
 
@@ -174,7 +185,7 @@ impl Host {
                 return;
             }
             state.watched.remove(subject);
-            self.tell(subject, Told::Unwatch(subject.clone()));
+            self.tell(subject, || Told::Unwatch(subject.clone()));
             for running in &self.running {
                 Shared::keep(
                     &mut state,
@@ -187,11 +198,64 @@ impl Host {
         }
     }
 
-    fn tell(&self, subject: &Subject, told: Told) {
+    fn tell(&self, subject: &Subject, told: impl Fn() -> Told) {
         for running in &self.running {
             if cares_about(&running.manifest, subject) {
-                let _ = running.told.send(told.clone());
+                let _ = running.told.send(told());
             }
+        }
+    }
+
+    /// The extensions that provide `kind`, of the highest rank first, and
+    /// in the order they were started among those of one rank.
+    pub fn providers(&self, kind: &str) -> Vec<&str> {
+        let mut providers: Vec<(i64, &str)> = self
+            .running
+            .iter()
+            .filter_map(|running| {
+                let provides = running.manifest.provides(kind)?;
+                Some((provides.rank, running.manifest.id.as_str()))
+            })
+            .collect();
+        providers.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+        providers.into_iter().map(|(_, id)| id).collect()
+    }
+
+    /// Asks `extension` for `request`, in the terms of a provider of `kind`,
+    /// and waits for its answer as long as it runs.
+    pub async fn provide(
+        &self,
+        extension: &str,
+        kind: &str,
+        request: Value,
+    ) -> Result<Value, ProvideError> {
+        let running = self
+            .running
+            .iter()
+            .find(|running| {
+                running.manifest.id == extension && running.manifest.provides(kind).is_some()
+            })
+            .ok_or_else(|| ProvideError::NotProvided {
+                extension: extension.into(),
+                kind: kind.into(),
+            })?;
+        let (answer, answered) = oneshot::channel();
+        let ended = || ProvideError::Ended(extension.into());
+        running
+            .told
+            .send(Told::Provide {
+                provider: kind.into(),
+                request,
+                answer,
+            })
+            .map_err(|_| ended())?;
+        match answered.await {
+            Ok(Ok(answer)) => Ok(answer),
+            Ok(Err(error)) => Err(ProvideError::Refused {
+                extension: extension.into(),
+                error,
+            }),
+            Err(_) => Err(ended()),
         }
     }
 
