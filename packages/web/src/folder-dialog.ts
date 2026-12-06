@@ -64,7 +64,7 @@ export function chooseFolder(sources: Sources, from: string): Promise<string | n
         if (paths.length === 0) return [];
         const items = document.createElement("ul");
         for (const path of paths) items.append(item(button(path, () => done(path), "entry")));
-        if (more > 0) items.append(item(`…and  more; type to narrow them`));
+        if (more > 0) items.append(item(`…and ${more} more; type to narrow them`));
         const heading = document.createElement("h3");
         heading.textContent = title;
         return [heading, items];
