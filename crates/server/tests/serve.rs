@@ -478,6 +478,86 @@ async fn a_folder_is_listed_on_the_file_stream() {
     );
 }
 
+async fn read_ticket(
+    connection: &Connection,
+    ticket: &str,
+    start: u64,
+    end: Option<u64>,
+) -> (BlobReply, Vec<u8>) {
+    let mut stream = connection.open("blob").unwrap();
+    let request = BlobRequest::Read {
+        ticket: ticket.into(),
+        start,
+        end,
+    };
+    stream
+        .send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    stream.finish();
+    let reply: BlobReply =
+        serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+    let mut bytes = Vec::new();
+    if matches!(reply, BlobReply::Part { .. }) {
+        while let Some(piece) = recv(&mut stream).await.unwrap() {
+            bytes.extend(piece);
+        }
+    }
+    (reply, bytes)
+}
+
+#[tokio::test]
+async fn a_file_opened_on_the_file_stream_is_read_through_its_ticket_until_it_is_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+    let file = dir.path().join("notes.md");
+    std::fs::write(&file, "# Notes\nall of them\n").unwrap();
+
+    let mut open = connection.open("file").unwrap();
+    let request = FileRequest::Open {
+        path: file.display().to_string(),
+    };
+    open.send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    let reply: FileReply =
+        serde_json::from_slice(&recv(&mut open).await.unwrap().unwrap()).unwrap();
+    let FileReply::Opened {
+        ticket,
+        name,
+        mime_type,
+        size,
+    } = reply
+    else {
+        panic!("expected the file opened, got {reply:?}");
+    };
+    assert_eq!(
+        (name.as_str(), mime_type.as_str(), size),
+        ("notes.md", "text/markdown", 20)
+    );
+
+    let (reply, bytes) = read_ticket(&connection, &ticket, 0, None).await;
+    assert_eq!(
+        reply,
+        BlobReply::Part {
+            mime_type: "text/markdown".into(),
+            start: 0,
+            size: 20,
+            total: 20
+        }
+    );
+    assert_eq!(bytes, b"# Notes\nall of them\n");
+    let (_, bytes) = read_ticket(&connection, &ticket, 8, Some(11)).await;
+    assert_eq!(bytes, b"all");
+
+    open.finish();
+    assert_eq!(recv(&mut open).await.unwrap(), None);
+    let (reply, _) = read_ticket(&connection, &ticket, 0, None).await;
+    assert!(matches!(reply, BlobReply::Refused { .. }), "{reply:?}");
+}
+
 async fn recv_work(stream: &mut adroit_link::Stream) -> WorkMessage {
     let message = tokio::time::timeout(Duration::from_secs(10), stream.recv())
         .await

@@ -1,0 +1,118 @@
+// A file shown in the page, read through the ticket it is opened with and
+// closed with the view.
+
+import { type ByteChannel, dataUrl, decodeText, openFile, shownAs, TEXT_SHOWN } from "./opened.ts";
+
+export interface FileView {
+  readonly element: HTMLElement;
+  /** Closes the file and gives up what was made to show it. */
+  close(): void;
+}
+
+/** A view of the file `path`, opened on the streams `open` opens; `closed` is told when its close button is pressed. */
+export function fileView(
+  open: (name: string) => ByteChannel,
+  path: string,
+  closed: () => void,
+): FileView {
+  const element = document.createElement("section");
+  element.className = "file-view";
+  const title = Object.assign(document.createElement("span"), {
+    className: "name",
+    textContent: path.slice(path.lastIndexOf("/") + 1),
+    title: path,
+  });
+  const close = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "close",
+    textContent: "Close",
+  });
+  close.addEventListener("click", closed);
+  const header = document.createElement("header");
+  header.append(title, close);
+  const content = Object.assign(document.createElement("div"), { className: "content" });
+  content.append(note("Loading…"));
+  element.append(header, content);
+
+  // Aborted when the view closes: the file is closed whether it is still
+  // opening or being read.
+  const closing = new AbortController();
+  let url: string | undefined;
+  const shown = async () => {
+    const file = await openFile(open, path, closing.signal);
+    const gone = () => closing.signal.aborted;
+    const as = shownAs(file.mimeType, file.size);
+    if (as === "none")
+      return content.replaceChildren(note(`Not shown: ${file.mimeType}, ${size(file.size)}`));
+    if (as === "text") {
+      const bytes = await file.read(0, Math.min(file.size, TEXT_SHOWN));
+      const text = decodeText(bytes);
+      if (gone()) return;
+      if (text === undefined)
+        return content.replaceChildren(note(`Not shown: not text, ${size(file.size)}`));
+      const pre = Object.assign(document.createElement("pre"), { textContent: text });
+      content.replaceChildren(pre);
+      if (file.size > TEXT_SHOWN)
+        content.append(note(`Only the first ${size(TEXT_SHOWN)} of ${size(file.size)} shown`));
+      return;
+    }
+    const bytes = await file.read(0, file.size);
+    if (gone()) return;
+    if (as === "svg")
+      return content.replaceChildren(
+        Object.assign(document.createElement("img"), {
+          src: dataUrl(file.mimeType, bytes),
+          alt: file.name,
+        }),
+      );
+    const blob = new Blob([bytes], { type: file.mimeType });
+    if (as === "html") {
+      // Of no origin and kept from the page, as the ADR on tickets has it:
+      // what an agent wrote may run, but reaches neither the page nor the
+      // link.
+      const frame = Object.assign(document.createElement("iframe"), { srcdoc: await blob.text() });
+      if (gone()) return;
+      frame.setAttribute("sandbox", "allow-scripts");
+      return content.replaceChildren(frame);
+    }
+    url = URL.createObjectURL(blob);
+    const media =
+      as === "image"
+        ? Object.assign(document.createElement("img"), { src: url, alt: file.name })
+        : as === "pdf"
+          ? Object.assign(document.createElement("iframe"), { src: url, title: file.name })
+          : Object.assign(document.createElement(as), { src: url, controls: true });
+    content.replaceChildren(media);
+  };
+  shown().catch((error: unknown) => {
+    if (!closing.signal.aborted)
+      content.replaceChildren(note(error instanceof Error ? error.message : String(error)));
+  });
+  return {
+    element,
+    close() {
+      closing.abort();
+      // Taken down here rather than left to whatever is drawn next: a
+      // detached video may play on, and a frame runs until it is removed.
+      for (const media of content.querySelectorAll("video, audio")) {
+        if (media instanceof HTMLMediaElement) {
+          media.pause();
+          media.removeAttribute("src");
+          media.load();
+        }
+      }
+      content.replaceChildren();
+      if (url !== undefined) URL.revokeObjectURL(url);
+    },
+  };
+}
+
+function note(text: string): HTMLElement {
+  return Object.assign(document.createElement("p"), { className: "note", textContent: text });
+}
+
+function size(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1 << 20) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / (1 << 20)).toFixed(1)} MiB`;
+}

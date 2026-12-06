@@ -4,8 +4,12 @@
 
 use std::path::{Path, PathBuf};
 
-use adroit_protocol::file::{Entry, FileReply, FileRequest, MAX_ENTRIES};
+use adroit_protocol::file::{Entry, FileReply, MAX_ENTRIES};
 use adroit_protocol::work::Folder;
+
+mod tickets;
+
+pub use tickets::*;
 
 /// The machine's files, looked through as the user who runs the server.
 pub struct Files {
@@ -14,29 +18,25 @@ pub struct Files {
 }
 
 impl Files {
-    /// Answers one request. Reading a folder blocks, so this runs where
-    /// blocking is allowed.
-    pub fn answer(&self, request: FileRequest) -> FileReply {
-        match request {
-            FileRequest::List { path, hidden } => {
-                let folder = match path {
-                    Some(path) if Path::new(&path).is_absolute() => normalize(Path::new(&path)),
-                    Some(path) => return refused(format!("{path} is not an absolute path")),
-                    None => match &self.home {
-                        Some(home) => home.clone(),
-                        None => return refused("this machine names no home folder"),
-                    },
-                };
-                match entries(&folder, hidden) {
-                    Ok((entries, truncated)) => FileReply::Listed {
-                        path: folder.display().to_string(),
-                        parent: folder.parent().map(|parent| parent.display().to_string()),
-                        entries,
-                        truncated,
-                    },
-                    Err(reason) => refused(reason),
-                }
-            }
+    /// Lists the folder `path`, or the home folder with none. Reading a
+    /// folder blocks, so this runs where blocking is allowed.
+    pub fn list(&self, path: Option<String>, hidden: bool) -> FileReply {
+        let folder = match path {
+            Some(path) if Path::new(&path).is_absolute() => normalize(Path::new(&path)),
+            Some(path) => return refused(format!("{path} is not an absolute path")),
+            None => match &self.home {
+                Some(home) => home.clone(),
+                None => return refused("this machine names no home folder"),
+            },
+        };
+        match entries(&folder, hidden) {
+            Ok((entries, truncated)) => FileReply::Listed {
+                path: folder.display().to_string(),
+                parent: folder.parent().map(|parent| parent.display().to_string()),
+                entries,
+                truncated,
+            },
+            Err(reason) => refused(reason),
         }
     }
 }
@@ -112,15 +112,12 @@ mod tests {
                 .iter()
                 .map(|entry| (entry.name.as_str(), entry.directory))
                 .collect(),
-            FileReply::Refused { reason } => panic!("refused: {reason}"),
+            other => panic!("not a listing: {other:?}"),
         }
     }
 
-    fn listing(path: impl AsRef<Path>, hidden: bool) -> FileRequest {
-        FileRequest::List {
-            path: Some(path.as_ref().display().to_string()),
-            hidden,
-        }
+    fn listing(path: impl AsRef<Path>) -> Option<String> {
+        Some(path.as_ref().display().to_string())
     }
 
     #[test]
@@ -137,7 +134,7 @@ mod tests {
         std::fs::write(dir.path().join("README.md"), "").unwrap();
         std::fs::write(dir.path().join("a.txt"), "").unwrap();
 
-        let reply = Files { home: None }.answer(listing(dir.path(), false));
+        let reply = Files { home: None }.list(listing(dir.path()), false);
 
         assert_eq!(
             names(&reply),
@@ -158,11 +155,11 @@ mod tests {
         let files = Files { home: None };
 
         assert_eq!(
-            names(&files.answer(listing(dir.path(), false))),
+            names(&files.list(listing(dir.path()), false)),
             [("src", true)]
         );
         assert_eq!(
-            names(&files.answer(listing(dir.path(), true))),
+            names(&files.list(listing(dir.path()), true)),
             [(".config", true), ("src", true)]
         );
     }
@@ -173,7 +170,7 @@ mod tests {
         std::fs::create_dir(dir.path().join("real")).unwrap();
         std::os::unix::fs::symlink(dir.path().join("real"), dir.path().join("linked")).unwrap();
 
-        let reply = Files { home: None }.answer(listing(dir.path(), false));
+        let reply = Files { home: None }.list(listing(dir.path()), false);
 
         assert_eq!(names(&reply), [("linked", true), ("real", true)]);
     }
@@ -183,7 +180,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("a/b")).unwrap();
 
-        let reply = Files { home: None }.answer(listing(dir.path().join("a/b/.."), false));
+        let reply = Files { home: None }.list(listing(dir.path().join("a/b/..")), false);
 
         let FileReply::Listed { path, parent, .. } = reply else {
             panic!("not listed: {reply:?}");
@@ -200,10 +197,7 @@ mod tests {
             home: Some(dir.path().to_path_buf()),
         };
 
-        let reply = files.answer(FileRequest::List {
-            path: None,
-            hidden: false,
-        });
+        let reply = files.list(None, false);
 
         assert_eq!(names(&reply), [("src", true)]);
     }
@@ -214,11 +208,11 @@ mod tests {
         let files = Files { home: None };
 
         assert!(matches!(
-            files.answer(listing("relative", false)),
+            files.list(listing("relative"), false),
             FileReply::Refused { .. }
         ));
         assert!(matches!(
-            files.answer(listing(dir.path().join("missing"), false)),
+            files.list(listing(dir.path().join("missing")), false),
             FileReply::Refused { .. }
         ));
     }
@@ -230,7 +224,7 @@ mod tests {
             std::fs::write(dir.path().join(format!("f{i:05}")), "").unwrap();
         }
 
-        let reply = Files { home: None }.answer(listing(dir.path(), false));
+        let reply = Files { home: None }.list(listing(dir.path()), false);
 
         let FileReply::Listed {
             entries, truncated, ..

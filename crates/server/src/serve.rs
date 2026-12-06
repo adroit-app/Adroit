@@ -24,14 +24,14 @@ use adroit_link::{
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::net::{TcpListener, UnixListener};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::terminals::Terminals;
-use adroit_files::Files;
+use adroit_files::{Files, Part, Tickets};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
-use adroit_protocol::file::FileReply;
+use adroit_protocol::file::{FileReply, FileRequest};
 use adroit_protocol::sessions::SessionsRequest;
 use adroit_protocol::terminals::TerminalsRequest;
 use adroit_sessions::blobs::{Blobs, Stored};
@@ -92,6 +92,7 @@ struct Shared {
     terminals: Terminals,
     blobs: Blobs,
     files: Arc<Files>,
+    tickets: Arc<Tickets>,
     /// Told each time a device may have been forgotten, so the links it holds
     /// are cut rather than kept until it goes.
     forgotten: tokio::sync::watch::Sender<()>,
@@ -136,6 +137,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
         files: Arc::new(Files {
             home: std::env::home_dir(),
         }),
+        tickets: Arc::default(),
         forgotten: tokio::sync::watch::Sender::new(()),
     });
     // Copies no running host uses and that will start no new one go; the
@@ -257,18 +259,8 @@ async fn route(mut connection: Connection, shared: Arc<Shared>, origin: Origin) 
 async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
     match stream.name() {
         "sessions" => answer_sessions(stream, &shared.sessions).await,
-        "blob" => answer_blob(stream, &shared.blobs).await,
-        "file" => {
-            let files = shared.files.clone();
-            answer_once(stream, async move |request| {
-                tokio::task::spawn_blocking(move || files.answer(request))
-                    .await
-                    .unwrap_or_else(|error| FileReply::Refused {
-                        reason: error.to_string(),
-                    })
-            })
-            .await;
-        }
+        "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
+        "file" => answer_file(stream, &shared.files, &shared.tickets).await,
         "work" => adroit_work::serve(stream).await,
         "terminals" => answer_terminals(stream, &shared.terminals).await,
         // Pairing admits devices, so only the machine's own user decides it.
@@ -319,7 +311,7 @@ async fn answer_sessions(mut stream: Stream, sessions: &Sessions) {
 
 /// Answers a `blob` stream: stores the image that follows the request, or
 /// sends one back.
-async fn answer_blob(mut stream: Stream, blobs: &Blobs) {
+async fn answer_blob(mut stream: Stream, blobs: &Blobs, tickets: &Arc<Tickets>) {
     let Ok(Some(message)) = stream.recv().await else {
         return;
     };
@@ -355,25 +347,143 @@ async fn answer_blob(mut stream: Stream, blobs: &Blobs) {
             if !send(&stream, &BlobReply::Found { mime_type, size }).await {
                 return;
             }
-            let mut file = tokio::fs::File::from_std(file);
-            let mut piece = vec![0; BLOB_PIECE];
-            loop {
-                match file.read(&mut piece).await {
-                    Ok(0) => break,
-                    Ok(read) => {
-                        if stream.send(piece[..read].to_vec()).await.is_err() {
-                            return;
-                        }
-                    }
-                    Err(e) => {
-                        stream.reset(format!("the image could not be read: {e}"));
+            send_bytes(stream, tokio::fs::File::from_std(file)).await;
+        }
+        BlobRequest::Read { ticket, start, end } => {
+            let tickets = tickets.clone();
+            let part = tokio::task::spawn_blocking(move || tickets.read(ticket, start, end))
+                .await
+                .unwrap_or_else(|error| Err(error.to_string()));
+            let part = match part {
+                Ok(part) => part,
+                Err(reason) => {
+                    send(&stream, &BlobReply::Refused { reason }).await;
+                    stream.finish();
+                    return;
+                }
+            };
+            let reply = BlobReply::Part {
+                mime_type: part.mime_type.clone(),
+                start: part.start,
+                size: part.size,
+                total: part.total,
+            };
+            if !send(&stream, &reply).await {
+                return;
+            }
+            send_part(stream, Arc::new(part)).await;
+        }
+    }
+}
+
+/// Sends `part` in pieces and ends the stream; resets it if the file is
+/// closed meanwhile.
+async fn send_part(stream: Stream, part: Arc<Part>) {
+    let mut at = 0;
+    loop {
+        let piece = tokio::task::spawn_blocking({
+            let part = part.clone();
+            move || {
+                let mut piece = vec![0; BLOB_PIECE];
+                part.read(at, &mut piece).map(|read| {
+                    piece.truncate(read);
+                    piece
+                })
+            }
+        })
+        .await
+        .unwrap_or_else(|error| Err(error.to_string()));
+        match piece {
+            Ok(piece) if piece.is_empty() => break,
+            Ok(piece) => {
+                at += piece.len() as u64;
+                // A client that reads no more holds the send up; the file
+                // closing ends the wait all the same.
+                tokio::select! {
+                    sent = stream.send(piece) => if sent.is_err() { return },
+                    () = part.closed() => {
+                        stream.reset("the file was closed");
                         return;
                     }
                 }
             }
-            stream.finish();
+            Err(reason) => {
+                stream.reset(reason);
+                return;
+            }
         }
     }
+    stream.finish();
+}
+
+/// Sends what `bytes` reads, in pieces, and ends the stream.
+async fn send_bytes(stream: Stream, mut bytes: impl AsyncRead + Unpin) {
+    let mut piece = vec![0; BLOB_PIECE];
+    loop {
+        match bytes.read(&mut piece).await {
+            Ok(0) => break,
+            Ok(read) => {
+                if stream.send(piece[..read].to_vec()).await.is_err() {
+                    return;
+                }
+            }
+            Err(e) => {
+                stream.reset(format!("the file could not be read: {e}"));
+                return;
+            }
+        }
+    }
+    stream.finish();
+}
+
+/// Answers a `file` stream: a listing, sent and ended; or a file opened to
+/// be shown, whose ticket lasts until the client ends the stream.
+async fn answer_file(mut stream: Stream, files: &Arc<Files>, tickets: &Arc<Tickets>) {
+    let Ok(Some(message)) = stream.recv().await else {
+        return;
+    };
+    let Ok(request) = serde_json::from_slice::<FileRequest>(&message) else {
+        stream.reset("the request does not read");
+        return;
+    };
+    match request {
+        FileRequest::List { path, hidden } => {
+            let files = files.clone();
+            let reply = tokio::task::spawn_blocking(move || files.list(path, hidden))
+                .await
+                .unwrap_or_else(|error| FileReply::Refused {
+                    reason: error.to_string(),
+                });
+            send(&stream, &reply).await;
+        }
+        FileRequest::Open { path } => {
+            let tickets = tickets.clone();
+            let opened = tokio::task::spawn_blocking(move || tickets.open(path))
+                .await
+                .unwrap_or_else(|error| Err(error.to_string()));
+            let opened = match opened {
+                Ok(opened) => opened,
+                Err(reason) => {
+                    send(&stream, &FileReply::Refused { reason }).await;
+                    stream.finish();
+                    return;
+                }
+            };
+            let reply = FileReply::Opened {
+                ticket: opened.ticket.clone(),
+                name: opened.name.clone(),
+                mime_type: opened.mime_type.clone(),
+                size: opened.size,
+            };
+            if !send(&stream, &reply).await {
+                return;
+            }
+            // The client closes the file by ending or resetting its side.
+            while let Ok(Some(_)) = stream.recv().await {}
+            drop(opened);
+        }
+    }
+    stream.finish();
 }
 
 /// Receives the image's bytes until the client ends its side, and keeps it.

@@ -13,8 +13,12 @@ export interface FileTree {
   close(): void;
 }
 
-/** The tree of `root`, read through `stream` while it is shown. */
-export function fileTree(stream: JsonChannel, folder: string): FileTree {
+/** The tree of `folder`, read through `stream` while it is shown; `opened` is told of each file clicked. */
+export function fileTree(
+  stream: JsonChannel,
+  folder: string,
+  opened: (path: string) => void,
+): FileTree {
   const root = plainFolder(folder);
   let notice: string | null = null;
   const element = document.createElement("aside");
@@ -35,8 +39,8 @@ export function fileTree(stream: JsonChannel, folder: string): FileTree {
   };
   const toggle = (path: string) => {
     if (open.has(path)) {
-      for (const opened of open)
-        if (opened === path || opened.startsWith(`${path}/`)) open.delete(opened);
+      for (const inner of open)
+        if (inner === path || inner.startsWith(`${path}/`)) open.delete(inner);
       notice = null;
     } else if (mayOpen(open)) open.add(path);
     else notice = "Close a folder to open another";
@@ -58,7 +62,7 @@ export function fileTree(stream: JsonChannel, folder: string): FileTree {
       const classes = ["row", row.directory ? "folder" : "file"];
       if (row.name.startsWith(".")) classes.push("hidden");
       button.className = classes.join(" ");
-      if (row.directory) button.addEventListener("click", () => toggle(row.path));
+      button.addEventListener("click", () => (row.directory ? toggle(row.path) : opened(row.path)));
       return button;
     });
     // Appended one by one: a tree may hold more rows than a call takes

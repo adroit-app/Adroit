@@ -1,5 +1,7 @@
 //! The `file` stream: the machine's folders and files as a client looks
-//! through them, one request and its answer per stream.
+//! through them, one request and its answer per stream. Opening a file is
+//! the exception: its ticket lasts while the stream does, so the client
+//! keeps the stream open while it shows the file and ends it to close it.
 
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +18,9 @@ pub enum FileRequest {
         #[serde(default)]
         hidden: bool,
     },
+    /// Opens the file `path` to be shown: its contents are then read on
+    /// `blob` streams through the ticket the answer carries, never by path.
+    Open { path: String },
 }
 
 /// One thing in a listed folder.
@@ -40,6 +45,15 @@ pub enum FileReply {
         entries: Vec<Entry>,
         /// More lay in the folder than were listed.
         truncated: bool,
+    },
+    /// The file opened: `ticket` reads its contents until the stream ends.
+    Opened {
+        ticket: String,
+        /// Its name, with no folder.
+        name: String,
+        /// Its type, as its name says.
+        mime_type: String,
+        size: u64,
     },
     Refused {
         reason: String,
@@ -88,6 +102,27 @@ mod tests {
                 "entries": [{"name": "docs", "directory": true}],
                 "truncated": false
             })
+        );
+    }
+
+    #[test]
+    fn opening_names_the_file_and_is_answered_with_a_ticket() {
+        assert_eq!(
+            serde_json::from_value::<FileRequest>(json!({"op": "open", "path": "/src/a.png"}))
+                .unwrap(),
+            FileRequest::Open {
+                path: "/src/a.png".into()
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(FileReply::Opened {
+                ticket: "t1".into(),
+                name: "a.png".into(),
+                mime_type: "image/png".into(),
+                size: 42,
+            })
+            .unwrap(),
+            json!({"op": "opened", "ticket": "t1", "name": "a.png", "mime_type": "image/png", "size": 42})
         );
     }
 }

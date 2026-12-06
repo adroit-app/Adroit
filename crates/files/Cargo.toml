@@ -9,6 +9,11 @@ publish = false
 
 [dependencies]
 adroit-protocol.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+libc.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "time"] }

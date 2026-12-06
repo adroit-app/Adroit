@@ -17,13 +17,23 @@
       main.chat > nav button { font: inherit; }
       .body { flex: 1; min-height: 0; display: flex; }
       adroit-chat { flex: 1; min-width: 0; min-height: 0; }
+      adroit-chat[hidden] { display: none; }
       .files { width: min(20em, 40vw); overflow: auto; border-right: 1px solid #8884; padding: 0.3em 0; font-size: 0.9em; }
       .files[hidden] { display: none; }
       .files .row { display: block; width: 100%; text-align: left; border: 0; background: none; font: inherit; color: inherit; padding: 0.1em 0.5em; white-space: pre; overflow: hidden; text-overflow: ellipsis; cursor: default; }
-      .files .folder { cursor: pointer; }
+      .files .folder, .files .file { cursor: pointer; }
       .files .row:hover { background: #8882; }
       .files .hidden { opacity: 0.55; }
       .files .note { font-style: italic; opacity: 0.7; }
+      .file-view { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+      .file-view > header { display: flex; gap: 1em; align-items: center; padding: 0.3em 1em; border-bottom: 1px solid #8884; }
+      .file-view > header .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .file-view > header .close { font: inherit; }
+      .file-view > .content { flex: 1; min-height: 0; overflow: auto; }
+      .file-view > .content pre { margin: 0; padding: 0.5em 1em; font: 0.85em/1.45 ui-monospace, monospace; }
+      .file-view > .content img, .file-view > .content video { display: block; max-width: 100%; margin: 0 auto; }
+      .file-view > .content iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+      .file-view > .content .note { padding: 0.5em 1em; font-style: italic; opacity: 0.7; }
       ul { list-style: none; padding: 0; }
       li { margin: 0.5em 0; }
       a { color: inherit; }

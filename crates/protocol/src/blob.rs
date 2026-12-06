@@ -1,5 +1,6 @@
 //! The `blob` stream: the images a session's prompts carry, kept beside the
-//! session on its machine rather than in its log, and read back to be shown.
+//! session on its machine rather than in its log, and read back to be shown;
+//! and the contents of a file opened to be shown, read through its ticket.
 //!
 //! A client opens the stream for one request, sent as JSON in the first
 //! message. Storing, it then sends the image's bytes in messages of their own
@@ -20,6 +21,15 @@ pub enum BlobRequest {
     },
     /// Reads back the image `session` holds under `name`.
     Get { session: String, name: String },
+    /// Reads the bytes from `start` up to `end`, or to the end of the file
+    /// with none, of the file `ticket` opened on a `file` stream.
+    Read {
+        ticket: String,
+        #[serde(default)]
+        start: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<u64>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +40,14 @@ pub enum BlobReply {
     Stored { name: String, uri: String },
     /// The image's `size` bytes follow.
     Found { mime_type: String, size: u64 },
+    /// The `size` bytes from `start` of the file, `total` bytes long in all,
+    /// follow.
+    Part {
+        mime_type: String,
+        start: u64,
+        size: u64,
+        total: u64,
+    },
     /// The request was not carried out, and why, in words for the user.
     Refused { reason: String },
 }
@@ -101,6 +119,35 @@ mod tests {
                 size: 42,
             },
             json!({"op": "found", "mime_type": "image/png", "size": 42}),
+        );
+    }
+
+    #[test]
+    fn reading_a_file_names_its_ticket_and_the_range_and_is_answered_with_the_part() {
+        round_trip_request(
+            BlobRequest::Read {
+                ticket: "t1".into(),
+                start: 10,
+                end: Some(20),
+            },
+            json!({"op": "read", "ticket": "t1", "start": 10, "end": 20}),
+        );
+        assert_eq!(
+            serde_json::from_value::<BlobRequest>(json!({"op": "read", "ticket": "t1"})).unwrap(),
+            BlobRequest::Read {
+                ticket: "t1".into(),
+                start: 0,
+                end: None,
+            }
+        );
+        round_trip_reply(
+            BlobReply::Part {
+                mime_type: "text/plain".into(),
+                start: 10,
+                size: 10,
+                total: 100,
+            },
+            json!({"op": "part", "mime_type": "text/plain", "start": 10, "size": 10, "total": 100}),
         );
     }
 

@@ -8,6 +8,7 @@ import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Device, loadDevice, saveDevice } from "./device.ts";
 import { fileTree } from "./file-tree.ts";
+import { type FileView, fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FileReply } from "./folders.ts";
 import { keepLinked } from "./linked.ts";
@@ -203,11 +204,26 @@ async function showSession(link: Link, id: string, current: () => boolean): Prom
   // The tree is read only once it is first opened, and kept while the
   // session is shown.
   let files: ReturnType<typeof fileTree> | undefined;
+  // A file opened from the tree is shown in the chat's place until it is
+  // closed; opening another closes the one shown.
+  let view: FileView | undefined;
+  const closeView = () => {
+    view?.close();
+    view?.element.remove();
+    view = undefined;
+    chat.hidden = false;
+  };
+  const openView = (path: string) => {
+    closeView();
+    view = fileView((name) => link.open(name), path, closeView);
+    chat.hidden = true;
+    body.append(view.element);
+  };
   if (cwd !== undefined) {
     const toggle = element("button", { type: "button" }, "Files");
     toggle.addEventListener("click", () => {
       if (files === undefined) {
-        files = fileTree(link.open("work"), cwd);
+        files = fileTree(link.open("work"), cwd, openView);
         body.prepend(files.element);
       } else if (files.element.hidden) files.show();
       else files.hide();
@@ -219,6 +235,7 @@ async function showSession(link: Link, id: string, current: () => boolean): Prom
     close() {
       connection.close();
       files?.close();
+      view?.close();
     },
   };
   app.className = "chat";
