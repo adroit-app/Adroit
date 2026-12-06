@@ -24,6 +24,7 @@ async fn start(state: &Path, page: Option<&Path>) -> SocketAddr {
         web: Some(web),
         page: page.map(Path::to_path_buf),
         extensions: Vec::new(),
+        keep_settings: None,
     }));
     for _ in 0..250 {
         if state.join(local::SOCKET_FILE).exists() {

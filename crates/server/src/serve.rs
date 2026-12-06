@@ -97,6 +97,8 @@ pub struct Config {
     pub page: Option<PathBuf>,
     /// The extensions the user turned on, run beside the server.
     pub extensions: Vec<adroit_extension_host::Extension>,
+    /// What keeps the settings a window changes, if anything does.
+    pub keep_settings: Option<Arc<dyn crate::settings::KeepSettings>>,
 }
 
 /// What every link is served with.
@@ -109,6 +111,7 @@ struct Shared {
     files: Arc<Files>,
     tickets: Arc<Tickets>,
     extensions: Arc<adroit_extension_host::Host>,
+    keep_settings: Option<Arc<dyn crate::settings::KeepSettings>>,
     /// Told each time a device may have been forgotten, so the links it holds
     /// are cut rather than kept until it goes.
     forgotten: tokio::sync::watch::Sender<()>,
@@ -157,6 +160,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
         }),
         tickets: Arc::default(),
         extensions,
+        keep_settings: config.keep_settings,
         forgotten: tokio::sync::watch::Sender::new(()),
     });
     // Copies no running host uses and that will start no new one go; the
@@ -299,6 +303,13 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
             adroit_github::serve(stream, Arc::new(repositories)).await
         }
         "terminals" => answer_terminals(stream, &shared.terminals).await,
+        "settings" => {
+            answer_once(stream, async |asked| {
+                let kept = shared.keep_settings.as_deref();
+                crate::settings::answer(asked, &shared.extensions, kept)
+            })
+            .await;
+        }
         "command" => {
             answer_once(stream, async |asked: CommandRequest| {
                 let ran = shared

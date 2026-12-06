@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use adroit_extension::{Manifest, RpcError};
-use adroit_extension_host::{Added, AskError, Extension, Host};
+use adroit_extension_host::{Added, AskError, Extension, Host, SetError};
 use adroit_protocol::extension::{Contribution, Subject};
 use tokio::sync::broadcast;
 use tokio::time::timeout;
@@ -50,12 +50,18 @@ subjects = ["machine"]
 [[contributes.providers]]
 kind = "{kind}"
 rank = {rank}
+
+[[contributes.settings]]
+key = "unit"
+title = "Unit"
+type = "choice"
+of = ["GB", "GiB"]
+default = "GB"
 "#
     );
-    Extension {
-        manifest: Manifest::parse(&manifest, false).unwrap(),
-        settings: Default::default(),
-    }
+    let manifest = Manifest::parse(&manifest, false).unwrap();
+    let settings = manifest.settings(&Default::default()).unwrap();
+    Extension { manifest, settings }
 }
 
 async fn next(changes: &mut broadcast::Receiver<Added>) -> Added {
@@ -458,5 +464,60 @@ async fn a_command_declared_for_the_subject_is_run_and_answered() {
     assert!(matches!(undeclared, Err(AskError::NotDeclared { .. })));
     assert!(matches!(unknown, Err(AskError::NotDeclared { .. })));
     assert!(matches!(refused, Err(AskError::Refused { .. })));
+    host.shutdown().await;
+}
+
+/// The settings each start of the fake was handed, once there are `starts`.
+async fn handed(seen: &Path, starts: usize) -> Vec<serde_json::Value> {
+    timeout(Duration::from_secs(10), async {
+        loop {
+            let lines: Vec<serde_json::Value> = std::fs::read_to_string(seen)
+                .unwrap_or_default()
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            if lines.len() >= starts {
+                return lines;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("started in time")
+}
+
+#[tokio::test]
+async fn a_setting_changed_is_checked_and_the_extension_runs_again_with_it() {
+    let dir = Dir::new();
+    let seen = dir.at("settings");
+    let host = Host::start([fake(
+        &dir.at("log"),
+        &[format!("settings={}", seen.display())],
+    )]);
+    handed(&seen, 1).await;
+
+    let kept = std::cell::Cell::new(0);
+    let keep = || {
+        kept.set(kept.get() + 1);
+        Ok(())
+    };
+    let wrong = host.set("me.fake", "unit", serde_json::json!("TB"), keep);
+    let unknown = host.set("me.fake", "colour", serde_json::json!("red"), keep);
+    let unkept = host.set("me.fake", "unit", serde_json::json!("GiB"), || {
+        Err("read-only".into())
+    });
+    let set = host.set("me.fake", "unit", serde_json::json!("GiB"), keep);
+    let starts = handed(&seen, 2).await;
+
+    assert!(wrong.is_err());
+    assert!(unknown.is_err());
+    assert_eq!(unkept, Err(SetError::NotKept("read-only".into())));
+    assert_eq!(set, Ok(()));
+    assert_eq!(kept.get(), 1);
+    assert_eq!(starts[0]["unit"], "GB");
+    assert_eq!(starts[1]["unit"], "GiB");
+    let configured = host.configured();
+    assert_eq!(configured[0].0.id, "me.fake");
+    assert_eq!(configured[0].1["unit"], "GiB");
     host.shutdown().await;
 }

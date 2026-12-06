@@ -16,6 +16,7 @@ use adroit_vcs_provider::Vcs;
 use clap::{Args, Parser, Subcommand};
 
 mod extensions;
+mod kept_settings;
 mod operator;
 mod settings;
 
@@ -316,6 +317,7 @@ fn run(command: Command) -> Result<(), String> {
                 .parent()
                 .map(std::path::Path::to_path_buf)
                 .unwrap_or_default();
+            let keep_settings = std::sync::Arc::new(kept_settings::SettingsFile::new(&settings));
             let settings = settings::load(&settings)?;
             // Session hosts are this same program, so a host always speaks
             // the envelope of the server that started it. The terminal host
@@ -355,6 +357,7 @@ fn run(command: Command) -> Result<(), String> {
                     web,
                     page,
                     extensions: extensions::turned_on(&settings.extensions, &folder, &program)?,
+                    keep_settings: Some(keep_settings),
                 }))
                 .map_err(|e| e.to_string())
         }

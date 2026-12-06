@@ -103,7 +103,9 @@ default = "GB"
   table of the settings file and handed over when the extension starts. Each
   `key` is declared once, and a choice's default is one of its choices. A
   value of the wrong type, or for a key the manifest does not declare, keeps
-  the machine from serving.
+  the machine from serving. A window may change a setting to a value of its
+  type; the value is kept in the settings file, and the extension is run
+  again with it.
 
 ## Messages
 

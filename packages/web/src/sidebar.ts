@@ -16,7 +16,7 @@ export interface Sidebar {
 /** Each depth of the tree steps in this far. */
 const STEP = 14;
 
-export function sidebar(now: () => number = Date.now): Sidebar {
+export function sidebar(now: () => number = Date.now, openSettings?: () => void): Sidebar {
   const input = element("input", {
     type: "search",
     className: "filter-field-input",
@@ -34,13 +34,18 @@ export function sidebar(now: () => number = Date.now): Sidebar {
     { className: "icon-button", href: "#/", title: "Start a session" },
     icon("plus", 16),
   );
+  const bar = element("div", { className: "sidebar-bar" }, field, start);
+  if (openSettings) {
+    const gear = element(
+      "button",
+      { className: "icon-button", type: "button", title: "Extension settings" },
+      icon("settings", 16),
+    );
+    gear.addEventListener("click", openSettings);
+    bar.append(gear);
+  }
   const rows = element("nav", { className: "list-rows", ariaLabel: "Sessions" });
-  const panel = element(
-    "div",
-    { className: "sidebar-content" },
-    element("div", { className: "sidebar-bar" }, field, start),
-    rows,
-  );
+  const panel = element("div", { className: "sidebar-content" }, bar, rows);
   let sessions: readonly Session[] = [];
   let shown: string | undefined;
   const draw = () => {

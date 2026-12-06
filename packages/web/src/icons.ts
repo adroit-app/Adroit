@@ -25,6 +25,7 @@ import loader from "@tabler/icons/outline/loader-2.svg?raw";
 import plus from "@tabler/icons/outline/plus.svg?raw";
 import refresh from "@tabler/icons/outline/refresh.svg?raw";
 import search from "@tabler/icons/outline/search.svg?raw";
+import settings from "@tabler/icons/outline/settings.svg?raw";
 import x from "@tabler/icons/outline/x.svg?raw";
 
 const SVGS = {
@@ -53,6 +54,7 @@ const SVGS = {
   plus,
   refresh,
   search,
+  settings,
   x,
 };
 

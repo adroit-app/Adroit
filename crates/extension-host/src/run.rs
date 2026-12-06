@@ -46,12 +46,14 @@ pub(crate) enum Told {
         request: HostRequest,
         answer: Waiting,
     },
+    /// To be run again with these settings.
+    Settings(Map<String, Value>),
     Shutdown,
 }
 
 pub(crate) async fn run(
     manifest: Arc<Manifest>,
-    settings: Map<String, Value>,
+    mut settings: Map<String, Value>,
     shared: Arc<Shared>,
     mut hears: mpsc::UnboundedReceiver<Told>,
 ) {
@@ -63,8 +65,14 @@ pub(crate) async fn run(
             Err(_) => Ended::Failed,
         };
         shared.clear(&manifest.id);
-        if matches!(ended, Ended::Asked) {
-            return;
+        match ended {
+            Ended::Asked => return,
+            Ended::Settled(new) => {
+                settings = new;
+                wait = FIRST_WAIT;
+                continue;
+            }
+            Ended::Failed => {}
         }
         wait = if started.elapsed() >= STEADY {
             FIRST_WAIT
@@ -78,11 +86,14 @@ pub(crate) async fn run(
         loop {
             tokio::select! {
                 () = &mut deadline => break,
-                told = hears.recv() => {
-                    if matches!(told, None | Some(Told::Shutdown)) {
-                        return;
+                told = hears.recv() => match told {
+                    None | Some(Told::Shutdown) => return,
+                    Some(Told::Settings(new)) => {
+                        settings = new;
+                        break;
                     }
-                }
+                    Some(_) => {}
+                },
             }
         }
         wait = (wait * 2).min(LONGEST_WAIT);
@@ -92,6 +103,8 @@ pub(crate) async fn run(
 enum Ended {
     /// It was asked to end.
     Asked,
+    /// It was asked to end, to be run again with these settings.
+    Settled(Map<String, Value>),
     /// It ended by itself, or could not be run.
     Failed,
 }
@@ -197,6 +210,7 @@ impl Process {
             });
             (queue, writer)
         };
+        let mut settled = None;
         let mut watching = BTreeSet::new();
         for subject in shared.watched() {
             if cares_about(manifest, &subject) && watching.insert(subject.clone()) {
@@ -208,6 +222,10 @@ impl Process {
                 told = hears.recv() => {
                     let told = match told {
                         None | Some(Told::Shutdown) => break,
+                        Some(Told::Settings(new)) => {
+                            settled = Some(new);
+                            break;
+                        }
                         Some(Told::Watch(subject)) if watching.insert(subject.clone()) => {
                             HostNotification::Watch { subject }
                         }
@@ -278,12 +296,12 @@ impl Process {
             });
             if ended.await.is_ok() {
                 let _ = writer.await;
-                return Ended::Asked;
+                return settled.map_or(Ended::Asked, Ended::Settled);
             }
         }
         writer.abort();
         let _ = child.kill().await;
-        Ended::Asked
+        settled.map_or(Ended::Asked, Ended::Settled)
     }
 }
 

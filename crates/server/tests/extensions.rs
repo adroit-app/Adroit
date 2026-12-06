@@ -7,8 +7,12 @@ use adroit_extension::Manifest;
 use adroit_extension_host::Extension;
 use adroit_link::{Connection, Identity, byte_stream, connect, local};
 use adroit_protocol::extension::{ClientKind, CommandReply, CommandRequest, Contribution, Subject};
+use adroit_protocol::extension::{SettingKind, SettingShown, SettingsReply, SettingsRequest};
 use adroit_protocol::work::{Sight, WorkChange, WorkMessage};
 use adroit_server::serve::{Config, serve};
+use adroit_server::settings::KeepSettings;
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
 use tokio::net::UnixStream;
 
 /// The extension host's stand-in extension, its meter `load` narrowed to
@@ -41,15 +45,37 @@ clients = ["desktop"]
 id = "refresh"
 title = "Read again"
 subjects = ["machine"]
+
+[[contributes.settings]]
+key = "unit"
+title = "Unit"
+type = "choice"
+of = ["GB", "GiB"]
+default = "GB"
 "#
     );
-    Extension {
-        manifest: Manifest::parse(&manifest, false).unwrap(),
-        settings: Default::default(),
+    let manifest = Manifest::parse(&manifest, false).unwrap();
+    let settings = manifest.settings(&Default::default()).unwrap();
+    Extension { manifest, settings }
+}
+
+/// Keeps what a window sets in memory, as the settings file would.
+#[derive(Default)]
+struct Kept(Mutex<Vec<(String, String, Value)>>);
+
+impl KeepSettings for Kept {
+    fn keep(&self, extension: &str, key: &str, value: &Value) -> Result<(), String> {
+        let kept = (extension.into(), key.into(), value.clone());
+        self.0.lock().unwrap().push(kept);
+        Ok(())
     }
 }
 
 async fn start(dir: &Path) -> Connection {
+    start_keeping(dir, None).await
+}
+
+async fn start_keeping(dir: &Path, keep_settings: Option<Arc<dyn KeepSettings>>) -> Connection {
     let state = dir.join("state");
     tokio::spawn(serve(Config {
         state: state.clone(),
@@ -63,6 +89,7 @@ async fn start(dir: &Path) -> Connection {
         web: None,
         page: None,
         extensions: vec![fake(&dir.join("log"))],
+        keep_settings,
     }));
     let socket = state.join(local::SOCKET_FILE);
     for _ in 0..250 {
@@ -184,4 +211,79 @@ async fn a_window_runs_a_command_an_extension_declares_and_is_told_how_it_went()
         }
     );
     assert!(matches!(unknown, CommandReply::Refused { .. }));
+}
+
+async fn settings(connection: &Connection, asked: &SettingsRequest) -> SettingsReply {
+    let mut stream = connection.open("settings").unwrap();
+    stream
+        .send(serde_json::to_vec(asked).unwrap())
+        .await
+        .unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(10), stream.recv())
+        .await
+        .expect("the settings stream said nothing")
+        .unwrap()
+        .expect("the settings stream ended");
+    serde_json::from_slice(&reply).unwrap()
+}
+
+fn unit(value: Value) -> SettingShown {
+    SettingShown {
+        key: "unit".into(),
+        title: "Unit".into(),
+        kind: SettingKind::Choice {
+            of: vec!["GB".into(), "GiB".into()],
+        },
+        value,
+    }
+}
+
+#[tokio::test]
+async fn a_window_sees_an_extension_s_settings_and_changes_one_which_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let kept = Arc::new(Kept::default());
+    let connection = start_keeping(dir.path(), Some(kept.clone())).await;
+    let set = |value: Value| SettingsRequest::Set {
+        extension: "me.fake".into(),
+        key: "unit".into(),
+        value,
+    };
+
+    let before = settings(&connection, &SettingsRequest::List).await;
+    let wrong = settings(&connection, &set(json!("TB"))).await;
+    let changed = settings(&connection, &set(json!("GiB"))).await;
+    let after = settings(&connection, &SettingsRequest::List).await;
+
+    let listed = |value| SettingsReply::Listed {
+        extensions: vec![adroit_protocol::extension::Configured {
+            id: "me.fake".into(),
+            settings: vec![unit(value)],
+        }],
+    };
+    assert_eq!(before, listed(json!("GB")));
+    assert!(matches!(wrong, SettingsReply::Refused { .. }));
+    assert_eq!(changed, SettingsReply::Set);
+    assert_eq!(after, listed(json!("GiB")));
+    assert_eq!(
+        *kept.0.lock().unwrap(),
+        [("me.fake".to_string(), "unit".to_string(), json!("GiB"))]
+    );
+}
+
+#[tokio::test]
+async fn a_setting_is_not_changed_where_nothing_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let connection = start(dir.path()).await;
+
+    let refused = settings(
+        &connection,
+        &SettingsRequest::Set {
+            extension: "me.fake".into(),
+            key: "unit".into(),
+            value: json!("GiB"),
+        },
+    )
+    .await;
+
+    assert!(matches!(refused, SettingsReply::Refused { .. }));
 }

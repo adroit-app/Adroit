@@ -7,7 +7,8 @@
 # what it starts outlives it and holds its output open. With `deaf`, it
 # reads nothing once it has answered initialize. With `asking`, it asks its host
 # something before it answers shutdown, and answers only once refused. With
-# `big=N`, its meter says N bytes. Asked what it provides, it answers with
+# `big=N`, its meter says N bytes. With `settings=PATH`, it writes the
+# settings each initialize hands it to PATH. Asked what it provides, it answers with
 # the provider and what was asked; with `refuse`, it refuses; with `gone`,
 # it ends instead; with `last`, it ends right after it answers. A command
 # it runs is answered with what it ran, or refused with `refuse`. As a
@@ -33,6 +34,11 @@ while (my $line = <STDIN>) {
     my $method = $msg->{method};
     print $log "$method\n";
     if ($method eq 'initialize') {
+        if ($mode{settings}) {
+            open my $seen, '>>', $mode{settings} or die;
+            print $seen $json->encode($msg->{params}{settings}), "\n";
+            close $seen;
+        }
         send_line({id => $msg->{id}, result => {protocol => "0.1.0"}});
         sleep 30 if $mode{deaf};
     } elsif ($method eq 'watch') {

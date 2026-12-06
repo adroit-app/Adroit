@@ -58,6 +58,7 @@ fn config(state: &Path) -> Config {
         web: None,
         page: None,
         extensions: Vec::new(),
+        keep_settings: None,
     }
 }
 

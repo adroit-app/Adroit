@@ -3,6 +3,7 @@
 
 import type { Entry } from "./folders.ts";
 import type { JsonChannel } from "./sessions.ts";
+import { askOnce } from "./settings.ts";
 
 /** What the page looks at. */
 export interface Sight {
@@ -54,17 +55,11 @@ export async function runCommand(
   id: string,
   subject: Subject,
 ): Promise<CommandReply> {
-  try {
-    await stream.sendJson({ extension, id, subject });
-    return (
-      (await stream.recvJson<CommandReply>()) ?? {
-        op: "refused",
-        reason: "the machine did not answer",
-      }
-    );
-  } finally {
-    stream.close();
-  }
+  return askOnce<CommandReply>(
+    stream,
+    { extension, id, subject },
+    { op: "refused", reason: "the machine did not answer" },
+  );
 }
 
 /** Everything one extension adds about one subject. */

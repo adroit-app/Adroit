@@ -30,6 +30,8 @@ import { startScreen } from "./start-screen.ts";
 import { standing } from "./tree-rows.ts";
 import { addedAbout, runCommand, type WorkWatch, watchWork } from "./work.ts";
 import { addedView } from "./added-view.ts";
+import { askSettings } from "./settings.ts";
+import { editSettings } from "./settings-dialog.ts";
 
 const app = document.getElementById("app") as HTMLElement;
 
@@ -60,9 +62,15 @@ async function main(): Promise<void> {
   await init();
   const device = loadDevice(localStorage) ?? (await pairDevice());
   const frame = shell(localStorage);
-  const tree = sidebar();
-  frame.sidebar.append(tree.element);
   let link: Link | undefined;
+  const tree = sidebar(Date.now, () =>
+    editSettings(async (request) =>
+      link
+        ? askSettings(link.open("settings"), request)
+        : { op: "refused", reason: "The machine is not linked" },
+    ),
+  );
+  frame.sidebar.append(tree.element);
   const machineMeters = addedView("Machine", async (extension, id) => {
     if (!link) return { op: "refused", reason: "The machine is not linked" };
     return runCommand(link.open("command"), extension, id, { kind: "machine" });

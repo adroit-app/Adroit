@@ -104,6 +104,60 @@ pub struct TreeItem {
     pub items: Vec<TreeItem>,
 }
 
+/// What a window asks on a `settings` stream.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum SettingsRequest {
+    /// The settings of each extension the machine runs.
+    List,
+    /// Sets `key` of `extension` to `value`, keeps it in the settings file,
+    /// and runs the extension again with it.
+    Set {
+        extension: String,
+        key: String,
+        value: serde_json::Value,
+    },
+}
+
+/// The answer to a [`SettingsRequest`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum SettingsReply {
+    Listed { extensions: Vec<Configured> },
+    Set,
+    Refused { reason: String },
+}
+
+/// An extension the machine runs, and its settings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Configured {
+    pub id: String,
+    pub settings: Vec<SettingShown>,
+}
+
+/// One setting as its manifest declares it, and its value now.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SettingShown {
+    pub key: String,
+    pub title: String,
+    #[serde(flatten)]
+    pub kind: SettingKind,
+    pub value: serde_json::Value,
+}
+
+/// What values a setting takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SettingKind {
+    Boolean,
+    Number,
+    String,
+    /// Any of the strings `of`.
+    Choice {
+        of: Vec<String>,
+    },
+}
+
 /// The kind of client a window is, which extensions may narrow what they add
 /// to. An open set: a kind this build does not know is kept as it is named.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -239,6 +293,36 @@ mod tests {
                 }],
             },
             json!({"as": "tree", "items": [{"label": "Pull requests", "items": [{"label": "#12 Fix the login", "text": "alice"}]}]}),
+        );
+    }
+
+    #[test]
+    fn settings_are_listed_with_what_each_takes_and_set_one_at_a_time() {
+        round_trip(
+            SettingsRequest::Set {
+                extension: "me.load".into(),
+                key: "unit".into(),
+                value: json!("GiB"),
+            },
+            json!({"op": "set", "extension": "me.load", "key": "unit", "value": "GiB"}),
+        );
+        round_trip(
+            SettingsReply::Listed {
+                extensions: vec![Configured {
+                    id: "me.load".into(),
+                    settings: vec![SettingShown {
+                        key: "unit".into(),
+                        title: "Unit".into(),
+                        kind: SettingKind::Choice {
+                            of: vec!["GB".into(), "GiB".into()],
+                        },
+                        value: json!("GB"),
+                    }],
+                }],
+            },
+            json!({"op": "listed", "extensions": [{"id": "me.load", "settings": [
+                {"key": "unit", "title": "Unit", "type": "choice", "of": ["GB", "GiB"], "value": "GB"}
+            ]}]}),
         );
     }
 

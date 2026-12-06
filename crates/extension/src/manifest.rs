@@ -12,6 +12,9 @@ use crate::rpc::PROTOCOL;
 
 /// The prefix of the ids only Adroit's own extensions may take.
 pub const RESERVED: &str = "adroit.";
+/// The keys an extension's table in the settings file holds for the host:
+/// whether it is on, and where its manifest is.
+const OWN_KEYS: [&str; 2] = ["enabled", "manifest"];
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -222,6 +225,8 @@ pub enum ManifestError {
         what: &'static str,
         name: String,
     },
+    #[error("{id}: {key} is a key of the settings file's own, not a setting")]
+    OwnKey { id: String, key: String },
     #[error("{id}: the default of {key} is not one of its choices")]
     Choice { id: String, key: String },
     #[error("{id} has no setting {key}")]
@@ -284,6 +289,12 @@ impl Manifest {
             contributes.settings.iter().map(|one| &one.key),
         )?;
         for setting in &contributes.settings {
+            if OWN_KEYS.contains(&setting.key.as_str()) {
+                return Err(ManifestError::OwnKey {
+                    id: id.clone(),
+                    key: setting.key.clone(),
+                });
+            }
             if let SettingValue::Choice { of, default } = &setting.value
                 && !of.contains(default)
             {
@@ -370,7 +381,8 @@ impl SettingValue {
         }
     }
 
-    fn default(&self) -> Value {
+    /// What it is when the user gives nothing.
+    pub fn default(&self) -> Value {
         match self {
             Self::Boolean { default } => Value::Bool(*default),
             Self::Number { default } => json!(default),
@@ -600,6 +612,23 @@ default = 5
                 name: "memory".into(),
             })
         );
+    }
+
+    #[test]
+    fn a_setting_is_not_named_as_the_settings_file_names_its_own_keys() {
+        for key in ["manifest", "enabled"] {
+            let text = format!(
+                "{RESOURCES}\n[[contributes.settings]]\nkey = \"{key}\"\ntitle = \"T\"\ntype = \"string\"\ndefault = \"\"\n"
+            );
+
+            assert_eq!(
+                Manifest::parse(&text, true),
+                Err(ManifestError::OwnKey {
+                    id: "adroit.resources".into(),
+                    key: key.into(),
+                })
+            );
+        }
     }
 
     #[test]

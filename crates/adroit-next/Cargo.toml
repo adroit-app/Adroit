@@ -23,6 +23,7 @@ adroit-session-host.workspace = true
 clap = { version = "4.6.10", features = ["derive"] }
 serde.workspace = true
 toml = "1.2.3"
+toml_edit = "0.25.21"
 tokio.workspace = true
 
 [dev-dependencies]

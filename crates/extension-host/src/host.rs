@@ -41,6 +41,17 @@ pub enum AskError {
     Unreadable { extension: String, reason: String },
 }
 
+/// Why a setting cannot be set.
+#[derive(Debug, PartialEq, thiserror::Error)]
+pub enum SetError {
+    #[error("no extension {0} runs")]
+    NotRunning(String),
+    #[error(transparent)]
+    Manifest(#[from] adroit_extension::ManifestError),
+    #[error("{0}")]
+    NotKept(String),
+}
+
 /// How long an extension has to run a command.
 const COMMAND_PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -71,6 +82,8 @@ pub struct Host {
 
 struct Running {
     manifest: Arc<Manifest>,
+    /// The settings it was last run with.
+    settings: Mutex<Map<String, Value>>,
     told: mpsc::UnboundedSender<Told>,
     task: JoinHandle<()>,
 }
@@ -173,12 +186,13 @@ impl Host {
                 let (told, hears) = mpsc::unbounded_channel();
                 let task = tokio::spawn(run(
                     manifest.clone(),
-                    extension.settings,
+                    extension.settings.clone(),
                     shared.clone(),
                     hears,
                 ));
                 Running {
                     manifest,
+                    settings: Mutex::new(extension.settings),
                     told,
                     task,
                 }
@@ -316,6 +330,43 @@ impl Host {
                 reason: e.to_string(),
             })?;
         Ok(commanded.message)
+    }
+
+    /// Each extension it runs, with the settings it was last run with.
+    pub fn configured(&self) -> Vec<(Arc<Manifest>, Map<String, Value>)> {
+        self.running
+            .iter()
+            .map(|running| {
+                let settings = running.settings.lock().expect("settings").clone();
+                (running.manifest.clone(), settings)
+            })
+            .collect()
+    }
+
+    /// Sets `key` of `extension` to `value`, if its manifest declares `key`
+    /// to take such a value and `keep` keeps it, and runs the extension
+    /// again with it. One change to an extension's settings is made at a
+    /// time, so two at once both hold.
+    pub fn set(
+        &self,
+        extension: &str,
+        key: &str,
+        value: Value,
+        keep: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), SetError> {
+        let running = self
+            .running
+            .iter()
+            .find(|running| running.manifest.id == extension)
+            .ok_or_else(|| SetError::NotRunning(extension.into()))?;
+        let mut settings = running.settings.lock().expect("settings");
+        let mut given = settings.clone();
+        given.insert(key.into(), value);
+        let checked = running.manifest.settings(&given)?;
+        keep().map_err(SetError::NotKept)?;
+        *settings = checked.clone();
+        let _ = running.told.send(Told::Settings(checked));
+        Ok(())
     }
 
     /// What the extensions add now, and every change after it.
