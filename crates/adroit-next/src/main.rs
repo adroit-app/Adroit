@@ -53,19 +53,53 @@ enum AdapterArg {
 impl AdapterArg {
     /// The agent acp-adapter serves, with Claude Code asking permission
     /// through this program.
-    fn agent(self) -> Result<Agent, String> {
+    fn agent(self, run_as: RunAs) -> Result<Agent, String> {
+        let args = run_as.agent_arg.into_iter().map(OsString::from).collect();
         Ok(match self {
             Self::Claude => {
                 let this = std::env::current_exe()
                     .map_err(|e| format!("this program could not be found: {e}"))?;
-                Agent::Claude(acp_adapter::ClaudeConfig::new(vec![
-                    this.into(),
-                    "acp-permission-tool".into(),
-                ]))
+                let mut config =
+                    acp_adapter::ClaudeConfig::new(vec![this.into(), "acp-permission-tool".into()]);
+                if let Some(program) = run_as.program {
+                    config.program = program;
+                }
+                config.model = run_as.model;
+                config.permission_mode = run_as.permission_mode;
+                config.args = args;
+                Agent::Claude(config)
             }
-            Self::Codex => Agent::Codex(acp_adapter::CodexConfig::new()),
+            Self::Codex => {
+                if run_as.permission_mode.is_some() {
+                    return Err("--permission-mode is Claude Code's alone".into());
+                }
+                let mut config = acp_adapter::CodexConfig::new();
+                if let Some(program) = run_as.program {
+                    config.program = program;
+                }
+                config.model = run_as.model;
+                config.args = args;
+                Agent::Codex(config)
+            }
         })
     }
+}
+
+/// How a session host runs the agent acp-adapter serves.
+#[derive(Debug, clap::Args)]
+struct RunAs {
+    /// The agent's program [default: the one on PATH].
+    #[arg(long, requires = "adapter")]
+    program: Option<PathBuf>,
+    /// The model the agent starts with.
+    #[arg(long, requires = "adapter")]
+    model: Option<String>,
+    /// Claude Code's permission mode, such as `plan`.
+    #[arg(long, requires = "adapter")]
+    permission_mode: Option<String>,
+    /// One more argument for the agent's program; given once for each.
+    #[arg(long, requires = "adapter", allow_hyphen_values = true)]
+    agent_arg: Vec<String>,
 }
 
 /// The ACP a session host running acp-adapter speaks: v2, through the SDK
@@ -159,6 +193,8 @@ enum Command {
         /// The agent acp-adapter serves, run inside the session host.
         #[arg(long, value_enum, conflicts_with_all = ["acp_sdk", "agent"])]
         adapter: Option<AdapterArg>,
+        #[command(flatten)]
+        run_as: RunAs,
         /// The revision of ACP the agent program speaks.
         #[arg(long, default_value_t = 2)]
         acp_protocol: u32,
@@ -325,12 +361,13 @@ fn run(command: Command) -> Result<(), String> {
             resume,
             list,
             adapter,
+            run_as,
             acp_protocol,
             acp_sdk,
             agent,
         } => {
             let (agent, acp) = match adapter {
-                Some(adapter) => (adapter.agent()?, adapter_revision()),
+                Some(adapter) => (adapter.agent(run_as)?, adapter_revision()),
                 None => (
                     Agent::Program(agent),
                     AcpRevision {
@@ -459,6 +496,42 @@ mod tests {
             state.resolve(),
             Ok(std::env::current_dir().unwrap().join("state"))
         );
+    }
+
+    #[test]
+    fn a_session_host_runs_the_agent_acp_adapter_serves_as_told() {
+        let cli = Cli::try_parse_from([
+            "adroit-next",
+            "session-host",
+            "--list",
+            "--adapter",
+            "claude",
+            "--program",
+            "/opt/claude",
+            "--model",
+            "opus",
+            "--permission-mode",
+            "plan",
+            "--agent-arg=--verbose",
+        ])
+        .unwrap();
+        let Command::SessionHost {
+            adapter: Some(adapter),
+            run_as,
+            ..
+        } = cli.command
+        else {
+            panic!("expected a session host of an adapter");
+        };
+
+        let Agent::Claude(config) = adapter.agent(run_as).unwrap() else {
+            panic!("expected Claude Code");
+        };
+
+        assert_eq!(config.program, PathBuf::from("/opt/claude"));
+        assert_eq!(config.model.as_deref(), Some("opus"));
+        assert_eq!(config.permission_mode.as_deref(), Some("plan"));
+        assert_eq!(config.args, [OsString::from("--verbose")]);
     }
 
     #[test]

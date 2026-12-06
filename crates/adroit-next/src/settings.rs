@@ -9,6 +9,14 @@
 //! [agents.codex]
 //! adapter = "codex"
 //!
+//! # Claude Code planning with Opus, from a program of its own.
+//! [agents.planner]
+//! adapter = "claude"
+//! program = "/opt/claude/bin/claude"
+//! model = "opus"
+//! permission_mode = "plan"
+//! args = ["--verbose"]
+//!
 //! # A program speaking ACP on its standard input and output.
 //! [agents.gemini]
 //! command = ["gemini", "--experimental-acp"]
@@ -27,7 +35,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use adroit_sessions::sessions::{Adapter, Agent};
+use adroit_sessions::sessions::{Adapter, AdapterAgent, Agent};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -56,7 +64,12 @@ impl Default for Settings {
 fn agents() -> BTreeMap<String, Agent> {
     [Adapter::Claude, Adapter::Codex]
         .into_iter()
-        .map(|adapter| (adapter.name().to_string(), Agent::Adapter { adapter }))
+        .map(|adapter| {
+            (
+                adapter.name().to_string(),
+                Agent::Adapter(AdapterAgent::new(adapter)),
+            )
+        })
         .collect()
 }
 
@@ -113,7 +126,22 @@ fn kept_days() -> u64 {
 /// only serves needs none.
 pub fn load(path: &Path) -> Result<Settings, String> {
     match std::fs::read_to_string(path) {
-        Ok(text) => toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display())),
+        Ok(text) => {
+            let settings: Settings =
+                toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+            for (name, agent) in &settings.agents {
+                if let Agent::Adapter(agent) = agent
+                    && agent.adapter != Adapter::Claude
+                    && agent.permission_mode.is_some()
+                {
+                    return Err(format!(
+                        "{}: agents.{name}: permission_mode is Claude Code's alone",
+                        path.display()
+                    ));
+                }
+            }
+            Ok(settings)
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Settings::default()),
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
@@ -140,7 +168,7 @@ pub fn base(xdg: Option<OsString>, home: Option<OsString>, fallback: &str) -> Op
 mod tests {
     use std::path::PathBuf;
 
-    use adroit_sessions::sessions::{Adapter, Agent};
+    use adroit_sessions::sessions::{Adapter, AdapterAgent, Agent};
 
     use super::*;
 
@@ -173,15 +201,11 @@ mod tests {
         [
             (
                 "claude".to_string(),
-                Agent::Adapter {
-                    adapter: Adapter::Claude,
-                },
+                Agent::Adapter(AdapterAgent::new(Adapter::Claude)),
             ),
             (
                 "codex".to_string(),
-                Agent::Adapter {
-                    adapter: Adapter::Codex,
-                },
+                Agent::Adapter(AdapterAgent::new(Adapter::Codex)),
             ),
         ]
         .into()
@@ -199,12 +223,50 @@ mod tests {
             settings.agents,
             [(
                 "work".to_string(),
-                Agent::Adapter {
-                    adapter: Adapter::Codex
-                }
+                Agent::Adapter(AdapterAgent::new(Adapter::Codex))
             )]
             .into()
         );
+    }
+
+    #[test]
+    fn an_agent_acp_adapter_serves_may_name_its_program_model_mode_and_arguments() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            "[agents.planner]\nadapter = \"claude\"\nprogram = \"/opt/claude\"\nmodel = \"opus\"\npermission_mode = \"plan\"\nargs = [\"--verbose\"]\n",
+        )
+        .unwrap();
+
+        let settings = load(&path).unwrap();
+
+        assert_eq!(
+            settings.agents["planner"],
+            Agent::Adapter(AdapterAgent {
+                program: Some("/opt/claude".into()),
+                model: Some("opus".into()),
+                permission_mode: Some("plan".into()),
+                args: vec!["--verbose".into()],
+                ..AdapterAgent::new(Adapter::Claude)
+            })
+        );
+    }
+
+    #[test]
+    fn a_permission_mode_is_refused_for_an_agent_that_has_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            "[agents.work]\nadapter = \"codex\"\npermission_mode = \"plan\"\n",
+        )
+        .unwrap();
+
+        let error = load(&path).unwrap_err();
+
+        assert!(error.contains("work"), "{error}");
+        assert!(error.contains("permission_mode"), "{error}");
     }
 
     #[test]

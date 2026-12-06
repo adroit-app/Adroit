@@ -35,7 +35,7 @@ const LIST: Duration = Duration::from_secs(30);
 #[serde(untagged, deny_unknown_fields)]
 pub enum Agent {
     /// One acp-adapter serves, run inside the session host.
-    Adapter { adapter: Adapter },
+    Adapter(AdapterAgent),
     /// A program that speaks ACP on its standard input and output.
     Command {
         /// The program and its arguments.
@@ -50,13 +50,63 @@ impl Agent {
     /// command line.
     fn host_args(&self) -> Vec<String> {
         match self {
-            Self::Adapter { adapter } => vec!["--adapter".into(), adapter.name().into()],
+            Self::Adapter(agent) => agent.host_args(),
             Self::Command { command, acp_sdk } => {
                 let mut args = vec!["--acp-sdk".into(), acp_sdk.clone(), "--".into()];
                 args.extend(command.iter().cloned());
                 args
             }
         }
+    }
+}
+
+/// An agent acp-adapter serves, and how it is run.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdapterAgent {
+    pub adapter: Adapter,
+    /// The agent's program; the one on `PATH` without one.
+    #[serde(default)]
+    pub program: Option<String>,
+    /// The model the agent starts with; its own settings decide without one.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Claude Code's permission mode, such as `plan`; its own settings decide
+    /// without one.
+    #[serde(default)]
+    pub permission_mode: Option<String>,
+    /// More arguments for the agent's program.
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+impl AdapterAgent {
+    /// `adapter`'s agent, run as its own settings say.
+    pub fn new(adapter: Adapter) -> Self {
+        Self {
+            adapter,
+            program: None,
+            model: None,
+            permission_mode: None,
+            args: Vec::new(),
+        }
+    }
+
+    fn host_args(&self) -> Vec<String> {
+        // Each value is joined to its flag, so one that starts with a dash is
+        // not read as one of the host's own flags.
+        let mut args = vec!["--adapter".to_string(), self.adapter.name().into()];
+        for (flag, value) in [
+            ("--program", &self.program),
+            ("--model", &self.model),
+            ("--permission-mode", &self.permission_mode),
+        ] {
+            if let Some(value) = value {
+                args.push(format!("{flag}={value}"));
+            }
+        }
+        args.extend(self.args.iter().map(|arg| format!("--agent-arg={arg}")));
+        args
     }
 }
 
@@ -572,7 +622,11 @@ mod tests {
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         assert!(!gone(&socket));
         drop(listener);
-        assert!(gone(&socket));
+        assert!(
+            gone(&socket),
+            "{:?}",
+            std::os::unix::net::UnixStream::connect(&socket).map_err(|e| e.kind())
+        );
     }
 
     #[tokio::test]
@@ -611,9 +665,7 @@ mod tests {
         let (mut sessions, dir) = sessions(fake_host());
         sessions.agents.insert(
             "codex".into(),
-            Agent::Adapter {
-                adapter: Adapter::Codex,
-            },
+            Agent::Adapter(AdapterAgent::new(Adapter::Codex)),
         );
         let cwd = workspace(&dir);
 
@@ -624,6 +676,29 @@ mod tests {
             serde_json::from_slice(&std::fs::read(format!("{}.args", socket.display())).unwrap())
                 .unwrap();
         assert_eq!(args[args.len() - 2..], ["--adapter", "codex"]);
+    }
+
+    #[test]
+    fn an_agent_acp_adapter_serves_names_its_program_model_mode_and_arguments_to_the_host() {
+        let agent = Agent::Adapter(AdapterAgent {
+            program: Some("/opt/claude".into()),
+            model: Some("opus".into()),
+            permission_mode: Some("plan".into()),
+            args: vec!["--verbose".into()],
+            ..AdapterAgent::new(Adapter::Claude)
+        });
+
+        assert_eq!(
+            agent.host_args(),
+            [
+                "--adapter",
+                "claude",
+                "--program=/opt/claude",
+                "--model=opus",
+                "--permission-mode=plan",
+                "--agent-arg=--verbose",
+            ]
+        );
     }
 
     #[tokio::test]
@@ -853,9 +928,7 @@ mod tests {
         let (mut sessions, _dir) = sessions(fake_host());
         sessions.agents.insert(
             "codex".into(),
-            Agent::Adapter {
-                adapter: Adapter::Codex,
-            },
+            Agent::Adapter(AdapterAgent::new(Adapter::Codex)),
         );
 
         assert_eq!(
