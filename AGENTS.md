@@ -59,6 +59,8 @@ Run `just ci` before reporting a change as done. CI runs the same recipe.
 | `crates/session-host/` | one running session: its agent, its log, and every client that watches it |
 | `crates/term/` | the terminal host: the felis daemon that keeps a machine's terminals, and attaching to one |
 | `crates/server/` | what a machine serves over Adroit Link: its sessions, reached through their session hosts, and its terminals, kept in its terminal host |
+| `crates/files/` | the machine's folders as clients look through them: the `file` stream, and the folders the work stream shows |
+| `crates/work/` | the `work` stream: what a window shows of the machine's work, kept current while it is shown |
 | `crates/adroit-next/` | the `adroit-next` program: the server, and the session hosts and the terminal host it runs |
 | `crates/link/` | Adroit Link: keys, transports, the Noise handshake, multiplexed streams, admission, pairing and local registration |
 | `crates/link/tests/vectors/` | the link's wire format's fixed vectors |
@@ -100,6 +102,8 @@ Scoped Commits:
 | `session-host` | `crates/session-host/` |
 | `term` | `crates/term/` |
 | `server` | `crates/server/` |
+| `files` | `crates/files/` |
+| `work` | `crates/work/` |
 | `app` | `crates/adroit-next/` |
 | `link` | `crates/link/`, `crates/link-web/`, `packages/link/` |
 | `chat` | `packages/chat/` |

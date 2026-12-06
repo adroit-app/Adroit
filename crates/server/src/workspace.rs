@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+use adroit_files::normalize;
+
 /// The workspace a folder is in and the worktree of it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Place {
@@ -56,21 +58,6 @@ fn main_worktree(text: &str, dir: &Path) -> Option<PathBuf> {
         return None;
     }
     Some(normalize(dot_git.parent()?))
-}
-
-/// `path` with its `.` and `..` folded away, without reading the disk.
-pub(crate) fn normalize(path: &Path) -> PathBuf {
-    let mut normal = PathBuf::new();
-    for part in path.components() {
-        match part {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                normal.pop();
-            }
-            other => normal.push(other),
-        }
-    }
-    normal
 }
 
 #[cfg(test)]

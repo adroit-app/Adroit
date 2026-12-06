@@ -1,0 +1,18 @@
+[package]
+name = "adroit-work"
+description = "The work stream: what a window shows of the machine's work, kept current while it is shown"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+adroit-files.workspace = true
+adroit-link = { workspace = true, features = ["native"] }
+adroit-protocol.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

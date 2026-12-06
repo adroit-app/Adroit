@@ -26,6 +26,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "adroit-files"
+version = "0.0.0"
+dependencies = [
+ "adroit-protocol",
+ "tempfile",
+]
+
+[[package]]
 name = "adroit-link"
 version = "0.0.0"
 dependencies = [
@@ -96,10 +104,12 @@ dependencies = [
 name = "adroit-server"
 version = "0.0.0"
 dependencies = [
+ "adroit-files",
  "adroit-link",
  "adroit-protocol",
  "adroit-session-host",
  "adroit-term",
+ "adroit-work",
  "hex",
  "libc",
  "serde",
@@ -132,6 +142,18 @@ dependencies = [
  "felis-daemon",
  "felis-protocol",
  "felis-transport",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "adroit-work"
+version = "0.0.0"
+dependencies = [
+ "adroit-files",
+ "adroit-link",
+ "adroit-protocol",
+ "serde_json",
  "tempfile",
  "tokio",
 ]

@@ -29,10 +29,10 @@ use tokio::net::{TcpListener, UnixListener};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::blobs::{Blobs, Stored};
-use crate::files::Files;
 use crate::relay::{relay, socket_for};
 use crate::sessions::{Agent, Sessions};
 use crate::terminals::Terminals;
+use adroit_files::Files;
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::file::FileReply;
 use adroit_protocol::sessions::SessionsRequest;
@@ -269,7 +269,7 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
             })
             .await;
         }
-        "work" => crate::work::serve(stream).await,
+        "work" => adroit_work::serve(stream).await,
         "terminals" => answer_terminals(stream, &shared.terminals).await,
         // Pairing admits devices, so only the machine's own user decides it.
         "pairing" if origin == Origin::SameUser => {

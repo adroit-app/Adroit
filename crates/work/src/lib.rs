@@ -2,7 +2,6 @@
 //! every few seconds while it is shown and sent only where it changed.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -24,7 +23,7 @@ const PATCH_BYTES: usize = 1 << 20;
 type Shown = BTreeMap<String, Folder>;
 
 /// Serves one `work` stream until the window ends it.
-pub(crate) async fn serve(mut stream: Stream) {
+pub async fn serve(mut stream: Stream) {
     let mut sight = Sight::default();
     let mut shown = Shown::new();
     // Read apart from the loop, so the window can still look elsewhere or
@@ -134,7 +133,7 @@ fn read(sight: &Sight, this: &Read) -> Option<Shown> {
         if this.overtaken() {
             return None;
         }
-        shown.insert(path.clone(), crate::files::folder(Path::new(path)));
+        shown.insert(path.clone(), adroit_files::folder(path));
     }
     Some(shown)
 }

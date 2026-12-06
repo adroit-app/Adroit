@@ -1,9 +1,8 @@
-//! The machine's folders, as a client looks through them on the `file`
-//! stream to choose where a session works.
+//! The machine's folders as clients look through them: on the `file`
+//! stream, to choose where a session works, and as the work stream shows
+//! them.
 
 use std::path::{Path, PathBuf};
-
-use crate::workspace::normalize;
 
 use adroit_protocol::file::{Entry, FileReply, FileRequest, MAX_ENTRIES};
 use adroit_protocol::work::Folder;
@@ -44,8 +43,8 @@ impl Files {
 
 /// A folder's entries as the work stream shows them, hidden ones included.
 /// Reading it blocks.
-pub(crate) fn folder(path: &Path) -> Folder {
-    match entries(path, true) {
+pub fn folder(path: impl AsRef<Path>) -> Folder {
+    match entries(path.as_ref(), true) {
         Ok((entries, truncated)) => Folder::Listed { entries, truncated },
         Err(reason) => Folder::Unreadable { reason },
     }
@@ -82,6 +81,21 @@ fn entries(folder: &Path, hidden: bool) -> Result<(Vec<Entry>, bool), String> {
     Ok((entries, truncated))
 }
 
+/// `path` with its `.` and `..` folded away, without reading the disk.
+pub fn normalize(path: impl AsRef<Path>) -> PathBuf {
+    let mut normal = PathBuf::new();
+    for part in path.as_ref().components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                normal.pop();
+            }
+            other => normal.push(other),
+        }
+    }
+    normal
+}
+
 fn refused(reason: impl Into<String>) -> FileReply {
     FileReply::Refused {
         reason: reason.into(),
@@ -107,6 +121,12 @@ mod tests {
             path: Some(path.as_ref().display().to_string()),
             hidden,
         }
+    }
+
+    #[test]
+    fn a_path_is_normalized_without_reading_the_disk() {
+        assert_eq!(normalize(Path::new("/a/./b/../c")), PathBuf::from("/a/c"));
+        assert_eq!(normalize(Path::new("/..")), PathBuf::from("/"));
     }
 
     #[test]

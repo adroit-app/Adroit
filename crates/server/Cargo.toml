@@ -8,7 +8,9 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+adroit-files.workspace = true
 adroit-protocol.workspace = true
+adroit-work.workspace = true
 adroit-term.workspace = true
 serde.workspace = true
 serde_json.workspace = true
