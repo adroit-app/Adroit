@@ -26,6 +26,9 @@ const preview: Preview = {
       document.documentElement.dataset.theme = String(context.globals.theme);
       document.body.style.height = "100vh";
       document.getElementById("storybook-root")?.style.setProperty("height", "100vh");
+      // A dialog is opened on the body, outside what a story returns, so
+      // Storybook would leave it over the next story.
+      for (const dialog of document.querySelectorAll("body > dialog")) dialog.remove();
       return story();
     },
   ],

@@ -74,7 +74,9 @@ async function main(): Promise<void> {
     const current = () => move === moves;
     const id = shownId();
     tree.update(sessions, id);
-    if (narrow.matches) frame.toggle("sidebar", id === undefined, false);
+    // A narrow screen opens on the tree, as a home; after that each move
+    // shows what was moved to, which the tree would cover.
+    if (narrow.matches) frame.toggle("sidebar", move === 1 && id === undefined, false);
     if (!link) return;
     try {
       if (id) await showSession(frame, link, id, current);
@@ -208,6 +210,8 @@ async function showSession(
     connection.close();
     return;
   }
+  // The sessions watch may have told more of it while the chat connected.
+  session = sessions.find((one) => one.id === id) ?? session;
   const chat = document.createElement("adroit-chat");
   chat.connection = connection;
   const cwd = session.cwd;

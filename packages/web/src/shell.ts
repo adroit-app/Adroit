@@ -98,17 +98,18 @@ export function shell(keep?: Keep): Shell {
         const width = Math.max(MIN, Math.round(from + sign * (event.clientX - down.clientX)));
         app.style.setProperty(`--${side}-width`, `${width}px`);
       };
+      const drag = new AbortController();
       const up = () => {
+        drag.abort();
         body.classList.remove("dragging");
-        bar.removeEventListener("pointermove", move);
         keep?.setItem(
           `adroit.${side}.width`,
           String(Math.round(panel.getBoundingClientRect().width)),
         );
       };
-      bar.addEventListener("pointermove", move);
-      bar.addEventListener("pointerup", up, { once: true });
-      bar.addEventListener("pointercancel", up, { once: true });
+      bar.addEventListener("pointermove", move, { signal: drag.signal });
+      bar.addEventListener("pointerup", up, { signal: drag.signal });
+      bar.addEventListener("pointercancel", up, { signal: drag.signal });
     });
     return bar;
   }
