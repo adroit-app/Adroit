@@ -21,6 +21,37 @@ pub struct Sight {
     /// reads at most [`MAX_FOLDERS`] of them, the first by path.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub folders: BTreeSet<String>,
+    /// The repository it looks into, and at what.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<RepositorySight>,
+}
+
+/// What a window looks at in the repository holding `path`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositorySight {
+    /// A folder of the worktree, by absolute path: it is read from its root.
+    pub path: String,
+    pub look: Look,
+}
+
+/// What of a repository a window looks at.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "at", rename_all = "snake_case")]
+pub enum Look {
+    /// The files a revision changed: what is being worked on, with none.
+    Files {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rev: Option<String>,
+    },
+    /// What `change` did to its file in a revision, or in what is being
+    /// worked on with none.
+    Diff {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rev: Option<String>,
+        change: FileChange,
+    },
+    /// The history, newest first.
+    Log,
 }
 
 /// The most folders one sight lists.
@@ -44,6 +75,11 @@ pub enum WorkChange {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         folder: Option<Folder>,
     },
+    /// The repository as it is now, or none once the sight looks into none.
+    Repository {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repository: Option<Repository>,
+    },
 }
 
 /// A folder's entries, hidden ones included, folders first and then by
@@ -61,6 +97,119 @@ pub enum Folder {
     },
 }
 
+/// A repository as a window looks at it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Repository {
+    /// The sight's path, as the window named it.
+    pub path: String,
+    /// What the sight looked at, which this answers.
+    pub look: Look,
+    /// The worktree's root, absolute; none outside version control.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vcs: Option<Vcs>,
+    /// The revision the listed files are of, when files are looked at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<Revision>,
+    pub shown: Shown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Vcs {
+    Git,
+    Jj,
+}
+
+/// What was read of a repository; or why it could not be read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Shown {
+    Files {
+        changes: Vec<FileChange>,
+        /// More changed than were listed.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        truncated: bool,
+    },
+    Diff {
+        lines: Vec<DiffLine>,
+    },
+    Log {
+        commits: Vec<Commit>,
+    },
+    /// The path lies in no repository.
+    None,
+    Unreadable {
+        reason: String,
+    },
+}
+
+/// How a file changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileChange {
+    /// git's letters: two for the worktree, index then worktree (`M `, ` M`,
+    /// `??`), one for a revision (`M`, `A`, `D`, `R`, `C`).
+    pub status: String,
+    /// The file, relative to the worktree's root.
+    pub path: String,
+    /// The file a rename or copy came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffLine {
+    pub kind: DiffKind,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiffKind {
+    /// The file's name.
+    File,
+    /// A hunk's header.
+    Hunk,
+    Added,
+    Removed,
+    Context,
+}
+
+/// A commit, or a jj change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Commit {
+    /// What names it: a commit hash, or a jj change ID.
+    pub id: String,
+    /// `id` as short as it is shown.
+    pub short: String,
+    /// The first line of its description; empty with none.
+    pub subject: String,
+    /// How long ago, as git or jj words it.
+    pub when: String,
+    /// The commit hash, as its children name it among their parents.
+    pub node: String,
+    /// The parents' commit hashes, the first parent first.
+    pub parents: Vec<String>,
+    /// It is what is being worked on.
+    #[serde(default)]
+    pub current: bool,
+    #[serde(default)]
+    pub empty: bool,
+    #[serde(default)]
+    pub conflict: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bookmarks: Vec<String>,
+}
+
+/// A revision named, with its whole description.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Revision {
+    pub id: String,
+    pub short: String,
+    pub description: String,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -71,6 +220,7 @@ mod tests {
     fn a_sight_names_the_folders_it_lists_and_nothing_when_it_lists_none() {
         let sight = Sight {
             folders: ["/src/api".to_string()].into(),
+            repository: None,
         };
 
         assert_eq!(
@@ -119,6 +269,72 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<WorkMessage>(wire).unwrap(),
             message
+        );
+    }
+
+    #[test]
+    fn a_sight_looks_into_a_repository_at_its_files_a_diff_or_its_log() {
+        let sight = Sight {
+            folders: BTreeSet::new(),
+            repository: Some(RepositorySight {
+                path: "/src/api".into(),
+                look: Look::Diff {
+                    rev: None,
+                    change: FileChange {
+                        status: " M".into(),
+                        path: "a.rs".into(),
+                        from: None,
+                    },
+                },
+            }),
+        };
+        assert_eq!(
+            serde_json::to_value(&sight).unwrap(),
+            json!({"repository": {"path": "/src/api", "look": {
+                "at": "diff", "change": {"status": " M", "path": "a.rs"}
+            }}})
+        );
+        assert_eq!(
+            serde_json::from_value::<Look>(json!({"at": "files"})).unwrap(),
+            Look::Files { rev: None }
+        );
+        assert_eq!(
+            serde_json::from_value::<Look>(json!({"at": "log"})).unwrap(),
+            Look::Log
+        );
+    }
+
+    #[test]
+    fn a_patch_carries_the_repository_as_read_and_none_once_it_is_not_looked_into() {
+        let message = WorkMessage::Patch {
+            changes: vec![
+                WorkChange::Repository {
+                    repository: Some(Repository {
+                        path: "/src/api/web".into(),
+                        look: Look::Log,
+                        root: Some("/src/api".into()),
+                        vcs: Some(Vcs::Jj),
+                        revision: None,
+                        shown: Shown::Diff {
+                            lines: vec![DiffLine {
+                                kind: DiffKind::Added,
+                                text: "+x".into(),
+                            }],
+                        },
+                    }),
+                },
+                WorkChange::Repository { repository: None },
+            ],
+        };
+        assert_eq!(
+            serde_json::to_value(&message).unwrap(),
+            json!({"op": "patch", "changes": [
+                {"part": "repository", "repository": {
+                    "path": "/src/api/web", "look": {"at": "log"}, "root": "/src/api", "vcs": "jj",
+                    "shown": {"state": "diff", "lines": [{"kind": "added", "text": "+x"}]}
+                }},
+                {"part": "repository"}
+            ]})
         );
     }
 }

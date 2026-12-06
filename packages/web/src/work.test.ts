@@ -53,13 +53,16 @@ function listed(...names: Array<string>): Folder {
 
 describe("what the work stream shows", () => {
   it("is nothing at first, then each patch applied in turn", () => {
-    const first = applyWork(new Map(), {
-      op: "patch",
-      changes: [
-        { part: "folder", path: "/a", folder: listed("x") },
-        { part: "folder", path: "/b", folder: listed("y") },
-      ],
-    });
+    const first = applyWork(
+      { folders: new Map() },
+      {
+        op: "patch",
+        changes: [
+          { part: "folder", path: "/a", folder: listed("x") },
+          { part: "folder", path: "/b", folder: listed("y") },
+        ],
+      },
+    );
     const next = applyWork(first, {
       op: "patch",
       changes: [
@@ -68,11 +71,35 @@ describe("what the work stream shows", () => {
       ],
     });
 
-    expect([...first.entries()]).toEqual([
+    expect([...first.folders.entries()]).toEqual([
       ["/a", listed("x")],
       ["/b", listed("y")],
     ]);
-    expect([...next.entries()]).toEqual([["/b", listed("y", "z")]]);
+    expect([...next.folders.entries()]).toEqual([["/b", listed("y", "z")]]);
+  });
+
+  it("keeps the repository as last told, and none once told so", () => {
+    const repository = {
+      path: "/a",
+      look: { at: "log" as const },
+      shown: { state: "none" as const },
+    };
+    const told = applyWork(
+      { folders: new Map() },
+      {
+        op: "patch",
+        changes: [{ part: "repository", repository }],
+      },
+    );
+    const kept = applyWork(told, {
+      op: "patch",
+      changes: [{ part: "folder", path: "/a", folder: listed() }],
+    });
+    const gone = applyWork(kept, { op: "patch", changes: [{ part: "repository" }] });
+
+    expect(told.repository).toEqual(repository);
+    expect(kept.repository).toEqual(repository);
+    expect(gone.repository).toBeUndefined();
   });
 });
 
@@ -80,7 +107,8 @@ describe("watching the work", () => {
   it("sends each sight and tells what is shown after each message", async () => {
     const stream = new FakeStream();
     const seen: string[][] = [];
-    const watch = watchWork(stream, (folders) => seen.push([...folders.keys()]));
+    const watch = watchWork(stream);
+    watch.watch((work) => seen.push([...work.folders.keys()]));
 
     watch.look({ folders: ["/a"] });
     stream.reply({ op: "patch", changes: [{ part: "folder", path: "/a", folder: listed("x") }] });
@@ -93,9 +121,45 @@ describe("watching the work", () => {
     expect(seen).toEqual([["/a"], ["/a", "/b"]]);
   });
 
+  it("keeps what each part of the page looks at when another part looks elsewhere", () => {
+    const stream = new FakeStream();
+    const watch = watchWork(stream);
+    const repository = { path: "/a", look: { at: "log" as const } };
+
+    watch.look({ folders: ["/a"] });
+    watch.look({ repository });
+    watch.look({ folders: [] });
+    watch.look({ repository: undefined });
+
+    expect(stream.sent).toEqual([
+      { folders: ["/a"] },
+      { folders: ["/a"], repository },
+      { folders: [], repository },
+      { folders: [] },
+    ]);
+  });
+
+  it("tells each watcher until it stops watching", async () => {
+    const stream = new FakeStream();
+    const watch = watchWork(stream);
+    const one: number[] = [];
+    const two: number[] = [];
+    watch.watch((work) => one.push(work.folders.size));
+    const stop = watch.watch((work) => two.push(work.folders.size));
+
+    stream.reply({ op: "patch", changes: [{ part: "folder", path: "/a", folder: listed() }] });
+    await tick();
+    stop();
+    stream.reply({ op: "patch", changes: [{ part: "folder", path: "/b", folder: listed() }] });
+    await tick();
+
+    expect(one).toEqual([1, 2]);
+    expect(two).toEqual([1]);
+  });
+
   it("ends with no reason when the machine ends the stream, and closes it", async () => {
     const stream = new FakeStream();
-    const watch = watchWork(stream, () => {});
+    const watch = watchWork(stream);
 
     stream.reply(undefined);
 
@@ -106,7 +170,8 @@ describe("watching the work", () => {
   it("tells nothing more once closed", async () => {
     const stream = new FakeStream();
     const seen: unknown[] = [];
-    const watch = watchWork(stream, (folders) => seen.push(folders));
+    const watch = watchWork(stream);
+    watch.watch((work) => seen.push(work));
 
     watch.close();
     stream.reply({ op: "patch", changes: [{ part: "folder", path: "/a", folder: listed() }] });

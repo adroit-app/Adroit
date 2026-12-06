@@ -7,9 +7,12 @@ use std::time::Duration;
 use adroit_link::{Connection, Error, Identity, byte_stream, connect, local};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::file::{Entry, FileReply, FileRequest};
+use adroit_protocol::github::{GithubReply, GithubRequest, Listing};
 use adroit_protocol::session::{AcpRevision, Lines, SessionReply, SessionRequest, line};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
-use adroit_protocol::work::{Folder, Sight, WorkChange, WorkMessage};
+use adroit_protocol::work::{
+    FileChange, Folder, Look, RepositorySight, Shown, Sight, WorkChange, WorkMessage,
+};
 use adroit_server::serve::{Config, serve};
 use adroit_session_host::run::{Config as HostConfig, run};
 use adroit_sessions::sessions::Agent;
@@ -593,6 +596,7 @@ async fn a_folder_shown_on_the_work_stream_follows_its_entries_until_the_window_
     let mut stream = connection.open("work").unwrap();
     let sight = Sight {
         folders: [path.clone()].into(),
+        repository: None,
     };
     stream
         .send(serde_json::to_vec(&sight).unwrap())
@@ -627,6 +631,105 @@ async fn a_folder_shown_on_the_work_stream_follows_its_entries_until_the_window_
         recv_work(&mut stream).await,
         WorkMessage::Patch {
             changes: vec![WorkChange::Folder { path, folder: None }]
+        }
+    );
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+#[tokio::test]
+async fn a_repository_looked_into_on_the_work_stream_follows_what_is_being_worked_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    git(&work, &["init", "-q", "-b", "main"]);
+    let path = work.display().to_string();
+
+    let mut stream = connection.open("work").unwrap();
+    let sight = Sight {
+        folders: Default::default(),
+        repository: Some(RepositorySight {
+            path: path.clone(),
+            look: Look::Files { rev: None },
+        }),
+    };
+    stream
+        .send(serde_json::to_vec(&sight).unwrap())
+        .await
+        .unwrap();
+    let shown = |message: WorkMessage| {
+        let WorkMessage::Patch { changes } = message;
+        match changes.as_slice() {
+            [
+                WorkChange::Repository {
+                    repository: Some(repository),
+                },
+            ] => repository.shown.clone(),
+            other => panic!("not the repository: {other:?}"),
+        }
+    };
+    assert_eq!(
+        shown(recv_work(&mut stream).await),
+        Shown::Files {
+            changes: vec![],
+            truncated: false
+        }
+    );
+
+    std::fs::write(work.join("a.txt"), "a\n").unwrap();
+    assert_eq!(
+        shown(recv_work(&mut stream).await),
+        Shown::Files {
+            changes: vec![FileChange {
+                status: "??".into(),
+                path: "a.txt".into(),
+                from: None,
+            }],
+            truncated: false,
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_folder_whose_repository_is_not_on_github_is_answered_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    git(&work, &["init", "-q", "-b", "main"]);
+
+    let mut stream = connection.open("github").unwrap();
+    let request = GithubRequest::List {
+        path: work.display().to_string(),
+        listing: Listing::Pulls,
+    };
+    stream
+        .send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(30), stream.recv())
+        .await
+        .expect("the github stream said nothing")
+        .unwrap()
+        .expect("the github stream ended");
+
+    assert_eq!(
+        serde_json::from_slice::<GithubReply>(&reply).unwrap(),
+        GithubReply::Failed {
+            reason: "the repository has no remote on GitHub".into()
         }
     );
 }

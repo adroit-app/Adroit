@@ -13,7 +13,19 @@ use super::{
     Check, Did, FileChange, Image, Item, Label, Listing, Outcome, Place, Post, Pull, Thread,
     reason, remote,
 };
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+
 use crate::command::{Error, run};
+
+/// An image fetched: the address a post writes it with, the type it was
+/// served as, and its bytes.
+#[derive(Debug)]
+struct Fetched {
+    address: String,
+    mime: String,
+    bytes: Vec<u8>,
+}
 
 /// How far a thread's images are fetched.
 #[derive(Debug, Clone, Copy)]
@@ -99,7 +111,15 @@ pub async fn thread(
             wanted.push((written, fetched));
         }
     }
-    thread.images = fetch_all(wanted, BOUNDS, download).await;
+    thread.images = fetch_all(wanted, BOUNDS, download)
+        .await
+        .into_iter()
+        .map(|fetched| Image {
+            address: fetched.address,
+            mime_type: fetched.mime,
+            data: STANDARD.encode(fetched.bytes),
+        })
+        .collect();
     Ok(thread)
 }
 
@@ -710,7 +730,7 @@ async fn read_capped(
 /// [`Bounds::images`] of them, so many at once, each given its own bound and
 /// the budget all share. Those that cannot be fetched, are served as no
 /// image or go past a bound are left out; the rest keep their order.
-async fn fetch_all<G, F>(wanted: Vec<(String, String)>, bounds: Bounds, get: G) -> Vec<Image>
+async fn fetch_all<G, F>(wanted: Vec<(String, String)>, bounds: Bounds, get: G) -> Vec<Fetched>
 where
     G: Fn(String, usize, Arc<Budget>) -> F,
     F: Future<Output = Option<(Vec<u8>, &'static str)>> + Send + 'static,
@@ -726,7 +746,7 @@ where
             let (bytes, mime) = fetched.await?;
             Some((
                 n,
-                Image {
+                Fetched {
                     address: written,
                     mime: mime.to_string(),
                     bytes,

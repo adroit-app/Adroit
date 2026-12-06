@@ -10,9 +10,11 @@ use crate::command::{Error, run};
 
 mod command;
 mod model;
+mod stream;
 mod thread;
 
 pub use model::*;
+pub use stream::*;
 pub use thread::*;
 
 /// The most items of a listing read.

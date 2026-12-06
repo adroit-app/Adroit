@@ -1,0 +1,143 @@
+// The repository a session works in, kept up to date on the `work` stream:
+// the files being changed, a file's diff, and the history with each
+// revision's files.
+
+import { answers, back, changeName, commitMarks, inHistory } from "./changes.ts";
+import type { Look, Repository, WorkWatch } from "./work.ts";
+
+export interface ChangesView {
+  readonly element: HTMLElement;
+  /** Shows the view and looks into the repository again. */
+  show(): void;
+  /** Hides the view and looks into nothing while it is hidden. */
+  hide(): void;
+}
+
+/** The repository holding `path`, read through `watch` while it is shown. */
+export function changesView(watch: WorkWatch, path: string): ChangesView {
+  const element = document.createElement("aside");
+  element.className = "changes";
+  let look: Look = { at: "files" };
+  let read: Repository | undefined;
+  watch.watch((work) => {
+    if (work.repository === read) return;
+    read = work.repository;
+    draw();
+  });
+  const go = (next: Look) => {
+    look = next;
+    watch.look({ repository: { path, look } });
+    draw();
+  };
+  const button = (text: string, className: string, clicked: () => void) => {
+    const made = Object.assign(document.createElement("button"), {
+      type: "button",
+      className,
+      textContent: text,
+    });
+    made.addEventListener("click", clicked);
+    return made;
+  };
+  const note = (text: string) =>
+    Object.assign(document.createElement("p"), { className: "row note", textContent: text });
+  const body = (): Node[] => {
+    if (!answers(read, path, look) || read === undefined) return [note("Loading…")];
+    const shown = read.shown;
+    switch (shown.state) {
+      case "none":
+        return [note("Not in a repository")];
+      case "unreadable":
+        return [note(shown.reason)];
+      case "files": {
+        const rev = look.at === "files" ? look.rev : undefined;
+        const about: Node[] =
+          rev !== undefined && read.revision !== undefined
+            ? [
+                Object.assign(document.createElement("pre"), {
+                  className: "description",
+                  textContent: `${read.revision.short}\n${read.revision.description}`,
+                }),
+              ]
+            : [];
+        if (shown.changes.length === 0) return [...about, note("No changes")];
+        return [
+          ...about,
+          ...shown.changes.map((change) => {
+            const row = button(changeName(change), "row file", () =>
+              go(rev === undefined ? { at: "diff", change } : { at: "diff", rev, change }),
+            );
+            row.prepend(
+              Object.assign(document.createElement("span"), {
+                className: "status",
+                textContent: change.status.padEnd(2),
+              }),
+            );
+            return row;
+          }),
+          ...(shown.truncated ? [note("More not shown")] : []),
+        ];
+      }
+      case "diff": {
+        if (shown.lines.length === 0) return [note("No changes")];
+        const pre = document.createElement("pre");
+        pre.className = "diff";
+        for (const line of shown.lines)
+          pre.append(
+            Object.assign(document.createElement("span"), {
+              className: line.kind,
+              textContent: `${line.text}\n`,
+            }),
+          );
+        return [pre];
+      }
+      case "log":
+        return shown.commits.map((commit) => {
+          const marks = commitMarks(commit);
+          const text = [
+            commit.short,
+            ...marks.map((mark) => `[${mark}]`),
+            commit.subject || "(no description)",
+            `— ${commit.when}`,
+          ].join(" ");
+          return button(text, commit.current ? "row commit current" : "row commit", () =>
+            go({ at: "files", rev: commit.id }),
+          );
+        });
+    }
+  };
+  const draw = () => {
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    const previous = back(look);
+    if (previous !== undefined) bar.append(button("←", "back", () => go(previous)));
+    const working = !inHistory(look);
+    bar.append(
+      button("Changes", working ? "tab on" : "tab", () => go({ at: "files" })),
+      button("Log", working ? "tab" : "tab on", () => go({ at: "log" })),
+    );
+    if (look.at === "diff")
+      bar.append(
+        Object.assign(document.createElement("span"), {
+          className: "title",
+          textContent: changeName(look.change),
+        }),
+      );
+    const rows = document.createDocumentFragment();
+    // Appended one by one: a history or a diff may hold more rows than a
+    // call takes arguments.
+    for (const row of body()) rows.append(row);
+    element.replaceChildren(bar, rows);
+  };
+  go(look);
+  return {
+    element,
+    show() {
+      element.hidden = false;
+      go(look);
+    },
+    hide() {
+      element.hidden = true;
+      watch.look({ repository: undefined });
+    },
+  };
+}

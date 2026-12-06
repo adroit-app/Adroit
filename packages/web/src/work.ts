@@ -8,49 +8,135 @@ import type { JsonChannel } from "./sessions.ts";
 export interface Sight {
   /** The folders whose entries it lists, by absolute path. */
   folders: string[];
+  /** The repository it looks into, and at what. */
+  repository?: RepositorySight;
 }
+
+/** What the page looks at in the repository holding `path`. */
+export interface RepositorySight {
+  path: string;
+  look: Look;
+}
+
+/** The files a revision changed, one file's diff in it, or the history; no `rev` is what is being worked on. */
+export type Look =
+  | { at: "files"; rev?: string }
+  | { at: "diff"; rev?: string; change: FileChange }
+  | { at: "log" };
 
 export type Folder =
   | { state: "listed"; entries: Entry[]; truncated: boolean }
   | { state: "unreadable"; reason: string };
 
-export type WorkChange = { part: "folder"; path: string; folder?: Folder };
+export interface FileChange {
+  /** git's letters: two for the worktree (`M `, ` M`, `??`), one for a revision. */
+  status: string;
+  path: string;
+  from?: string;
+}
+
+export type DiffKind = "file" | "hunk" | "added" | "removed" | "context";
+
+export interface DiffLine {
+  kind: DiffKind;
+  text: string;
+}
+
+export interface Commit {
+  id: string;
+  short: string;
+  subject: string;
+  when: string;
+  node: string;
+  parents: string[];
+  current: boolean;
+  empty: boolean;
+  conflict: boolean;
+  bookmarks?: string[];
+}
+
+export interface Revision {
+  id: string;
+  short: string;
+  description: string;
+}
+
+export type Shown =
+  | { state: "files"; changes: FileChange[]; truncated?: boolean }
+  | { state: "diff"; lines: DiffLine[] }
+  | { state: "log"; commits: Commit[] }
+  | { state: "none" }
+  | { state: "unreadable"; reason: string };
+
+/** A repository as the page looks into it. */
+export interface Repository {
+  path: string;
+  /** What the sight looked at, which this answers. */
+  look: Look;
+  /** The worktree's root; none outside version control. */
+  root?: string;
+  vcs?: "git" | "jj";
+  revision?: Revision;
+  shown: Shown;
+}
+
+export type WorkChange =
+  | { part: "folder"; path: string; folder?: Folder }
+  | { part: "repository"; repository?: Repository };
 
 export type WorkMessage = { op: "patch"; changes: WorkChange[] };
 
 /** The folders shown, by path. */
 export type Folders = ReadonlyMap<string, Folder>;
 
+/** What the work stream shows. */
+export interface Work {
+  folders: Folders;
+  repository?: Repository;
+}
+
 /** What is shown once `message` is applied to what `shown` was. */
-export function applyWork(shown: Folders, message: WorkMessage): Folders {
-  const next = new Map(shown);
+export function applyWork(shown: Work, message: WorkMessage): Work {
+  const folders = new Map(shown.folders);
+  let repository = shown.repository;
   for (const change of message.changes) {
-    if (change.folder === undefined) next.delete(change.path);
-    else next.set(change.path, change.folder);
+    if (change.part === "repository") repository = change.repository;
+    else if (change.folder === undefined) folders.delete(change.path);
+    else folders.set(change.path, change.folder);
   }
-  return next;
+  return repository === undefined ? { folders } : { folders, repository };
 }
 
 export interface WorkWatch {
-  /** Says what the page looks at now, in place of what it said before. */
-  look(sight: Sight): void;
+  /**
+   * Says what the page looks at now: each part given replaces what was said
+   * of it before, and the parts left out stay as they were.
+   */
+  look(part: Partial<Sight>): void;
+  /** Tells `seen` what is shown after each message, until the returned function is called. */
+  watch(seen: (work: Work) => void): () => void;
   /** Gives the watch up; nothing more is told. */
   close(): void;
   /** Resolves once the watch is over: with why when it failed, else null. */
   readonly ended: Promise<string | null>;
 }
 
-/** Watches the work on `stream`, telling `seen` what is shown after each message. */
-export function watchWork(stream: JsonChannel, seen: (folders: Folders) => void): WorkWatch {
+/**
+ * Watches the work on `stream`. Several parts of a page may look through
+ * one watch, as each sight the machine is sent replaces the last.
+ */
+export function watchWork(stream: JsonChannel): WorkWatch {
   let closed = false;
-  let shown: Folders = new Map();
+  let shown: Work = { folders: new Map() };
+  let sight: Sight = { folders: [] };
+  const watchers = new Set<(work: Work) => void>();
   const watching = async (): Promise<string | null> => {
     try {
       for (;;) {
         const message = await stream.recvJson<WorkMessage>();
         if (closed || message === undefined) return null;
         shown = applyWork(shown, message);
-        seen(shown);
+        for (const seen of [...watchers]) seen(shown);
       }
     } catch (error) {
       return closed ? null : String(error);
@@ -60,11 +146,17 @@ export function watchWork(stream: JsonChannel, seen: (folders: Folders) => void)
   };
   const ended = watching();
   return {
-    look(sight) {
+    look(part) {
       if (closed) return;
+      sight = { ...sight, ...part };
+      if (sight.repository === undefined) delete sight.repository;
       // A sight that cannot be sent leaves the stream failed, and the
       // receive above says why.
       stream.sendJson(sight).catch(() => {});
+    },
+    watch(seen) {
+      watchers.add(seen);
+      return () => watchers.delete(seen);
     },
     close() {
       closed = true;

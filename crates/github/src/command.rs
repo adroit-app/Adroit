@@ -18,7 +18,9 @@ pub(crate) enum Error {
 /// What `program` prints, run with `args` in `cwd`, or why it failed.
 pub(crate) async fn run(program: &str, args: &[&str], cwd: Option<&Path>) -> Result<String, Error> {
     let mut cmd = Command::new(program);
-    cmd.args(args).kill_on_drop(true);
+    cmd.args(args)
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
     if let Some(cwd) = cwd {
         cmd.current_dir(cwd);
     }

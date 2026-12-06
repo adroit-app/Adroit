@@ -20,11 +20,45 @@
       adroit-chat[hidden] { display: none; }
       .files { width: min(20em, 40vw); overflow: auto; border-right: 1px solid #8884; padding: 0.3em 0; font-size: 0.9em; }
       .files[hidden] { display: none; }
-      .files .row { display: block; width: 100%; text-align: left; border: 0; background: none; font: inherit; color: inherit; padding: 0.1em 0.5em; white-space: pre; overflow: hidden; text-overflow: ellipsis; cursor: default; }
-      .files .folder, .files .file { cursor: pointer; }
-      .files .row:hover { background: #8882; }
+      .files .row, .changes .row { display: block; width: 100%; text-align: left; border: 0; background: none; font: inherit; color: inherit; padding: 0.1em 0.5em; white-space: pre; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+      .files .folder, .files .file, .changes .file, .changes .commit { cursor: pointer; }
+      .files .row:hover, .changes .row:hover { background: #8882; }
       .files .hidden { opacity: 0.55; }
       .files .note { font-style: italic; opacity: 0.7; }
+      .changes { width: min(28em, 45vw); overflow: auto; border-left: 1px solid #8884; padding: 0 0 0.3em; font-size: 0.9em; }
+      .changes[hidden] { display: none; }
+      .changes .bar { display: flex; gap: 0.3em; align-items: center; padding: 0.2em 0.5em; border-bottom: 1px solid #8884; position: sticky; top: 0; background: Canvas; }
+      .changes .note { font-style: italic; opacity: 0.7; }
+      .changes .bar .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.8; }
+      .changes .tab.on { font-weight: bold; }
+      .changes .current { font-weight: bold; }
+      .changes .status { font-family: ui-monospace, monospace; white-space: pre; margin-right: 0.5em; opacity: 0.8; }
+      .changes pre { margin: 0; padding: 0.3em 0.5em; font: 0.85em ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; }
+      .changes .description { border-bottom: 1px solid #8884; }
+      .changes .diff .added { color: #1a7f37; }
+      .changes .diff .removed { color: #cf222e; }
+      .changes .diff .hunk { color: #8250df; }
+      .changes .diff .file { font-weight: bold; }
+      .github { width: min(32em, 50vw); overflow: auto; border-left: 1px solid #8884; font-size: 0.9em; }
+      .github[hidden] { display: none; }
+      .github .bar { display: flex; gap: 0.3em; align-items: center; padding: 0.2em 0.5em; border-bottom: 1px solid #8884; position: sticky; top: 0; background: Canvas; z-index: 1; }
+      .github .tab.on { font-weight: bold; }
+      .github .content { padding: 0.3em 0.6em; }
+      .github .item { display: flex; flex-direction: column; gap: 0.1em; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #8882; background: none; font: inherit; color: inherit; padding: 0.4em 0.2em; cursor: pointer; }
+      .github .item:hover { background: #8882; }
+      .github .meta { opacity: 0.7; font-size: 0.9em; margin: 0.2em 0; }
+      .github .note { font-style: italic; opacity: 0.7; }
+      .github h2 { font-size: 1.1em; margin: 0.4em 0; }
+      .github h3 { font-size: 1em; margin: 0.8em 0 0.3em; }
+      .github .post { border-top: 1px solid #8884; padding: 0.3em 0; overflow-wrap: anywhere; }
+      .github .post img { max-width: 100%; }
+      .github .check.failed { color: #cf222e; }
+      .github .check.passed { color: #1a7f37; }
+      .github details summary { cursor: pointer; font-family: ui-monospace, monospace; font-size: 0.9em; }
+      .github pre { margin: 0; padding: 0.3em 0.5em; font: 0.85em ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; }
+      .github .diff .added { color: #1a7f37; }
+      .github .diff .removed { color: #cf222e; }
+      .github .diff .hunk { color: #8250df; }
       .file-view { flex: 1; min-width: 0; display: flex; flex-direction: column; }
       .file-view > header { display: flex; gap: 1em; align-items: center; padding: 0.3em 1em; border-bottom: 1px solid #8884; }
       .file-view > header .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

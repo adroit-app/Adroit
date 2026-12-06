@@ -41,7 +41,10 @@ dependencies = [
 name = "adroit-github"
 version = "0.0.0"
 dependencies = [
+ "adroit-link",
+ "adroit-protocol",
  "adroit-vcs",
+ "base64",
  "serde",
  "serde_json",
  "tempfile",
@@ -122,6 +125,7 @@ name = "adroit-server"
 version = "0.0.0"
 dependencies = [
  "adroit-files",
+ "adroit-github",
  "adroit-link",
  "adroit-protocol",
  "adroit-session-host",
@@ -195,6 +199,7 @@ dependencies = [
  "adroit-files",
  "adroit-link",
  "adroit-protocol",
+ "adroit-vcs",
  "serde_json",
  "tempfile",
  "tokio",

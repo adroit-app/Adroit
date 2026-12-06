@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 adroit-files.workspace = true
+adroit-github.workspace = true
 adroit-link = { workspace = true, features = ["native"] }
 adroit-protocol.workspace = true
 adroit-sessions.workspace = true

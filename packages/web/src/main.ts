@@ -7,11 +7,15 @@ import "@adroit-app/session-start";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Device, loadDevice, saveDevice } from "./device.ts";
+import { changesView } from "./changes-view.ts";
 import { fileTree } from "./file-tree.ts";
+import { askGithub, type Github } from "./github.ts";
+import { githubView } from "./github-view.ts";
 import { type FileView, fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FileReply } from "./folders.ts";
 import { keepLinked } from "./linked.ts";
+import { watchWork, type WorkWatch } from "./work.ts";
 import {
   keptChoices,
   type Session,
@@ -201,9 +205,17 @@ async function showSession(link: Link, id: string, current: () => boolean): Prom
   chat.connection = connection;
   const nav = element("nav", {}, element("a", { href: "#/" }, "← Sessions"));
   const body = element("div", { className: "body" });
-  // The tree is read only once it is first opened, and kept while the
-  // session is shown.
+  // The tree and the repository share one work stream, opened only once
+  // either is first shown, and each is kept while the session is shown.
+  let work: WorkWatch | undefined;
+  const watch = () => {
+    work ??= watchWork(link.open("work"));
+    return work;
+  };
   let files: ReturnType<typeof fileTree> | undefined;
+  let changes: ReturnType<typeof changesView> | undefined;
+  let github: Github | undefined;
+  let githubPanel: ReturnType<typeof githubView> | undefined;
   // A file opened from the tree is shown in the chat's place until it is
   // closed; opening another closes the one shown.
   let view: FileView | undefined;
@@ -223,18 +235,38 @@ async function showSession(link: Link, id: string, current: () => boolean): Prom
     const toggle = element("button", { type: "button" }, "Files");
     toggle.addEventListener("click", () => {
       if (files === undefined) {
-        files = fileTree(link.open("work"), cwd, openView);
+        files = fileTree(watch(), cwd, openView);
         body.prepend(files.element);
       } else if (files.element.hidden) files.show();
       else files.hide();
     });
     nav.append(toggle);
+    const repository = element("button", { type: "button" }, "Changes");
+    repository.addEventListener("click", () => {
+      if (changes === undefined) {
+        changes = changesView(watch(), cwd);
+        body.append(changes.element);
+      } else if (changes.element.hidden) changes.show();
+      else changes.hide();
+    });
+    nav.append(repository);
+    const onGithub = element("button", { type: "button" }, "GitHub");
+    onGithub.addEventListener("click", () => {
+      if (githubPanel === undefined) {
+        github = askGithub(link.open("github"));
+        githubPanel = githubView(github, cwd);
+        body.append(githubPanel.element);
+      } else if (githubPanel.element.hidden) githubPanel.show();
+      else githubPanel.hide();
+    });
+    nav.append(onGithub);
   }
   body.append(chat);
   showing = {
     close() {
       connection.close();
-      files?.close();
+      work?.close();
+      github?.close();
       view?.close();
     },
   };

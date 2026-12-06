@@ -262,6 +262,7 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
         "file" => answer_file(stream, &shared.files, &shared.tickets).await,
         "work" => adroit_work::serve(stream).await,
+        "github" => adroit_github::serve(stream).await,
         "terminals" => answer_terminals(stream, &shared.terminals).await,
         // Pairing admits devices, so only the machine's own user decides it.
         "pairing" if origin == Origin::SameUser => {

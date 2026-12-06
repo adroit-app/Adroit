@@ -1,8 +1,7 @@
 // A tree of a folder's files, kept up to date on the `work` stream: each
 // folder the user opens is added to the sight, and closing it takes it out.
 
-import type { JsonChannel } from "./sessions.ts";
-import { type Folders, mayOpen, plainFolder, stillOpen, treeRows, watchWork } from "./work.ts";
+import { type Folders, mayOpen, plainFolder, stillOpen, treeRows, type WorkWatch } from "./work.ts";
 
 export interface FileTree {
   readonly element: HTMLElement;
@@ -10,12 +9,11 @@ export interface FileTree {
   show(): void;
   /** Hides the tree and watches nothing while it is hidden. */
   hide(): void;
-  close(): void;
 }
 
-/** The tree of `folder`, read through `stream` while it is shown; `opened` is told of each file clicked. */
+/** The tree of `folder`, read through `watch` while it is shown; `opened` is told of each file clicked. */
 export function fileTree(
-  stream: JsonChannel,
+  watch: WorkWatch,
   folder: string,
   opened: (path: string) => void,
 ): FileTree {
@@ -25,8 +23,8 @@ export function fileTree(
   element.className = "files";
   let open = new Set<string>();
   let folders: Folders = new Map();
-  const watch = watchWork(stream, (shown) => {
-    folders = shown;
+  watch.watch((shown) => {
+    folders = shown.folders;
     const still = stillOpen(root, open, folders);
     if (still.size !== open.size) {
       open = still;
@@ -87,6 +85,5 @@ export function fileTree(
       element.hidden = true;
       watch.look({ folders: [] });
     },
-    close: () => watch.close(),
   };
 }

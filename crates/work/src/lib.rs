@@ -7,9 +7,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use adroit_link::Stream;
-use adroit_protocol::work::{Folder, MAX_FOLDERS, Sight, WorkChange, WorkMessage};
+use adroit_protocol::work::{Folder, MAX_FOLDERS, Repository, Sight, WorkChange, WorkMessage};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
+
+mod repository;
 
 /// How often what a window shows is read again.
 const EVERY: Duration = Duration::from_secs(2);
@@ -19,16 +21,23 @@ const EVERY: Duration = Duration::from_secs(2);
 /// larger than this goes alone.
 const PATCH_BYTES: usize = 1 << 20;
 
+/// The folders a sight lists, as they were last read.
+type Folders = BTreeMap<String, Folder>;
+
 /// What a sight shows, as it was last read.
-type Shown = BTreeMap<String, Folder>;
+#[derive(Debug, Default, PartialEq)]
+struct Shown {
+    folders: Folders,
+    repository: Option<Repository>,
+}
 
 /// Serves one `work` stream until the window ends it.
 pub async fn serve(mut stream: Stream) {
     let mut sight = Sight::default();
-    let mut shown = Shown::new();
+    let mut shown = Shown::default();
     // Read apart from the loop, so the window can still look elsewhere or
     // leave while a slow folder is read.
-    let mut reading: Option<JoinHandle<Option<Shown>>> = None;
+    let mut reading: Option<Reading> = None;
     let reads = Reads::default();
     // A read still going when the window leaves is given up too.
     let _leaving = Leaving(reads.clone());
@@ -44,6 +53,7 @@ pub async fn serve(mut stream: Stream) {
                             sight = next;
                             stale = true;
                             reads.overtake();
+                            reading = None;
                         }
                     }
                     Err(_) => {
@@ -57,8 +67,8 @@ pub async fn serve(mut stream: Stream) {
                 }
                 Err(_) => return,
             },
-            _ = again.tick(), if !sight.folders.is_empty() => stale = true,
-            read = async { reading.as_mut().expect("guarded").await }, if reading.is_some() => {
+            _ = again.tick(), if !sight.folders.is_empty() || sight.repository.is_some() => stale = true,
+            read = async { (&mut reading.as_mut().expect("guarded").0).await }, if reading.is_some() => {
                 reading = None;
                 let Ok(read) = read else {
                     return;
@@ -81,8 +91,18 @@ pub async fn serve(mut stream: Stream) {
             stale = false;
             let looked = sight.clone();
             let this = reads.begin();
-            reading = Some(tokio::task::spawn_blocking(move || read(&looked, &this)));
+            reading = Some(Reading(tokio::spawn(read(looked, this))));
         }
+    }
+}
+
+/// A read under way, given up once dropped: when another sight overtakes
+/// it, or the window leaves. The git or jj it waits on dies with it.
+struct Reading(JoinHandle<Option<Shown>>);
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -105,6 +125,7 @@ impl Reads {
 }
 
 /// One read begun.
+#[derive(Clone)]
 struct Read {
     reads: Reads,
     began: u64,
@@ -125,10 +146,28 @@ impl Drop for Leaving {
     }
 }
 
-/// Reads what `sight` shows, up to its first [`MAX_FOLDERS`] folders; none
+/// Reads what `sight` shows; none once `this` is overtaken.
+async fn read(sight: Sight, this: Read) -> Option<Shown> {
+    let folders = tokio::task::spawn_blocking({
+        let (sight, this) = (sight.clone(), this.clone());
+        move || read_folders(&sight, &this)
+    })
+    .await
+    .ok()??;
+    let repository = match &sight.repository {
+        Some(looked) => Some(repository::read(looked).await),
+        None => None,
+    };
+    (!this.overtaken()).then_some(Shown {
+        folders,
+        repository,
+    })
+}
+
+/// Reads the folders `sight` lists, up to its first [`MAX_FOLDERS`]; none
 /// once `this` is overtaken. Reading blocks.
-fn read(sight: &Sight, this: &Read) -> Option<Shown> {
-    let mut shown = Shown::new();
+fn read_folders(sight: &Sight, this: &Read) -> Option<Folders> {
+    let mut shown = Folders::new();
     for path in sight.folders.iter().take(MAX_FOLDERS) {
         if this.overtaken() {
             return None;
@@ -140,21 +179,25 @@ fn read(sight: &Sight, this: &Read) -> Option<Shown> {
 
 /// What a window that was shown `before` needs to be told to show `after`.
 fn changes(before: &Shown, after: &Shown) -> Vec<WorkChange> {
-    let gone = before
+    let (before_folders, after_folders) = (&before.folders, &after.folders);
+    let gone = before_folders
         .keys()
-        .filter(|path| !after.contains_key(*path))
+        .filter(|path| !after_folders.contains_key(*path))
         .map(|path| WorkChange::Folder {
             path: path.clone(),
             folder: None,
         });
-    let changed = after
+    let changed = after_folders
         .iter()
-        .filter(|(path, folder)| before.get(*path) != Some(folder))
+        .filter(|(path, folder)| before_folders.get(*path) != Some(folder))
         .map(|(path, folder)| WorkChange::Folder {
             path: path.clone(),
             folder: Some(folder.clone()),
         });
-    gone.chain(changed).collect()
+    let repository = (before.repository != after.repository).then(|| WorkChange::Repository {
+        repository: after.repository.clone(),
+    });
+    gone.chain(changed).chain(repository).collect()
 }
 
 /// `changes` in order, gathered into patches of about `bytes` each.
@@ -195,10 +238,13 @@ mod tests {
     }
 
     fn shown(folders: &[(&str, Folder)]) -> Shown {
-        folders
-            .iter()
-            .map(|(path, folder)| ((*path).to_string(), folder.clone()))
-            .collect()
+        Shown {
+            folders: folders
+                .iter()
+                .map(|(path, folder)| ((*path).to_string(), folder.clone()))
+                .collect(),
+            repository: None,
+        }
     }
 
     fn told(path: &str, names: &[&str]) -> WorkChange {
@@ -245,9 +291,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sight = Sight {
             folders: [dir.path().join("missing").display().to_string()].into(),
+            ..Sight::default()
         };
 
-        let read = read(&sight, &Reads::default().begin()).unwrap();
+        let read = read_folders(&sight, &Reads::default().begin()).unwrap();
 
         assert!(matches!(
             read.values().next(),
@@ -262,9 +309,10 @@ mod tests {
             folders: (0..MAX_FOLDERS + 3)
                 .map(|i| dir.path().join(format!("f{i:03}")).display().to_string())
                 .collect(),
+            ..Sight::default()
         };
 
-        let read = read(&sight, &Reads::default().begin()).unwrap();
+        let read = read_folders(&sight, &Reads::default().begin()).unwrap();
 
         assert_eq!(read.len(), MAX_FOLDERS);
         assert_eq!(
@@ -273,18 +321,70 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_read_dropped_is_given_up() {
+        let (held, gone) = tokio::sync::oneshot::channel::<()>();
+        let reading = Reading(tokio::spawn(async move {
+            let _held = held;
+            std::future::pending::<Option<Shown>>().await
+        }));
+
+        drop(reading);
+
+        assert!(gone.await.is_err());
+    }
+
     #[test]
     fn a_read_overtaken_gives_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let sight = Sight {
             folders: [dir.path().display().to_string()].into(),
+            ..Sight::default()
         };
         let reads = Reads::default();
         let this = reads.begin();
         reads.overtake();
 
-        assert_eq!(read(&sight, &this), None);
-        assert!(read(&sight, &reads.begin()).is_some());
+        assert_eq!(read_folders(&sight, &this), None);
+        assert!(read_folders(&sight, &reads.begin()).is_some());
+    }
+
+    #[test]
+    fn the_repository_is_told_when_what_is_read_of_it_changed_and_gone_once_not_looked_into() {
+        use adroit_protocol::work::{Look, Shown as Read};
+        let repository = |shown| Repository {
+            path: "/a".into(),
+            look: Look::Log,
+            root: None,
+            vcs: None,
+            revision: None,
+            shown,
+        };
+        let before = Shown {
+            repository: Some(repository(Read::None)),
+            ..Shown::default()
+        };
+        let same = Shown {
+            repository: Some(repository(Read::None)),
+            ..Shown::default()
+        };
+        assert_eq!(changes(&before, &same), []);
+
+        let after = Shown {
+            repository: Some(repository(Read::Log { commits: vec![] })),
+            ..Shown::default()
+        };
+        assert_eq!(
+            changes(&before, &after),
+            [WorkChange::Repository {
+                repository: after.repository.clone()
+            }]
+        );
+
+        assert_eq!(
+            changes(&after, &Shown::default()),
+            [WorkChange::Repository { repository: None }]
+        );
     }
 
     #[test]
