@@ -1,0 +1,103 @@
+//! What a provider of version control is asked, and answers: the requests
+//! and answers of `provide` for the kind [`KIND`].
+
+use adroit_protocol::work::{Look, Revision, Shown};
+use serde::{Deserialize, Serialize};
+
+/// The kind of provider this vocabulary is for.
+pub const KIND: &str = "vcs";
+
+/// What the core asks a provider of version control.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "call", rename_all = "snake_case")]
+pub enum Request {
+    /// The worktree holding the absolute `path`, if this version control
+    /// keeps it; answered with [`Rooted`] or `null`.
+    Root { path: String },
+    /// What `look` shows of the worktree at `root`; answered with [`Read`].
+    Read { root: String, look: Look },
+    /// The files of the worktree at `root`; answered with [`Files`].
+    Files { root: String },
+    /// Makes a worktree named `name` of the repository the worktree at
+    /// `root` belongs to, from what is being worked on there; answered with
+    /// [`Made`].
+    CreateWorktree { root: String, name: String },
+    /// Takes back the worktree at `path` it made; answered with `null`.
+    RemoveWorktree { path: String },
+}
+
+/// The worktree holding a path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rooted {
+    /// Its root, absolute.
+    pub root: String,
+    /// The version control's name, as a window shows it: `git`, `jj`.
+    pub vcs: String,
+}
+
+/// What a look shows, and the revision whose files it lists.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Read {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<Revision>,
+    pub shown: Shown,
+}
+
+/// The files of a worktree, relative to its root.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Files {
+    pub paths: Vec<String>,
+    /// More were there than were listed.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+/// A worktree made.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Made {
+    /// Its root, absolute.
+    pub path: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_request_names_its_call_beside_what_it_is_about() {
+        let read = Request::Read {
+            root: "/w".into(),
+            look: Look::Log,
+        };
+
+        assert_eq!(
+            serde_json::to_value(&read).unwrap(),
+            json!({"call": "read", "root": "/w", "look": {"at": "log"}})
+        );
+        assert_eq!(
+            serde_json::from_value::<Request>(
+                json!({"call": "create_worktree", "root": "/w", "name": "fix"})
+            )
+            .unwrap(),
+            Request::CreateWorktree {
+                root: "/w".into(),
+                name: "fix".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn a_read_says_what_it_shows_and_of_which_revision() {
+        let read: Read = serde_json::from_value(json!({"shown": {"state": "none"}})).unwrap();
+
+        assert_eq!(
+            read,
+            Read {
+                revision: None,
+                shown: Shown::None,
+            }
+        );
+    }
+}

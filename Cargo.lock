@@ -238,6 +238,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "adroit-vcs-provider"
+version = "0.0.0"
+dependencies = [
+ "adroit-extension",
+ "adroit-protocol",
+ "adroit-vcs",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "adroit-work"
 version = "0.0.0"
 dependencies = [

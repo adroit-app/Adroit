@@ -6,6 +6,7 @@
 pub mod manifest;
 pub mod rpc;
 pub mod sdk;
+pub mod vcs;
 
 pub use manifest::*;
 pub use rpc::*;

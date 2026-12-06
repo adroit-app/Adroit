@@ -178,3 +178,26 @@ A section of the subject's details, handed to one of the core's viewers:
 
 A view is `{"as": "text", "text": "…"}` or `{"as": "markdown", "markdown":
 "…"}`.
+
+## Providers
+
+### Version control
+
+A provider of the kind `vcs` reads worktrees and makes them. Its requests
+name their `call`:
+
+| Call | Params | Answer |
+| --- | --- | --- |
+| `root` | `path` | `{"root": "…", "vcs": "git"}`, or `null` when it does not keep the folder |
+| `read` | `root`, `look` | `{"revision": …, "shown": …}`, as a work stream's repository has them |
+| `files` | `root` | `{"paths": […], "truncated": false}` |
+| `create_worktree` | `root`, `name` | `{"path": "…"}` |
+| `remove_worktree` | `path` | `null` |
+
+- Paths are absolute; the paths of `files` are relative to the root.
+- The core asks every provider of version control for a folder's root and
+  takes the nearest; of two that keep the same folder, the higher rank.
+- A provider takes back only a worktree it made.
+
+Adroit's own are `adroit.git` and `adroit.jj`; jj ranks above git, as a
+colocated repository is kept by both.

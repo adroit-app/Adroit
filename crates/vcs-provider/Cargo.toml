@@ -1,0 +1,18 @@
+[package]
+name = "adroit-vcs-provider"
+description = "adroit.git and adroit.jj: version control, provided to Adroit as extensions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+adroit-extension.workspace = true
+adroit-protocol.workspace = true
+adroit-vcs.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
