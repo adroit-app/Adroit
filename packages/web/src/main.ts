@@ -131,15 +131,26 @@ async function showSessions(link: Link, current: () => boolean): Promise<void> {
       },
       from,
     );
+  // The start form is adroit-chat's and knows nothing of worktrees: the
+  // name of a new one is asked beside it.
+  const worktree = element("input", {
+    type: "text",
+    placeholder: "Leave empty to work in the folder itself",
+  });
+  const worktreeField = element("label", { className: "worktree" }, "New worktree ", worktree);
   start.addEventListener("start", (event) => {
     const { agent, cwd, resume } = (event as CustomEvent<StartChoice>).detail;
+    const name = worktree.value.trim();
     start.starting = true;
     start.problem = null;
     void (async () => {
-      const started = await link.ask<SessionsReply>(
-        "sessions",
-        resume === null ? { op: "start", cwd, agent } : { op: "start", cwd, agent, resume },
-      );
+      const started = await link.ask<SessionsReply>("sessions", {
+        op: "start",
+        cwd,
+        agent,
+        ...(resume === null ? {} : { resume }),
+        ...(name === "" ? {} : { worktree: name }),
+      });
       if (!current()) return;
       start.starting = false;
       if (started.op === "started") location.hash = `#/session/${started.session.id}`;
@@ -158,7 +169,7 @@ async function showSessions(link: Link, current: () => boolean): Promise<void> {
     if (reason !== null && current()) failed(reason);
   });
   app.className = "";
-  app.replaceChildren(start, heading("Sessions"), list);
+  app.replaceChildren(start, worktreeField, heading("Sessions"), list);
 }
 
 function workspaceItem(group: WorkspaceSessions): HTMLElement {

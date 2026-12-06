@@ -199,6 +199,7 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
                 cwd: dir.path().display().to_string(),
                 agent: "fake".into(),
                 resume: None,
+                worktree: None,
             })
             .unwrap(),
         )
@@ -264,6 +265,7 @@ async fn with_no_agent_set_up_claude_code_runs_through_acp_adapter_inside_the_se
                 cwd: dir.path().display().to_string(),
                 agent: "claude".into(),
                 resume: None,
+                worktree: None,
             })
             .unwrap(),
         )
@@ -339,6 +341,7 @@ async fn a_stopped_session_is_listed_as_not_running() {
         cwd: dir.path().display().to_string(),
         agent: "fake".into(),
         resume: None,
+        worktree: None,
     })
     .await
     else {
@@ -415,6 +418,7 @@ async fn a_session_whose_agent_asks_for_permission_is_listed_as_waiting_until_an
         cwd: dir.path().display().to_string(),
         agent: "fake".into(),
         resume: None,
+        worktree: None,
     })
     .await
     else {
@@ -483,6 +487,7 @@ async fn a_session_host_runs_from_a_copy_that_outlives_a_restart_while_stale_cop
                 cwd: dir.path().display().to_string(),
                 agent: "fake".into(),
                 resume: None,
+                worktree: None,
             })
             .unwrap(),
         )
@@ -562,6 +567,7 @@ async fn the_sessions_command_lists_each_session_with_its_state() {
                 cwd: dir.path().display().to_string(),
                 agent: "fake".into(),
                 resume: None,
+                worktree: None,
             })
             .unwrap(),
         )
@@ -650,6 +656,7 @@ async fn a_client_continues_a_session_the_agent_kept_in_the_folder() {
                 cwd,
                 agent: "fake".into(),
                 resume: Some("kept-1".into()),
+                worktree: None,
             })
             .unwrap(),
         )

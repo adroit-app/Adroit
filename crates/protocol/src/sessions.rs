@@ -18,6 +18,10 @@ pub enum SessionsRequest {
         agent: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resume: Option<String>,
+        /// Starts it in a new worktree of `cwd`'s repository, named so, rather
+        /// than in `cwd` itself.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
     },
     /// The sessions `agent` kept that worked in `cwd`, to continue one.
     Kept { agent: String, cwd: String },
@@ -142,8 +146,22 @@ mod tests {
                 cwd: "/src/adroit".into(),
                 agent: "claude".into(),
                 resume: None,
+                worktree: None,
             },
             json!({"op": "start", "cwd": "/src/adroit", "agent": "claude"}),
+        );
+    }
+
+    #[test]
+    fn a_start_may_ask_for_a_new_worktree_by_name() {
+        round_trip_request(
+            SessionsRequest::Start {
+                cwd: "/src/adroit".into(),
+                agent: "claude".into(),
+                resume: None,
+                worktree: Some("fix login".into()),
+            },
+            json!({"op": "start", "cwd": "/src/adroit", "agent": "claude", "worktree": "fix login"}),
         );
     }
 
@@ -174,6 +192,7 @@ mod tests {
                 cwd: "/src/adroit".into(),
                 agent: "claude".into(),
                 resume: Some("kept-1".into()),
+                worktree: None,
             },
             json!({"op": "start", "cwd": "/src/adroit", "agent": "claude", "resume": "kept-1"}),
         );

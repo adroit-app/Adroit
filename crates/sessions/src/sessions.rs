@@ -112,8 +112,20 @@ impl Sessions {
                     reason: format!("the sessions could not be read: {e}"),
                 },
             },
-            SessionsRequest::Start { cwd, agent, resume } => {
-                match self.start(&cwd, &agent, resume.as_deref()).await {
+            SessionsRequest::Start {
+                cwd,
+                agent,
+                resume,
+                worktree,
+            } => {
+                let started = match worktree {
+                    Some(name) => {
+                        self.start_in_worktree(&cwd, &name, &agent, resume.as_deref())
+                            .await
+                    }
+                    None => self.start(&cwd, &agent, resume.as_deref()).await,
+                };
+                match started {
                     Ok(session) => SessionsReply::Started { session },
                     Err(reason) => SessionsReply::Refused { reason },
                 }
@@ -203,6 +215,31 @@ impl Sessions {
         }
         let status = status(&self.socket(&record.id)).await;
         Ok(session(record, status))
+    }
+
+    /// Starts a session in a new worktree named `name` of the repository
+    /// holding `cwd`; the worktree is taken back when the session does not
+    /// start, so a refusal leaves nothing behind.
+    pub async fn start_in_worktree(
+        &self,
+        cwd: &str,
+        name: &str,
+        agent: &str,
+        resume: Option<&str>,
+    ) -> Result<Session, String> {
+        if !Path::new(cwd).is_absolute() {
+            return Err(format!("{cwd} is not an absolute path"));
+        }
+        let worktree = adroit_vcs::worktree::create(cwd, name, None, name).await?;
+        let started = self
+            .start(&worktree.path.display().to_string(), agent, resume)
+            .await;
+        if started.is_err() {
+            // The refusal is what the client is told; a worktree that cannot
+            // be taken back is left for the user to see in the repository.
+            let _ = adroit_vcs::worktree::remove(&worktree).await;
+        }
+        started
     }
 
     async fn launch(
@@ -583,6 +620,7 @@ mod tests {
                 cwd,
                 agent: "claude".into(),
                 resume: None,
+                worktree: None,
             })
             .await;
         let SessionsReply::Started { session } = started else {
@@ -599,9 +637,88 @@ mod tests {
                 cwd: "relative".into(),
                 agent: "claude".into(),
                 resume: None,
+                worktree: None,
             })
             .await;
         assert!(matches!(refused, SessionsReply::Refused { .. }));
+    }
+
+    /// `cwd` made a git repository with one commit.
+    fn repository(cwd: &str) {
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-C", cwd])
+                .args(args)
+                .stdin(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    }
+
+    fn worktrees(cwd: &str) -> String {
+        let out = std::process::Command::new("git")
+            .args(["-C", cwd, "worktree", "list", "--porcelain"])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_session_asked_to_start_in_a_new_worktree_works_in_it() {
+        let (sessions, dir) = sessions(fake_host());
+        let cwd = workspace(&dir);
+        repository(&cwd);
+
+        let started = sessions
+            .answer(SessionsRequest::Start {
+                cwd: cwd.clone(),
+                agent: "claude".into(),
+                resume: None,
+                worktree: Some("fix login".into()),
+            })
+            .await;
+
+        let SessionsReply::Started { session } = started else {
+            panic!("expected started, got {started:?}");
+        };
+        assert_ne!(session.cwd, cwd);
+        assert!(std::path::Path::new(&session.cwd).is_dir());
+        assert!(
+            worktrees(&cwd).contains(&session.cwd),
+            "{}",
+            worktrees(&cwd)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_worktree_made_for_a_session_that_does_not_start_is_taken_back() {
+        let (sessions, dir) = sessions(fake_host());
+        let cwd = workspace(&dir);
+        repository(&cwd);
+
+        let refused = sessions
+            .answer(SessionsRequest::Start {
+                cwd: cwd.clone(),
+                agent: "nobody".into(),
+                resume: None,
+                worktree: Some("fix login".into()),
+            })
+            .await;
+
+        assert!(
+            matches!(refused, SessionsReply::Refused { .. }),
+            "{refused:?}"
+        );
+        assert_eq!(
+            worktrees(&cwd).matches("worktree ").count(),
+            1,
+            "{}",
+            worktrees(&cwd)
+        );
     }
 
     #[tokio::test]

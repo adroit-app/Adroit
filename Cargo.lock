@@ -161,6 +161,7 @@ dependencies = [
  "adroit-link",
  "adroit-protocol",
  "adroit-session-host",
+ "adroit-vcs",
  "hex",
  "libc",
  "serde",
