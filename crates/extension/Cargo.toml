@@ -13,4 +13,5 @@ semver = { version = "1.0.28", features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["io-std"] }
 toml = "1.2.3"

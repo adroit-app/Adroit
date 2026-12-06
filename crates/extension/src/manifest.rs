@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use adroit_protocol::extension::ClientKind;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
+use serde_json::{Map, Value, json};
 
 use crate::rpc::PROTOCOL;
 
@@ -209,6 +210,14 @@ pub enum ManifestError {
     },
     #[error("{id}: the default of {key} is not one of its choices")]
     Choice { id: String, key: String },
+    #[error("{id} has no setting {key}")]
+    NoSetting { id: String, key: String },
+    #[error("{id}: {key} is {wants}")]
+    Setting {
+        id: String,
+        key: String,
+        wants: String,
+    },
 }
 
 impl Manifest {
@@ -268,6 +277,40 @@ impl Manifest {
         Ok(())
     }
 
+    /// The settings to hand the extension: those `given`, each of the type it
+    /// declares, and the default of each not given.
+    pub fn settings(
+        &self,
+        given: &Map<String, Value>,
+    ) -> Result<Map<String, Value>, ManifestError> {
+        let mut settings = Map::new();
+        for (key, value) in given {
+            let declared = self
+                .contributes
+                .settings
+                .iter()
+                .find(|setting| &setting.key == key)
+                .ok_or_else(|| ManifestError::NoSetting {
+                    id: self.id.clone(),
+                    key: key.clone(),
+                })?;
+            if !declared.value.holds(value) {
+                return Err(ManifestError::Setting {
+                    id: self.id.clone(),
+                    key: key.clone(),
+                    wants: declared.value.wants(),
+                });
+            }
+            settings.insert(key.clone(), value.clone());
+        }
+        for setting in &self.contributes.settings {
+            settings
+                .entry(setting.key.clone())
+                .or_insert_with(|| setting.value.default());
+        }
+        Ok(settings)
+    }
+
     /// Whether what it declares as `declared` is for the client `kind`; with
     /// no kind, whether it is for every kind.
     pub fn is_for(&self, declared: &Declared, kind: Option<&ClientKind>) -> bool {
@@ -277,6 +320,37 @@ impl Manifest {
                 .is_none_or(|clients| kind.is_some_and(|kind| clients.contains(kind)))
         };
         allows(&self.clients) && allows(&declared.clients)
+    }
+}
+
+impl SettingValue {
+    fn holds(&self, value: &Value) -> bool {
+        match (self, value) {
+            (Self::Boolean { .. }, Value::Bool(_))
+            | (Self::Number { .. }, Value::Number(_))
+            | (Self::String { .. }, Value::String(_)) => true,
+            (Self::Choice { of, .. }, Value::String(chosen)) => of.contains(chosen),
+            _ => false,
+        }
+    }
+
+    fn wants(&self) -> String {
+        match self {
+            Self::Boolean { .. } => "true or false".into(),
+            Self::Number { .. } => "a number".into(),
+            Self::String { .. } => "a string".into(),
+            Self::Choice { of, .. } => format!("one of {}", of.join(", ")),
+        }
+    }
+
+    fn default(&self) -> Value {
+        match self {
+            Self::Boolean { default } => Value::Bool(*default),
+            Self::Number { default } => json!(default),
+            Self::String { default } | Self::Choice { default, .. } => {
+                Value::String(default.clone())
+            }
+        }
     }
 }
 
@@ -511,6 +585,36 @@ default = 5
         assert!(manifest.is_for(memory, Some(&ClientKind::new("desktop"))));
         assert!(!manifest.is_for(memory, Some(&ClientKind::new("web"))));
         assert!(!manifest.is_for(memory, Some(&ClientKind::new("ios"))));
+    }
+
+    #[test]
+    fn the_settings_handed_over_are_those_given_and_the_defaults_of_the_rest() {
+        let text = format!(
+            "{RESOURCES}\n[[contributes.settings]]\nkey = \"unit\"\ntitle = \"Unit\"\ntype = \"choice\"\nof = [\"GB\", \"GiB\"]\ndefault = \"GB\"\n"
+        );
+        let manifest = Manifest::parse(&text, true).unwrap();
+        let given = |value: Value| value.as_object().unwrap().clone();
+
+        assert_eq!(
+            manifest.settings(&given(json!({"unit": "GiB"}))),
+            Ok(given(json!({"unit": "GiB", "every": 5.0})))
+        );
+        assert_eq!(
+            manifest.settings(&given(json!({"colour": "red"}))),
+            Err(ManifestError::NoSetting {
+                id: "adroit.resources".into(),
+                key: "colour".into()
+            })
+        );
+        assert_eq!(
+            manifest.settings(&given(json!({"every": "often"}))),
+            Err(ManifestError::Setting {
+                id: "adroit.resources".into(),
+                key: "every".into(),
+                wants: "a number".into()
+            })
+        );
+        assert!(manifest.settings(&given(json!({"unit": "MB"}))).is_err());
     }
 
     #[test]
