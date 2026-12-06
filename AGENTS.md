@@ -62,6 +62,7 @@ Run `just ci` before reporting a change as done. CI runs the same recipe.
 | `crates/github/` | what `gh` says of a repository on GitHub: its open pull requests and issues, one read whole with its images, and the owners it is logged in as; the `github` stream that asks it for a window |
 | `crates/extension/` | the extension protocol and manifest, as hosts and extension authors share them |
 | `crates/extension-host/` | running the extensions a user turned on: starting each, telling it what windows watch, and keeping what it adds |
+| `crates/resources/` | adroit.resources: the machine's processor and memory, as an extension |
 | `crates/server/` | what a machine serves over Adroit Link: admitting clients, routing each stream they open, and its terminals, kept in its terminal host |
 | `crates/sessions/` | the sessions a machine runs, each in a session host of its own: their records, their images, the copies of the program their hosts run from, and reaching one through its host |
 | `crates/files/` | the machine's folders as clients look through them: the `file` stream, and the folders the work stream shows |
@@ -110,6 +111,7 @@ Scoped Commits:
 | `github` | `crates/github/` |
 | `extension` | `crates/extension/` |
 | `extension-host` | `crates/extension-host/` |
+| `resources` | `crates/resources/` |
 | `server` | `crates/server/` |
 | `sessions` | `crates/sessions/` |
 | `files` | `crates/files/` |
