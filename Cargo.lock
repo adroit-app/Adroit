@@ -46,6 +46,7 @@ dependencies = [
  "adroit-extension",
  "adroit-protocol",
  "semver",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror",
@@ -132,6 +133,7 @@ dependencies = [
  "adroit-session-host",
  "adroit-sessions",
  "adroit-term",
+ "adroit-vcs-provider",
  "clap",
  "felis-client-core",
  "felis-protocol",
@@ -204,7 +206,6 @@ dependencies = [
  "adroit-link",
  "adroit-protocol",
  "adroit-session-host",
- "adroit-vcs",
  "hex",
  "libc",
  "serde",
@@ -232,6 +233,7 @@ name = "adroit-vcs"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "serde",
  "tempfile",
  "thiserror",
  "tokio",
@@ -253,11 +255,11 @@ dependencies = [
 name = "adroit-work"
 version = "0.0.0"
 dependencies = [
+ "adroit-extension",
  "adroit-extension-host",
  "adroit-files",
  "adroit-link",
  "adroit-protocol",
- "adroit-vcs",
  "serde_json",
  "tempfile",
  "tokio",

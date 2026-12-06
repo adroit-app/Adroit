@@ -122,19 +122,13 @@ pub struct Repository {
     /// The worktree's root, absolute; none outside version control.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
+    /// The version control that keeps it, by name: `git`, `jj`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vcs: Option<Vcs>,
+    pub vcs: Option<String>,
     /// The revision the listed files are of, when files are looked at.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<Revision>,
     pub shown: Shown,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Vcs {
-    Git,
-    Jj,
 }
 
 /// What was read of a repository; or why it could not be read.
@@ -364,7 +358,7 @@ mod tests {
                         path: "/src/api/web".into(),
                         look: Look::Log,
                         root: Some("/src/api".into()),
-                        vcs: Some(Vcs::Jj),
+                        vcs: Some("jj".into()),
                         revision: None,
                         shown: Shown::Diff {
                             lines: vec![DiffLine {

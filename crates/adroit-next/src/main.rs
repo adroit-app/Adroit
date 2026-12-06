@@ -12,6 +12,7 @@ use std::process::ExitCode;
 use adroit_protocol::session::AcpRevision;
 use adroit_protocol::terminals::TerminalsRequest;
 use adroit_session_host::run::Agent;
+use adroit_vcs_provider::Vcs;
 use clap::{Args, Parser, Subcommand};
 
 mod extensions;
@@ -430,10 +431,14 @@ fn run(command: Command) -> Result<(), String> {
                 ))
                 .map_err(|e| e.to_string())
         }
-        Command::Extension {
-            which: Bundled::Resources,
-        } => runtime
-            .block_on(adroit_resources::run())
+        Command::Extension { which } => runtime
+            .block_on(async {
+                match which {
+                    Bundled::Resources => adroit_resources::run().await,
+                    Bundled::Git => adroit_vcs_provider::run(Vcs::Git).await,
+                    Bundled::Jj => adroit_vcs_provider::run(Vcs::Jj).await,
+                }
+            })
             .map_err(|e| e.to_string()),
         Command::AcpPermissionTool { address } => runtime
             .block_on(acp_adapter::claude::permission::serve(
@@ -493,6 +498,10 @@ fn default_state(xdg_state_home: Option<OsString>, home: Option<OsString>) -> Op
 enum Bundled {
     /// adroit.resources: the machine's processor and memory.
     Resources,
+    /// adroit.git: repositories read and worktrees made through git.
+    Git,
+    /// adroit.jj: repositories read and worktrees made through jj.
+    Jj,
 }
 
 #[cfg(test)]

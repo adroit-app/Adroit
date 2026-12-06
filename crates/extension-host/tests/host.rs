@@ -13,6 +13,11 @@ fn fake(log: &Path, mode: &[String]) -> Extension {
 
 /// The fake as the extension `id`, providing `echo` at `rank`.
 fn fake_as(id: &str, rank: i64, log: &Path, mode: &[String]) -> Extension {
+    fake_providing("echo", id, rank, log, mode)
+}
+
+/// The fake as the extension `id`, providing `kind` at `rank`.
+fn fake_providing(kind: &str, id: &str, rank: i64, log: &Path, mode: &[String]) -> Extension {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-extension.pl");
     let mut command = vec![
         "perl".to_string(),
@@ -38,7 +43,7 @@ title = "Load"
 subjects = ["machine", "session"]
 
 [[contributes.providers]]
-kind = "echo"
+kind = "{kind}"
 rank = {rank}
 "#
     );
@@ -339,4 +344,72 @@ async fn a_provider_s_answer_is_heard_though_it_ends_right_after() {
         assert!(answer.is_ok(), "{answer:?}");
         host.shutdown().await;
     }
+}
+
+/// A fake provider of version control `id` at `rank`, keeping `root`.
+fn keeping(dir: &Dir, id: &str, rank: i64, root: &str) -> Extension {
+    fake_providing("vcs", id, rank, &dir.at(id), &[format!("root={root}")])
+}
+
+#[tokio::test]
+async fn a_folder_is_kept_by_the_provider_of_its_nearest_root() {
+    let dir = Dir::new();
+    let host = Host::start([
+        keeping(&dir, "me.outer", 5, "/w"),
+        keeping(&dir, "me.inner", 0, "/w/sub"),
+    ]);
+
+    let kept = host.vcs_root("/w/sub/src").await.unwrap();
+
+    assert_eq!(
+        (
+            kept.provider.as_str(),
+            kept.root.as_str(),
+            kept.vcs.as_str()
+        ),
+        ("me.inner", "/w/sub", "fake")
+    );
+    assert_eq!(host.vcs_root("/w/doc").await.unwrap().provider, "me.outer");
+    assert_eq!(host.vcs_root("/elsewhere").await, None);
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn of_two_providers_keeping_one_root_the_higher_rank_keeps_it() {
+    let dir = Dir::new();
+    let host = Host::start([
+        keeping(&dir, "me.git", 0, "/w"),
+        keeping(&dir, "me.jj", 10, "/w"),
+    ]);
+
+    assert_eq!(host.vcs_root("/w").await.unwrap().provider, "me.jj");
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_provider_that_gives_no_answer_keeps_nothing() {
+    let dir = Dir::new();
+    let host = Host::start([
+        fake_providing("vcs", "me.gone", 10, &dir.at("gone"), &["gone".into()]),
+        keeping(&dir, "me.git", 0, "/w"),
+    ]);
+
+    assert_eq!(host.vcs_root("/w").await.unwrap().provider, "me.git");
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_provider_that_does_not_answer_keeps_nothing_after_a_while() {
+    let dir = Dir::new();
+    let host = Host::start([
+        fake_providing("vcs", "me.mute", 10, &dir.at("mute"), &["mute".into()]),
+        keeping(&dir, "me.git", 0, "/w"),
+    ]);
+
+    let kept = timeout(Duration::from_secs(10), host.vcs_root("/w"))
+        .await
+        .expect("an answer in time");
+
+    assert_eq!(kept.unwrap().provider, "me.git");
+    host.shutdown().await;
 }

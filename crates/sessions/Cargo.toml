@@ -11,7 +11,6 @@ publish = false
 adroit-files.workspace = true
 adroit-link = { workspace = true, features = ["native"] }
 adroit-protocol.workspace = true
-adroit-vcs.workspace = true
 hex.workspace = true
 libc.workspace = true
 serde.workspace = true

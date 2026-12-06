@@ -9,7 +9,9 @@
 # something before it answers shutdown, and answers only once refused. With
 # `big=N`, its meter says N bytes. Asked what it provides, it answers with
 # the provider and what was asked; with `refuse`, it refuses; with `gone`,
-# it ends instead; with `last`, it ends right after it answers.
+# it ends instead; with `last`, it ends right after it answers. As a
+# provider of version control, it keeps the folder `root=PATH` and what is
+# under it; with `mute`, it answers nothing.
 use strict;
 use warnings;
 use JSON::PP;
@@ -43,6 +45,12 @@ while (my $line = <STDIN>) {
             system("sleep 20 &") if $mode{orphan};
             exit 1;
         }
+    } elsif ($method eq 'provide' && $msg->{params}{provider} eq 'vcs') {
+        exit 1 if $mode{gone};
+        next if $mode{mute};
+        my $path = $msg->{params}{request}{path};
+        my $kept = $mode{root} && index("$path/", "$mode{root}/") == 0;
+        send_line({id => $msg->{id}, result => ($kept ? {root => $mode{root}, vcs => 'fake'} : undef)});
     } elsif ($method eq 'provide') {
         exit 1 if $mode{gone};
         if ($mode{refuse}) {

@@ -11,7 +11,8 @@ use crate::Backend;
 
 type Result<T> = std::result::Result<T, String>;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Serialized, it is all [`remove`] needs, so whoever made it can keep it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Worktree {
     pub path: PathBuf,
     /// The full commit the worktree starts from.
@@ -31,8 +32,30 @@ pub async fn create(
     base: Option<&str>,
     description: impl AsRef<str>,
 ) -> Result<Worktree> {
+    create_through(None, source, name, base, description).await
+}
+
+/// [`create`], through `backend` rather than the version control the
+/// repository is found to belong to: a colocated jj repository is also git's.
+pub async fn create_as(
+    backend: Backend,
+    source: impl AsRef<Path>,
+    name: impl AsRef<str>,
+    base: Option<&str>,
+    description: impl AsRef<str>,
+) -> Result<Worktree> {
+    create_through(Some(backend), source, name, base, description).await
+}
+
+async fn create_through(
+    backend: Option<Backend>,
+    source: impl AsRef<Path>,
+    name: impl AsRef<str>,
+    base: Option<&str>,
+    description: impl AsRef<str>,
+) -> Result<Worktree> {
     let (source, name, description) = (source.as_ref(), name.as_ref(), description.as_ref());
-    let spot = Spot::find(source, name).await?;
+    let spot = Spot::find(source, name, backend).await?;
     let default = match spot.backend {
         Backend::Jj => "@",
         Backend::Git => "HEAD",
@@ -72,7 +95,7 @@ pub async fn create_on_branch(
 ) -> Result<Worktree> {
     let (source, branch, remote) = (source.as_ref(), branch.as_ref(), remote.as_ref());
     let description = description.as_ref();
-    let spot = Spot::find(source, branch).await?;
+    let spot = Spot::find(source, branch, None).await?;
     match spot.backend {
         Backend::Jj => {
             let at = format!("{branch}@{remote}");
@@ -163,9 +186,9 @@ struct Spot {
 }
 
 impl Spot {
-    async fn find(source: &Path, name: &str) -> Result<Self> {
+    async fn find(source: &Path, name: &str, backend: Option<Backend>) -> Result<Self> {
         let source = canonical(source)?;
-        let (backend, root, repository) = identify(&source).await?;
+        let (backend, root, repository) = identify(&source, backend).await?;
         let slug = slug(name);
         let parent = destination(&base_directory(&root, &repository, backend).await?)?;
         // Free both as a directory and as the branch or workspace named after
@@ -304,8 +327,8 @@ fn slug(name: &str) -> String {
     }
 }
 
-async fn identify(source: &Path) -> Result<(Backend, PathBuf, PathBuf)> {
-    match Backend::of(source) {
+async fn identify(source: &Path, backend: Option<Backend>) -> Result<(Backend, PathBuf, PathBuf)> {
+    match backend.or_else(|| Backend::of(source)) {
         Some(Backend::Jj) => {
             let reported = jj(source, &["root".as_ref()]).await?;
             let root = canonical(Path::new(reported.trim()))?;

@@ -191,13 +191,16 @@ name their `call`:
 | `root` | `path` | `{"root": "…", "vcs": "git"}`, or `null` when it does not keep the folder |
 | `read` | `root`, `look` | `{"revision": …, "shown": …}`, as a work stream's repository has them |
 | `files` | `root` | `{"paths": […], "truncated": false}` |
-| `create_worktree` | `root`, `name` | `{"path": "…"}` |
-| `remove_worktree` | `path` | `null` |
+| `create_worktree` | `path`, `name` | `{"path": "…", "worktree": …}` |
+| `remove_worktree` | `worktree` | `null` |
 
 - Paths are absolute; the paths of `files` are relative to the root.
 - The core asks every provider of version control for a folder's root and
   takes the nearest; of two that keep the same folder, the higher rank.
-- A provider takes back only a worktree it made.
+- `create_worktree` makes a worktree of the repository `path` lies in once
+  its links are followed. What it says of the worktree, `worktree`, is kept by
+  the core and handed back as it was to `remove_worktree`.
+- A provider answers each request on its own; a slow one holds no other up.
 
 Adroit's own are `adroit.git` and `adroit.jj`; jj ranks above git, as a
 colocated repository is kept by both.

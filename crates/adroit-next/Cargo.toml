@@ -13,6 +13,7 @@ adroit-link = { workspace = true, features = ["native"] }
 adroit-extension.workspace = true
 adroit-extension-host.workspace = true
 adroit-resources.workspace = true
+adroit-vcs-provider.workspace = true
 serde_json.workspace = true
 adroit-protocol.workspace = true
 adroit-server.workspace = true

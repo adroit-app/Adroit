@@ -27,8 +27,12 @@ pub enum ProvideError {
     NotProvided { extension: String, kind: String },
     #[error("{0} ended before it answered")]
     Ended(String),
+    #[error("{0} did not answer in time")]
+    TimedOut(String),
     #[error("{extension} refused: {error}")]
     Refused { extension: String, error: RpcError },
+    #[error("{extension} answered what does not read: {reason}")]
+    Unreadable { extension: String, reason: String },
 }
 
 /// The extensions a host runs, and what they add.

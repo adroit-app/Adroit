@@ -103,7 +103,7 @@ export interface Repository {
   look: Look;
   /** The worktree's root; none outside version control. */
   root?: string;
-  vcs?: "git" | "jj";
+  vcs?: string;
   revision?: Revision;
   shown: Shown;
 }

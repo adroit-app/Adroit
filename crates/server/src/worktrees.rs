@@ -1,0 +1,76 @@
+//! Worktrees for sessions, made by the provider of version control that
+//! keeps the repository.
+
+use std::sync::Arc;
+
+use adroit_extension::vcs::{Made, Request};
+use adroit_extension_host::Host;
+use adroit_sessions::worktrees::{Boxed, Worktrees};
+use serde_json::Value;
+use tokio::sync::Mutex;
+
+/// Makes worktrees through the providers `extensions` runs, and keeps what
+/// each said of what it made, to have it taken back by the same.
+pub(crate) struct Provided {
+    extensions: Arc<Host>,
+    made: Mutex<Vec<(String, String, Value)>>,
+}
+
+impl Provided {
+    pub(crate) fn new(extensions: Arc<Host>) -> Self {
+        Self {
+            extensions,
+            made: Mutex::default(),
+        }
+    }
+}
+
+impl Worktrees for Provided {
+    fn create<'a>(&'a self, cwd: &'a str, name: &'a str) -> Boxed<'a, Result<String, String>> {
+        Box::pin(async move {
+            // The repository is the one the folder is, its links followed,
+            // as a link can lead out of one repository or into one.
+            let folder = tokio::fs::canonicalize(cwd)
+                .await
+                .map_or_else(|_| cwd.to_string(), |real| real.display().to_string());
+            let kept = self
+                .extensions
+                .vcs_root(&folder)
+                .await
+                .ok_or_else(|| format!("{cwd} is in no repository a version control keeps"))?;
+            let asked = Request::CreateWorktree {
+                path: folder,
+                name: name.into(),
+            };
+            let made: Made = self
+                .extensions
+                .ask_vcs(&kept.provider, &asked)
+                .await
+                .map_err(|e| format!("the worktree could not be made: {e}"))?;
+            self.made
+                .lock()
+                .await
+                .push((made.path.clone(), kept.provider, made.worktree));
+            Ok(made.path)
+        })
+    }
+
+    fn remove<'a>(&'a self, path: &'a str) -> Boxed<'a, Result<(), String>> {
+        Box::pin(async move {
+            let (provider, worktree) = {
+                let made = self.made.lock().await;
+                made.iter()
+                    .find(|(at, ..)| at == path)
+                    .map(|(_, provider, worktree)| (provider.clone(), worktree.clone()))
+                    .ok_or_else(|| format!("no worktree was made at {path}"))?
+            };
+            let asked = Request::RemoveWorktree { worktree };
+            self.extensions
+                .ask_vcs::<()>(&provider, &asked)
+                .await
+                .map_err(|e| e.to_string())?;
+            self.made.lock().await.retain(|(at, ..)| at != path);
+            Ok(())
+        })
+    }
+}

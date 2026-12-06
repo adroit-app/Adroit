@@ -10,9 +10,7 @@ use adroit_protocol::file::{Entry, FileReply, FileRequest};
 use adroit_protocol::github::{GithubReply, GithubRequest, Listing};
 use adroit_protocol::session::{AcpRevision, Lines, SessionReply, SessionRequest, line};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
-use adroit_protocol::work::{
-    FileChange, Folder, Look, RepositorySight, Shown, Sight, WorkChange, WorkMessage,
-};
+use adroit_protocol::work::{Folder, Sight, WorkChange, WorkMessage};
 use adroit_server::serve::{Config, serve};
 use adroit_session_host::run::{Config as HostConfig, run};
 use adroit_sessions::sessions::Agent;
@@ -652,63 +650,6 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 #[tokio::test]
-async fn a_repository_looked_into_on_the_work_stream_follows_what_is_being_worked_on() {
-    let dir = tempfile::tempdir().unwrap();
-    let state = dir.path().join("state");
-    tokio::spawn(serve(config(&state)));
-    let connection = link(&state).await;
-    let work = dir.path().join("work");
-    std::fs::create_dir_all(&work).unwrap();
-    git(&work, &["init", "-q", "-b", "main"]);
-    let path = work.display().to_string();
-
-    let mut stream = connection.open("work").unwrap();
-    let sight = Sight {
-        folders: Default::default(),
-        repository: Some(RepositorySight {
-            path: path.clone(),
-            look: Look::Files { rev: None },
-        }),
-        ..Sight::default()
-    };
-    stream
-        .send(serde_json::to_vec(&sight).unwrap())
-        .await
-        .unwrap();
-    let shown = |message: WorkMessage| {
-        let WorkMessage::Patch { changes } = message;
-        match changes.as_slice() {
-            [
-                WorkChange::Repository {
-                    repository: Some(repository),
-                },
-            ] => repository.shown.clone(),
-            other => panic!("not the repository: {other:?}"),
-        }
-    };
-    assert_eq!(
-        shown(recv_work(&mut stream).await),
-        Shown::Files {
-            changes: vec![],
-            truncated: false
-        }
-    );
-
-    std::fs::write(work.join("a.txt"), "a\n").unwrap();
-    assert_eq!(
-        shown(recv_work(&mut stream).await),
-        Shown::Files {
-            changes: vec![FileChange {
-                status: "??".into(),
-                path: "a.txt".into(),
-                from: None,
-            }],
-            truncated: false,
-        }
-    );
-}
-
-#[tokio::test]
 async fn a_folder_whose_repository_is_not_on_github_is_answered_why() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
@@ -760,38 +701,6 @@ async fn the_repositories_ghq_keeps_are_answered_on_the_file_stream() {
         matches!(reply, FileReply::Repositories { .. }),
         "expected the repositories, got {reply:?}"
     );
-}
-
-#[tokio::test]
-async fn the_files_of_a_folder_s_repository_are_found_on_the_file_stream() {
-    let dir = tempfile::tempdir().unwrap();
-    let state = dir.path().join("state");
-    tokio::spawn(serve(config(&state)));
-    let connection = link(&state).await;
-    let work = dir.path().join("work");
-    std::fs::create_dir_all(work.join("docs")).unwrap();
-    git(&work, &["init", "-q", "-b", "main"]);
-    std::fs::write(work.join("docs/guide.md"), "# Guide\n").unwrap();
-
-    let mut stream = connection.open("file").unwrap();
-    let request = FileRequest::Find {
-        path: work.join("docs").display().to_string(),
-    };
-    stream
-        .send(serde_json::to_vec(&request).unwrap())
-        .await
-        .unwrap();
-    let reply: FileReply =
-        serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
-
-    let FileReply::Found { root, files, .. } = reply else {
-        panic!("expected the files found, got {reply:?}");
-    };
-    assert_eq!(
-        std::fs::canonicalize(root).unwrap(),
-        std::fs::canonicalize(&work).unwrap()
-    );
-    assert_eq!(files, ["docs/guide.md"]);
 }
 
 #[tokio::test]

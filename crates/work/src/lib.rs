@@ -37,7 +37,7 @@ struct Shown {
 }
 
 /// Serves one `work` stream until the window ends it.
-pub async fn serve(mut stream: Stream, extensions: &Host) {
+pub async fn serve(mut stream: Stream, extensions: &Arc<Host>) {
     let mut sight = Sight::default();
     let mut shown = Shown::default();
     // Read apart from the loop, so the window can still look elsewhere or
@@ -101,7 +101,11 @@ pub async fn serve(mut stream: Stream, extensions: &Host) {
             stale = false;
             let looked = sight.clone();
             let this = reads.begin();
-            reading = Some(Reading(tokio::spawn(read(looked, this))));
+            reading = Some(Reading(tokio::spawn(read(
+                looked,
+                this,
+                extensions.clone(),
+            ))));
         }
     }
 }
@@ -166,7 +170,7 @@ impl Drop for Leaving {
 }
 
 /// Reads what `sight` shows; none once `this` is overtaken.
-async fn read(sight: Sight, this: Read) -> Option<Shown> {
+async fn read(sight: Sight, this: Read, extensions: Arc<Host>) -> Option<Shown> {
     let folders = tokio::task::spawn_blocking({
         let (sight, this) = (sight.clone(), this.clone());
         move || read_folders(&sight, &this)
@@ -174,7 +178,7 @@ async fn read(sight: Sight, this: Read) -> Option<Shown> {
     .await
     .ok()??;
     let repository = match &sight.repository {
-        Some(looked) => Some(repository::read(looked).await),
+        Some(looked) => Some(repository::read(looked, &extensions).await),
         None => None,
     };
     (!this.overtaken()).then_some(Shown {

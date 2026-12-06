@@ -11,6 +11,7 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use adroit_protocol::session::{SessionReply, SessionRequest};
@@ -19,6 +20,8 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::process::Command;
+
+use crate::worktrees::Worktrees;
 
 /// How long a starting host has to listen before the start is given up.
 const START: Duration = Duration::from_secs(10);
@@ -142,6 +145,8 @@ pub struct Sessions {
     pub agents: BTreeMap<String, Agent>,
     /// The most bytes one message of a session may hold.
     pub max_entry: u64,
+    /// Where a session asked to start in a new worktree has it made.
+    pub worktrees: Arc<dyn Worktrees>,
 }
 
 /// A session as `<id>.json` records it.
@@ -296,14 +301,12 @@ impl Sessions {
         if !Path::new(cwd).is_absolute() {
             return Err(format!("{cwd} is not an absolute path"));
         }
-        let worktree = adroit_vcs::worktree::create(cwd, name, None, name).await?;
-        let started = self
-            .start(&worktree.path.display().to_string(), agent, resume)
-            .await;
+        let worktree = self.worktrees.create(cwd, name).await?;
+        let started = self.start(&worktree, agent, resume).await;
         if started.is_err() {
             // The refusal is what the client is told; a worktree that cannot
             // be taken back is left for the user to see in the repository.
-            let _ = adroit_vcs::worktree::remove(&worktree).await;
+            let _ = self.worktrees.remove(&worktree).await;
         }
         started
     }
@@ -699,6 +702,7 @@ mod tests {
             host,
             agents,
             max_entry: 4096,
+            worktrees: Arc::new(Made::default()),
         };
         std::fs::create_dir(&sessions.dir).unwrap();
         (sessions, dir)
@@ -1073,35 +1077,38 @@ mod tests {
         assert!(matches!(refused, SessionsReply::Refused { .. }));
     }
 
-    /// `cwd` made a git repository with one commit.
-    fn repository(cwd: &str) {
-        let git = |args: &[&str]| {
-            let status = std::process::Command::new("git")
-                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-C", cwd])
-                .args(args)
-                .stdin(std::process::Stdio::null())
-                .status()
-                .unwrap();
-            assert!(status.success(), "git {args:?}");
-        };
-        git(&["init", "-q", "-b", "main"]);
-        git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    /// Worktrees made beside the folder they are asked for, and those taken
+    /// back.
+    #[derive(Default)]
+    struct Made {
+        removed: std::sync::Mutex<Vec<String>>,
     }
 
-    fn worktrees(cwd: &str) -> String {
-        let out = std::process::Command::new("git")
-            .args(["-C", cwd, "worktree", "list", "--porcelain"])
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
-        String::from_utf8(out.stdout).unwrap()
+    impl Worktrees for Made {
+        fn create<'a>(
+            &'a self,
+            cwd: &'a str,
+            name: &'a str,
+        ) -> crate::worktrees::Boxed<'a, Result<String, String>> {
+            Box::pin(async move {
+                let made = format!("{cwd}-{}", name.replace(' ', "-"));
+                std::fs::create_dir(&made).map_err(|e| e.to_string())?;
+                Ok(made)
+            })
+        }
+
+        fn remove<'a>(&'a self, path: &'a str) -> crate::worktrees::Boxed<'a, Result<(), String>> {
+            Box::pin(async move {
+                self.removed.lock().unwrap().push(path.into());
+                Ok(())
+            })
+        }
     }
 
     #[tokio::test]
     async fn a_session_asked_to_start_in_a_new_worktree_works_in_it() {
         let (sessions, dir) = sessions(fake_host());
         let cwd = workspace(&dir);
-        repository(&cwd);
 
         let started = sessions
             .answer(SessionsRequest::Start {
@@ -1115,20 +1122,15 @@ mod tests {
         let SessionsReply::Started { session } = started else {
             panic!("expected started, got {started:?}");
         };
-        assert_ne!(session.cwd, cwd);
-        assert!(std::path::Path::new(&session.cwd).is_dir());
-        assert!(
-            worktrees(&cwd).contains(&session.cwd),
-            "{}",
-            worktrees(&cwd)
-        );
+        assert_eq!(session.cwd, format!("{cwd}-fix-login"));
     }
 
     #[tokio::test]
     async fn a_worktree_made_for_a_session_that_does_not_start_is_taken_back() {
-        let (sessions, dir) = sessions(fake_host());
+        let (mut sessions, dir) = sessions(fake_host());
+        let made = Arc::new(Made::default());
+        sessions.worktrees = made.clone();
         let cwd = workspace(&dir);
-        repository(&cwd);
 
         let refused = sessions
             .answer(SessionsRequest::Start {
@@ -1143,12 +1145,7 @@ mod tests {
             matches!(refused, SessionsReply::Refused { .. }),
             "{refused:?}"
         );
-        assert_eq!(
-            worktrees(&cwd).matches("worktree ").count(),
-            1,
-            "{}",
-            worktrees(&cwd)
-        );
+        assert_eq!(*made.removed.lock().unwrap(), [format!("{cwd}-fix-login")]);
     }
 
     #[tokio::test]

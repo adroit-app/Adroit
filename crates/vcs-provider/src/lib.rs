@@ -3,14 +3,14 @@
 
 mod read;
 
-use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use adroit_extension::vcs::{Files, KIND, Made, Request, Rooted};
 use adroit_extension::{Event, Link, RpcError};
-use adroit_vcs::Repo;
 use adroit_vcs::worktree::{self, Worktree};
+use adroit_vcs::{Backend, Repo};
 use serde_json::Value;
 
 /// adroit.git's manifest. The host replaces the program it names with the
@@ -75,6 +75,13 @@ impl Vcs {
             .map(Path::to_path_buf)
     }
 
+    fn backend(self) -> Backend {
+        match self {
+            Vcs::Git => Backend::Git,
+            Vcs::Jj => Backend::Jj,
+        }
+    }
+
     fn repo(self, root: PathBuf) -> Repo {
         match self {
             Vcs::Git => Repo::Git(root),
@@ -83,26 +90,36 @@ impl Vcs {
     }
 }
 
+/// How long a request is worked on before it is given up.
+const PATIENCE: Duration = Duration::from_secs(60);
+
 /// Serves its host on standard input and output until the host is done.
 pub async fn run(vcs: Vcs) -> io::Result<()> {
     let (mut link, _) = Link::stdio().await?;
-    let mut provider = Provider::new(vcs);
+    let provider = Provider { vcs };
     loop {
         match link.next().await {
+            // Each is answered on its own, so a slow read holds no other up.
             Event::Provide {
                 request,
                 provider: kind,
                 asked,
             } => {
-                let answer = if kind == KIND {
-                    provider.answer(asked).await
-                } else {
-                    Err(refused(
-                        RpcError::METHOD_NOT_FOUND,
-                        format!("it provides no {kind}"),
-                    ))
-                };
-                link.provided(&request, answer).await?;
+                let replier = link.replier();
+                tokio::spawn(async move {
+                    let answer = if kind == KIND {
+                        // Given up, the programs it runs are stopped with it.
+                        tokio::time::timeout(PATIENCE, provider.answer(asked))
+                            .await
+                            .unwrap_or_else(|_| Err(failed("it took too long")))
+                    } else {
+                        Err(refused(
+                            RpcError::METHOD_NOT_FOUND,
+                            format!("it provides no {kind}"),
+                        ))
+                    };
+                    let _ = replier.provided(&request, answer).await;
+                });
             }
             Event::Shutdown { request } => link.let_go(&request).await?,
             Event::End => return Ok(()),
@@ -111,21 +128,14 @@ pub async fn run(vcs: Vcs) -> io::Result<()> {
     }
 }
 
-/// What one of these extensions answers, and the worktrees it has made.
+/// What one of these extensions answers.
+#[derive(Clone, Copy)]
 struct Provider {
     vcs: Vcs,
-    made: HashMap<PathBuf, Worktree>,
 }
 
 impl Provider {
-    fn new(vcs: Vcs) -> Self {
-        Self {
-            vcs,
-            made: HashMap::new(),
-        }
-    }
-
-    async fn answer(&mut self, asked: Value) -> Result<Value, RpcError> {
+    async fn answer(self, asked: Value) -> Result<Value, RpcError> {
         let request: Request = serde_json::from_value(asked)
             .map_err(|e| refused(RpcError::INVALID_PARAMS, e.to_string()))?;
         let answer = match request {
@@ -149,26 +159,24 @@ impl Provider {
                     truncated: files.truncated,
                 })
             }
-            Request::CreateWorktree { root, name } => {
-                let made = worktree::create(absolute(&root)?, &name, None, &name)
-                    .await
-                    .map_err(failed)?;
-                let path = made.path.clone();
-                self.made.insert(path.clone(), made);
+            Request::CreateWorktree { path, name } => {
+                let made =
+                    worktree::create_as(self.vcs.backend(), absolute(&path)?, &name, None, &name)
+                        .await
+                        .map_err(failed)?;
                 serde_json::to_value(Made {
-                    path: path.display().to_string(),
+                    path: made.path.display().to_string(),
+                    worktree: serde_json::to_value(&made).expect("a worktree serializes"),
                 })
             }
-            Request::RemoveWorktree { path } => {
-                let at = absolute(&path)?;
-                let made = self.made.get(&at).ok_or_else(|| {
+            Request::RemoveWorktree { worktree: made } => {
+                let made: Worktree = serde_json::from_value(made).map_err(|e| {
                     refused(
                         RpcError::INVALID_PARAMS,
-                        format!("it made no worktree at {path}"),
+                        format!("no worktree it made: {e}"),
                     )
                 })?;
-                worktree::remove(made).await.map_err(failed)?;
-                self.made.remove(&at);
+                worktree::remove(&made).await.map_err(failed)?;
                 Ok(Value::Null)
             }
         };
@@ -225,7 +233,7 @@ mod tests {
         git(dir, &["commit", "-q", "-m", "first"]);
     }
 
-    async fn ask(provider: &mut Provider, request: Request) -> Result<Value, RpcError> {
+    async fn ask(provider: Provider, request: Request) -> Result<Value, RpcError> {
         provider
             .answer(serde_json::to_value(request).unwrap())
             .await
@@ -247,11 +255,11 @@ mod tests {
         let web = dir.path().join("web").display().to_string();
 
         let rooted = ask(
-            &mut Provider::new(Vcs::Git),
+            Provider { vcs: Vcs::Git },
             Request::Root { path: web.clone() },
         )
         .await;
-        let not_jj = ask(&mut Provider::new(Vcs::Jj), Request::Root { path: web }).await;
+        let not_jj = ask(Provider { vcs: Vcs::Jj }, Request::Root { path: web }).await;
 
         assert_eq!(
             rooted,
@@ -268,11 +276,7 @@ mod tests {
         let path = dir.path().display().to_string();
 
         for vcs in [Vcs::Git, Vcs::Jj] {
-            let rooted = ask(
-                &mut Provider::new(vcs),
-                Request::Root { path: path.clone() },
-            )
-            .await;
+            let rooted = ask(Provider { vcs }, Request::Root { path: path.clone() }).await;
             assert_eq!(rooted.unwrap()["root"], json!(path), "{vcs:?}");
         }
     }
@@ -284,7 +288,7 @@ mod tests {
         std::fs::write(dir.path().join("a.txt"), "two\n").unwrap();
 
         let read = ask(
-            &mut Provider::new(Vcs::Git),
+            Provider { vcs: Vcs::Git },
             Request::Read {
                 root: dir.path().display().to_string(),
                 look: Look::Files { rev: None },
@@ -303,7 +307,7 @@ mod tests {
         repository(dir.path());
 
         let files = ask(
-            &mut Provider::new(Vcs::Git),
+            Provider { vcs: Vcs::Git },
             Request::Files {
                 root: dir.path().display().to_string(),
             },
@@ -314,47 +318,101 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_worktree_it_made_is_taken_back_and_no_other() {
+    async fn a_worktree_it_made_is_taken_back_with_what_it_said_of_it() {
         let dir = tempfile::tempdir().unwrap();
         repository(dir.path());
-        let mut provider = Provider::new(Vcs::Git);
+        let provider = Provider { vcs: Vcs::Git };
 
         let made = ask(
-            &mut provider,
+            provider,
             Request::CreateWorktree {
-                root: dir.path().display().to_string(),
+                path: dir.path().display().to_string(),
                 name: "fix".into(),
             },
         )
         .await
         .unwrap();
-        let path = made["path"].as_str().unwrap().to_string();
-        assert!(Path::new(&path).join("a.txt").exists());
+        let made: Made = serde_json::from_value(made).unwrap();
+        assert!(Path::new(&made.path).join("a.txt").exists());
 
-        let other = ask(
-            &mut provider,
+        let unknown = ask(
+            provider,
             Request::RemoveWorktree {
-                path: dir.path().display().to_string(),
+                worktree: json!({}),
             },
         )
         .await;
-        assert!(other.is_err());
-        assert_eq!(
-            ask(
-                &mut provider,
-                Request::RemoveWorktree { path: path.clone() }
-            )
-            .await,
-            Ok(Value::Null)
-        );
-        assert!(!Path::new(&path).exists());
+        assert_eq!(unknown.unwrap_err().code, RpcError::INVALID_PARAMS);
+        let removed = ask(
+            provider,
+            Request::RemoveWorktree {
+                worktree: made.worktree,
+            },
+        )
+        .await;
+        assert_eq!(removed, Ok(Value::Null));
+        assert!(!Path::new(&made.path).exists());
+    }
+
+    #[tokio::test]
+    async fn git_makes_a_git_worktree_though_jj_keeps_the_repository_too() {
+        let dir = tempfile::tempdir().unwrap();
+        repository(dir.path());
+        std::fs::create_dir(dir.path().join(".jj")).unwrap();
+
+        let made = ask(
+            Provider { vcs: Vcs::Git },
+            Request::CreateWorktree {
+                path: dir.path().display().to_string(),
+                name: "fix".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+        let listed = std::process::Command::new("git")
+            .args(["worktree", "list", "--porcelain"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        let path = made["path"].as_str().unwrap();
+        assert!(String::from_utf8_lossy(&listed.stdout).contains(path));
+    }
+
+    #[tokio::test]
+    async fn a_worktree_is_made_of_the_repository_a_linked_folder_leads_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let (outer, inner) = (dir.path().join("outer"), dir.path().join("inner"));
+        for repo in [&outer, &inner] {
+            std::fs::create_dir(repo).unwrap();
+            repository(repo);
+        }
+        std::os::unix::fs::symlink(&inner, outer.join("link")).unwrap();
+
+        let made = ask(
+            Provider { vcs: Vcs::Git },
+            Request::CreateWorktree {
+                path: outer.join("link").display().to_string(),
+                name: "fix".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+        let listed = std::process::Command::new("git")
+            .args(["worktree", "list", "--porcelain"])
+            .current_dir(&inner)
+            .output()
+            .unwrap();
+        let path = made["path"].as_str().unwrap();
+        assert!(String::from_utf8_lossy(&listed.stdout).contains(path));
     }
 
     #[tokio::test]
     async fn a_relative_path_or_a_request_it_does_not_know_is_refused() {
-        let mut provider = Provider::new(Vcs::Git);
+        let provider = Provider { vcs: Vcs::Git };
 
-        let relative = ask(&mut provider, Request::Root { path: "src".into() }).await;
+        let relative = ask(provider, Request::Root { path: "src".into() }).await;
         let unknown = provider.answer(json!({"call": "dance"})).await;
 
         assert_eq!(relative.unwrap_err().code, RpcError::INVALID_PARAMS);

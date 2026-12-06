@@ -107,7 +107,7 @@ struct Shared {
     blobs: Blobs,
     files: Arc<Files>,
     tickets: Arc<Tickets>,
-    extensions: adroit_extension_host::Host,
+    extensions: Arc<adroit_extension_host::Host>,
     /// Told each time a device may have been forgotten, so the links it holds
     /// are cut rather than kept until it goes.
     forgotten: tokio::sync::watch::Sender<()>,
@@ -136,6 +136,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
     let unix = UnixListener::bind(&socket)?;
     let tcp = config.tcp.map(listener).transpose()?;
     let web = config.web.map(listener).transpose()?;
+    let extensions = Arc::new(adroit_extension_host::Host::start(config.extensions));
     let shared = Arc::new(Shared {
         server: Server::new(identity, peers.clone()).with_limits(config.link),
         peers,
@@ -144,6 +145,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
             host: config.host,
             agents: config.agents,
             max_entry: config.max_entry,
+            worktrees: Arc::new(crate::worktrees::Provided::new(extensions.clone())),
         },
         terminals: Terminals::new(terminals_in(&state), config.terminal_host),
         blobs: Blobs {
@@ -153,7 +155,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
             home: std::env::home_dir(),
         }),
         tickets: Arc::default(),
-        extensions: adroit_extension_host::Host::start(config.extensions),
+        extensions,
         forgotten: tokio::sync::watch::Sender::new(()),
     });
     // Copies no running host uses and that will start no new one go; the
@@ -289,7 +291,7 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
     match stream.name() {
         "sessions" => answer_sessions(stream, &shared.sessions).await,
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
-        "file" => answer_file(stream, &shared.files, &shared.tickets).await,
+        "file" => answer_file(stream, &shared.files, &shared.tickets, &shared.extensions).await,
         "work" => adroit_work::serve(stream, &shared.extensions).await,
         "github" => adroit_github::serve(stream).await,
         "terminals" => answer_terminals(stream, &shared.terminals).await,
@@ -468,7 +470,38 @@ async fn send_bytes(stream: Stream, mut bytes: impl AsyncRead + Unpin) {
 
 /// Answers a `file` stream: a listing, sent and ended; or a file opened to
 /// be shown, whose ticket lasts until the client ends the stream.
-async fn answer_file(mut stream: Stream, files: &Arc<Files>, tickets: &Arc<Tickets>) {
+/// The files of the repository holding the absolute `path`, as the provider
+/// of version control that keeps it lists them.
+async fn found(path: &str, extensions: &adroit_extension_host::Host) -> FileReply {
+    let Some(kept) = extensions.vcs_root(path).await else {
+        return FileReply::Refused {
+            reason: format!("{path} is in no repository a version control keeps"),
+        };
+    };
+    let asked = adroit_extension::vcs::Request::Files {
+        root: kept.root.clone(),
+    };
+    match extensions
+        .ask_vcs::<adroit_extension::vcs::Files>(&kept.provider, &asked)
+        .await
+    {
+        Ok(listed) => FileReply::Found {
+            root: kept.root,
+            files: listed.paths,
+            truncated: listed.truncated,
+        },
+        Err(error) => FileReply::Refused {
+            reason: format!("the files of {path} cannot be listed: {error}"),
+        },
+    }
+}
+
+async fn answer_file(
+    mut stream: Stream,
+    files: &Arc<Files>,
+    tickets: &Arc<Tickets>,
+    extensions: &adroit_extension_host::Host,
+) {
     let Ok(Some(message)) = stream.recv().await else {
         return;
     };
@@ -488,17 +521,7 @@ async fn answer_file(mut stream: Stream, files: &Arc<Files>, tickets: &Arc<Ticke
         }
         FileRequest::Find { path } => {
             let reply = if Path::new(&path).is_absolute() {
-                let repo = adroit_vcs::Repo::open(&path);
-                match repo.files().await {
-                    Ok(listed) => FileReply::Found {
-                        root: repo.path().display().to_string(),
-                        files: listed.paths,
-                        truncated: listed.truncated,
-                    },
-                    Err(error) => FileReply::Refused {
-                        reason: format!("the files of {path} cannot be listed: {error}"),
-                    },
-                }
+                found(&path, extensions).await
             } else {
                 FileReply::Refused {
                     reason: format!("{path} is not an absolute path"),

@@ -131,6 +131,47 @@ impl<W: AsyncWrite + Unpin + Send + 'static> Link<W> {
         request: &Value,
         outcome: Result<Value, RpcError>,
     ) -> io::Result<()> {
+        self.replier().provided(request, outcome).await
+    }
+
+    /// Answers the command `request`.
+    pub async fn answer(
+        &self,
+        request: &Value,
+        outcome: Result<Commanded, RpcError>,
+    ) -> io::Result<()> {
+        self.replier().answer(request, outcome).await
+    }
+
+    /// What answers the host's requests from elsewhere, so that one is
+    /// answered while others are still worked on.
+    pub fn replier(&self) -> Replier<W> {
+        Replier {
+            out: self.out.clone(),
+        }
+    }
+}
+
+/// Answers the host's requests beside a [`Link`].
+pub struct Replier<W> {
+    out: Arc<Mutex<W>>,
+}
+
+impl<W> Clone for Replier<W> {
+    fn clone(&self) -> Self {
+        Self {
+            out: self.out.clone(),
+        }
+    }
+}
+
+impl<W: AsyncWrite + Unpin> Replier<W> {
+    /// Answers the provider's `request`.
+    pub async fn provided(
+        &self,
+        request: &Value,
+        outcome: Result<Value, RpcError>,
+    ) -> io::Result<()> {
         write(&self.out, &response_line(request, outcome)).await
     }
 

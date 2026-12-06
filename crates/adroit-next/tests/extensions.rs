@@ -9,7 +9,11 @@ use std::time::Duration;
 
 use adroit_link::{Identity, byte_stream, connect, local};
 use adroit_protocol::extension::{ClientKind, Contribution, Subject};
-use adroit_protocol::work::{Sight, WorkChange, WorkMessage};
+use adroit_protocol::file::{FileReply, FileRequest};
+use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
+use adroit_protocol::work::{
+    FileChange, Look, RepositorySight, Shown, Sight, WorkChange, WorkMessage,
+};
 use tokio::net::UnixStream;
 
 /// A child process killed when the test ends, however it ends.
@@ -155,4 +159,208 @@ fn a_setting_an_extension_does_not_declare_keeps_the_server_from_starting() {
         said.contains("adroit.resources has no setting colour"),
         "{said}"
     );
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .current_dir(dir)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+async fn ask<T: serde::de::DeserializeOwned>(
+    connection: &adroit_link::Connection,
+    stream: &str,
+    request: &impl serde::Serialize,
+) -> T {
+    let mut stream = connection.open(stream).unwrap();
+    stream
+        .send(serde_json::to_vec(request).unwrap())
+        .await
+        .unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(15), stream.recv())
+        .await
+        .expect("an answer in time")
+        .unwrap()
+        .expect("the stream stays open");
+    serde_json::from_slice(&reply).unwrap()
+}
+
+#[tokio::test]
+async fn a_repository_looked_into_is_read_by_git_and_follows_what_is_being_worked_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let _server = serve(&state, &dir.path().join("no-settings.toml"));
+    let connection = link(&state).await;
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    git(&work, &["init", "-q", "-b", "main"]);
+
+    let mut stream = connection.open("work").unwrap();
+    let sight = Sight {
+        repository: Some(RepositorySight {
+            path: work.display().to_string(),
+            look: Look::Files { rev: None },
+        }),
+        ..Sight::default()
+    };
+    stream
+        .send(serde_json::to_vec(&sight).unwrap())
+        .await
+        .unwrap();
+    let repository = |changes: Vec<WorkChange>| match changes.as_slice() {
+        [
+            WorkChange::Repository {
+                repository: Some(repository),
+            },
+        ] => repository.clone(),
+        other => panic!("not the repository: {other:?}"),
+    };
+
+    let first = repository(changes(&mut stream).await);
+    assert_eq!(first.vcs.as_deref(), Some("git"));
+    assert_eq!(
+        first.shown,
+        Shown::Files {
+            changes: vec![],
+            truncated: false
+        }
+    );
+    std::fs::write(work.join("a.txt"), "a\n").unwrap();
+    assert_eq!(
+        repository(changes(&mut stream).await).shown,
+        Shown::Files {
+            changes: vec![FileChange {
+                status: "??".into(),
+                path: "a.txt".into(),
+                from: None,
+            }],
+            truncated: false,
+        }
+    );
+}
+
+#[tokio::test]
+async fn the_files_of_a_folder_s_repository_are_found_on_the_file_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let _server = serve(&state, &dir.path().join("no-settings.toml"));
+    let connection = link(&state).await;
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(work.join("docs")).unwrap();
+    git(&work, &["init", "-q", "-b", "main"]);
+    std::fs::write(work.join("docs/guide.md"), "# Guide\n").unwrap();
+
+    let reply: FileReply = ask(
+        &connection,
+        "file",
+        &FileRequest::Find {
+            path: work.join("docs").display().to_string(),
+        },
+    )
+    .await;
+
+    let FileReply::Found { root, files, .. } = reply else {
+        panic!("expected the files found, got {reply:?}");
+    };
+    assert_eq!(
+        std::fs::canonicalize(root).unwrap(),
+        std::fs::canonicalize(&work).unwrap()
+    );
+    assert_eq!(files, ["docs/guide.md"]);
+}
+
+#[tokio::test]
+async fn a_worktree_made_for_a_session_that_cannot_start_is_taken_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let _server = serve(&state, &dir.path().join("no-settings.toml"));
+    let connection = link(&state).await;
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    git(&work, &["init", "-q", "-b", "main"]);
+    git(&work, &["commit", "-q", "--allow-empty", "-m", "first"]);
+
+    let reply: SessionsReply = ask(
+        &connection,
+        "sessions",
+        &SessionsRequest::Start {
+            cwd: work.display().to_string(),
+            agent: "nobody".into(),
+            resume: None,
+            worktree: Some("fix".into()),
+        },
+    )
+    .await;
+
+    assert!(matches!(reply, SessionsReply::Refused { .. }), "{reply:?}");
+    let listed = Command::new("git")
+        .args(["worktree", "list", "--porcelain"])
+        .current_dir(&work)
+        .output()
+        .unwrap();
+    let listed = String::from_utf8_lossy(&listed.stdout);
+    assert_eq!(listed.matches("worktree ").count(), 1, "{listed}");
+}
+
+#[tokio::test]
+async fn a_folder_in_no_repository_cannot_have_a_worktree_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let _server = serve(&state, &dir.path().join("no-settings.toml"));
+    let connection = link(&state).await;
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+
+    let reply: SessionsReply = ask(
+        &connection,
+        "sessions",
+        &SessionsRequest::Start {
+            cwd: work.display().to_string(),
+            agent: "nobody".into(),
+            resume: None,
+            worktree: Some("fix".into()),
+        },
+    )
+    .await;
+
+    let SessionsReply::Refused { reason } = reply else {
+        panic!("expected a refusal, got {reply:?}");
+    };
+    assert!(reason.contains("no repository"), "{reason}");
+}
+
+#[tokio::test]
+async fn a_worktree_is_made_of_the_repository_a_linked_folder_leads_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let _server = serve(&state, &dir.path().join("no-settings.toml"));
+    let connection = link(&state).await;
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(work.join("src")).unwrap();
+    git(&work, &["init", "-q", "-b", "main"]);
+    git(&work, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    let linked = dir.path().join("linked");
+    std::os::unix::fs::symlink(work.join("src"), &linked).unwrap();
+
+    let reply: SessionsReply = ask(
+        &connection,
+        "sessions",
+        &SessionsRequest::Start {
+            cwd: linked.display().to_string(),
+            agent: "nobody".into(),
+            resume: None,
+            worktree: Some("fix".into()),
+        },
+    )
+    .await;
+
+    let SessionsReply::Refused { reason } = reply else {
+        panic!("expected a refusal, got {reply:?}");
+    };
+    assert!(!reason.contains("no repository"), "{reason}");
 }

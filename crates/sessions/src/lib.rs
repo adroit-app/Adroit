@@ -7,3 +7,4 @@ pub mod hosts;
 pub mod relay;
 pub mod sessions;
 mod workspace;
+pub mod worktrees;

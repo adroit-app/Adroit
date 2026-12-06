@@ -27,6 +27,7 @@ adroit-github = { path = "crates/github", version = "0.0.0" }
 adroit-extension = { path = "crates/extension", version = "0.0.0" }
 adroit-extension-host = { path = "crates/extension-host", version = "0.0.0" }
 adroit-resources = { path = "crates/resources", version = "0.0.0" }
+adroit-vcs-provider = { path = "crates/vcs-provider", version = "0.0.0" }
 # The terminal emulator terminals run in, pinned by revision: felis is not
 # Adroit's, so it is used as it is and never patched here.
 felis-client-core = { git = "https://github.com/felis-terminal/felis", rev = "bf9a63ea174e1833b55e815739bf7b1264ca16a2" }

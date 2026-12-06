@@ -4,6 +4,8 @@
 mod added;
 mod host;
 mod run;
+mod vcs;
 
 pub use added::*;
 pub use host::*;
+pub use vcs::*;

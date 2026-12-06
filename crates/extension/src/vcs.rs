@@ -3,6 +3,7 @@
 
 use adroit_protocol::work::{Look, Revision, Shown};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// The kind of provider this vocabulary is for.
 pub const KIND: &str = "vcs";
@@ -18,12 +19,13 @@ pub enum Request {
     Read { root: String, look: Look },
     /// The files of the worktree at `root`; answered with [`Files`].
     Files { root: String },
-    /// Makes a worktree named `name` of the repository the worktree at
-    /// `root` belongs to, from what is being worked on there; answered with
-    /// [`Made`].
-    CreateWorktree { root: String, name: String },
-    /// Takes back the worktree at `path` it made; answered with `null`.
-    RemoveWorktree { path: String },
+    /// Makes a worktree named `name` of the repository the folder `path`
+    /// belongs to, once links in it are followed, from what is being worked
+    /// on there; answered with [`Made`].
+    CreateWorktree { path: String, name: String },
+    /// Takes back the worktree a [`Made`] named, handed `worktree` as it
+    /// was; answered with `null`.
+    RemoveWorktree { worktree: Value },
 }
 
 /// The worktree holding a path.
@@ -57,6 +59,8 @@ pub struct Files {
 pub struct Made {
     /// Its root, absolute.
     pub path: String,
+    /// What the provider needs to take it back, kept by the core.
+    pub worktree: Value,
 }
 
 #[cfg(test)]
@@ -78,11 +82,11 @@ mod tests {
         );
         assert_eq!(
             serde_json::from_value::<Request>(
-                json!({"call": "create_worktree", "root": "/w", "name": "fix"})
+                json!({"call": "create_worktree", "path": "/w", "name": "fix"})
             )
             .unwrap(),
             Request::CreateWorktree {
-                root: "/w".into(),
+                path: "/w".into(),
                 name: "fix".into(),
             }
         );

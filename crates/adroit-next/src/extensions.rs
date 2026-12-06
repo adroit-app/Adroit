@@ -10,8 +10,11 @@ use serde_json::{Map, Value};
 
 /// Adroit's own extensions: each id, its manifest, and the subcommand of
 /// `extension` that runs it.
-pub const BUNDLED: &[(&str, &str, &str)] =
-    &[("adroit.resources", adroit_resources::MANIFEST, "resources")];
+pub const BUNDLED: &[(&str, &str, &str)] = &[
+    ("adroit.resources", adroit_resources::MANIFEST, "resources"),
+    ("adroit.git", adroit_vcs_provider::GIT_MANIFEST, "git"),
+    ("adroit.jj", adroit_vcs_provider::JJ_MANIFEST, "jj"),
+];
 
 /// The extensions to run, from `tables`, the `extensions` tables of the
 /// settings file in `folder`; Adroit's own run from `program`.
@@ -158,11 +161,9 @@ default = 5
         );
 
         let off = tables("[\"adroit.resources\"]\nenabled = false\n");
-        assert!(
-            turned_on(&off, Path::new("/c"), Path::new("/p"))
-                .unwrap()
-                .is_empty()
-        );
+        let on = turned_on(&off, Path::new("/c"), Path::new("/p")).unwrap();
+        assert_eq!(on.len(), BUNDLED.len() - 1);
+        assert!(on.iter().all(|one| one.manifest.id != "adroit.resources"));
     }
 
     #[test]
@@ -191,11 +192,13 @@ default = 5
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("load")).unwrap();
         std::fs::write(dir.path().join("load/extension.toml"), LOAD).unwrap();
-        let given = tables(
-            "[\"adroit.resources\"]\nenabled = false\n\n[\"me.load\"]\nmanifest = \"load/extension.toml\"\nevery = 2\n",
-        );
+        let given = tables("[\"me.load\"]\nmanifest = \"load/extension.toml\"\nevery = 2\n");
 
         let on = turned_on(&given, dir.path(), Path::new("/p")).unwrap();
+        let on: Vec<_> = on
+            .into_iter()
+            .filter(|one| one.manifest.id == "me.load")
+            .collect();
 
         assert_eq!(on.len(), 1);
         assert_eq!(
