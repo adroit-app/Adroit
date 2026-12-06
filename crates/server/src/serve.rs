@@ -44,6 +44,15 @@ const UPGRADE: std::time::Duration = std::time::Duration::from_secs(10);
 /// How often a watch looks at the sessions or the terminals again.
 const WATCH: std::time::Duration = std::time::Duration::from_millis(500);
 
+/// How often the sessions stopped longer than they are kept are looked for.
+const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Removes the sessions stopped longer than `kept`; one that cannot be read
+/// now is looked at again at the next sweep.
+async fn sweep_sessions(sessions: &Sessions, kept: std::time::Duration) {
+    let _ = sessions.sweep(kept).await;
+}
+
 /// The folder in `state` that holds the copies of the program session hosts
 /// run from.
 pub fn hosts_in(state: &Path) -> PathBuf {
@@ -73,6 +82,9 @@ pub struct Config {
     pub agents: BTreeMap<String, Agent>,
     /// The most bytes one message of a session may hold.
     pub max_entry: u64,
+    /// How long a stopped session is kept untouched before its record, log
+    /// and images go: its conversation stays in the agent's own record.
+    pub sessions_kept: std::time::Duration,
     /// What each link holds for a device that is slow to read.
     pub link: Limits,
     /// Where paired devices link, if anywhere.
@@ -143,6 +155,19 @@ pub async fn serve(config: Config) -> io::Result<()> {
     // Copies no running host uses and that will start no new one go; the
     // copy of an updated program's predecessor stays while a session it
     // hosts runs, or while the terminal host it started runs.
+    let kept = config.sessions_kept;
+    sweep_sessions(&shared.sessions, kept).await;
+    tokio::spawn({
+        let shared = shared.clone();
+        async move {
+            let mut every = tokio::time::interval(SWEEP_EVERY);
+            every.tick().await;
+            loop {
+                every.tick().await;
+                sweep_sessions(&shared.sessions, kept).await;
+            }
+        }
+    });
     let mut keep = shared.sessions.running_hosts().await?;
     keep.extend(shared.sessions.host.first().map(PathBuf::from));
     keep.extend(shared.terminals.running_host().await);

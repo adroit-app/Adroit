@@ -16,6 +16,7 @@
 //!
 //! [sessions]
 //! max_entry = 33554432
+//! kept_days = 30
 //!
 //! [link]
 //! max_queued = 8388608
@@ -85,18 +86,27 @@ pub struct SessionSettings {
     /// from the agent.
     #[serde(default = "max_entry")]
     pub max_entry: u64,
+    /// How many days a stopped session is kept untouched before its record,
+    /// log and images go; its conversation stays in the agent's own record.
+    #[serde(default = "kept_days")]
+    pub kept_days: u64,
 }
 
 impl Default for SessionSettings {
     fn default() -> Self {
         Self {
             max_entry: max_entry(),
+            kept_days: kept_days(),
         }
     }
 }
 
 fn max_entry() -> u64 {
     adroit_session_host::run::MAX_ENTRY
+}
+
+fn kept_days() -> u64 {
+    30
 }
 
 /// The settings in `path`; none when there is no file, since a machine that
@@ -220,6 +230,16 @@ mod tests {
 
         assert_eq!(settings.sessions.max_entry, 1 << 20);
         assert_eq!(settings.agents, through_acp_adapter());
+    }
+
+    #[test]
+    fn a_stopped_session_is_kept_thirty_days_unless_set_otherwise() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, "[sessions]\nkept_days = 7\n").unwrap();
+
+        assert_eq!(load(&path).unwrap().sessions.kept_days, 7);
+        assert_eq!(Settings::default().sessions.kept_days, 30);
     }
 
     #[test]

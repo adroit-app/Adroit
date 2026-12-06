@@ -374,11 +374,50 @@ impl Sessions {
         Ok(found)
     }
 
-    /// Removes every file of the session `id`.
+    /// Removes every session no host serves whose record and log were last
+    /// written longer than `idle` ago, with its images, and names those
+    /// removed. Its conversation stays in the agent's own record, which a
+    /// new session can resume.
+    pub async fn sweep(&self, idle: Duration) -> io::Result<Vec<String>> {
+        let mut removed = Vec::new();
+        for (record, status) in self.statuses().await? {
+            // A host that could not be asked may still run: only one known
+            // gone lets its session go.
+            if status.is_some()
+                || !gone(&self.socket(&record.id))
+                || !self.idle_for(&record.id, idle)
+            {
+                continue;
+            }
+            self.forget(&record.id);
+            removed.push(record.id);
+        }
+        removed.sort();
+        Ok(removed)
+    }
+
+    /// Whether every file the session `id` writes as it runs, and its images
+    /// folder, which an upload under way writes in, were last written longer
+    /// than `idle` ago.
+    fn idle_for(&self, id: &str, idle: Duration) -> bool {
+        ["json", "jsonl", "err", "blobs"].iter().all(|ext| {
+            match std::fs::metadata(self.dir.join(format!("{id}.{ext}"))) {
+                Ok(meta) => meta
+                    .modified()
+                    .ok()
+                    .and_then(|at| at.elapsed().ok())
+                    .is_some_and(|age| age > idle),
+                Err(e) => e.kind() == io::ErrorKind::NotFound,
+            }
+        })
+    }
+
+    /// Removes every file of the session `id`, its images too.
     fn forget(&self, id: &str) {
         for ext in ["json", "sock", "jsonl", "err"] {
             let _ = std::fs::remove_file(self.dir.join(format!("{id}.{ext}")));
         }
+        let _ = std::fs::remove_dir_all(self.dir.join(format!("{id}.blobs")));
     }
 
     fn socket(&self, id: &str) -> PathBuf {
@@ -427,6 +466,18 @@ async fn status(socket: &Path) -> Option<bool> {
     )
 }
 
+/// Whether no session host can listen on `socket`: there is no socket, or
+/// no one listens on it. Any other failure to reach it says nothing.
+fn gone(socket: &Path) -> bool {
+    match std::os::unix::net::UnixStream::connect(socket) {
+        Ok(_) => false,
+        Err(e) => matches!(
+            e.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+        ),
+    }
+}
+
 /// Whether a session host listens on `socket`.
 fn listens(socket: &Path) -> bool {
     std::os::unix::net::UnixStream::connect(socket).is_ok()
@@ -471,6 +522,82 @@ mod tests {
         };
         std::fs::create_dir(&sessions.dir).unwrap();
         (sessions, dir)
+    }
+
+    /// Records a session no host serves, its files last written at `at`,
+    /// with an image of its own.
+    fn stopped(sessions: &Sessions, id: &str, at: SystemTime) {
+        let record = Record {
+            id: id.into(),
+            cwd: "/w".into(),
+            agent: "claude".into(),
+            started: 0,
+            host: String::new(),
+        };
+        let json = sessions.dir.join(format!("{id}.json"));
+        let log = sessions.dir.join(format!("{id}.jsonl"));
+        std::fs::write(&json, serde_json::to_vec(&record).unwrap()).unwrap();
+        std::fs::write(&log, "{}\n").unwrap();
+        let blobs = sessions.dir.join(format!("{id}.blobs"));
+        std::fs::create_dir(&blobs).unwrap();
+        std::fs::write(blobs.join("a.png"), "png").unwrap();
+        for path in [json, log, blobs] {
+            File::open(path).unwrap().set_modified(at).unwrap();
+        }
+    }
+
+    const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+    #[tokio::test]
+    async fn a_stopped_session_idle_longer_than_kept_goes_with_its_images() {
+        let (sessions, _dir) = sessions(fake_host());
+        stopped(&sessions, "old", SystemTime::now() - 40 * DAY);
+        stopped(&sessions, "recent", SystemTime::now() - DAY);
+
+        let removed = sessions.sweep(30 * DAY).await.unwrap();
+
+        assert_eq!(removed, ["old"]);
+        assert!(!sessions.dir.join("old.json").exists());
+        assert!(!sessions.dir.join("old.jsonl").exists());
+        assert!(!sessions.dir.join("old.blobs").exists());
+        assert!(sessions.dir.join("recent.json").exists());
+        assert!(sessions.dir.join("recent.blobs/a.png").exists());
+    }
+
+    #[test]
+    fn a_host_is_known_gone_only_when_nothing_or_no_one_listens_on_its_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("s.sock");
+        assert!(gone(&socket));
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        assert!(!gone(&socket));
+        drop(listener);
+        assert!(gone(&socket));
+    }
+
+    #[tokio::test]
+    async fn a_stopped_session_receiving_an_image_stays() {
+        let (sessions, _dir) = sessions(fake_host());
+        stopped(&sessions, "old", SystemTime::now() - 40 * DAY);
+        std::fs::write(sessions.dir.join("old.blobs/upload.tmp"), "").unwrap();
+
+        let removed = sessions.sweep(30 * DAY).await.unwrap();
+
+        assert!(removed.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_running_session_stays_however_long_it_was_idle() {
+        let (sessions, dir) = sessions(fake_host());
+        let session = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+
+        let removed = sessions.sweep(Duration::ZERO).await.unwrap();
+
+        assert!(removed.is_empty());
+        assert!(sessions.dir.join(format!("{}.json", session.id)).exists());
     }
 
     fn workspace(dir: &TempDir) -> String {

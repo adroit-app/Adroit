@@ -54,6 +54,7 @@ fn config(state: &Path) -> Config {
         terminal_host: vec![],
         agents: Default::default(),
         max_entry: adroit_session_host::run::MAX_ENTRY,
+        sessions_kept: Duration::from_secs(30 * 24 * 60 * 60),
         link: Default::default(),
         tcp: None,
         web: None,
@@ -788,4 +789,30 @@ async fn the_files_of_a_folder_s_repository_are_found_on_the_file_stream() {
         std::fs::canonicalize(&work).unwrap()
     );
     assert_eq!(files, ["docs/guide.md"]);
+}
+
+#[tokio::test]
+async fn a_session_stopped_long_ago_is_gone_once_the_server_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let sessions = adroit_server::serve::sessions_in(&state);
+    std::fs::create_dir_all(sessions.join("old.blobs")).unwrap();
+    let record = sessions.join("old.json");
+    std::fs::write(
+        &record,
+        r#"{"id":"old","cwd":"/w","agent":"claude","started":0}"#,
+    )
+    .unwrap();
+    for path in [record.clone(), sessions.join("old.blobs")] {
+        std::fs::File::open(path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - Duration::from_secs(400 * 24 * 60 * 60))
+            .unwrap();
+    }
+
+    tokio::spawn(serve(config(&state)));
+    let _connection = link(&state).await;
+
+    assert!(!record.exists());
+    assert!(!sessions.join("old.blobs").exists());
 }

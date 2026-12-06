@@ -288,6 +288,9 @@ fn run(command: Command) -> Result<(), String> {
                     terminal_host: vec![program.display().to_string(), "terminal-host".into()],
                     agents: settings.agents,
                     max_entry: settings.sessions.max_entry,
+                    sessions_kept: std::time::Duration::from_secs(
+                        settings.sessions.kept_days.saturating_mul(24 * 60 * 60),
+                    ),
                     link: adroit_link::Limits {
                         queued: settings.link.max_queued,
                     },
