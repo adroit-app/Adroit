@@ -25,13 +25,15 @@ jobs:
           assets/neovim/update.sh
           echo "tag=$(cat assets/neovim/VERSION)" >>"$GITHUB_OUTPUT"
       # A pull request opened with GITHUB_TOKEN starts no workflow, so CI
-      # would never test the new release. The token is a fine-grained one
-      # allowed to write contents and pull requests of this repository.
+      # would never test the new release. UPDATE_PR_TOKEN is the organization
+      # secret every adroit-app workflow that opens an update pull request
+      # shares: a fine-grained token allowed to write contents and pull
+      # requests of the repositories that use it.
       # The branch is fixed, so a newer release updates the open pull request
       # instead of opening another.
       - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
-          token: ${{ secrets.NEOVIM_UPDATE_TOKEN }}
+          token: ${{ secrets.UPDATE_PR_TOKEN }}
           branch: neovim-update
           delete-branch: true
           add-paths: assets/neovim/
