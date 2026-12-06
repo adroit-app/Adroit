@@ -58,9 +58,8 @@ fn main_worktree(text: &str, dir: &Path) -> Option<PathBuf> {
     Some(normalize(dot_git.parent()?))
 }
 
-/// `path` with its `.` and `..` folded away, as a relative `gitdir` leaves
-/// them.
-fn normalize(path: &Path) -> PathBuf {
+/// `path` with its `.` and `..` folded away, without reading the disk.
+pub(crate) fn normalize(path: &Path) -> PathBuf {
     let mut normal = PathBuf::new();
     for part in path.components() {
         match part {

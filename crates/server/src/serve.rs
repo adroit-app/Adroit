@@ -29,10 +29,12 @@ use tokio::net::{TcpListener, UnixListener};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::blobs::{Blobs, Stored};
+use crate::files::Files;
 use crate::relay::{relay, socket_for};
 use crate::sessions::{Agent, Sessions};
 use crate::terminals::Terminals;
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
+use adroit_protocol::file::FileReply;
 use adroit_protocol::sessions::SessionsRequest;
 use adroit_protocol::terminals::TerminalsRequest;
 
@@ -89,6 +91,7 @@ struct Shared {
     sessions: Sessions,
     terminals: Terminals,
     blobs: Blobs,
+    files: Arc<Files>,
     /// Told each time a device may have been forgotten, so the links it holds
     /// are cut rather than kept until it goes.
     forgotten: tokio::sync::watch::Sender<()>,
@@ -130,6 +133,9 @@ pub async fn serve(config: Config) -> io::Result<()> {
         blobs: Blobs {
             dir: sessions_in(&state),
         },
+        files: Arc::new(Files {
+            home: std::env::home_dir(),
+        }),
         forgotten: tokio::sync::watch::Sender::new(()),
     });
     // Copies no running host uses and that will start no new one go; the
@@ -252,6 +258,17 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
     match stream.name() {
         "sessions" => answer_sessions(stream, &shared.sessions).await,
         "blob" => answer_blob(stream, &shared.blobs).await,
+        "file" => {
+            let files = shared.files.clone();
+            answer_once(stream, async move |request| {
+                tokio::task::spawn_blocking(move || files.answer(request))
+                    .await
+                    .unwrap_or_else(|error| FileReply::Refused {
+                        reason: error.to_string(),
+                    })
+            })
+            .await;
+        }
         "terminals" => answer_terminals(stream, &shared.terminals).await,
         // Pairing admits devices, so only the machine's own user decides it.
         "pairing" if origin == Origin::SameUser => {

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use adroit_link::{Connection, Error, Identity, byte_stream, connect, local};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
+use adroit_protocol::file::{Entry, FileReply, FileRequest};
 use adroit_protocol::session::{AcpRevision, Lines, SessionReply, SessionRequest, line};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
 use adroit_server::serve::{Config, serve};
@@ -426,4 +427,36 @@ async fn an_image_of_no_session_is_refused_on_the_blob_stream() {
     let reply: BlobReply =
         serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
     assert!(matches!(reply, BlobReply::Refused { .. }), "{reply:?}");
+}
+
+#[tokio::test]
+async fn a_folder_is_listed_on_the_file_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+    std::fs::create_dir_all(dir.path().join("work/api")).unwrap();
+
+    let mut stream = connection.open("file").unwrap();
+    let request = FileRequest::List {
+        path: Some(dir.path().join("work").display().to_string()),
+        hidden: false,
+    };
+    stream
+        .send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    let reply: FileReply =
+        serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+
+    let FileReply::Listed { entries, .. } = reply else {
+        panic!("expected a listing, got {reply:?}");
+    };
+    assert_eq!(
+        entries,
+        [Entry {
+            name: "api".into(),
+            directory: true
+        }]
+    );
 }

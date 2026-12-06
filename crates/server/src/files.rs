@@ -1,7 +1,9 @@
 //! The machine's folders, as a client looks through them on the `file`
 //! stream to choose where a session works.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+
+use crate::workspace::normalize;
 
 use adroit_protocol::file::{Entry, FileReply, FileRequest, MAX_ENTRIES};
 
@@ -32,7 +34,8 @@ impl Files {
 }
 
 fn list(folder: &Path, hidden: bool) -> Result<FileReply, String> {
-    let read = std::fs::read_dir(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    let read =
+        std::fs::read_dir(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let mut entries = Vec::new();
     let mut truncated = false;
     for entry in read.flatten() {
@@ -70,21 +73,6 @@ fn refused(reason: impl Into<String>) -> FileReply {
     }
 }
 
-/// `path` with its `.` and `..` folded away, without reading the disk.
-fn normalize(path: &Path) -> PathBuf {
-    let mut normal = PathBuf::new();
-    for part in path.components() {
-        match part {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normal.pop();
-            }
-            other => normal.push(other),
-        }
-    }
-    normal
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,7 +106,12 @@ mod tests {
 
         assert_eq!(
             names(&reply),
-            [("Docs", true), ("src", true), ("a.txt", false), ("README.md", false)]
+            [
+                ("Docs", true),
+                ("src", true),
+                ("a.txt", false),
+                ("README.md", false)
+            ]
         );
     }
 
@@ -129,7 +122,10 @@ mod tests {
         std::fs::create_dir(dir.path().join("src")).unwrap();
         let files = Files { home: None };
 
-        assert_eq!(names(&files.answer(listing(dir.path(), false))), [("src", true)]);
+        assert_eq!(
+            names(&files.answer(listing(dir.path(), false))),
+            [("src", true)]
+        );
         assert_eq!(
             names(&files.answer(listing(dir.path(), true))),
             [(".config", true), ("src", true)]

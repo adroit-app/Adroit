@@ -7,6 +7,8 @@ import "@adroit-app/session-start";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Device, loadDevice, saveDevice } from "./device.ts";
+import { chooseFolder } from "./folder-dialog.ts";
+import type { FileReply } from "./folders.ts";
 import { keepLinked } from "./linked.ts";
 import {
   type Session,
@@ -103,6 +105,15 @@ async function showSessions(link: Link, current: () => boolean): Promise<void> {
   const start = document.createElement("adroit-session-start");
   start.agents = startAgents(agents.op === "agents" ? agents.agents : []);
   start.defaults = { agent: start.agents[0]?.id ?? null };
+  start.pickFolder = (from) =>
+    chooseFolder(
+      (path, hidden) =>
+        link.ask<FileReply>(
+          "file",
+          path === null ? { op: "list", hidden } : { op: "list", path, hidden },
+        ),
+      from,
+    );
   start.addEventListener("start", (event) => {
     const { agent, cwd } = (event as CustomEvent<StartChoice>).detail;
     start.starting = true;

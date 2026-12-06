@@ -4,6 +4,7 @@
 //! here, and neither are the felis frames a terminal's stream carries.
 
 pub mod blob;
+pub mod file;
 pub mod pairing;
 pub mod session;
 pub mod sessions;
