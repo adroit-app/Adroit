@@ -61,6 +61,12 @@ async function main(): Promise<void> {
   const frame = shell(localStorage);
   const tree = sidebar();
   frame.sidebar.append(tree.element);
+  // Put away on the click rather than on the move: a link to what is
+  // already shown moves nowhere, yet the user asked to see it.
+  tree.element.addEventListener("click", (event) => {
+    if (narrow.matches && event.target instanceof Element && event.target.closest("a"))
+      frame.toggle("sidebar", false, false);
+  });
   app.replaceChildren(frame.element);
   let link: Link | undefined;
   let watch: SessionsWatch | undefined;
