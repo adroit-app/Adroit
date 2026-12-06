@@ -7,6 +7,7 @@ import "@adroit-app/session-start";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Device, loadDevice, saveDevice } from "./device.ts";
+import { fileTree } from "./file-tree.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FileReply } from "./folders.ts";
 import { keepLinked } from "./linked.ts";
@@ -181,6 +182,12 @@ function sessionLink(session: Session): HTMLElement {
 }
 
 async function showSession(link: Link, id: string, current: () => boolean): Promise<void> {
+  const listed = await link.ask<SessionsReply>("sessions", { op: "list" });
+  if (!current()) return;
+  const cwd =
+    listed.op === "sessions"
+      ? listed.sessions.find((session) => session.id === id)?.cwd
+      : undefined;
   const connection = await sessionChat(
     link.open(`session/${id}`),
     linkBlobs(() => link.open("blob"), id),
@@ -189,11 +196,33 @@ async function showSession(link: Link, id: string, current: () => boolean): Prom
     connection.close();
     return;
   }
-  showing = connection;
   const chat = document.createElement("adroit-chat");
   chat.connection = connection;
+  const nav = element("nav", {}, element("a", { href: "#/" }, "← Sessions"));
+  const body = element("div", { className: "body" });
+  // The tree is read only once it is first opened, and kept while the
+  // session is shown.
+  let files: ReturnType<typeof fileTree> | undefined;
+  if (cwd !== undefined) {
+    const toggle = element("button", { type: "button" }, "Files");
+    toggle.addEventListener("click", () => {
+      if (files === undefined) {
+        files = fileTree(link.open("work"), cwd);
+        body.prepend(files.element);
+      } else if (files.element.hidden) files.show();
+      else files.hide();
+    });
+    nav.append(toggle);
+  }
+  body.append(chat);
+  showing = {
+    close() {
+      connection.close();
+      files?.close();
+    },
+  };
   app.className = "chat";
-  app.replaceChildren(element("nav", {}, element("a", { href: "#/" }, "← Sessions")), chat);
+  app.replaceChildren(nav, body);
   await chat.updateComplete;
   chat.focusInput();
 }

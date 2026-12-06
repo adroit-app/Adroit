@@ -9,3 +9,4 @@ pub mod pairing;
 pub mod session;
 pub mod sessions;
 pub mod terminals;
+pub mod work;

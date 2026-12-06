@@ -13,8 +13,17 @@
       @media (prefers-color-scheme: dark) { body { background: #131a24; color: #d8dee9; } }
       main { max-width: 48em; margin: 0 auto; padding: 2em 1em; }
       main.chat { max-width: none; height: 100%; padding: 0; display: flex; flex-direction: column; }
-      main.chat > nav { padding: 0.5em 1em; }
-      adroit-chat { flex: 1; min-height: 0; }
+      main.chat > nav { padding: 0.5em 1em; display: flex; gap: 1em; align-items: center; }
+      main.chat > nav button { font: inherit; }
+      .body { flex: 1; min-height: 0; display: flex; }
+      adroit-chat { flex: 1; min-width: 0; min-height: 0; }
+      .files { width: min(20em, 40vw); overflow: auto; border-right: 1px solid #8884; padding: 0.3em 0; font-size: 0.9em; }
+      .files[hidden] { display: none; }
+      .files .row { display: block; width: 100%; text-align: left; border: 0; background: none; font: inherit; color: inherit; padding: 0.1em 0.5em; white-space: pre; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+      .files .folder { cursor: pointer; }
+      .files .row:hover { background: #8882; }
+      .files .hidden { opacity: 0.55; }
+      .files .note { font-style: italic; opacity: 0.7; }
       ul { list-style: none; padding: 0; }
       li { margin: 0.5em 0; }
       a { color: inherit; }

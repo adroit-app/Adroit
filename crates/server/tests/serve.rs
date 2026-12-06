@@ -9,6 +9,7 @@ use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::file::{Entry, FileReply, FileRequest};
 use adroit_protocol::session::{AcpRevision, Lines, SessionReply, SessionRequest, line};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
+use adroit_protocol::work::{Folder, Sight, WorkChange, WorkMessage};
 use adroit_server::serve::{Config, serve};
 use adroit_server::sessions::Agent;
 use adroit_session_host::run::{Config as HostConfig, run};
@@ -462,5 +463,78 @@ async fn a_folder_is_listed_on_the_file_stream() {
             name: "api".into(),
             directory: true
         }]
+    );
+}
+
+async fn recv_work(stream: &mut adroit_link::Stream) -> WorkMessage {
+    let message = tokio::time::timeout(Duration::from_secs(10), stream.recv())
+        .await
+        .expect("the work stream said nothing")
+        .unwrap()
+        .expect("the work stream ended");
+    serde_json::from_slice(&message).unwrap()
+}
+
+fn listed(names: &[(&str, bool)]) -> Folder {
+    Folder::Listed {
+        entries: names
+            .iter()
+            .map(|(name, directory)| Entry {
+                name: (*name).into(),
+                directory: *directory,
+            })
+            .collect(),
+        truncated: false,
+    }
+}
+
+#[tokio::test]
+async fn a_folder_shown_on_the_work_stream_follows_its_entries_until_the_window_looks_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(work.join("api")).unwrap();
+    let path = work.display().to_string();
+
+    let mut stream = connection.open("work").unwrap();
+    let sight = Sight {
+        folders: [path.clone()].into(),
+    };
+    stream
+        .send(serde_json::to_vec(&sight).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        recv_work(&mut stream).await,
+        WorkMessage::Patch {
+            changes: vec![WorkChange::Folder {
+                path: path.clone(),
+                folder: Some(listed(&[("api", true)])),
+            }]
+        }
+    );
+
+    std::fs::write(work.join(".env"), "").unwrap();
+    assert_eq!(
+        recv_work(&mut stream).await,
+        WorkMessage::Patch {
+            changes: vec![WorkChange::Folder {
+                path: path.clone(),
+                folder: Some(listed(&[("api", true), (".env", false)])),
+            }]
+        }
+    );
+
+    stream
+        .send(serde_json::to_vec(&Sight::default()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        recv_work(&mut stream).await,
+        WorkMessage::Patch {
+            changes: vec![WorkChange::Folder { path, folder: None }]
+        }
     );
 }

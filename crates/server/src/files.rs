@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::workspace::normalize;
 
 use adroit_protocol::file::{Entry, FileReply, FileRequest, MAX_ENTRIES};
+use adroit_protocol::work::Folder;
 
 /// The machine's files, looked through as the user who runs the server.
 pub struct Files {
@@ -27,13 +28,32 @@ impl Files {
                         None => return refused("this machine names no home folder"),
                     },
                 };
-                list(&folder, hidden).unwrap_or_else(refused)
+                match entries(&folder, hidden) {
+                    Ok((entries, truncated)) => FileReply::Listed {
+                        path: folder.display().to_string(),
+                        parent: folder.parent().map(|parent| parent.display().to_string()),
+                        entries,
+                        truncated,
+                    },
+                    Err(reason) => refused(reason),
+                }
             }
         }
     }
 }
 
-fn list(folder: &Path, hidden: bool) -> Result<FileReply, String> {
+/// A folder's entries as the work stream shows them, hidden ones included.
+/// Reading it blocks.
+pub(crate) fn folder(path: &Path) -> Folder {
+    match entries(path, true) {
+        Ok((entries, truncated)) => Folder::Listed { entries, truncated },
+        Err(reason) => Folder::Unreadable { reason },
+    }
+}
+
+/// The entries of `folder`, folders first and then by name, and whether more
+/// lay in it than were listed.
+fn entries(folder: &Path, hidden: bool) -> Result<(Vec<Entry>, bool), String> {
     let read =
         std::fs::read_dir(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let mut entries = Vec::new();
@@ -59,12 +79,7 @@ fn list(folder: &Path, hidden: bool) -> Result<FileReply, String> {
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
             .then_with(|| a.name.cmp(&b.name))
     });
-    Ok(FileReply::Listed {
-        path: folder.display().to_string(),
-        parent: folder.parent().map(|parent| parent.display().to_string()),
-        entries,
-        truncated,
-    })
+    Ok((entries, truncated))
 }
 
 fn refused(reason: impl Into<String>) -> FileReply {

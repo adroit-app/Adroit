@@ -269,6 +269,7 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
             })
             .await;
         }
+        "work" => crate::work::serve(stream).await,
         "terminals" => answer_terminals(stream, &shared.terminals).await,
         // Pairing admits devices, so only the machine's own user decides it.
         "pairing" if origin == Origin::SameUser => {
