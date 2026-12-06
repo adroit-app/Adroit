@@ -268,12 +268,13 @@ impl Manifest {
         Ok(())
     }
 
-    /// Whether what it declares as `declared` is for the client `kind`.
-    pub fn is_for(&self, declared: &Declared, kind: &ClientKind) -> bool {
+    /// Whether what it declares as `declared` is for the client `kind`; with
+    /// no kind, whether it is for every kind.
+    pub fn is_for(&self, declared: &Declared, kind: Option<&ClientKind>) -> bool {
         let allows = |clients: &Option<BTreeSet<ClientKind>>| {
             clients
                 .as_ref()
-                .is_none_or(|clients| clients.contains(kind))
+                .is_none_or(|clients| kind.is_some_and(|kind| clients.contains(kind)))
         };
         allows(&self.clients) && allows(&declared.clients)
     }
@@ -507,9 +508,20 @@ default = 5
         let manifest = Manifest::parse(RESOURCES, true).unwrap();
         let memory = &manifest.contributes.status[0];
 
-        assert!(manifest.is_for(memory, &ClientKind::new("desktop")));
-        assert!(!manifest.is_for(memory, &ClientKind::new("web")));
-        assert!(!manifest.is_for(memory, &ClientKind::new("ios")));
+        assert!(manifest.is_for(memory, Some(&ClientKind::new("desktop"))));
+        assert!(!manifest.is_for(memory, Some(&ClientKind::new("web"))));
+        assert!(!manifest.is_for(memory, Some(&ClientKind::new("ios"))));
+    }
+
+    #[test]
+    fn a_window_that_names_no_kind_is_shown_only_what_is_for_every_kind() {
+        let manifest = Manifest::parse(RESOURCES, true).unwrap();
+        let text = with(RESOURCES, "clients = [\"desktop\", \"web\"]\n", "");
+        let text = with(&text, "clients = [\"desktop\"]\n", "");
+        let open = Manifest::parse(&text, true).unwrap();
+
+        assert!(!manifest.is_for(&manifest.contributes.status[0], None));
+        assert!(open.is_for(&open.contributes.status[0], None));
     }
 
     #[test]
@@ -518,6 +530,9 @@ default = 5
         let text = with(&text, "clients = [\"desktop\"]\n", "");
         let manifest = Manifest::parse(&text, true).unwrap();
 
-        assert!(manifest.is_for(&manifest.contributes.status[0], &ClientKind::new("android")));
+        assert!(manifest.is_for(
+            &manifest.contributes.status[0],
+            Some(&ClientKind::new("android"))
+        ));
     }
 }

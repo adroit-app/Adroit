@@ -50,38 +50,52 @@ pub fn declared<'a>(
         .find(|one| &one.id == id && one.subjects.contains(&kind))
 }
 
+/// The most bytes, as JSON, of what one extension adds about one subject,
+/// so that it always fits in a message to a window.
+pub const MAX_ADDED: usize = 1 << 20;
+
 /// What of `contributions` the extension may add about `subject`: those its
 /// manifest declares for that kind of subject, each once, with a meter's
-/// level from 0 to 1.
+/// level from 0 to 1, as many as fit in [`MAX_ADDED`] in the order told.
 pub fn accepted(
     manifest: &Manifest,
     subject: &Subject,
     contributions: Vec<Contribution>,
 ) -> Vec<Contribution> {
     let mut seen = std::collections::HashSet::new();
+    let mut bytes = 0;
     contributions
         .into_iter()
         .filter(|contribution| {
             let Some(declared) = declared(manifest, subject, contribution) else {
                 return false;
             };
-            let level_holds = match contribution {
-                Contribution::Status {
-                    level: Some(level), ..
-                } => (0.0..=1.0).contains(level),
-                _ => true,
-            };
-            level_holds && seen.insert((std::mem::discriminant(contribution), declared.id.clone()))
+            if let Contribution::Status {
+                level: Some(level), ..
+            } = contribution
+                && !(0.0..=1.0).contains(level)
+            {
+                return false;
+            }
+            let size = serde_json::to_vec(contribution).map_or(usize::MAX, |json| json.len());
+            if size > MAX_ADDED - bytes
+                || !seen.insert((std::mem::discriminant(contribution), declared.id.clone()))
+            {
+                return false;
+            }
+            bytes += size;
+            true
         })
         .collect()
 }
 
-/// What of `contributions` is for a window of the kind `client`.
+/// What of `contributions` is for a window of the kind `client`, or for
+/// every kind with none.
 pub fn for_client(
     manifest: &Manifest,
     subject: &Subject,
     contributions: &[Contribution],
-    client: &ClientKind,
+    client: Option<&ClientKind>,
 ) -> Vec<Contribution> {
     contributions
         .iter()
@@ -99,9 +113,7 @@ mod tests {
 
     use super::*;
 
-    fn manifest() -> Manifest {
-        Manifest::parse(
-            r#"
+    const SOURCE: &str = r#"
 id = "me.load"
 version = "1.0.0"
 runs = "machine"
@@ -127,10 +139,10 @@ clients = ["desktop"]
 id = "top"
 title = "Top"
 subjects = ["worktree"]
-"#,
-            false,
-        )
-        .unwrap()
+"#;
+
+    fn manifest() -> Manifest {
+        Manifest::parse(SOURCE, false).unwrap()
     }
 
     fn status(id: &str, level: Option<f64>) -> Contribution {
@@ -198,6 +210,32 @@ subjects = ["worktree"]
     }
 
     #[test]
+    fn what_does_not_fit_in_the_bound_is_dropped_in_the_order_told() {
+        let big = |id: &str| Contribution::Details {
+            id: id.into(),
+            title: "T".into(),
+            view: View::Text {
+                text: "x".repeat(MAX_ADDED / 2),
+            },
+        };
+        let worktree = Subject::Worktree { path: "/w".into() };
+
+        assert_eq!(
+            accepted(&manifest(), &worktree, vec![big("top")]),
+            vec![big("top")]
+        );
+        let manifest = Manifest::parse(
+            &format!("{}\n[[contributes.details]]\nid = \"more\"\ntitle = \"More\"\nsubjects = [\"worktree\"]\n", SOURCE),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            accepted(&manifest, &worktree, vec![big("top"), big("more")]),
+            vec![big("top")]
+        );
+    }
+
+    #[test]
     fn a_window_is_shown_only_what_is_for_its_kind() {
         let added = [status("load", None), status("memory", None)];
 
@@ -206,7 +244,7 @@ subjects = ["worktree"]
                 &manifest(),
                 &Subject::Machine,
                 &added,
-                &ClientKind::new("web")
+                Some(&ClientKind::new("web"))
             ),
             vec![status("load", None)]
         );
@@ -215,7 +253,7 @@ subjects = ["worktree"]
                 &manifest(),
                 &Subject::Machine,
                 &added,
-                &ClientKind::new("desktop")
+                Some(&ClientKind::new("desktop"))
             ),
             added.to_vec()
         );

@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::extension::{ClientKind, Contribution, Subject};
 use crate::file::Entry;
 
 /// What a window looks at.
@@ -24,6 +25,13 @@ pub struct Sight {
     /// The repository it looks into, and at what.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository: Option<RepositorySight>,
+    /// What it looks at that extensions add to.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub subjects: BTreeSet<Subject>,
+    /// The kind of client it is, for extensions to narrow what they add to;
+    /// with none, it is shown only what is for every kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<ClientKind>,
 }
 
 /// What a window looks at in the repository holding `path`.
@@ -58,7 +66,7 @@ pub enum Look {
 pub const MAX_FOLDERS: usize = 64;
 
 /// What the machine sends on a `work` stream.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum WorkMessage {
     /// What changed since the last message, in no particular order.
@@ -66,7 +74,7 @@ pub enum WorkMessage {
 }
 
 /// One change to what a window shows.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "part", rename_all = "snake_case")]
 pub enum WorkChange {
     /// A folder as it is now, or none once the sight no longer lists it.
@@ -79,6 +87,13 @@ pub enum WorkChange {
     Repository {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         repository: Option<Repository>,
+    },
+    /// Everything `extension` adds about `subject` now; none takes it all
+    /// away.
+    Added {
+        extension: String,
+        subject: Subject,
+        contributions: Vec<Contribution>,
     },
 }
 
@@ -221,6 +236,7 @@ mod tests {
         let sight = Sight {
             folders: ["/src/api".to_string()].into(),
             repository: None,
+            ..Sight::default()
         };
 
         assert_eq!(
@@ -230,6 +246,40 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<Sight>(json!({})).unwrap(),
             Sight::default()
+        );
+    }
+
+    #[test]
+    fn a_sight_names_what_extensions_add_to_and_the_kind_of_client_it_is() {
+        let sight = Sight {
+            subjects: [Subject::Machine].into(),
+            client: Some(ClientKind::new("web")),
+            ..Sight::default()
+        };
+
+        assert_eq!(
+            serde_json::to_value(&sight).unwrap(),
+            json!({"subjects": [{"kind": "machine"}], "client": "web"})
+        );
+        assert_eq!(
+            serde_json::from_value::<Sight>(json!({})).unwrap(),
+            Sight::default()
+        );
+    }
+
+    #[test]
+    fn a_patch_carries_what_an_extension_adds_about_a_subject() {
+        let message = WorkMessage::Patch {
+            changes: vec![WorkChange::Added {
+                extension: "adroit.resources".into(),
+                subject: Subject::Machine,
+                contributions: vec![],
+            }],
+        };
+
+        assert_eq!(
+            serde_json::to_value(&message).unwrap(),
+            json!({"op": "patch", "changes": [{"part": "added", "extension": "adroit.resources", "subject": {"kind": "machine"}, "contributions": []}]})
         );
     }
 
@@ -287,6 +337,7 @@ mod tests {
                     },
                 },
             }),
+            ..Sight::default()
         };
         assert_eq!(
             serde_json::to_value(&sight).unwrap(),

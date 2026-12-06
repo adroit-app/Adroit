@@ -59,6 +59,7 @@ fn config(state: &Path) -> Config {
         tcp: None,
         web: None,
         page: None,
+        extensions: Vec::new(),
     }
 }
 
@@ -601,6 +602,7 @@ async fn a_folder_shown_on_the_work_stream_follows_its_entries_until_the_window_
     let sight = Sight {
         folders: [path.clone()].into(),
         repository: None,
+        ..Sight::default()
     };
     stream
         .send(serde_json::to_vec(&sight).unwrap())
@@ -667,6 +669,7 @@ async fn a_repository_looked_into_on_the_work_stream_follows_what_is_being_worke
             path: path.clone(),
             look: Look::Files { rev: None },
         }),
+        ..Sight::default()
     };
     stream
         .send(serde_json::to_vec(&sight).unwrap())

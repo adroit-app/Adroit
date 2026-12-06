@@ -342,6 +342,7 @@ fn run(command: Command) -> Result<(), String> {
                     tcp,
                     web,
                     page,
+                    extensions: Vec::new(),
                 }))
                 .map_err(|e| e.to_string())
         }

@@ -215,7 +215,7 @@ impl Host {
     }
 
     /// What of `added` a window of the kind `client` is shown.
-    pub fn for_client(&self, added: &Added, client: &ClientKind) -> Added {
+    pub fn for_client(&self, added: &Added, client: Option<&ClientKind>) -> Added {
         let contributions = self
             .running
             .iter()

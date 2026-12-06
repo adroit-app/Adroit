@@ -79,8 +79,9 @@ default = "GB"
   table named after an operating system (`macos`, `linux`) replaces it there.
 - `clients` names the kinds of client what it adds is for: `desktop`, `web`,
   `ios`, or a kind yet to come. A contribution may narrow them further. A
-  window is sent only what is for its kind; this decides what a window shows,
-  not what a client may reach.
+  window is sent only what is for its kind, and one that names no kind only
+  what is for every kind; this decides what a window shows, not what a client
+  may reach.
 - `permissions` names what it asks to reach of what the core mediates.
 - Each contribution has an `id` unique among its kind, a `title`, and the
   kinds of subject it is made about: `machine`, `workspace`, `worktree`,
@@ -123,7 +124,8 @@ is kept as its log.
 `update` is everything the extension adds about a subject now, replacing what
 it told before; an empty list takes it all away. What its manifest does not
 declare for that kind of subject, a meter whose `level` is outside 0 to 1, and
-anything about a subject no window watches, is dropped. When no window watches
+anything about a subject no window watches, is dropped. What it adds about one
+subject is kept up to 1 MiB of JSON, in the order told; the rest is dropped. When no window watches
 a subject any more, what was added about it is taken away.
 
 ### Subjects

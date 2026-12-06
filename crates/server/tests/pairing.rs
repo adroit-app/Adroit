@@ -34,6 +34,7 @@ async fn start_with_web(state: &Path) -> (SocketAddr, SocketAddr) {
         tcp: Some(tcp),
         web: Some(web),
         page: None,
+        extensions: Vec::new(),
     }));
     for _ in 0..250 {
         if state.join(local::SOCKET_FILE).exists() {

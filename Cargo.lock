@@ -149,6 +149,8 @@ dependencies = [
 name = "adroit-server"
 version = "0.0.0"
 dependencies = [
+ "adroit-extension",
+ "adroit-extension-host",
  "adroit-files",
  "adroit-github",
  "adroit-link",
@@ -223,6 +225,7 @@ dependencies = [
 name = "adroit-work"
 version = "0.0.0"
 dependencies = [
+ "adroit-extension-host",
  "adroit-files",
  "adroit-link",
  "adroit-protocol",

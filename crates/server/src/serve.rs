@@ -94,6 +94,8 @@ pub struct Config {
     pub web: Option<std::net::TcpListener>,
     /// The folder of the browser page, if one is served.
     pub page: Option<PathBuf>,
+    /// The extensions the user turned on, run beside the server.
+    pub extensions: Vec<adroit_extension_host::Extension>,
 }
 
 /// What every link is served with.
@@ -105,6 +107,7 @@ struct Shared {
     blobs: Blobs,
     files: Arc<Files>,
     tickets: Arc<Tickets>,
+    extensions: adroit_extension_host::Host,
     /// Told each time a device may have been forgotten, so the links it holds
     /// are cut rather than kept until it goes.
     forgotten: tokio::sync::watch::Sender<()>,
@@ -150,6 +153,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
             home: std::env::home_dir(),
         }),
         tickets: Arc::default(),
+        extensions: adroit_extension_host::Host::start(config.extensions),
         forgotten: tokio::sync::watch::Sender::new(()),
     });
     // Copies no running host uses and that will start no new one go; the
@@ -286,7 +290,7 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
         "sessions" => answer_sessions(stream, &shared.sessions).await,
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
         "file" => answer_file(stream, &shared.files, &shared.tickets).await,
-        "work" => adroit_work::serve(stream).await,
+        "work" => adroit_work::serve(stream, &shared.extensions).await,
         "github" => adroit_github::serve(stream).await,
         "terminals" => answer_terminals(stream, &shared.terminals).await,
         // Pairing admits devices, so only the machine's own user decides it.

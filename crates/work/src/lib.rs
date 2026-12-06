@@ -1,17 +1,22 @@
 //! The `work` stream: what a window shows of the machine's work, read again
-//! every few seconds while it is shown and sent only where it changed.
+//! every few seconds while it is shown and sent only where it changed; and
+//! what extensions add to what it looks at, as they add it.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use adroit_extension_host::Host;
 use adroit_link::Stream;
 use adroit_protocol::work::{Folder, MAX_FOLDERS, Repository, Sight, WorkChange, WorkMessage};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
+mod added;
 mod repository;
+
+use added::Extended;
 
 /// How often what a window shows is read again.
 const EVERY: Duration = Duration::from_secs(2);
@@ -32,7 +37,7 @@ struct Shown {
 }
 
 /// Serves one `work` stream until the window ends it.
-pub async fn serve(mut stream: Stream) {
+pub async fn serve(mut stream: Stream, extensions: &Host) {
     let mut sight = Sight::default();
     let mut shown = Shown::default();
     // Read apart from the loop, so the window can still look elsewhere or
@@ -41,6 +46,7 @@ pub async fn serve(mut stream: Stream) {
     let reads = Reads::default();
     // A read still going when the window leaves is given up too.
     let _leaving = Leaving(reads.clone());
+    let mut extended = Extended::new(extensions);
     let mut stale = false;
     let mut again = tokio::time::interval(EVERY);
     again.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -54,6 +60,10 @@ pub async fn serve(mut stream: Stream) {
                             stale = true;
                             reads.overtake();
                             reading = None;
+                            extended.look(&sight);
+                            if tell(&mut stream, extended.changes(&sight)).await.is_err() {
+                                return;
+                            }
                         }
                     }
                     Err(_) => {
@@ -67,6 +77,11 @@ pub async fn serve(mut stream: Stream) {
                 }
                 Err(_) => return,
             },
+            () = extended.changed() => {
+                if tell(&mut stream, extended.changes(&sight)).await.is_err() {
+                    return;
+                }
+            }
             _ = again.tick(), if !sight.folders.is_empty() || sight.repository.is_some() => stale = true,
             read = async { (&mut reading.as_mut().expect("guarded").0).await }, if reading.is_some() => {
                 reading = None;
@@ -75,13 +90,8 @@ pub async fn serve(mut stream: Stream) {
                 };
                 // None when overtaken by another sight, which is read below.
                 if let Some(read) = read {
-                    for changes in patches(changes(&shown, &read), PATCH_BYTES) {
-                        let Ok(message) = serde_json::to_vec(&WorkMessage::Patch { changes }) else {
-                            return;
-                        };
-                        if stream.send(message).await.is_err() {
-                            return;
-                        }
+                    if tell(&mut stream, changes(&shown, &read)).await.is_err() {
+                        return;
                     }
                     shown = read;
                 }
@@ -94,6 +104,15 @@ pub async fn serve(mut stream: Stream) {
             reading = Some(Reading(tokio::spawn(read(looked, this))));
         }
     }
+}
+
+/// Sends `changes` in patches; none when there are none.
+async fn tell(stream: &mut Stream, changes: Vec<WorkChange>) -> Result<(), ()> {
+    for changes in patches(changes, PATCH_BYTES) {
+        let message = serde_json::to_vec(&WorkMessage::Patch { changes }).map_err(|_| ())?;
+        stream.send(message).await.map_err(|_| ())?;
+    }
+    Ok(())
 }
 
 /// A read under way, given up once dropped: when another sight overtakes
