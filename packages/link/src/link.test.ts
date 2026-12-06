@@ -163,6 +163,17 @@ describe("a page linked to a machine", () => {
     await expect(received).rejects.toThrow(/closed/);
   }, 30_000);
 
+  test("a stream or a link closed again is left as it was", async () => {
+    const link = await pairedLink();
+    const stream = link.open("sessions");
+
+    stream.close();
+    link.close();
+
+    expect(() => stream.close()).not.toThrow();
+    expect(() => link.close()).not.toThrow();
+  }, 30_000);
+
   test("a link closed while its end is awaited closes, and says so", async () => {
     const link = await pairedLink();
     const closed = link.closed();

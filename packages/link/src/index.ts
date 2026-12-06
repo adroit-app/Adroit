@@ -37,6 +37,7 @@ export async function connect(url: string, secret: Uint8Array, server: string): 
 
 export class Link {
   readonly #raw: RawLink;
+  #closed = false;
 
   constructor(raw: RawLink) {
     this.#raw = raw;
@@ -52,10 +53,13 @@ export class Link {
   }
 
   /**
-   * Closes the link and every stream on it. A link is not closed when the
-   * page merely lets it go, as the garbage collector never frees it.
+   * Closes the link and every stream on it; once closed, closing it again
+   * does nothing. A link is not closed when the page merely lets it go, as
+   * the garbage collector never frees it.
    */
   close(): void {
+    if (this.#closed) return;
+    this.#closed = true;
     this.#raw.free();
   }
 
@@ -83,6 +87,7 @@ export class Link {
 
 export class Stream {
   readonly #raw: RawStream;
+  #closed = false;
 
   constructor(raw: RawStream) {
     this.#raw = raw;
@@ -119,9 +124,11 @@ export class Stream {
   /**
    * Gives the stream up: reset if either side has not ended it, so a send
    * or a receive still waiting fails, and its memory freed, as the garbage
-   * collector never frees it.
+   * collector never frees it. Closing it again does nothing.
    */
   close(): void {
+    if (this.#closed) return;
+    this.#closed = true;
     this.#raw.reset("the stream was closed");
     this.#raw.free();
   }
