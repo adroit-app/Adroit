@@ -1,0 +1,11 @@
+{
+  "name": "@next-adroit/chat",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@adroit-app/chat-core": "0.1.0"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}
