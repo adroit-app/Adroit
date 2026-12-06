@@ -208,6 +208,43 @@ async fn a_client_that_stops_the_session_ends_the_host_for_every_client() {
 }
 
 #[tokio::test]
+async fn the_socket_goes_only_once_a_stopped_session_s_agent_has_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid = dir.path().join("agent.pid");
+    let Agent::Program(fake) = config(dir.path()).agent else {
+        unreachable!()
+    };
+    let config = Config {
+        agent: Agent::Program(vec![
+            "sh".into(),
+            "-c".into(),
+            format!("echo $$ > {}; exec \"$@\"", pid.display()),
+            "agent".into(),
+            fake[0].clone(),
+            fake[1].clone(),
+        ]),
+        ..config(dir.path())
+    };
+    let socket = config.socket.clone();
+    let _host = tokio::spawn(run(config));
+    let mut desk = Client::connect(&socket).await;
+
+    desk.send(SessionRequest::Stop).await;
+    while socket.exists() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+
+    let pid = std::fs::read_to_string(&pid).unwrap();
+    let alive = std::process::Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap()
+        .success();
+    assert!(!alive, "the agent {} still runs", pid.trim());
+}
+
+#[tokio::test]
 async fn a_client_that_ends_its_side_after_asking_is_still_answered_then_let_go() {
     let dir = tempfile::tempdir().unwrap();
     tokio::spawn(run(config(dir.path())));

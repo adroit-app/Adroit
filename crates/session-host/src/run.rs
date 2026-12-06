@@ -62,8 +62,23 @@ const IN_PROCESS: usize = 64 << 10;
 
 /// What runs the agent: dropping it stops the agent.
 enum Running {
-    Program { _child: tokio::process::Child },
+    Program(tokio::process::Child),
     Adapter(tokio::task::JoinHandle<()>),
+}
+
+impl Running {
+    /// Stops the agent and waits until it has ended.
+    async fn stop(mut self) {
+        match &mut self {
+            Self::Program(child) => {
+                let _ = child.kill().await;
+            }
+            Self::Adapter(task) => {
+                task.abort();
+                let _ = task.await;
+            }
+        }
+    }
 }
 
 impl Drop for Running {
@@ -99,7 +114,7 @@ fn start(agent: Agent, cwd: Option<&Path>) -> io::Result<(AgentIn, AgentOut, Run
         .spawn()?;
     let agent_in = Box::new(agent.stdin.take().expect("piped"));
     let agent_out = Box::new(agent.stdout.take().expect("piped"));
-    Ok((agent_in, agent_out, Running::Program { _child: agent }))
+    Ok((agent_in, agent_out, Running::Program(agent)))
 }
 
 fn in_process<B: acp_adapter::Backend>(
@@ -156,7 +171,7 @@ pub async fn kept(agent: Agent, cwd: &Path) -> io::Result<Vec<serde_json::Value>
 pub async fn run(config: Config) -> io::Result<()> {
     let log = Log::open(config.log, config.cap)?;
 
-    let (mut agent_in, agent_out, _running) = start(config.agent, config.cwd.as_deref())?;
+    let (mut agent_in, agent_out, running) = start(config.agent, config.cwd.as_deref())?;
     let max_entry = usize::try_from(config.max_entry).unwrap_or(usize::MAX);
     let mut agent_out = crate::line::Lines::new(BufReader::new(agent_out), max_entry);
 
@@ -185,88 +200,96 @@ pub async fn run(config: Config) -> io::Result<()> {
     // that listens.
     let _unlink = Unlink(config.socket.clone());
 
-    let (events, mut inbox) = mpsc::unbounded_channel();
-    tokio::spawn(read_agent(agent_out, events.clone()));
-    // Written apart from the events, so an agent that stops reading holds up
-    // no client, nor a client's stop.
-    // Room for the largest message and then some.
-    let backlog_max = config.max_entry.saturating_mul(2);
-    let (to_agent, backlog) = {
-        let (to_agent, queued) = mpsc::unbounded_channel();
-        let backlog = Arc::new(AtomicU64::new(0));
-        tokio::spawn(write_agent(
-            agent_in,
-            queued,
-            backlog.clone(),
-            events.clone(),
-        ));
-        (to_agent, backlog)
-    };
-    // Room for a replay of the whole log and what follows it; a client
-    // further behind than that is let go, to catch up from the log.
-    let limit = config.cap.saturating_mul(2);
-    tokio::spawn(accept(listener, events, limit, max_entry));
-
-    let mut clients: HashMap<ClientId, Outbox> = HashMap::new();
-    while let Some(event) = inbox.recv().await {
-        let out = match event {
-            Event::Connected(sender, id) => {
-                let client = hub.connect();
-                clients.insert(client, sender);
-                let _ = id.send(client);
-                continue;
-            }
-            Event::Gone(client) => {
-                clients.remove(&client);
-                hub.disconnect(client);
-                continue;
-            }
-            Event::Request(client, request) => hub.from_client(client, request, now())?,
-            Event::Agent(acp) => hub.from_agent(acp, now())?,
-            Event::AgentEnded => return Ok(()),
-            Event::AgentUnwritable(e) => return Err(e),
-            Event::AgentTooLarge => return Err(crate::handshake::too_large()),
+    let served: io::Result<()> = async {
+        let (events, mut inbox) = mpsc::unbounded_channel();
+        tokio::spawn(read_agent(agent_out, events.clone()));
+        // Written apart from the events, so an agent that stops reading holds up
+        // no client, nor a client's stop.
+        // Room for the largest message and then some.
+        let backlog_max = config.max_entry.saturating_mul(2);
+        let (to_agent, backlog) = {
+            let (to_agent, queued) = mpsc::unbounded_channel();
+            let backlog = Arc::new(AtomicU64::new(0));
+            tokio::spawn(write_agent(
+                agent_in,
+                queued,
+                backlog.clone(),
+                events.clone(),
+            ));
+            (to_agent, backlog)
         };
-        // Whether a client is too far behind is judged once per event, before
-        // anything of it is queued, so what one event sends (a whole replay,
-        // say) reaches a client that keeps up, however large it is.
-        let mut sent: HashMap<ClientId, u64> = HashMap::new();
-        for out in out {
-            match out {
-                Out::Client(client, reply) => {
-                    if !sent.contains_key(&client)
-                        && clients.get(&client).is_some_and(Outbox::behind)
-                    {
-                        // Dropping its outbox cuts the client off.
-                        clients.remove(&client);
-                    }
-                    let (Some(outbox), Ok(line)) = (clients.get(&client), line_of(&reply)) else {
-                        continue;
-                    };
-                    *sent.entry(client).or_default() += line.len() as u64;
-                    outbox.push(line);
+        // Room for a replay of the whole log and what follows it; a client
+        // further behind than that is let go, to catch up from the log.
+        let limit = config.cap.saturating_mul(2);
+        tokio::spawn(accept(listener, events, limit, max_entry));
+
+        let mut clients: HashMap<ClientId, Outbox> = HashMap::new();
+        while let Some(event) = inbox.recv().await {
+            let out = match event {
+                Event::Connected(sender, id) => {
+                    let client = hub.connect();
+                    clients.insert(client, sender);
+                    let _ = id.send(client);
+                    continue;
                 }
-                Out::Agent(acp) => {
-                    let mut line = serde_json::to_vec(&acp)?;
-                    line.push(b'\n');
-                    let len = line.len() as u64;
-                    // An agent this far behind its input has stopped taking
-                    // it; the session ends rather than hold the input.
-                    if backlog.fetch_add(len, Ordering::AcqRel) + len > backlog_max {
-                        return Err(io::Error::other("the agent takes no more input"));
-                    }
-                    let _ = to_agent.send(line);
+                Event::Gone(client) => {
+                    clients.remove(&client);
+                    hub.disconnect(client);
+                    continue;
                 }
-                Out::End => return Ok(()),
+                Event::Request(client, request) => hub.from_client(client, request, now())?,
+                Event::Agent(acp) => hub.from_agent(acp, now())?,
+                Event::AgentEnded => return Ok(()),
+                Event::AgentUnwritable(e) => return Err(e),
+                Event::AgentTooLarge => return Err(crate::handshake::too_large()),
+            };
+            // Whether a client is too far behind is judged once per event, before
+            // anything of it is queued, so what one event sends (a whole replay,
+            // say) reaches a client that keeps up, however large it is.
+            let mut sent: HashMap<ClientId, u64> = HashMap::new();
+            for out in out {
+                match out {
+                    Out::Client(client, reply) => {
+                        if !sent.contains_key(&client)
+                            && clients.get(&client).is_some_and(Outbox::behind)
+                        {
+                            // Dropping its outbox cuts the client off.
+                            clients.remove(&client);
+                        }
+                        let (Some(outbox), Ok(line)) = (clients.get(&client), line_of(&reply))
+                        else {
+                            continue;
+                        };
+                        *sent.entry(client).or_default() += line.len() as u64;
+                        outbox.push(line);
+                    }
+                    Out::Agent(acp) => {
+                        let mut line = serde_json::to_vec(&acp)?;
+                        line.push(b'\n');
+                        let len = line.len() as u64;
+                        // An agent this far behind its input has stopped taking
+                        // it; the session ends rather than hold the input.
+                        if backlog.fetch_add(len, Ordering::AcqRel) + len > backlog_max {
+                            return Err(io::Error::other("the agent takes no more input"));
+                        }
+                        let _ = to_agent.send(line);
+                    }
+                    Out::End => return Ok(()),
+                }
+            }
+            for (client, bytes) in sent {
+                if let Some(outbox) = clients.get_mut(&client) {
+                    outbox.sent_at_once(bytes);
+                }
             }
         }
-        for (client, bytes) in sent {
-            if let Some(outbox) = clients.get_mut(&client) {
-                outbox.sent_at_once(bytes);
-            }
-        }
+        Ok(())
     }
-    Ok(())
+    .await;
+    // The socket goes only after the agent has ended, so a client that sees
+    // it gone may continue the agent's session elsewhere at once.
+    running.stop().await;
+    served
 }
 
 async fn write_agent(
