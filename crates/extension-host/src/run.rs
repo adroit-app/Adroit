@@ -41,9 +41,9 @@ pub(crate) type Waiting = oneshot::Sender<Result<Value, RpcError>>;
 pub(crate) enum Told {
     Watch(Subject),
     Unwatch(Subject),
-    Provide {
-        provider: String,
-        request: Value,
+    /// A request the core waits on the answer to.
+    Ask {
+        request: HostRequest,
         answer: Waiting,
     },
     Shutdown,
@@ -214,11 +214,10 @@ impl Process {
                         Some(Told::Unwatch(subject)) if watching.remove(&subject) => {
                             HostNotification::Unwatch { subject }
                         }
-                        Some(Told::Provide { provider, request, answer }) => {
+                        Some(Told::Ask { request, answer }) => {
                             pending.retain(|_, waiting| !waiting.is_closed());
                             pending.insert(next_id, answer);
-                            let asked = HostRequest::Provide { provider, request };
-                            let _ = queue.send(request_line(next_id, &asked));
+                            let _ = queue.send(request_line(next_id, &request));
                             next_id += 1;
                             continue;
                         }

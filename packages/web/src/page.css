@@ -1391,16 +1391,66 @@ adroit-chat[hidden],
 }
 
 /* The meters extensions add about the machine, under the tree. */
-.meters {
+.contributed {
   flex: none;
   display: grid;
-  gap: 6px;
+  gap: 8px;
+  max-height: 45%;
+  overflow: auto;
   padding: 8px 12px 10px;
   border-top: 1px solid var(--line);
   font-size: 12px;
 }
-.meters[hidden] {
+.contributed[hidden],
+.contributed > [hidden] {
   display: none;
+}
+.meters {
+  display: grid;
+  gap: 6px;
+}
+.contributed-commands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.contributed-command {
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--text-2);
+}
+.contributed-command:disabled {
+  opacity: 0.6;
+}
+.contributed-command:hover:not(:disabled) {
+  background: var(--select);
+  color: var(--text);
+}
+.contributed-note {
+  margin: 0;
+  color: var(--text-3);
+}
+.contributed-note:empty {
+  display: none;
+}
+.contributed-details {
+  display: grid;
+  gap: 4px;
+}
+.contributed-title {
+  color: var(--text-2);
+}
+.contributed-text {
+  margin: 4px 0 0;
+  overflow-x: auto;
+  font: 11px / 1.45 var(--mono);
+  color: var(--text-2);
+  white-space: pre;
+}
+.contributed-markdown {
+  margin-top: 4px;
 }
 .meter {
   display: grid;

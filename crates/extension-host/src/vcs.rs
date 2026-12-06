@@ -7,7 +7,7 @@ use std::time::Duration;
 use adroit_extension::vcs::{KIND, Request, Rooted};
 use serde::de::DeserializeOwned;
 
-use crate::host::{Host, ProvideError};
+use crate::host::{AskError, Host};
 
 /// How long a provider has to say whether it keeps a folder, which needs no
 /// more than a look at the folders above it.
@@ -64,7 +64,7 @@ impl Host {
         &self,
         provider: &str,
         request: &Request,
-    ) -> Result<T, ProvideError> {
+    ) -> Result<T, AskError> {
         self.ask_within(provider, request, PATIENCE).await
     }
 
@@ -73,12 +73,12 @@ impl Host {
         provider: &str,
         request: &Request,
         patience: Duration,
-    ) -> Result<T, ProvideError> {
+    ) -> Result<T, AskError> {
         let request = serde_json::to_value(request).expect("a request serializes");
         let answer = tokio::time::timeout(patience, self.provide(provider, KIND, request))
             .await
-            .map_err(|_| ProvideError::TimedOut(provider.into()))??;
-        serde_json::from_value(answer).map_err(|e| ProvideError::Unreadable {
+            .map_err(|_| AskError::TimedOut(provider.into()))??;
+        serde_json::from_value(answer).map_err(|e| AskError::Unreadable {
             extension: provider.into(),
             reason: e.to_string(),
         })

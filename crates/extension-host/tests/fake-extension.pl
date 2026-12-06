@@ -9,7 +9,8 @@
 # something before it answers shutdown, and answers only once refused. With
 # `big=N`, its meter says N bytes. Asked what it provides, it answers with
 # the provider and what was asked; with `refuse`, it refuses; with `gone`,
-# it ends instead; with `last`, it ends right after it answers. As a
+# it ends instead; with `last`, it ends right after it answers. A command
+# it runs is answered with what it ran, or refused with `refuse`. As a
 # provider of version control, it keeps the folder `root=PATH` and what is
 # under it, as named or where links lead; with `mute`, it answers nothing.
 use strict;
@@ -61,6 +62,12 @@ while (my $line = <STDIN>) {
         } else {
             send_line({id => $msg->{id}, result => {provider => $msg->{params}{provider}, asked => $msg->{params}{request}}});
             exit 1 if $mode{last};
+        }
+    } elsif ($method eq 'command') {
+        if ($mode{refuse}) {
+            send_line({id => $msg->{id}, error => {code => -32000, message => 'not now'}});
+        } else {
+            send_line({id => $msg->{id}, result => {message => "ran $msg->{params}{id}"}});
         }
     } elsif ($method eq "shutdown") {
         if ($mode{asking}) {

@@ -1,6 +1,6 @@
 import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vite";
 import { fileView } from "../src/file-view.ts";
-import { meters } from "../src/meters.ts";
+import { addedView } from "../src/added-view.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { shell } from "../src/shell.ts";
 import { sidebar } from "../src/sidebar.ts";
@@ -27,7 +27,7 @@ function framed(shown: string | undefined) {
   const tree = sidebar(() => NOW);
   frame.sidebar.append(tree.element);
   tree.update(SESSIONS, shown);
-  const machine = meters();
+  const machine = addedView("Machine", async (_, id) => ({ op: "done", message: `Ran ${id}` }));
   tree.element.append(machine.element);
   machine.update(ADDED);
   frame.standing(standing(SESSIONS));

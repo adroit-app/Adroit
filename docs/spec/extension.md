@@ -179,6 +179,17 @@ A section of the subject's details, handed to one of the core's viewers:
 A view is `{"as": "text", "text": "…"}` or `{"as": "markdown", "markdown":
 "…"}`.
 
+A command a window may run about the subject now:
+
+```json
+{"kind": "command", "id": "refresh"}
+```
+
+A window is told it with the `title` its manifest declares. Running it sends
+`command` to the extension about that subject; one its manifest does not
+declare for the subject's kind is refused, and one not answered within 60
+seconds is given up.
+
 ## Providers
 
 ### Version control

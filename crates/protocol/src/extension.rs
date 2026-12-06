@@ -44,6 +44,35 @@ pub enum Contribution {
         title: String,
         view: View,
     },
+    /// A command a window may run about the subject now.
+    Command {
+        id: String,
+        /// The title its manifest declares, which the host fills in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    },
+}
+
+/// What a window asks on a `command` stream: that `extension` run its
+/// command `id` about `subject`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandRequest {
+    pub extension: String,
+    pub id: String,
+    pub subject: Subject,
+}
+
+/// The answer to a [`CommandRequest`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum CommandReply {
+    /// It ran; `message` is what to tell the user, if anything.
+    Done {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+    },
+    /// It did not run, and why.
+    Refused { reason: String },
 }
 
 /// How a meter stands, for the window to colour it by.
@@ -131,6 +160,41 @@ mod tests {
                 tone: None,
             },
             json!({"kind": "status", "id": "load", "text": "1.2"}),
+        );
+    }
+
+    #[test]
+    fn a_command_is_offered_by_its_id() {
+        round_trip(
+            Contribution::Command {
+                id: "refresh".into(),
+                title: None,
+            },
+            json!({"kind": "command", "id": "refresh"}),
+        );
+    }
+
+    #[test]
+    fn a_command_is_asked_of_an_extension_about_a_subject_and_answered() {
+        round_trip(
+            CommandRequest {
+                extension: "me.load".into(),
+                id: "refresh".into(),
+                subject: Subject::Machine,
+            },
+            json!({"extension": "me.load", "id": "refresh", "subject": {"kind": "machine"}}),
+        );
+        round_trip(
+            CommandReply::Done {
+                message: Some("read again".into()),
+            },
+            json!({"op": "done", "message": "read again"}),
+        );
+        round_trip(
+            CommandReply::Refused {
+                reason: "no".into(),
+            },
+            json!({"op": "refused", "reason": "no"}),
         );
     }
 

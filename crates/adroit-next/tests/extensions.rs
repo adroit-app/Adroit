@@ -103,7 +103,9 @@ async fn a_window_looking_at_the_machine_is_shown_its_processor_and_memory() {
     let meters: Vec<&str> = contributions
         .iter()
         .map(|contribution| match contribution {
-            Contribution::Status { id, .. } | Contribution::Details { id, .. } => id.as_str(),
+            Contribution::Status { id, .. }
+            | Contribution::Details { id, .. }
+            | Contribution::Command { id, .. } => id.as_str(),
         })
         .collect();
     assert_eq!(meters, ["cpu", "memory"]);

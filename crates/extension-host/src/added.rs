@@ -27,10 +27,14 @@ pub fn kind_of(subject: &Subject) -> SubjectKind {
 pub fn cares_about(manifest: &Manifest, subject: &Subject) -> bool {
     let kind = kind_of(subject);
     let contributes = &manifest.contributes;
-    [&contributes.status, &contributes.details]
-        .into_iter()
-        .flatten()
-        .any(|declared| declared.subjects.contains(&kind))
+    [
+        &contributes.status,
+        &contributes.details,
+        &contributes.commands,
+    ]
+    .into_iter()
+    .flatten()
+    .any(|declared| declared.subjects.contains(&kind))
 }
 
 /// The declaration `contribution` answers to about `subject`, if its
@@ -43,6 +47,7 @@ pub fn declared<'a>(
     let (declared, id) = match contribution {
         Contribution::Status { id, .. } => (&manifest.contributes.status, id),
         Contribution::Details { id, .. } => (&manifest.contributes.details, id),
+        Contribution::Command { id, .. } => (&manifest.contributes.commands, id),
     };
     let kind = kind_of(subject);
     declared
@@ -57,7 +62,7 @@ pub const MAX_ADDED: usize = 1 << 20;
 /// What of `contributions` the extension may add about `subject`: those its
 /// manifest declares for that kind of subject, each once, with a meter's
 /// level from 0 to 1, as many as fit in [`MAX_ADDED`] in the order told; each
-/// meter with the title its manifest declares.
+/// meter and command with the title its manifest declares.
 pub fn accepted(
     manifest: &Manifest,
     subject: &Subject,
@@ -69,7 +74,9 @@ pub fn accepted(
         .into_iter()
         .filter_map(|mut contribution| {
             let declared = declared(manifest, subject, &contribution)?;
-            if let Contribution::Status { title, .. } = &mut contribution {
+            if let Contribution::Status { title, .. } | Contribution::Command { title, .. } =
+                &mut contribution
+            {
                 *title = Some(declared.title.clone());
             }
             if let Contribution::Status {
@@ -141,6 +148,11 @@ clients = ["desktop"]
 id = "top"
 title = "Top"
 subjects = ["worktree"]
+
+[[contributes.commands]]
+id = "refresh"
+title = "Read again"
+subjects = ["machine"]
 "#;
 
     fn manifest() -> Manifest {
@@ -208,6 +220,23 @@ subjects = ["worktree"]
         assert_eq!(
             accepted(&manifest(), &Subject::Machine, vec![told]),
             vec![status("load", None)]
+        );
+    }
+
+    #[test]
+    fn a_command_is_kept_with_the_title_its_manifest_declares() {
+        let command = |id: &str, title: Option<&str>| Contribution::Command {
+            id: id.into(),
+            title: title.map(Into::into),
+        };
+
+        assert_eq!(
+            accepted(
+                &manifest(),
+                &Subject::Machine,
+                vec![command("refresh", Some("Mine")), command("delete", None)]
+            ),
+            vec![command("refresh", Some("Read again"))]
         );
     }
 
@@ -295,6 +324,23 @@ subjects = ["worktree"]
         ));
         assert!(!cares_about(
             &manifest(),
+            &Subject::Session { id: "s".into() }
+        ));
+    }
+
+    #[test]
+    fn an_extension_offering_only_commands_about_a_subject_is_told_of_it() {
+        let only_commands = Manifest::parse(
+            &SOURCE.replace(
+                "[[contributes.commands]]\nid = \"refresh\"\ntitle = \"Read again\"\nsubjects = [\"machine\"]",
+                "[[contributes.commands]]\nid = \"refresh\"\ntitle = \"Read again\"\nsubjects = [\"session\"]",
+            ),
+            false,
+        )
+        .unwrap();
+
+        assert!(cares_about(
+            &only_commands,
             &Subject::Session { id: "s".into() }
         ));
     }

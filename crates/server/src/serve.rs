@@ -31,6 +31,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use crate::terminals::Terminals;
 use adroit_files::{Files, Part, Tickets};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
+use adroit_protocol::extension::{CommandReply, CommandRequest};
 use adroit_protocol::file::{FileReply, FileRequest};
 use adroit_protocol::sessions::SessionsRequest;
 use adroit_protocol::terminals::TerminalsRequest;
@@ -298,6 +299,20 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
             adroit_github::serve(stream, Arc::new(repositories)).await
         }
         "terminals" => answer_terminals(stream, &shared.terminals).await,
+        "command" => {
+            answer_once(stream, async |asked: CommandRequest| {
+                let ran = shared
+                    .extensions
+                    .command(&asked.extension, &asked.id, &asked.subject);
+                match ran.await {
+                    Ok(message) => CommandReply::Done { message },
+                    Err(error) => CommandReply::Refused {
+                        reason: error.to_string(),
+                    },
+                }
+            })
+            .await;
+        }
         // Pairing admits devices, so only the machine's own user decides it.
         "pairing" if origin == Origin::SameUser => {
             answer_once(stream, async |request| {

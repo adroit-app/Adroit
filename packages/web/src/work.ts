@@ -28,10 +28,34 @@ export type Tone = "ok" | "warn" | "fail";
 
 export type View = { as: "text"; text: string } | { as: "markdown"; markdown: string };
 
-/** A meter, or a section of a subject's details. */
+/** A meter, a section of a subject's details, or a command the window may run. */
 export type Contribution =
   | { kind: "status"; id: string; title?: string; text: string; level?: number; tone?: Tone }
-  | { kind: "details"; id: string; title: string; view: View };
+  | { kind: "details"; id: string; title: string; view: View }
+  | { kind: "command"; id: string; title?: string };
+
+/** How a command went (crates/protocol/src/extension.rs). */
+export type CommandReply = { op: "done"; message?: string } | { op: "refused"; reason: string };
+
+/** Has `extension` run its command `id` about `subject`, asked on the `command` stream `stream`. */
+export async function runCommand(
+  stream: JsonChannel,
+  extension: string,
+  id: string,
+  subject: Subject,
+): Promise<CommandReply> {
+  try {
+    await stream.sendJson({ extension, id, subject });
+    return (
+      (await stream.recvJson<CommandReply>()) ?? {
+        op: "refused",
+        reason: "the machine did not answer",
+      }
+    );
+  } finally {
+    stream.close();
+  }
+}
 
 /** Everything one extension adds about one subject. */
 export interface Added {

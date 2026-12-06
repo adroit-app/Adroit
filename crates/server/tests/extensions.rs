@@ -6,7 +6,7 @@ use std::time::Duration;
 use adroit_extension::Manifest;
 use adroit_extension_host::Extension;
 use adroit_link::{Connection, Identity, byte_stream, connect, local};
-use adroit_protocol::extension::{ClientKind, Contribution, Subject};
+use adroit_protocol::extension::{ClientKind, CommandReply, CommandRequest, Contribution, Subject};
 use adroit_protocol::work::{Sight, WorkChange, WorkMessage};
 use adroit_server::serve::{Config, serve};
 use tokio::net::UnixStream;
@@ -36,6 +36,11 @@ id = "load"
 title = "Load"
 subjects = ["machine"]
 clients = ["desktop"]
+
+[[contributes.commands]]
+id = "refresh"
+title = "Read again"
+subjects = ["machine"]
 "#
     );
     Extension {
@@ -143,4 +148,40 @@ async fn a_window_is_not_shown_what_is_not_for_its_kind() {
     assert_eq!(recv(&mut desktop).await.len(), 1);
     let nothing = tokio::time::timeout(Duration::from_millis(500), web.recv()).await;
     assert!(nothing.is_err(), "the web window was told {nothing:?}");
+}
+
+async fn command(connection: &Connection, id: &str) -> CommandReply {
+    let mut stream = connection.open("command").unwrap();
+    let asked = CommandRequest {
+        extension: "me.fake".into(),
+        id: id.into(),
+        subject: Subject::Machine,
+    };
+    stream
+        .send(serde_json::to_vec(&asked).unwrap())
+        .await
+        .unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(10), stream.recv())
+        .await
+        .expect("the command stream said nothing")
+        .unwrap()
+        .expect("the command stream ended");
+    serde_json::from_slice(&reply).unwrap()
+}
+
+#[tokio::test]
+async fn a_window_runs_a_command_an_extension_declares_and_is_told_how_it_went() {
+    let dir = tempfile::tempdir().unwrap();
+    let connection = start(dir.path()).await;
+
+    let ran = command(&connection, "refresh").await;
+    let unknown = command(&connection, "delete").await;
+
+    assert_eq!(
+        ran,
+        CommandReply::Done {
+            message: Some("ran refresh".into())
+        }
+    );
+    assert!(matches!(unknown, CommandReply::Refused { .. }));
 }

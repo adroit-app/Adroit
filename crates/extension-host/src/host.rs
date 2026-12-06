@@ -4,13 +4,13 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use adroit_extension::{Manifest, RpcError};
+use adroit_extension::{Commanded, HostRequest, Manifest, RpcError};
 use adroit_protocol::extension::{ClientKind, Contribution, Subject};
 use serde_json::{Map, Value};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
-use crate::added::{Added, cares_about, for_client};
+use crate::added::{Added, cares_about, declared, for_client};
 use crate::run::{Told, run};
 
 /// An extension the user turned on, with the settings the user gave it.
@@ -20,11 +20,17 @@ pub struct Extension {
     pub settings: Map<String, Value>,
 }
 
-/// Why a provider gave no answer.
+/// Why an extension gave no answer.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
-pub enum ProvideError {
+pub enum AskError {
     #[error("{extension} provides no {kind}")]
     NotProvided { extension: String, kind: String },
+    #[error("{extension} has no command {command} about {subject}")]
+    NotDeclared {
+        extension: String,
+        command: String,
+        subject: String,
+    },
     #[error("{0} ended before it answered")]
     Ended(String),
     #[error("{0} did not answer in time")]
@@ -33,6 +39,28 @@ pub enum ProvideError {
     Refused { extension: String, error: RpcError },
     #[error("{extension} answered what does not read: {reason}")]
     Unreadable { extension: String, reason: String },
+}
+
+/// How long an extension has to run a command.
+const COMMAND_PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Sends `request` to the extension `running` runs, and waits for its answer.
+async fn ask(running: &Running, request: HostRequest) -> Result<Value, AskError> {
+    let extension = &running.manifest.id;
+    let ended = || AskError::Ended(extension.clone());
+    let (answer, answered) = oneshot::channel();
+    running
+        .told
+        .send(Told::Ask { request, answer })
+        .map_err(|_| ended())?;
+    match answered.await {
+        Ok(Ok(answer)) => Ok(answer),
+        Ok(Err(error)) => Err(AskError::Refused {
+            extension: extension.clone(),
+            error,
+        }),
+        Err(_) => Err(ended()),
+    }
 }
 
 /// The extensions a host runs, and what they add.
@@ -232,35 +260,62 @@ impl Host {
         extension: &str,
         kind: &str,
         request: Value,
-    ) -> Result<Value, ProvideError> {
+    ) -> Result<Value, AskError> {
         let running = self
             .running
             .iter()
             .find(|running| {
                 running.manifest.id == extension && running.manifest.provides(kind).is_some()
             })
-            .ok_or_else(|| ProvideError::NotProvided {
+            .ok_or_else(|| AskError::NotProvided {
                 extension: extension.into(),
                 kind: kind.into(),
             })?;
-        let (answer, answered) = oneshot::channel();
-        let ended = || ProvideError::Ended(extension.into());
-        running
-            .told
-            .send(Told::Provide {
-                provider: kind.into(),
-                request,
-                answer,
+        let request = HostRequest::Provide {
+            provider: kind.into(),
+            request,
+        };
+        ask(running, request).await
+    }
+
+    /// Has `extension` run its command `id` about `subject`, and gives what
+    /// to tell the user, if anything. Only a command its manifest declares
+    /// for that kind of subject is run.
+    pub async fn command(
+        &self,
+        extension: &str,
+        id: &str,
+        subject: &Subject,
+    ) -> Result<Option<String>, AskError> {
+        let offered = Contribution::Command {
+            id: id.into(),
+            title: None,
+        };
+        let running = self
+            .running
+            .iter()
+            .find(|running| {
+                running.manifest.id == extension
+                    && declared(&running.manifest, subject, &offered).is_some()
             })
-            .map_err(|_| ended())?;
-        match answered.await {
-            Ok(Ok(answer)) => Ok(answer),
-            Ok(Err(error)) => Err(ProvideError::Refused {
+            .ok_or_else(|| AskError::NotDeclared {
                 extension: extension.into(),
-                error,
-            }),
-            Err(_) => Err(ended()),
-        }
+                command: id.into(),
+                subject: serde_json::to_string(subject).unwrap_or_default(),
+            })?;
+        let request = HostRequest::Command {
+            id: id.into(),
+            subject: subject.clone(),
+        };
+        let answer = tokio::time::timeout(COMMAND_PATIENCE, ask(running, request))
+            .await
+            .map_err(|_| AskError::TimedOut(extension.into()))??;
+        let commanded: Commanded =
+            serde_json::from_value(answer).map_err(|e| AskError::Unreadable {
+                extension: extension.into(),
+                reason: e.to_string(),
+            })?;
+        Ok(commanded.message)
     }
 
     /// What the extensions add now, and every change after it.

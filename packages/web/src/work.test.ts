@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   addedAbout,
   applyWork,
+  runCommand,
   type Folder,
   MAX_FOLDERS,
   mayOpen,
@@ -40,6 +41,28 @@ class FakeStream {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("running an extension's command", () => {
+  it("asks once and answers what the machine said", async () => {
+    const stream = new FakeStream();
+    const ran = runCommand(stream, "me.load", "refresh", { kind: "machine" });
+    stream.reply({ op: "done", message: "read again" });
+
+    expect(await ran).toEqual({ op: "done", message: "read again" });
+    expect(stream.sent).toEqual([
+      { extension: "me.load", id: "refresh", subject: { kind: "machine" } },
+    ]);
+    expect(stream.closed).toBe(true);
+  });
+
+  it("is refused when the machine ends the stream without answering", async () => {
+    const stream = new FakeStream();
+    const ran = runCommand(stream, "me.load", "refresh", { kind: "machine" });
+    stream.reply(undefined);
+
+    expect((await ran).op).toBe("refused");
+  });
+});
 
 function listed(...names: Array<string>): Folder {
   return {

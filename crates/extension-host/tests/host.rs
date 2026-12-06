@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use adroit_extension::{Manifest, RpcError};
-use adroit_extension_host::{Added, Extension, Host, ProvideError};
+use adroit_extension_host::{Added, AskError, Extension, Host};
 use adroit_protocol::extension::{Contribution, Subject};
 use tokio::sync::broadcast;
 use tokio::time::timeout;
@@ -41,6 +41,11 @@ command = {command:?}
 id = "load"
 title = "Load"
 subjects = ["machine", "session"]
+
+[[contributes.commands]]
+id = "refresh"
+title = "Read again"
+subjects = ["machine"]
 
 [[contributes.providers]]
 kind = "{kind}"
@@ -270,7 +275,7 @@ async fn a_provider_s_refusal_reaches_the_core() {
 
     assert_eq!(
         answer,
-        Err(ProvideError::Refused {
+        Err(AskError::Refused {
             extension: "me.fake".into(),
             error: RpcError {
                 code: -32000,
@@ -293,7 +298,7 @@ async fn a_provider_that_ends_before_it_answers_is_not_waited_on() {
     .await
     .expect("an answer in time");
 
-    assert_eq!(answer, Err(ProvideError::Ended("me.fake".into())));
+    assert_eq!(answer, Err(AskError::Ended("me.fake".into())));
     host.shutdown().await;
 }
 
@@ -305,7 +310,7 @@ async fn only_an_extension_that_provides_a_kind_is_asked_for_it() {
     assert_eq!(
         host.provide("me.fake", "vcs", serde_json::Value::Null)
             .await,
-        Err(ProvideError::NotProvided {
+        Err(AskError::NotProvided {
             extension: "me.fake".into(),
             kind: "vcs".into(),
         })
@@ -313,7 +318,7 @@ async fn only_an_extension_that_provides_a_kind_is_asked_for_it() {
     assert!(matches!(
         host.provide("me.other", "echo", serde_json::Value::Null)
             .await,
-        Err(ProvideError::NotProvided { .. })
+        Err(AskError::NotProvided { .. })
     ));
     assert!(host.providers("vcs").is_empty());
     host.shutdown().await;
@@ -429,5 +434,29 @@ async fn roots_are_compared_where_their_links_lead() {
     let kept = host.vcs_root(&linked).await;
 
     assert_eq!(kept.unwrap().provider, "me.inner");
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_command_declared_for_the_subject_is_run_and_answered() {
+    let dir = Dir::new();
+    let host = Host::start([
+        fake(&dir.at("log"), &[]),
+        fake_as("me.refusing", 0, &dir.at("refusing"), &["refuse".into()]),
+    ]);
+
+    let ran = host.command("me.fake", "refresh", &Subject::Machine).await;
+    let undeclared = host
+        .command("me.fake", "refresh", &Subject::Session { id: "s".into() })
+        .await;
+    let unknown = host.command("me.fake", "delete", &Subject::Machine).await;
+    let refused = host
+        .command("me.refusing", "refresh", &Subject::Machine)
+        .await;
+
+    assert_eq!(ran, Ok(Some("ran refresh".into())));
+    assert!(matches!(undeclared, Err(AskError::NotDeclared { .. })));
+    assert!(matches!(unknown, Err(AskError::NotDeclared { .. })));
+    assert!(matches!(refused, Err(AskError::Refused { .. })));
     host.shutdown().await;
 }

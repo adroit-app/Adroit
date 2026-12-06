@@ -14,7 +14,6 @@ import { chooseFolder } from "./folder-dialog.ts";
 import type { FileReply } from "./folders.ts";
 import { askGithub } from "./github.ts";
 import { keepLinked } from "./linked.ts";
-import { meters } from "./meters.ts";
 import { pairScreen } from "./pair-screen.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
 import {
@@ -29,7 +28,8 @@ import { type Shell, shell } from "./shell.ts";
 import { sidebar } from "./sidebar.ts";
 import { startScreen } from "./start-screen.ts";
 import { standing } from "./tree-rows.ts";
-import { addedAbout, type WorkWatch, watchWork } from "./work.ts";
+import { addedAbout, runCommand, type WorkWatch, watchWork } from "./work.ts";
+import { addedView } from "./added-view.ts";
 
 const app = document.getElementById("app") as HTMLElement;
 
@@ -62,7 +62,11 @@ async function main(): Promise<void> {
   const frame = shell(localStorage);
   const tree = sidebar();
   frame.sidebar.append(tree.element);
-  const machineMeters = meters();
+  let link: Link | undefined;
+  const machineMeters = addedView("Machine", async (extension, id) => {
+    if (!link) return { op: "refused", reason: "The machine is not linked" };
+    return runCommand(link.open("command"), extension, id, { kind: "machine" });
+  });
   tree.element.append(machineMeters.element);
   // Put away on the click rather than on the move: a link to what is
   // already shown moves nowhere, yet the user asked to see it.
@@ -71,7 +75,6 @@ async function main(): Promise<void> {
       frame.toggle("sidebar", false, false);
   });
   app.replaceChildren(frame.element);
-  let link: Link | undefined;
   let watch: SessionsWatch | undefined;
   let machineWork: WorkWatch | undefined;
   const route = async () => {

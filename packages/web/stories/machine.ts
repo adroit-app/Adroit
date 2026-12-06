@@ -19,7 +19,7 @@ import type {
 export const NOW = new Date(2026, 11, 7, 15, 0).getTime();
 
 const HOUR = 3_600_000;
-/** What adroit.resources adds about the machine. */
+/** What adroit.resources, and an extension of someone else's, add about the machine. */
 export const ADDED: Added[] = [
   {
     extension: "adroit.resources",
@@ -33,6 +33,19 @@ export const ADDED: Added[] = [
         text: "26.1 GB of 32.0 GB",
         level: 0.82,
         tone: "warn",
+      },
+    ],
+  },
+  {
+    extension: "example.disk",
+    subject: { kind: "machine" },
+    contributions: [
+      { kind: "command", id: "clean", title: "Clean caches" },
+      {
+        kind: "details",
+        id: "largest",
+        title: "Largest folders",
+        view: { as: "text", text: "12.4 GB  ~/Library/Caches\n 8.1 GB  ~/src/next-Adroit/target" },
       },
     ],
   },
