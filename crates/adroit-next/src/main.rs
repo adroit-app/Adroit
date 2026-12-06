@@ -11,6 +11,7 @@ use std::process::ExitCode;
 
 use adroit_protocol::session::AcpRevision;
 use adroit_protocol::terminals::TerminalsRequest;
+use adroit_session_host::run::Agent;
 use clap::{Args, Parser, Subcommand};
 
 mod operator;
@@ -36,6 +37,39 @@ impl State {
         self.state
             .or_else(|| default_state(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME")))
             .ok_or_else(|| "no state folder: set HOME or pass --state".into())
+    }
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum AdapterArg {
+    Claude,
+    Codex,
+}
+
+impl AdapterArg {
+    /// The agent acp-adapter serves, with Claude Code asking permission
+    /// through this program.
+    fn agent(self) -> Result<Agent, String> {
+        Ok(match self {
+            Self::Claude => {
+                let this = std::env::current_exe()
+                    .map_err(|e| format!("this program could not be found: {e}"))?;
+                Agent::Claude(acp_adapter::ClaudeConfig::new(vec![
+                    this.into(),
+                    "acp-permission-tool".into(),
+                ]))
+            }
+            Self::Codex => Agent::Codex(acp_adapter::CodexConfig::new()),
+        })
+    }
+}
+
+/// The ACP a session host running acp-adapter speaks: v2, through the SDK
+/// release this program is built with.
+fn adapter_revision() -> AcpRevision {
+    AcpRevision {
+        protocol: 2,
+        sdk: acp_adapter::revision::SDK_VERSION.into(),
     }
 }
 
@@ -111,16 +145,26 @@ enum Command {
         /// The directory the agent runs in [default: this one].
         #[arg(long)]
         cwd: Option<PathBuf>,
-        /// The revision of ACP the agent speaks.
+        /// The agent acp-adapter serves, run inside the session host.
+        #[arg(long, value_enum, conflicts_with_all = ["acp_sdk", "agent"])]
+        adapter: Option<AdapterArg>,
+        /// The revision of ACP the agent program speaks.
         #[arg(long, default_value_t = 2)]
         acp_protocol: u32,
-        /// The ACP SDK release the agent is built with.
-        #[arg(long)]
-        acp_sdk: String,
+        /// The ACP SDK release the agent program is built with.
+        #[arg(long, required_unless_present = "adapter")]
+        acp_sdk: Option<String>,
         /// The agent program, speaking ACP on its standard input and output,
         /// and its arguments.
-        #[arg(last = true, required = true)]
+        #[arg(last = true, required_unless_present = "adapter")]
         agent: Vec<String>,
+    },
+    /// Serve Claude Code the tool it asks permission through; Claude Code
+    /// starts this itself, for a session acp-adapter runs.
+    #[command(hide = true)]
+    AcpPermissionTool {
+        /// Where the session's acp-adapter listens for the questions.
+        address: String,
     },
     /// List, start and stop this machine's terminals.
     Terminal {
@@ -264,23 +308,40 @@ fn run(command: Command) -> Result<(), String> {
             cap,
             max_entry,
             cwd,
+            adapter,
             acp_protocol,
             acp_sdk,
             agent,
-        } => runtime
-            .block_on(adroit_session_host::run::run(
-                adroit_session_host::run::Config {
-                    socket,
-                    log,
-                    cap,
-                    max_entry,
-                    agent,
-                    cwd,
-                    acp: AcpRevision {
+        } => {
+            let (agent, acp) = match adapter {
+                Some(adapter) => (adapter.agent()?, adapter_revision()),
+                None => (
+                    Agent::Program(agent),
+                    AcpRevision {
                         protocol: acp_protocol,
-                        sdk: acp_sdk,
+                        sdk: acp_sdk.unwrap_or_default(),
                     },
-                },
+                ),
+            };
+            runtime
+                .block_on(adroit_session_host::run::run(
+                    adroit_session_host::run::Config {
+                        socket,
+                        log,
+                        cap,
+                        max_entry,
+                        agent,
+                        cwd,
+                        acp,
+                    },
+                ))
+                .map_err(|e| e.to_string())
+        }
+        Command::AcpPermissionTool { address } => runtime
+            .block_on(acp_adapter::claude::permission::serve(
+                &address,
+                tokio::io::stdin(),
+                tokio::io::stdout(),
             ))
             .map_err(|e| e.to_string()),
         Command::Terminal { command } => match command {

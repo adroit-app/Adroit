@@ -1,6 +1,8 @@
 //! Terminals as the adroit-next program keeps them: in a terminal host the
 //! server starts, reached by a client of this user through the server.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output};
 use std::time::Duration;
@@ -33,9 +35,9 @@ struct State {
 
 impl State {
     fn new() -> Self {
-        Self {
-            dir: tempfile::tempdir().unwrap(),
-        }
+        let dir = tempfile::tempdir().unwrap();
+        common::seeded(dir.path());
+        Self { dir }
     }
 
     fn path(&self) -> PathBuf {

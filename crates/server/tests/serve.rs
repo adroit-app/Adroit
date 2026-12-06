@@ -28,7 +28,10 @@ fn start_host(sessions: &Path, id: &str) {
         log: sessions.join(format!("{id}.jsonl")),
         cap: u64::MAX,
         max_entry: adroit_session_host::run::MAX_ENTRY,
-        agent: vec!["perl".into(), agent.display().to_string()],
+        agent: adroit_session_host::run::Agent::Program(vec![
+            "perl".into(),
+            agent.display().to_string(),
+        ]),
         cwd: None,
         acp: AcpRevision {
             protocol: 2,
@@ -165,7 +168,7 @@ async fn a_client_starts_a_session_then_finds_it_in_the_list() {
         .collect();
     let agents = [(
         "claude".to_string(),
-        Agent {
+        Agent::Command {
             command: vec!["claude-acp".into()],
             acp_sdk: "5.6.1".into(),
         },
@@ -229,7 +232,7 @@ async fn a_watching_client_is_sent_the_list_then_each_change_to_it() {
         .collect();
     let agents = [(
         "claude".to_string(),
-        Agent {
+        Agent::Command {
             command: vec!["claude-acp".into()],
             acp_sdk: "5.6.1".into(),
         },
@@ -295,7 +298,7 @@ async fn a_host_that_does_not_start_in_time_is_stopped_with_what_it_started() {
     let script = format!("sleep 300 & echo $! > {}; exec sleep 300", child.display());
     let agents = [(
         "claude".to_string(),
-        Agent {
+        Agent::Command {
             command: vec!["claude-acp".into()],
             acp_sdk: "5.6.1".into(),
         },

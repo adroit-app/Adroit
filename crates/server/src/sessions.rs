@@ -28,12 +28,35 @@ const STATUS: Duration = Duration::from_secs(1);
 
 /// An agent the machine's settings name.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Agent {
-    /// The program that speaks ACP on its standard input and output, and its
-    /// arguments.
-    pub command: Vec<String>,
-    /// The ACP SDK release it is built with, named to every client.
-    pub acp_sdk: String,
+#[serde(untagged, deny_unknown_fields)]
+pub enum Agent {
+    /// One acp-adapter serves, run inside the session host.
+    Adapter { adapter: Adapter },
+    /// A program that speaks ACP on its standard input and output.
+    Command {
+        /// The program and its arguments.
+        command: Vec<String>,
+        /// The ACP SDK release it is built with, named to every client.
+        acp_sdk: String,
+    },
+}
+
+/// The agents acp-adapter serves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Adapter {
+    Claude,
+    Codex,
+}
+
+impl Adapter {
+    /// Its name, as `adroit-next session-host --adapter` takes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+        }
+    }
 }
 
 pub struct Sessions {
@@ -182,11 +205,16 @@ impl Sessions {
             .arg(&record.cwd)
             .arg("--max-entry")
             .arg(self.max_entry.to_string())
-            .args(["--acp-sdk", &agent.acp_sdk, "--"])
-            .args(&agent.command)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(err);
+        match agent {
+            Agent::Adapter { adapter } => command.args(["--adapter", adapter.name()]),
+            Agent::Command {
+                command: program,
+                acp_sdk,
+            } => command.args(["--acp-sdk", acp_sdk, "--"]).args(program),
+        };
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command.spawn().map_err(failed)?;
@@ -304,7 +332,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let agents = [(
             "claude".to_string(),
-            Agent {
+            Agent::Command {
                 command: vec!["claude-acp".into(), "--flag".into()],
                 acp_sdk: "5.6.1".into(),
             },
@@ -324,6 +352,26 @@ mod tests {
         let workspace = dir.path().join("workspace");
         std::fs::create_dir_all(&workspace).unwrap();
         workspace.display().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_session_of_an_agent_acp_adapter_serves_has_its_host_run_the_adapter() {
+        let (mut sessions, dir) = sessions(fake_host());
+        sessions.agents.insert(
+            "codex".into(),
+            Agent::Adapter {
+                adapter: Adapter::Codex,
+            },
+        );
+        let cwd = workspace(&dir);
+
+        let session = sessions.start(&cwd, "codex").await.unwrap();
+
+        let socket = sessions.dir.join(format!("{}.sock", session.id));
+        let args: Vec<String> =
+            serde_json::from_slice(&std::fs::read(format!("{}.args", socket.display())).unwrap())
+                .unwrap();
+        assert_eq!(args[args.len() - 2..], ["--adapter", "codex"]);
     }
 
     #[tokio::test]

@@ -2,8 +2,16 @@
 //! `~/.config/adroit-next/settings.toml`.
 //!
 //! ```toml
+//! # Claude Code and Codex through acp-adapter, as when no agent is named.
 //! [agents.claude]
-//! command = ["claude-agent-acp"]
+//! adapter = "claude"
+//!
+//! [agents.codex]
+//! adapter = "codex"
+//!
+//! # A program speaking ACP on its standard input and output.
+//! [agents.gemini]
+//! command = ["gemini", "--experimental-acp"]
 //! acp_sdk = "5.6.1"
 //!
 //! [sessions]
@@ -18,18 +26,37 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use adroit_server::sessions::Agent;
+use adroit_server::sessions::{Adapter, Agent};
 use serde::Deserialize;
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Deserialize)]
 pub struct Settings {
     /// The agents sessions can be started with, by name.
-    #[serde(default)]
+    #[serde(default = "agents")]
     pub agents: BTreeMap<String, Agent>,
     #[serde(default)]
     pub sessions: SessionSettings,
     #[serde(default)]
     pub link: LinkSettings,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            agents: agents(),
+            sessions: SessionSettings::default(),
+            link: LinkSettings::default(),
+        }
+    }
+}
+
+/// The agents a machine whose settings name none has: those acp-adapter
+/// serves, under the names of their programs.
+fn agents() -> BTreeMap<String, Agent> {
+    [Adapter::Claude, Adapter::Codex]
+        .into_iter()
+        .map(|adapter| (adapter.name().to_string(), Agent::Adapter { adapter }))
+        .collect()
 }
 
 #[derive(Debug, Deserialize)]
@@ -103,7 +130,7 @@ pub fn base(xdg: Option<OsString>, home: Option<OsString>, fallback: &str) -> Op
 mod tests {
     use std::path::PathBuf;
 
-    use adroit_server::sessions::Agent;
+    use adroit_server::sessions::{Adapter, Agent};
 
     use super::*;
 
@@ -123,7 +150,7 @@ mod tests {
             settings.agents,
             [(
                 "claude".to_string(),
-                Agent {
+                Agent::Command {
                     command: vec!["claude-acp".into(), "--flag".into()],
                     acp_sdk: "5.6.1".into(),
                 }
@@ -132,13 +159,51 @@ mod tests {
         );
     }
 
+    fn through_acp_adapter() -> BTreeMap<String, Agent> {
+        [
+            (
+                "claude".to_string(),
+                Agent::Adapter {
+                    adapter: Adapter::Claude,
+                },
+            ),
+            (
+                "codex".to_string(),
+                Agent::Adapter {
+                    adapter: Adapter::Codex,
+                },
+            ),
+        ]
+        .into()
+    }
+
     #[test]
-    fn with_no_settings_file_there_are_no_agents() {
+    fn an_agent_acp_adapter_serves_is_named_by_its_adapter() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, "[agents.work]\nadapter = \"codex\"\n").unwrap();
+
+        let settings = load(&path).unwrap();
+
+        assert_eq!(
+            settings.agents,
+            [(
+                "work".to_string(),
+                Agent::Adapter {
+                    adapter: Adapter::Codex
+                }
+            )]
+            .into()
+        );
+    }
+
+    #[test]
+    fn with_no_settings_file_claude_and_codex_run_through_acp_adapter() {
         let dir = tempfile::tempdir().unwrap();
 
         let settings = load(&dir.path().join("settings.toml")).unwrap();
 
-        assert!(settings.agents.is_empty());
+        assert_eq!(settings.agents, through_acp_adapter());
         assert_eq!(
             settings.sessions.max_entry,
             adroit_session_host::run::MAX_ENTRY
@@ -154,7 +219,7 @@ mod tests {
         let settings = load(&path).unwrap();
 
         assert_eq!(settings.sessions.max_entry, 1 << 20);
-        assert!(settings.agents.is_empty());
+        assert_eq!(settings.agents, through_acp_adapter());
     }
 
     #[test]

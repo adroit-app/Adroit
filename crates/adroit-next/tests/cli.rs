@@ -1,6 +1,8 @@
 //! The adroit-next program as it is run: a session host and the server as
 //! two processes, reached by a client of this user.
 
+mod common;
+
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -43,7 +45,7 @@ async fn wait_for(path: &Path) {
 #[tokio::test]
 async fn a_client_reaches_a_session_host_through_the_server() {
     let dir = tempfile::tempdir().unwrap();
-    let state = dir.path().join("state");
+    let state = common::seeded(dir.path());
     let sessions = state.join("sessions");
     let agent: PathBuf = [
         env!("CARGO_MANIFEST_DIR"),
@@ -160,7 +162,7 @@ async fn next(stream: &mut adroit_link::Stream) -> Vec<u8> {
 #[tokio::test]
 async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it() {
     let dir = tempfile::tempdir().unwrap();
-    let state = dir.path().join("state");
+    let state = common::seeded(dir.path());
     let agent: PathBuf = [
         env!("CARGO_MANIFEST_DIR"),
         "..",
@@ -226,9 +228,75 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
 }
 
 #[tokio::test]
+async fn with_no_agent_set_up_claude_code_runs_through_acp_adapter_inside_the_session_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    // `claude` on the path is a stand-in that echoes each prompt.
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    std::os::unix::fs::symlink(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../session-host/tests/fake-claude.pl"),
+        bin.join("claude"),
+    )
+    .unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let _server = Running(
+        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+            .args(["serve", "--no-listen", "--no-listen-web", "--state"])
+            .arg(&state)
+            .arg("--settings")
+            .arg(dir.path().join("none.toml"))
+            .env("PATH", path)
+            .env("CLAUDE_CONFIG_DIR", dir.path().join("claude"))
+            .spawn()
+            .unwrap(),
+    );
+    let connection = link(&state).await;
+
+    let mut sessions = connection.open("sessions").unwrap();
+    sessions
+        .send(
+            serde_json::to_vec(&SessionsRequest::Start {
+                cwd: dir.path().display().to_string(),
+                agent: "claude".into(),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let reply: SessionsReply = serde_json::from_slice(&next(&mut sessions).await).unwrap();
+    let SessionsReply::Started { session } = reply else {
+        panic!("expected started, got {reply:?}");
+    };
+    let mut stream = Session::open(&connection, &session.id);
+    stream.send(SessionRequest::Subscribe { from: 1 }).await;
+    let hello: SessionReply = serde_json::from_slice(&stream.next().await).unwrap();
+    let SessionReply::Hello { acp, session } = hello else {
+        panic!("expected hello, got {hello:?}");
+    };
+    assert_eq!((acp.protocol, acp.sdk.as_str()), (2, "5.6.1"));
+    stream
+        .send(SessionRequest::Acp {
+            acp: serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "session/prompt", "params": {
+                "sessionId": session,
+                "prompt": [{"type": "text", "text": "hi"}],
+            }}),
+        })
+        .await;
+
+    while !String::from_utf8(stream.next().await)
+        .unwrap()
+        .contains("echo: hi")
+    {}
+}
+
+#[tokio::test]
 async fn a_stopped_session_is_listed_as_not_running() {
     let dir = tempfile::tempdir().unwrap();
-    let state = dir.path().join("state");
+    let state = common::seeded(dir.path());
     let agent: PathBuf = [
         env!("CARGO_MANIFEST_DIR"),
         "..",
@@ -297,7 +365,7 @@ async fn a_stopped_session_is_listed_as_not_running() {
 #[tokio::test]
 async fn a_session_whose_agent_asks_for_permission_is_listed_as_waiting_until_answered() {
     let dir = tempfile::tempdir().unwrap();
-    let state = dir.path().join("state");
+    let state = common::seeded(dir.path());
     let agent: PathBuf = [
         env!("CARGO_MANIFEST_DIR"),
         "..",
@@ -453,7 +521,7 @@ async fn a_session_host_runs_from_a_copy_that_outlives_a_restart_while_stale_cop
 #[tokio::test]
 async fn the_sessions_command_lists_each_session_with_its_state() {
     let dir = tempfile::tempdir().unwrap();
-    let state = dir.path().join("state");
+    let state = common::seeded(dir.path());
     let agent: PathBuf = [
         env!("CARGO_MANIFEST_DIR"),
         "..",

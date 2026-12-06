@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,9 +16,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use adroit_protocol::session::{AcpRevision, SessionReply, SessionRequest};
 use serde_json::Value;
-use tokio::io::{AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::process::{ChildStdin, ChildStdout, Command};
+use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::hub::{Hub, Out};
@@ -36,13 +36,93 @@ pub struct Config {
     /// The most bytes one message may hold, from a client or from the agent;
     /// [`MAX_ENTRY`] unless set.
     pub max_entry: u64,
-    /// The program that speaks ACP on its standard input and output, and its
-    /// arguments.
-    pub agent: Vec<String>,
+    pub agent: Agent,
     /// The directory the agent runs in; the session host's own when `None`.
     pub cwd: Option<PathBuf>,
     /// The revision of ACP the agent speaks, named to every client.
     pub acp: AcpRevision,
+}
+
+/// What the session talks to.
+pub enum Agent {
+    /// A program that speaks ACP on its standard input and output, and its
+    /// arguments, run in the session's directory.
+    Program(Vec<String>),
+    /// Claude Code, through acp-adapter run inside the host.
+    Claude(acp_adapter::ClaudeConfig),
+    /// Codex, through acp-adapter run inside the host.
+    Codex(acp_adapter::CodexConfig),
+}
+
+/// How many bytes may pass between the host and an adapter inside it before
+/// the writer waits, as a pipe to a program holds.
+const IN_PROCESS: usize = 64 << 10;
+
+/// What runs the agent: dropping it stops the agent.
+enum Running {
+    Program { _child: tokio::process::Child },
+    Adapter(tokio::task::JoinHandle<()>),
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Self::Adapter(task) = self {
+            task.abort();
+        }
+    }
+}
+
+type AgentIn = Box<dyn AsyncWrite + Send + Unpin>;
+type AgentOut = Box<dyn AsyncRead + Send + Unpin>;
+
+/// Starts the agent, and the two ends of the ACP it speaks.
+fn start(agent: Agent, cwd: Option<&Path>) -> io::Result<(AgentIn, AgentOut, Running)> {
+    let command = match agent {
+        Agent::Program(command) => command,
+        Agent::Claude(config) => return Ok(in_process(acp_adapter::claude::adapter(config))),
+        Agent::Codex(config) => return Ok(in_process(acp_adapter::codex::adapter(config))),
+    };
+    let Some((program, args)) = command.split_first() else {
+        return Err(io::Error::other("no agent program to run"));
+    };
+    let mut agent = Command::new(program);
+    if let Some(cwd) = cwd {
+        agent.current_dir(cwd);
+    }
+    let mut agent = agent
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let agent_in = Box::new(agent.stdin.take().expect("piped"));
+    let agent_out = Box::new(agent.stdout.take().expect("piped"));
+    Ok((agent_in, agent_out, Running::Program { _child: agent }))
+}
+
+fn in_process<B: acp_adapter::Backend>(
+    adapter: acp_adapter::Adapter<B>,
+) -> (AgentIn, AgentOut, Running) {
+    use acp_adapter::acp::ConnectTo;
+    use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+
+    let (host, adapter_end) = tokio::io::duplex(IN_PROCESS);
+    let (host_read, host_write) = tokio::io::split(host);
+    let (adapter_read, adapter_write) = tokio::io::split(adapter_end);
+    let task = tokio::spawn(async move {
+        let streams =
+            acp_adapter::acp::ByteStreams::new(adapter_write.compat_write(), adapter_read.compat());
+        // Its end closes as it returns, which ends the session; what it
+        // said is all the host has to tell why.
+        if let Err(e) = adapter.connect_to(streams).await {
+            eprintln!("acp-adapter ended: {e}");
+        }
+    });
+    (
+        Box::new(host_write),
+        Box::new(host_read),
+        Running::Adapter(task),
+    )
 }
 
 /// The most bytes one message may hold unless set otherwise. The largest
@@ -65,25 +145,9 @@ enum Event {
 pub async fn run(config: Config) -> io::Result<()> {
     let log = Log::open(config.log, config.cap)?;
 
-    let Some((program, args)) = config.agent.split_first() else {
-        return Err(io::Error::other("no agent program to run"));
-    };
-    let mut agent = Command::new(program);
-    if let Some(cwd) = &config.cwd {
-        agent.current_dir(cwd);
-    }
-    let mut agent = agent
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()?;
-    let mut agent_in = agent.stdin.take().expect("piped");
+    let (mut agent_in, agent_out, _running) = start(config.agent, config.cwd.as_deref())?;
     let max_entry = usize::try_from(config.max_entry).unwrap_or(usize::MAX);
-    let mut agent_out = crate::line::Lines::new(
-        BufReader::new(agent.stdout.take().expect("piped")),
-        max_entry,
-    );
+    let mut agent_out = crate::line::Lines::new(BufReader::new(agent_out), max_entry);
 
     // The session is opened before any client is let in, so every client
     // finds it open; a host whose agent opens none ends, saying why.
@@ -189,7 +253,7 @@ pub async fn run(config: Config) -> io::Result<()> {
 }
 
 async fn write_agent(
-    mut agent_in: ChildStdin,
+    mut agent_in: AgentIn,
     mut queued: mpsc::UnboundedReceiver<Vec<u8>>,
     backlog: Arc<AtomicU64>,
     events: mpsc::UnboundedSender<Event>,
@@ -209,7 +273,7 @@ async fn write_agent(
 }
 
 async fn read_agent(
-    mut lines: crate::line::Lines<BufReader<ChildStdout>>,
+    mut lines: crate::line::Lines<BufReader<AgentOut>>,
     events: mpsc::UnboundedSender<Event>,
 ) {
     while let Ok(Some(line)) = lines.next().await {

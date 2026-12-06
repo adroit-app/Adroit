@@ -28,7 +28,10 @@ fn host(dir: &Path) -> PathBuf {
         log: dir.join("s1.jsonl"),
         cap: u64::MAX,
         max_entry: adroit_session_host::run::MAX_ENTRY,
-        agent: vec!["perl".into(), agent.display().to_string()],
+        agent: adroit_session_host::run::Agent::Program(vec![
+            "perl".into(),
+            agent.display().to_string(),
+        ]),
         cwd: None,
         acp: AcpRevision {
             protocol: 2,

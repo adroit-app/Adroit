@@ -4,8 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use acp_adapter::ClaudeConfig;
 use adroit_protocol::session::{AcpRevision, SessionReply, SessionRequest};
-use adroit_session_host::run::{Config, run};
+use adroit_session_host::run::{Agent, Config, run};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::UnixStream;
@@ -70,7 +71,7 @@ fn config(dir: &Path) -> Config {
         log: dir.join("log.jsonl"),
         cap: u64::MAX,
         max_entry: adroit_session_host::run::MAX_ENTRY,
-        agent: vec!["perl".into(), agent.display().to_string()],
+        agent: Agent::Program(vec!["perl".into(), agent.display().to_string()]),
         cwd: None,
         acp: AcpRevision {
             protocol: 2,
@@ -276,8 +277,53 @@ async fn a_client_is_replayed_an_entry_larger_than_the_log_holds() {
 /// `config` with the fake agent run in `mode` (see fake-agent.pl).
 fn config_in_mode(dir: &Path, mode: &str) -> Config {
     let mut config = config(dir);
-    config.agent.push(mode.into());
+    args(&mut config).push(mode.into());
     config
+}
+
+/// The fake agent's arguments in `config`.
+fn args(config: &mut Config) -> &mut Vec<String> {
+    let Agent::Program(command) = &mut config.agent else {
+        panic!("expected a program");
+    };
+    command
+}
+
+#[tokio::test]
+async fn acp_adapter_runs_inside_the_host_and_claude_answers_through_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut claude = ClaudeConfig::new(vec!["true".into()]);
+    claude.program = [env!("CARGO_MANIFEST_DIR"), "tests", "fake-claude.pl"]
+        .iter()
+        .collect();
+    claude.config_dir = Some(dir.path().join("claude"));
+    let config = Config {
+        agent: Agent::Claude(claude),
+        cwd: Some(dir.path().to_path_buf()),
+        ..config(dir.path())
+    };
+    let socket = config.socket.clone();
+    tokio::spawn(run(config));
+    let mut desk = Client::connect(&socket).await;
+    desk.send(SessionRequest::Subscribe { from: 1 }).await;
+    let SessionReply::Hello { session, .. } = desk.next().await else {
+        panic!("expected hello");
+    };
+
+    desk.send(SessionRequest::Acp {
+        acp: json!({"jsonrpc": "2.0", "id": 1, "method": "session/prompt", "params": {
+            "sessionId": session,
+            "prompt": [{"type": "text", "text": "hi"}],
+        }}),
+    })
+    .await;
+
+    loop {
+        let reply = desk.next().await;
+        if serde_json::to_string(&reply).unwrap().contains("echo: hi") {
+            break;
+        }
+    }
 }
 
 #[tokio::test]
@@ -344,7 +390,7 @@ async fn a_host_whose_agent_opens_no_session_ends_with_why_and_never_listens() {
 async fn an_agent_that_stops_reading_holds_up_no_client_and_the_session_still_stops() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = config(dir.path());
-    config.agent.push("deaf".into());
+    args(&mut config).push("deaf".into());
     let socket = config.socket.clone();
     let host = tokio::spawn(run(config));
     let mut prompter = Client::connect(&socket).await;
@@ -369,7 +415,7 @@ async fn an_agent_that_stops_reading_holds_up_no_client_and_the_session_still_st
 async fn an_agent_that_takes_no_more_input_ends_the_session_rather_than_have_it_held() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = config(dir.path());
-    config.agent.push("deaf".into());
+    args(&mut config).push("deaf".into());
     let socket = config.socket.clone();
     let host = tokio::spawn(run(config));
     let mut prompter = Client::connect(&socket).await;
@@ -408,7 +454,7 @@ async fn a_message_from_the_agent_longer_than_an_entry_may_be_ends_the_session()
         max_entry: 4096,
         ..config(dir.path())
     };
-    config.agent.push("big=8192".into());
+    args(&mut config).push("big=8192".into());
     let socket = config.socket.clone();
     let host = tokio::spawn(run(config));
     let mut desk = Client::connect(&socket).await;
