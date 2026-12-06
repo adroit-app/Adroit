@@ -251,6 +251,8 @@ mod tests {
         Session {
             id: "s1".into(),
             cwd: "/work".into(),
+            workspace: "/work".into(),
+            worktree: "/work".into(),
             agent: "claude".into(),
             started: 0,
             running,

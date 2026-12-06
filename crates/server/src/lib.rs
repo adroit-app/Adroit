@@ -8,3 +8,4 @@ pub mod relay;
 pub mod serve;
 pub mod sessions;
 pub mod terminals;
+pub mod workspace;

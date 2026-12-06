@@ -6,6 +6,10 @@ import type { StartAgent } from "@adroit-app/session-start";
 export interface Session {
   id: string;
   cwd: string;
+  /** The git repository the session works in, by its main worktree, or else its directory. */
+  workspace: string;
+  /** The worktree of the workspace it works in. */
+  worktree: string;
   agent: string;
   started: number;
   running: boolean;
@@ -70,4 +74,39 @@ const LABELS: Record<string, string> = { claude: "Claude Code", codex: "Codex" }
 /** The agents the machine names, as the start form offers them. */
 export function startAgents(names: readonly string[]): StartAgent[] {
   return names.map((id) => ({ id, label: LABELS[id] ?? id }));
+}
+
+export interface WorktreeSessions {
+  worktree: string;
+  sessions: Session[];
+}
+
+export interface WorkspaceSessions {
+  workspace: string;
+  worktrees: WorktreeSessions[];
+}
+
+/**
+ * Sessions grouped by workspace, then worktree. Each group comes in the order
+ * of its most recently started session, as do the sessions in it.
+ */
+export function sessionTree(sessions: readonly Session[]): WorkspaceSessions[] {
+  const workspaces = new Map<string, Map<string, Session[]>>();
+  for (const session of [...sessions].sort((a, b) => b.started - a.started)) {
+    const worktrees = workspaces.get(session.workspace) ?? new Map<string, Session[]>();
+    workspaces.set(session.workspace, worktrees);
+    const listed = worktrees.get(session.worktree) ?? [];
+    worktrees.set(session.worktree, listed);
+    listed.push(session);
+  }
+  return [...workspaces].map(([workspace, worktrees]) => ({
+    workspace,
+    worktrees: [...worktrees].map(([worktree, listed]) => ({ worktree, sessions: listed })),
+  }));
+}
+
+/** How the tree names `worktree` under `workspace`: nothing for the main one. */
+export function worktreeName(workspace: string, worktree: string): string {
+  if (worktree === workspace) return "";
+  return worktree.startsWith(`${workspace}/`) ? worktree.slice(workspace.length + 1) : worktree;
 }

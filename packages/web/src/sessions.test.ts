@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Session, startAgents, watchSessions } from "./sessions.ts";
+import { type Session, startAgents, watchSessions, sessionTree, worktreeName } from "./sessions.ts";
 
 class FakeStream {
   readonly sent: unknown[] = [];
@@ -29,7 +29,16 @@ class FakeStream {
 }
 
 function session(id: string, started: number): Session {
-  return { id, cwd: "/src", agent: "claude", started, running: true, waiting: false };
+  return {
+    id,
+    cwd: "/src",
+    workspace: "/src",
+    worktree: "/src",
+    agent: "claude",
+    started,
+    running: true,
+    waiting: false,
+  };
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -92,5 +101,51 @@ describe("the agents offered to start", () => {
       { id: "codex", label: "Codex" },
       { id: "gemini", label: "gemini" },
     ]);
+  });
+});
+
+describe("the session tree", () => {
+  const at = (id: string, workspace: string, worktree: string, started: number): Session => ({
+    id,
+    cwd: worktree,
+    workspace,
+    worktree,
+    agent: "claude",
+    started,
+    running: true,
+    waiting: false,
+  });
+
+  it("groups sessions by workspace, then worktree, the most recently started first", () => {
+    const tree = sessionTree([
+      at("a", "/src/api", "/src/api", 1),
+      at("b", "/src/web", "/src/web", 2),
+      at("c", "/src/api", "/src/api/.claude/worktrees/oauth", 3),
+      at("d", "/src/api", "/src/api", 4),
+    ]);
+
+    expect(
+      tree.map((w) => [
+        w.workspace,
+        w.worktrees.map((t) => [t.worktree, t.sessions.map((s) => s.id)]),
+      ]),
+    ).toEqual([
+      [
+        "/src/api",
+        [
+          ["/src/api", ["d", "a"]],
+          ["/src/api/.claude/worktrees/oauth", ["c"]],
+        ],
+      ],
+      ["/src/web", [["/src/web", ["b"]]]],
+    ]);
+  });
+
+  it("names a worktree by where it lies in its workspace, and the main one by none", () => {
+    expect(worktreeName("/src/api", "/src/api")).toBe("");
+    expect(worktreeName("/src/api", "/src/api/.claude/worktrees/oauth")).toBe(
+      ".claude/worktrees/oauth",
+    );
+    expect(worktreeName("/src/api", "/elsewhere/oauth")).toBe("/elsewhere/oauth");
   });
 });

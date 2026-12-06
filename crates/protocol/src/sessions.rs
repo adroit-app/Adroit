@@ -46,6 +46,12 @@ pub struct Session {
     pub id: String,
     /// The directory it works in.
     pub cwd: String,
+    /// The workspace the tree lists it under: the git repository its
+    /// directory is in, named by its main worktree, or else the directory.
+    pub workspace: String,
+    /// The worktree of the workspace its directory is in, or the directory
+    /// outside git.
+    pub worktree: String,
     /// The name of the agent it runs, as the machine's settings give it.
     pub agent: String,
     /// When it started, in milliseconds since the Unix epoch.
@@ -84,12 +90,14 @@ mod tests {
             Session {
                 id: "s1".into(),
                 cwd: "/src/adroit".into(),
+                workspace: "/src/adroit".into(),
+                worktree: "/src/adroit".into(),
                 agent: "claude".into(),
                 started: 1_700_000_000_000,
                 running: true,
                 waiting: false,
             },
-            json!({"id": "s1", "cwd": "/src/adroit", "agent": "claude", "started": 1_700_000_000_000u64, "running": true, "waiting": false}),
+            json!({"id": "s1", "cwd": "/src/adroit", "workspace": "/src/adroit", "worktree": "/src/adroit", "agent": "claude", "started": 1_700_000_000_000u64, "running": true, "waiting": false}),
         )
     }
 

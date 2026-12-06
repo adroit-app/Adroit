@@ -8,7 +8,15 @@ import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Device, loadDevice, saveDevice } from "./device.ts";
 import { keepLinked } from "./linked.ts";
-import { type Session, type SessionsReply, startAgents, watchSessions } from "./sessions.ts";
+import {
+  type Session,
+  type SessionsReply,
+  sessionTree,
+  startAgents,
+  type WorkspaceSessions,
+  watchSessions,
+  worktreeName,
+} from "./sessions.ts";
 
 const app = document.getElementById("app") as HTMLElement;
 
@@ -109,9 +117,9 @@ async function showSessions(link: Link, current: () => boolean): Promise<void> {
       if (current()) failed(error);
     });
   });
-  const list = element("ul", {});
+  const list = element("ul", { className: "tree" });
   const watch = watchSessions(link.open("sessions"), (sessions) => {
-    list.replaceChildren(...sessions.map((session) => element("li", {}, sessionLink(session))));
+    list.replaceChildren(...sessionTree(sessions).map(workspaceItem));
   });
   showing = watch;
   void watch.ended.then((reason) => {
@@ -121,12 +129,36 @@ async function showSessions(link: Link, current: () => boolean): Promise<void> {
   app.replaceChildren(start, heading("Sessions"), list);
 }
 
+function workspaceItem(group: WorkspaceSessions): HTMLElement {
+  const name = group.workspace.split("/").filter(Boolean).pop() ?? group.workspace;
+  const worktrees = group.worktrees.map((tree) => {
+    const sessions = element(
+      "ul",
+      {},
+      ...tree.sessions.map((session) => element("li", {}, sessionLink(session))),
+    );
+    const named = worktreeName(group.workspace, tree.worktree);
+    return named === "" ? element("li", {}, sessions) : element("li", {}, `⎇ ${named}`, sessions);
+  });
+  return element(
+    "li",
+    {},
+    element("strong", {}, name),
+    " ",
+    element("span", { className: "muted" }, group.workspace),
+    element("ul", {}, ...worktrees),
+  );
+}
+
 function sessionLink(session: Session): HTMLElement {
   const state = !session.running ? "stopped" : session.waiting ? "waiting on you" : "running";
+  const within = session.cwd.startsWith(`${session.worktree}/`)
+    ? `${session.cwd.slice(session.worktree.length + 1)} — `
+    : "";
   return element(
     "a",
     { href: `#/session/${encodeURIComponent(session.id)}` },
-    `${session.cwd} — ${session.agent} `,
+    `${within}${session.agent} · ${new Date(session.started).toLocaleString()} `,
     element("span", { className: "muted" }, `(${state})`),
   );
 }

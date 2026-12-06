@@ -270,8 +270,11 @@ impl Sessions {
 /// What a host told of itself: `None` when none listens, and whether its
 /// agent waits when one does.
 fn session(record: Record, status: Option<bool>) -> Session {
+    let place = crate::workspace::place(Path::new(&record.cwd));
     Session {
         id: record.id,
+        workspace: place.workspace.display().to_string(),
+        worktree: place.worktree.display().to_string(),
         cwd: record.cwd,
         agent: record.agent,
         started: record.started,
