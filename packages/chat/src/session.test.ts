@@ -204,6 +204,50 @@ describe("sessionChat", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("withdraws a question from the chat once another client answered it", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+    const signals: AbortSignal[] = [];
+    const { client } = recorder();
+    chat.connect({
+      ...client,
+      requestPermission: (_request, signal) => {
+        if (signal) signals.push(signal);
+        return new Promise(() => {});
+      },
+    });
+    stream.reply({ op: "caught_up", last: 0 });
+    stream.reply(ask(1, "p1"));
+    await settle();
+    expect(signals.map((s) => s.aborted)).toEqual([false]);
+
+    stream.reply(answered(2, "p1"));
+    await settle();
+
+    expect(signals.map((s) => s.aborted)).toEqual([true]);
+  });
+
+  it("answers nothing for a question withdrawn as the chat goes", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+    const { client } = recorder();
+    chat.connect({
+      ...client,
+      requestPermission: (_request, signal) =>
+        new Promise((_resolve, reject) =>
+          signal?.addEventListener("abort", () => reject(signal.reason)),
+        ),
+    });
+    stream.reply({ op: "caught_up", last: 0 });
+    stream.reply(ask(1, "p1"));
+    await settle();
+
+    chat.connect({ ...client, requestPermission: () => new Promise(() => {}) });
+    await settle();
+
+    expect(stream.acp().filter((m) => m.id === "p1")).toEqual([]);
+  });
+
   it("never answers a question with the answer to an earlier one under the same id", async () => {
     const stream = new FakeStream();
     const chat = await opened(stream);

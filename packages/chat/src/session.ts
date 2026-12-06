@@ -93,8 +93,8 @@ class Session {
   readonly #log: Message[] = [];
   /** The agent's questions no one has answered, by id. */
   readonly #open = new Map<string | number, Message>();
-  /** Those already put to the connected chat. */
-  readonly #asked = new Set<string | number>();
+  /** Those already put to the connected chat, each withdrawn from it by its controller. */
+  readonly #asked = new Map<string | number, AbortController>();
   #caughtUp = false;
   /** Given up by the page: nothing it receives matters any more. */
   #closed = false;
@@ -167,7 +167,7 @@ class Session {
 
   #connect(client: ChatClient): () => void {
     this.#client = client;
-    this.#asked.clear();
+    this.#withdrawAll();
     for (const message of this.#log) {
       if (message.method === "session/update") this.#update(message);
     }
@@ -237,6 +237,7 @@ class Session {
     } else if (message.method === undefined && message.id !== undefined) {
       // An answer to one of the agent's questions, from whichever client.
       this.#open.delete(message.id);
+      this.#asked.get(message.id)?.abort();
       this.#asked.delete(message.id);
     }
   }
@@ -325,27 +326,38 @@ class Session {
     if (!client) return;
     for (const [id, question] of this.#open) {
       if (this.#asked.has(id)) continue;
-      this.#asked.add(id);
+      const withdrawn = new AbortController();
+      this.#asked.set(id, withdrawn);
       // The chat may answer after someone else did, and the agent may have
       // asked again under the same id since: only this question is answered.
+      // One withdrawn from the chat is answered by no one here: it stays open
+      // for the next chat, or for another client.
       const answer = (result: unknown) => {
+        if (withdrawn.signal.aborted) return;
         if (this.#open.get(id) !== question) return;
         void this.#send({ op: "acp", acp: { jsonrpc: "2.0", id, result } });
       };
       if (question.method === "session/request_permission") {
         client
-          .requestPermission(question.params as RequestPermissionRequest)
+          .requestPermission(question.params as RequestPermissionRequest, withdrawn.signal)
           .then(answer, () => answer({ outcome: { outcome: "cancelled" } }));
       } else {
         client
-          .createElicitation(question.params as CreateElicitationRequest)
+          .createElicitation(question.params as CreateElicitationRequest, withdrawn.signal)
           .then(answer, () => answer({ action: "cancel" }));
       }
     }
   }
 
+  /** Takes back every question put to the chat, as it no longer answers them. */
+  #withdrawAll(): void {
+    for (const withdrawn of this.#asked.values()) withdrawn.abort();
+    this.#asked.clear();
+  }
+
   #close(): void {
     this.#client = null;
+    this.#withdrawAll();
     this.#closed = true;
     this.#end(null);
   }

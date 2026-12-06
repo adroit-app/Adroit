@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@adroit-app/chat-ui": "0.1.0",
+    "@adroit-app/chat-ui": "0.2.0",
     "@adroit-app/session-start": "0.1.0",
     "@next-adroit/chat": "workspace:*",
     "@next-adroit/link": "workspace:*"
