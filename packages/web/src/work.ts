@@ -26,7 +26,17 @@ export type Subject =
 
 export type Tone = "ok" | "warn" | "fail";
 
-export type View = { as: "text"; text: string } | { as: "markdown"; markdown: string };
+export type View =
+  | { as: "text"; text: string }
+  | { as: "markdown"; markdown: string }
+  | { as: "tree"; items: TreeItem[] };
+
+/** One item of a tree view, and the items under it. */
+export interface TreeItem {
+  label: string;
+  text?: string;
+  items?: TreeItem[];
+}
 
 /** A meter, a section of a subject's details, or a command the window may run. */
 export type Contribution =

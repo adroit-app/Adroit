@@ -176,8 +176,14 @@ A section of the subject's details, handed to one of the core's viewers:
  "view": {"as": "markdown", "markdown": "…"}}
 ```
 
-A view is `{"as": "text", "text": "…"}` or `{"as": "markdown", "markdown":
-"…"}`.
+A view is `{"as": "text", "text": "…"}`, `{"as": "markdown", "markdown":
+"…"}`, or a tree of items, each with a `label`, optionally `text` said beside
+it, and the `items` under it:
+
+```json
+{"as": "tree", "items": [{"label": "Pull requests", "items": [
+  {"label": "#12 Fix the login", "text": "alice"}]}]}
+```
 
 A command a window may run about the subject now:
 

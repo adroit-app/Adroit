@@ -1452,6 +1452,19 @@ adroit-chat[hidden],
 .contributed-markdown {
   margin-top: 4px;
 }
+.contributed-tree {
+  margin: 4px 0 0;
+  padding-left: 12px;
+  list-style: none;
+  color: var(--text-2);
+}
+.contributed-tree .contributed-tree {
+  margin-top: 2px;
+}
+.contributed-quiet {
+  margin-left: 6px;
+  color: var(--text-4);
+}
 .meter {
   display: grid;
   grid-template-columns: 1fr auto;

@@ -3,7 +3,7 @@
 
 import { element } from "./dom.ts";
 import { drawnMarkdown } from "./markdown-view.ts";
-import type { Added, CommandReply, Contribution, View } from "./work.ts";
+import type { Added, CommandReply, Contribution, TreeItem, View } from "./work.ts";
 
 /** Runs the command `id` of `extension` about the subject drawn. */
 export type RunCommand = (extension: string, id: string) => Promise<CommandReply>;
@@ -123,9 +123,32 @@ function holding(container: HTMLElement, children: readonly HTMLElement[]): void
 }
 
 function viewed(view: View): HTMLElement {
-  return view.as === "markdown"
-    ? element("div", { className: "contributed-markdown" }, drawnMarkdown(view.markdown))
-    : element("pre", { className: "contributed-text" }, view.text);
+  switch (view.as) {
+    case "markdown":
+      return element("div", { className: "contributed-markdown" }, drawnMarkdown(view.markdown));
+    case "text":
+      return element("pre", { className: "contributed-text" }, view.text);
+    case "tree":
+      return branch(view.items);
+  }
+}
+
+function branch(items: readonly TreeItem[]): HTMLElement {
+  return element(
+    "ul",
+    { className: "contributed-tree" },
+    ...items.map((item) => {
+      const row = element(
+        "li",
+        {},
+        element("span", { className: "contributed-label" }, item.label),
+      );
+      if (item.text !== undefined)
+        row.append(element("span", { className: "contributed-quiet" }, item.text));
+      if (item.items !== undefined && item.items.length > 0) row.append(branch(item.items));
+      return row;
+    }),
+  );
 }
 
 function meter(extension: string, status: Of<"status">): HTMLElement {

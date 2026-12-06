@@ -47,6 +47,18 @@ export const ADDED: Added[] = [
         title: "Largest folders",
         view: { as: "text", text: "12.4 GB  ~/Library/Caches\n 8.1 GB  ~/src/next-Adroit/target" },
       },
+      {
+        kind: "details",
+        id: "by-kind",
+        title: "By kind",
+        view: {
+          as: "tree",
+          items: [
+            { label: "Caches", text: "14.2 GB", items: [{ label: "Xcode", text: "9.8 GB" }] },
+            { label: "Builds", text: "8.1 GB" },
+          ],
+        },
+      },
     ],
   },
 ];

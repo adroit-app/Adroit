@@ -90,6 +90,18 @@ pub enum Tone {
 pub enum View {
     Text { text: String },
     Markdown { markdown: String },
+    Tree { items: Vec<TreeItem> },
+}
+
+/// One item of a tree view, and the items under it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreeItem {
+    pub label: String,
+    /// What is said beside the label, quieter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<TreeItem>,
 }
 
 /// The kind of client a window is, which extensions may narrow what they add
@@ -209,6 +221,24 @@ mod tests {
                 },
             },
             json!({"kind": "details", "id": "limits", "title": "Limits", "view": {"as": "markdown", "markdown": "- 5h: 40%"}}),
+        );
+    }
+
+    #[test]
+    fn a_tree_holds_items_each_of_which_may_hold_more() {
+        round_trip(
+            View::Tree {
+                items: vec![TreeItem {
+                    label: "Pull requests".into(),
+                    text: None,
+                    items: vec![TreeItem {
+                        label: "#12 Fix the login".into(),
+                        text: Some("alice".into()),
+                        items: vec![],
+                    }],
+                }],
+            },
+            json!({"as": "tree", "items": [{"label": "Pull requests", "items": [{"label": "#12 Fix the login", "text": "alice"}]}]}),
         );
     }
 
