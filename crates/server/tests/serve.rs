@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use adroit_link::{Connection, Error, Identity, byte_stream, connect, local};
+use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::session::{AcpRevision, Lines, SessionReply, SessionRequest, line};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
 use adroit_server::serve::{Config, serve};
@@ -346,4 +347,83 @@ async fn a_host_that_does_not_start_in_time_is_stopped_with_what_it_started() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(!alive, "the agent the host started was left running");
+}
+
+#[tokio::test]
+async fn an_image_stored_on_the_blob_stream_is_read_back_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+    std::fs::write(state.join("sessions").join("s1.json"), "{}").unwrap();
+    let image = vec![7u8; BLOB_PIECE * 2 + 5];
+
+    let mut put = connection.open("blob").unwrap();
+    let request = BlobRequest::Put {
+        session: "s1".into(),
+        mime_type: "image/png".into(),
+        size: image.len() as u64,
+    };
+    put.send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    for piece in image.chunks(BLOB_PIECE) {
+        put.send(piece.to_vec()).await.unwrap();
+    }
+    put.finish();
+    let stored = serde_json::from_slice(&recv(&mut put).await.unwrap().unwrap()).unwrap();
+    let BlobReply::Stored { name, uri } = stored else {
+        panic!("expected stored, got {stored:?}");
+    };
+    assert!(
+        uri.starts_with("file://") && uri.ends_with(&format!("/s1.blobs/{name}")),
+        "{uri}"
+    );
+
+    let mut get = connection.open("blob").unwrap();
+    let request = BlobRequest::Get {
+        session: "s1".into(),
+        name,
+    };
+    get.send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    get.finish();
+    let found: BlobReply = serde_json::from_slice(&recv(&mut get).await.unwrap().unwrap()).unwrap();
+    assert_eq!(
+        found,
+        BlobReply::Found {
+            mime_type: "image/png".into(),
+            size: image.len() as u64
+        }
+    );
+    let mut read = Vec::new();
+    while let Some(piece) = recv(&mut get).await.unwrap() {
+        assert!(piece.len() <= BLOB_PIECE);
+        read.extend(piece);
+    }
+    assert_eq!(read, image);
+}
+
+#[tokio::test]
+async fn an_image_of_no_session_is_refused_on_the_blob_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+
+    let mut stream = connection.open("blob").unwrap();
+    let request = BlobRequest::Put {
+        session: "gone".into(),
+        mime_type: "image/png".into(),
+        size: 1,
+    };
+    stream
+        .send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+
+    let reply: BlobReply =
+        serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+    assert!(matches!(reply, BlobReply::Refused { .. }), "{reply:?}");
 }

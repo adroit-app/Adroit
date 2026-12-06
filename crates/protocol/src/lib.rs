@@ -3,6 +3,7 @@
 //! work, file and blob streams. ACP and MCP stay JSON and are never typed
 //! here, and neither are the felis frames a terminal's stream carries.
 
+pub mod blob;
 pub mod pairing;
 pub mod session;
 pub mod sessions;

@@ -1,5 +1,6 @@
 //! What a machine serves over Adroit Link.
 
+pub mod blobs;
 pub mod hosts;
 pub mod page;
 pub mod pairing;

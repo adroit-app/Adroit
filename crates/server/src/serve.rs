@@ -24,12 +24,15 @@ use adroit_link::{
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, UnixListener};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
+use crate::blobs::{Blobs, Stored};
 use crate::relay::{relay, socket_for};
 use crate::sessions::{Agent, Sessions};
 use crate::terminals::Terminals;
+use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::sessions::SessionsRequest;
 use adroit_protocol::terminals::TerminalsRequest;
 
@@ -85,6 +88,7 @@ struct Shared {
     peers: Arc<PeerFile>,
     sessions: Sessions,
     terminals: Terminals,
+    blobs: Blobs,
     /// Told each time a device may have been forgotten, so the links it holds
     /// are cut rather than kept until it goes.
     forgotten: tokio::sync::watch::Sender<()>,
@@ -92,7 +96,9 @@ struct Shared {
 
 /// Serves until a listening socket fails.
 pub async fn serve(config: Config) -> io::Result<()> {
-    let state = config.state;
+    // Absolute, as the paths in it are handed to session hosts and named
+    // to clients, neither of which shares the server's working directory.
+    let state = std::path::absolute(config.state)?;
     private_dir(&state)?;
     // One server to a state folder: a second would take the first one's
     // socket over and sweep away the program copies its sessions start from.
@@ -121,6 +127,9 @@ pub async fn serve(config: Config) -> io::Result<()> {
             max_entry: config.max_entry,
         },
         terminals: Terminals::new(terminals_in(&state), config.terminal_host),
+        blobs: Blobs {
+            dir: sessions_in(&state),
+        },
         forgotten: tokio::sync::watch::Sender::new(()),
     });
     // Copies no running host uses and that will start no new one go; the
@@ -242,6 +251,7 @@ async fn route(mut connection: Connection, shared: Arc<Shared>, origin: Origin) 
 async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
     match stream.name() {
         "sessions" => answer_sessions(stream, &shared.sessions).await,
+        "blob" => answer_blob(stream, &shared.blobs).await,
         "terminals" => answer_terminals(stream, &shared.terminals).await,
         // Pairing admits devices, so only the machine's own user decides it.
         "pairing" if origin == Origin::SameUser => {
@@ -287,6 +297,83 @@ async fn answer_sessions(mut stream: Stream, sessions: &Sessions) {
     // runs, is known only to the host, and a host can end with no word to
     // the server.
     watch(stream, || sessions.answer(SessionsRequest::List)).await;
+}
+
+/// Answers a `blob` stream: stores the image that follows the request, or
+/// sends one back.
+async fn answer_blob(mut stream: Stream, blobs: &Blobs) {
+    let Ok(Some(message)) = stream.recv().await else {
+        return;
+    };
+    let Ok(request) = serde_json::from_slice::<BlobRequest>(&message) else {
+        stream.reset("the request does not read");
+        return;
+    };
+    match request {
+        BlobRequest::Put {
+            session,
+            mime_type,
+            size,
+        } => {
+            let reply = match store(&mut stream, blobs, &session, &mime_type, size).await {
+                Ok(stored) => BlobReply::Stored {
+                    uri: crate::blobs::file_uri(&stored.path),
+                    name: stored.name,
+                },
+                Err(reason) => BlobReply::Refused { reason },
+            };
+            send(&stream, &reply).await;
+            stream.finish();
+        }
+        BlobRequest::Get { session, name } => {
+            let (mime_type, size, file) = match blobs.get(&session, &name) {
+                Ok(found) => found,
+                Err(reason) => {
+                    send(&stream, &BlobReply::Refused { reason }).await;
+                    stream.finish();
+                    return;
+                }
+            };
+            if !send(&stream, &BlobReply::Found { mime_type, size }).await {
+                return;
+            }
+            let mut file = tokio::fs::File::from_std(file);
+            let mut piece = vec![0; BLOB_PIECE];
+            loop {
+                match file.read(&mut piece).await {
+                    Ok(0) => break,
+                    Ok(read) => {
+                        if stream.send(piece[..read].to_vec()).await.is_err() {
+                            return;
+                        }
+                    }
+                    Err(e) => {
+                        stream.reset(format!("the image could not be read: {e}"));
+                        return;
+                    }
+                }
+            }
+            stream.finish();
+        }
+    }
+}
+
+/// Receives the image's bytes until the client ends its side, and keeps it.
+async fn store(
+    stream: &mut Stream,
+    blobs: &Blobs,
+    session: &str,
+    mime_type: &str,
+    size: u64,
+) -> Result<Stored, String> {
+    let mut upload = blobs.put(session, mime_type, size)?;
+    loop {
+        match stream.recv().await {
+            Ok(Some(bytes)) => upload.write(&bytes)?,
+            Ok(None) => return upload.finish(),
+            Err(e) => return Err(format!("the image did not all arrive: {e}")),
+        }
+    }
 }
 
 /// Answers a `terminals` stream as [`answer_sessions`] answers a `sessions`

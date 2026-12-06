@@ -5,7 +5,7 @@ import type {
   UpdateSessionNotification,
 } from "@adroit-app/chat-core";
 import { describe, expect, it } from "vitest";
-import { type Channel, sessionChat } from "./session.ts";
+import { type Blobs, type Channel, sessionChat } from "./session.ts";
 
 /** A session stream whose host's side the test plays. */
 class FakeStream implements Channel {
@@ -120,8 +120,8 @@ function recorder(answer: RequestPermissionResponse = { outcome: { outcome: "can
   return { client, said, asked, closed };
 }
 
-async function opened(stream: FakeStream, capabilities: unknown = {}) {
-  const chat = sessionChat(stream);
+async function opened(stream: FakeStream, capabilities: unknown = {}, blobs?: Blobs) {
+  const chat = sessionChat(stream, blobs);
   stream.reply(hello);
   while (!stream.acp().some((m) => m.method === "initialize")) await settle();
   stream.reply(initialized(capabilities));
@@ -320,5 +320,153 @@ describe("sessionChat", () => {
       method: "session/cancel",
       params: { sessionId: "s1" },
     });
+  });
+});
+
+/** A session's images on the machine, kept in memory. */
+class FakeBlobs implements Blobs {
+  readonly stored = new Map<string, { mimeType: string; bytes: Uint8Array }>();
+
+  async put(mimeType: string, bytes: Uint8Array): Promise<{ name: string; uri: string }> {
+    const name = `n${this.stored.size}.png`;
+    this.stored.set(name, { mimeType, bytes });
+    return { name, uri: `file:///state/sessions/s1.blobs/${name}` };
+  }
+
+  nameOf(uri: string): string | undefined {
+    const marker = "file:///state/sessions/s1.blobs/";
+    return uri.startsWith(marker) ? uri.slice(marker.length) : undefined;
+  }
+
+  async get(name: string): Promise<{ mimeType: string; bytes: Uint8Array }> {
+    const stored = this.stored.get(name);
+    if (!stored) throw new Error(`no image ${name}`);
+    return stored;
+  }
+}
+
+const userSaid = (seq: number, content: unknown) => ({
+  op: "entry",
+  seq,
+  at: 0,
+  acp: {
+    jsonrpc: "2.0",
+    method: "session/update",
+    params: { sessionId: "s1", update: { sessionUpdate: "user_message_chunk", content } },
+  },
+});
+
+/** A chat that records every update's content, in the order it is told them. */
+function contents() {
+  const told: unknown[] = [];
+  const { client } = recorder();
+  return {
+    told,
+    client: {
+      ...client,
+      sessionUpdate(notification: UpdateSessionNotification) {
+        told.push((notification.update as { content?: unknown }).content);
+      },
+    },
+  };
+}
+
+describe("a session's images", () => {
+  it("are stored on the machine before a prompt, which links to them", async () => {
+    const stream = new FakeStream();
+    const blobs = new FakeBlobs();
+    const chat = await opened(stream, {}, blobs);
+
+    void chat.prompt({
+      prompt: [
+        { type: "text", text: "look" },
+        { type: "image", mimeType: "image/png", data: btoa("abc") },
+      ],
+      idempotencyKey: "k1",
+    });
+    while (!stream.acp().some((m) => m.method === "session/prompt")) await settle();
+
+    expect(stream.acp().find((m) => m.method === "session/prompt")?.params).toMatchObject({
+      prompt: [
+        { type: "text", text: "look" },
+        {
+          type: "resource_link",
+          name: "n0.png",
+          uri: "file:///state/sessions/s1.blobs/n0.png",
+          mimeType: "image/png",
+          size: 3,
+        },
+      ],
+    });
+    expect(new TextDecoder().decode(blobs.stored.get("n0.png")?.bytes)).toBe("abc");
+  });
+
+  it("are shown as the images they are, in the order the log has them", async () => {
+    const stream = new FakeStream();
+    const blobs = new FakeBlobs();
+    await blobs.put("image/png", new TextEncoder().encode("abc"));
+    const chat = await opened(stream, {}, blobs);
+    const { client, told } = contents();
+    chat.connect(client);
+
+    const uri = "file:///state/sessions/s1.blobs/n0.png";
+    stream.reply(
+      userSaid(1, { type: "resource_link", name: "n0.png", uri, mimeType: "image/png" }),
+      update(2, "seen"),
+    );
+    while (told.length < 2) await settle();
+
+    expect(told).toEqual([
+      { type: "image", mimeType: "image/png", data: btoa("abc"), uri },
+      { type: "text", text: "seen" },
+    ]);
+  });
+
+  it("leave a link to anything else, or to an image that cannot be read, as it is", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream, {}, new FakeBlobs());
+    const { client, told } = contents();
+    chat.connect(client);
+
+    const elsewhere = { type: "resource_link", name: "x.png", uri: "file:///work/x.png" };
+    const gone = {
+      type: "resource_link",
+      name: "n9.png",
+      uri: "file:///state/sessions/s1.blobs/n9.png",
+    };
+    stream.reply(userSaid(1, elsewhere), userSaid(2, gone));
+    while (told.length < 2) await settle();
+
+    expect(told).toEqual([elsewhere, gone]);
+  });
+});
+
+describe("the order the chat is told things in", () => {
+  it("asks a question only after the updates the log has before it", async () => {
+    const stream = new FakeStream();
+    const blobs = new FakeBlobs();
+    await blobs.put("image/png", new TextEncoder().encode("abc"));
+    const chat = await opened(stream, {}, blobs);
+    const told: string[] = [];
+    const { client } = recorder();
+    chat.connect({
+      ...client,
+      sessionUpdate() {
+        told.push("update");
+      },
+      async requestPermission() {
+        told.push("ask");
+        return { outcome: { outcome: "cancelled" } };
+      },
+    });
+
+    const uri = "file:///state/sessions/s1.blobs/n0.png";
+    stream.reply(userSaid(1, { type: "resource_link", name: "n0.png", uri }), ask(2, "p1"), {
+      op: "caught_up",
+      last: 2,
+    });
+    while (told.length < 2) await settle();
+
+    expect(told).toEqual(["update", "ask"]);
   });
 });

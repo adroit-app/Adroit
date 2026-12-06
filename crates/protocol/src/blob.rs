@@ -1,0 +1,116 @@
+//! The `blob` stream: the images a session's prompts carry, kept beside the
+//! session on its machine rather than in its log, and read back to be shown.
+//!
+//! A client opens the stream for one request, sent as JSON in the first
+//! message. Storing, it then sends the image's bytes in messages of their own
+//! and ends its side; the server answers once all of them arrived. Reading,
+//! the server answers, then sends the bytes in messages of their own and ends
+//! the stream.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum BlobRequest {
+    /// Stores the image of `size` bytes that follows as one of `session`'s.
+    Put {
+        session: String,
+        mime_type: String,
+        size: u64,
+    },
+    /// Reads back the image `session` holds under `name`.
+    Get { session: String, name: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum BlobReply {
+    /// Stored under `name`, the file `uri` names on the machine. The same
+    /// image stored twice is stored once, under the same name.
+    Stored { name: String, uri: String },
+    /// The image's `size` bytes follow.
+    Found { mime_type: String, size: u64 },
+    /// The request was not carried out, and why, in words for the user.
+    Refused { reason: String },
+}
+
+/// The most bytes one image may hold.
+pub const MAX_BLOB: u64 = 64 << 20;
+
+/// The most bytes one message of the image's bytes holds.
+pub const BLOB_PIECE: usize = 1 << 20;
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn round_trip_request(request: BlobRequest, wire: Value) {
+        assert_eq!(serde_json::to_value(&request).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<BlobRequest>(wire).unwrap(),
+            request
+        );
+    }
+
+    fn round_trip_reply(reply: BlobReply, wire: Value) {
+        assert_eq!(serde_json::to_value(&reply).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<BlobReply>(wire).unwrap(), reply);
+    }
+
+    #[test]
+    fn storing_names_the_session_the_type_and_the_size() {
+        round_trip_request(
+            BlobRequest::Put {
+                session: "s1".into(),
+                mime_type: "image/png".into(),
+                size: 42,
+            },
+            json!({"op": "put", "session": "s1", "mime_type": "image/png", "size": 42}),
+        );
+    }
+
+    #[test]
+    fn reading_names_the_session_and_the_image() {
+        round_trip_request(
+            BlobRequest::Get {
+                session: "s1".into(),
+                name: "ab.png".into(),
+            },
+            json!({"op": "get", "session": "s1", "name": "ab.png"}),
+        );
+    }
+
+    #[test]
+    fn a_stored_image_is_named_with_where_it_lies() {
+        round_trip_reply(
+            BlobReply::Stored {
+                name: "ab.png".into(),
+                uri: "file:///state/ab.png".into(),
+            },
+            json!({"op": "stored", "name": "ab.png", "uri": "file:///state/ab.png"}),
+        );
+    }
+
+    #[test]
+    fn a_found_image_says_its_type_and_size() {
+        round_trip_reply(
+            BlobReply::Found {
+                mime_type: "image/png".into(),
+                size: 42,
+            },
+            json!({"op": "found", "mime_type": "image/png", "size": 42}),
+        );
+    }
+
+    #[test]
+    fn a_refusal_says_why() {
+        round_trip_reply(
+            BlobReply::Refused {
+                reason: "no such session".into(),
+            },
+            json!({"op": "refused", "reason": "no such session"}),
+        );
+    }
+}

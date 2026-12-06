@@ -53,6 +53,19 @@ const INITIALIZE = "adroit-initialize";
  */
 const PIECE = 1 << 20;
 
+/**
+ * The session's images on its machine: a prompt's are stored there before it
+ * is sent, and the prompt links to them, so the log holds no image's bytes.
+ */
+export interface Blobs {
+  /** Stores an image; resolves with its name and the `file:` URI it lies at. */
+  put(mimeType: string, bytes: Uint8Array): Promise<{ name: string; uri: string }>;
+  /** Reads back the image stored under `name`. */
+  get(name: string): Promise<{ mimeType: string; bytes: Uint8Array }>;
+  /** The name of the image `uri` links to, when it is one of the session's. */
+  nameOf(uri: string): string | undefined;
+}
+
 /** A session's chat connection, held until the page gives it up. */
 export interface SessionChat extends ChatConnection {
   /** Gives the stream up; the chat is told nothing more. */
@@ -63,13 +76,18 @@ export interface SessionChat extends ChatConnection {
  * Subscribes to the session on `stream` from its first entry and resolves
  * once the host has said which session it holds and what the agent can do.
  */
-export async function sessionChat(stream: Channel): Promise<SessionChat> {
-  const session = new Session(stream);
+export async function sessionChat(stream: Channel, blobs?: Blobs): Promise<SessionChat> {
+  const session = new Session(stream, blobs);
   return session.open();
 }
 
 class Session {
   readonly #stream: Channel;
+  readonly #blobs: Blobs | undefined;
+  /** The images shown, by the URI the log links them by. */
+  readonly #images = new Map<string, Promise<ContentBlock | undefined>>();
+  /** The updates being told, so they reach the chat in the order the log has them. */
+  #telling: Promise<void> = Promise.resolve();
   #sessionId = "";
   /** Every entry so far, so a chat that connects later is told all of it. */
   readonly #log: Message[] = [];
@@ -87,8 +105,9 @@ class Session {
   /** The line being sent, so the pieces of two lines never mix. */
   #sending: Promise<void> = Promise.resolve();
 
-  constructor(stream: Channel) {
+  constructor(stream: Channel, blobs: Blobs | undefined) {
     this.#stream = stream;
+    this.#blobs = blobs;
   }
 
   async open(): Promise<SessionChat> {
@@ -124,13 +143,18 @@ class Session {
             },
           }
         : {}),
-      prompt: ({ prompt, idempotencyKey, steer }) =>
-        this.#request("session/prompt", {
-          sessionId: this.#sessionId,
-          prompt: prompt satisfies ContentBlock[],
-          idempotencyKey,
-          ...(steer ? { _meta: { acpAdapter: { steer: true } } } : {}),
-        }) as Promise<PromptResponse>,
+      prompt: ({ prompt, idempotencyKey, steer }) => {
+        const send = (content: ContentBlock[]) =>
+          this.#request("session/prompt", {
+            sessionId: this.#sessionId,
+            prompt: content,
+            idempotencyKey,
+            ...(steer ? { _meta: { acpAdapter: { steer: true } } } : {}),
+          }) as Promise<PromptResponse>;
+        // Sent at once when there is nothing to store, so a cancel asked
+        // right after it cannot reach the agent first.
+        return this.#blobs && prompt.some(isImage) ? this.#stored(prompt).then(send) : send(prompt);
+      },
       cancel: () =>
         this.#send({
           op: "acp",
@@ -218,11 +242,85 @@ class Session {
   }
 
   #update(message: Message): void {
-    this.#client?.sessionUpdate(message.params as UpdateSessionNotification);
+    // Captured now: a chat that connects later is told the whole log anew.
+    const client = this.#client;
+    if (!client) return;
+    const notification = message.params as UpdateSessionNotification;
+    this.#telling = this.#telling.then(async () => {
+      const shown = await this.#shown(notification);
+      if (this.#client === client) client.sessionUpdate(shown);
+    });
   }
 
-  /** Puts each open question to the chat that has not been asked it. */
+  /** The prompt with each image stored on the machine and linked to. */
+  async #stored(prompt: ContentBlock[]): Promise<ContentBlock[]> {
+    const blobs = this.#blobs;
+    if (!blobs) return prompt;
+    return Promise.all(
+      prompt.map(async (block): Promise<ContentBlock> => {
+        const image = block as { type: string; data?: unknown; mimeType?: unknown };
+        if (image.type !== "image" || typeof image.data !== "string" || !image.data) return block;
+        const mimeType = String(image.mimeType);
+        const bytes = fromBase64(image.data);
+        const { name, uri } = await blobs.put(mimeType, bytes);
+        return { type: "resource_link", name, uri, mimeType, size: bytes.length };
+      }),
+    );
+  }
+
+  /** The update with each link to one of the session's images made the image again. */
+  async #shown(notification: UpdateSessionNotification): Promise<UpdateSessionNotification> {
+    const content = (notification.update as { content?: unknown }).content;
+    if (content === undefined) return notification;
+    const shown = Array.isArray(content)
+      ? await Promise.all(content.map((block) => this.#image(block)))
+      : await this.#image(content);
+    return {
+      ...notification,
+      update: { ...notification.update, content: shown },
+    } as UpdateSessionNotification;
+  }
+
+  async #image(block: unknown): Promise<unknown> {
+    const name = this.#imageName(block);
+    if (name === undefined) return block;
+    const uri = (block as { uri: string }).uri;
+    let image = this.#images.get(uri);
+    if (!image) {
+      image = this.#fetch(name, uri);
+      this.#images.set(uri, image);
+    }
+    return (await image) ?? block;
+  }
+
+  /** The name of the session's image `block` links to, if it links to one. */
+  #imageName(block: unknown): string | undefined {
+    const link = block as { type?: string; uri?: unknown };
+    if (link.type !== "resource_link" || typeof link.uri !== "string") return undefined;
+    return this.#blobs?.nameOf(link.uri);
+  }
+
+  async #fetch(name: string, uri: string): Promise<ContentBlock | undefined> {
+    try {
+      const { mimeType, bytes } = await (this.#blobs as Blobs).get(name);
+      return { type: "image", mimeType, data: toBase64(bytes), uri };
+    } catch {
+      // Shown as the link it is: the image may have been removed.
+      this.#images.delete(uri);
+      return undefined;
+    }
+  }
+
+  /**
+   * Puts each open question to the chat that has not been asked it, once the
+   * updates before it were told: a question names a tool call the chat must
+   * already hold where the log has it.
+   */
   #askOpen(): void {
+    this.#telling = this.#telling.then(() => this.#askNow());
+  }
+
+  #askNow(): void {
     const client = this.#client;
     if (!client) return;
     for (const [id, question] of this.#open) {
@@ -297,4 +395,24 @@ class Session {
 interface Initialized {
   capabilities?: { session?: { prompt?: { image?: unknown }; title?: unknown } };
   _meta?: { acpAdapter?: unknown };
+}
+
+function fromBase64(data: string): Uint8Array {
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  // In pieces: one call with every byte as an argument overflows the stack.
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function isImage(block: ContentBlock): boolean {
+  return block.type === "image";
 }

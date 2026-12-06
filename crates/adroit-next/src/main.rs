@@ -33,10 +33,14 @@ struct State {
 }
 
 impl State {
+    /// The state folder, absolute: the server names paths in it to session
+    /// hosts and to clients, and keeps the host copies it names there.
     fn resolve(self) -> Result<PathBuf, String> {
-        self.state
+        let state = self
+            .state
             .or_else(|| default_state(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME")))
-            .ok_or_else(|| "no state folder: set HOME or pass --state".into())
+            .ok_or("no state folder: set HOME or pass --state")?;
+        std::path::absolute(&state).map_err(|e| format!("{}: {e}", state.display()))
     }
 }
 
@@ -416,6 +420,18 @@ mod tests {
     #[test]
     fn with_no_home_and_no_xdg_state_home_there_is_no_state_folder() {
         assert_eq!(default_state(None, None), None);
+    }
+
+    #[test]
+    fn a_relative_state_folder_is_taken_from_the_working_directory() {
+        let state = State {
+            state: Some("state".into()),
+        };
+
+        assert_eq!(
+            state.resolve(),
+            Ok(std::env::current_dir().unwrap().join("state"))
+        );
     }
 
     #[test]

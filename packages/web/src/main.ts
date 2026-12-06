@@ -4,7 +4,7 @@
 import "@adroit-app/chat-ui";
 import type { StartChoice } from "@adroit-app/session-start";
 import "@adroit-app/session-start";
-import { sessionChat } from "@next-adroit/chat";
+import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Device, loadDevice, saveDevice } from "./device.ts";
 import { type Session, type SessionsReply, startAgents, watchSessions } from "./sessions.ts";
@@ -115,7 +115,10 @@ function sessionLink(session: Session): HTMLElement {
 }
 
 async function showSession(link: Link, id: string, current: () => boolean): Promise<void> {
-  const connection = await sessionChat(link.open(`session/${id}`));
+  const connection = await sessionChat(
+    link.open(`session/${id}`),
+    linkBlobs(() => link.open("blob"), id),
+  );
   if (!current()) {
     connection.close();
     return;
