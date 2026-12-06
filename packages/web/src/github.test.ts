@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { askGithub, checksSummary, type Item, withImages } from "./github.ts";
+import { askGithub, checksStanding, checksSummary, type Item, withImages } from "./github.ts";
 
 class FakeStream {
   readonly sent: unknown[] = [];
@@ -89,6 +89,14 @@ describe("a pull request's checks", () => {
     expect(checksSummary(pull(2, 1, 1))).toBe("✗ 1 · … 1 · ✓ 2");
     expect(checksSummary(pull(0, 0, 0))).toBe("");
     expect(checksSummary({ ...pull(0, 0, 0), pull: undefined })).toBe("");
+  });
+
+  it("stand as their worst: a failure, else one still running, else all passed", () => {
+    expect(checksStanding(pull(2, 1, 1))).toBe("fail");
+    expect(checksStanding(pull(2, 0, 1))).toBe("run");
+    expect(checksStanding(pull(2, 0, 0))).toBe("done");
+    expect(checksStanding(pull(0, 0, 0))).toBeUndefined();
+    expect(checksStanding({ ...pull(0, 0, 0), pull: undefined })).toBeUndefined();
   });
 });
 

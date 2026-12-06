@@ -2,8 +2,8 @@
 // issues, and one read whole. Asked when shown and when refreshed, not kept
 // current: GitHub answers slowly and counts every call.
 
-import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import {
+  checksStanding,
   checksSummary,
   type Github,
   type GithubReply,
@@ -13,7 +13,9 @@ import {
   type Thread,
   withImages,
 } from "./github.ts";
+import { type IconName, icon } from "./icons.ts";
 import { keepLinksInView, readable } from "./markdown.ts";
+import { drawnMarkdown } from "./markdown-view.ts";
 
 export interface GithubView {
   readonly element: HTMLElement;
@@ -82,30 +84,61 @@ export function githubView(github: Github, path: string): GithubView {
     made.addEventListener("click", clicked);
     return made;
   };
+  const iconButton = (name: IconName, title: string, clicked: () => void) => {
+    const made = make(
+      "button",
+      { type: "button", className: "icon-button", title },
+      icon(name, 14),
+    );
+    made.addEventListener("click", clicked);
+    return made;
+  };
   const note = (text: string) => make("p", { className: "note" }, text);
   const markdown = (source: string, thread: Thread) => {
-    const view = document.createElement("adroit-markdown");
-    Object.assign(view, {
-      source: withImages(readable(source), thread.images),
-      policy: SAFE_MARKDOWN,
-      host: { basePath: "/" },
-    });
-    return view;
+    return drawnMarkdown(withImages(readable(source), thread.images));
   };
   const itemRow = (item: Item, listing: Listing) => {
     const meta = [
       item.author,
       new Date(item.updated_at).toLocaleString(),
       item.draft ? "draft" : "",
-      checksSummary(item),
-      ...item.labels.map((label) => label.name),
-    ].filter(Boolean);
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const standing = checksStanding(item);
+    const labels = item.labels.map((label) => {
+      const tag = make("span", { className: "label" }, label.name);
+      if (/^[0-9a-f]{6}$/i.test(label.color)) tag.style.setProperty("--label", `#${label.color}`);
+      return tag;
+    });
     const row = make(
       "button",
-      { type: "button", className: "row item" },
-      make("span", { className: "title" }, `#${item.number} ${item.title}`),
-      make("span", { className: "meta" }, meta.join(" · ")),
+      { type: "button", className: `row item${item.draft ? " draft" : ""}` },
+      make(
+        "span",
+        { className: "item-mark" },
+        icon(item.pull ? "git-pull-request" : "circle-dot", 14),
+      ),
+      make(
+        "span",
+        { className: "item-text" },
+        make(
+          "span",
+          { className: "title" },
+          make("span", { className: "tab-number" }, `#${item.number}`),
+          ` ${item.title}`,
+        ),
+        make("span", { className: "meta" }, meta, ...labels),
+      ),
     );
+    if (standing !== undefined) {
+      const mark = make(
+        "span",
+        { className: `state-glyph ${standing}`, title: checksSummary(item) },
+        icon(standing === "fail" ? "x" : standing === "run" ? "loader" : "check", 14),
+      );
+      row.append(mark);
+    }
     row.addEventListener("click", () => go({ at: "thread", listing, number: item.number }));
     return row;
   };
@@ -182,7 +215,10 @@ export function githubView(github: Github, path: string): GithubView {
         const listing = place.listing;
         if (reply.items.length === 0)
           return [note(listing === "pulls" ? "No open pull requests" : "No open issues")];
-        return [note(reply.slug), ...reply.items.map((item) => itemRow(item, listing))];
+        return [
+          make("p", { className: "slug" }, reply.slug),
+          ...reply.items.map((item) => itemRow(item, listing)),
+        ];
       }
       case "thread":
         return threadView(reply.thread);
@@ -192,13 +228,14 @@ export function githubView(github: Github, path: string): GithubView {
     const bar = make("div", { className: "bar" });
     if (place.at === "thread") {
       const listing = place.listing;
-      bar.append(button("←", "back", () => go({ at: "list", listing })));
+      bar.append(iconButton("arrow-left", "Back to the list", () => go({ at: "list", listing })));
     }
     const on = (listing: Listing) => (place.listing === listing ? "tab on" : "tab");
     bar.append(
       button("Pull requests", on("pulls"), () => go({ at: "list", listing: "pulls" })),
       button("Issues", on("issues"), () => go({ at: "list", listing: "issues" })),
-      button("↻", "refresh", () => go(place)),
+      make("span", { className: "flex-spacer" }),
+      iconButton("refresh", "Ask GitHub again", () => go(place)),
     );
     const content = make("div", { className: "content" });
     // Appended one by one: a thread may hold more posts than a call takes

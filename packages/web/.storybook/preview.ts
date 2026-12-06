@@ -1,0 +1,34 @@
+import type { Preview } from "@storybook/web-components-vite";
+import "@adroit-app/chat-ui";
+import "@adroit-app/session-start";
+import "../src/page.css";
+
+const preview: Preview = {
+  globalTypes: {
+    theme: {
+      description: "The page's theme",
+      toolbar: {
+        title: "Theme",
+        icon: "mirror",
+        items: [
+          { value: "dark", title: "Dark", icon: "moon" },
+          { value: "light", title: "Light", icon: "sun" },
+        ],
+        dynamicTitle: true,
+      },
+    },
+  },
+  initialGlobals: { theme: "dark" },
+  parameters: { layout: "fullscreen" },
+  decorators: [
+    (story, context) => {
+      // The page takes the theme from its root, as it would from the system.
+      document.documentElement.dataset.theme = String(context.globals.theme);
+      document.body.style.height = "100vh";
+      document.getElementById("storybook-root")?.style.setProperty("height", "100vh");
+      return story();
+    },
+  ],
+};
+
+export default preview;

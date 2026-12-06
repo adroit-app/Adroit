@@ -3,6 +3,7 @@
 
 import { findFiles } from "./find.ts";
 import type { FileReply } from "./folders.ts";
+import { icon } from "./icons.ts";
 import { type Folders, mayOpen, plainFolder, stillOpen, treeRows, type WorkWatch } from "./work.ts";
 
 export interface FileTree {
@@ -31,8 +32,14 @@ export function fileTree(
   const search = document.createElement("input");
   search.type = "search";
   search.placeholder = "Find a file";
+  search.className = "filter-field-input";
+  search.spellcheck = false;
+  const field = document.createElement("label");
+  field.className = "filter-field";
+  field.append(icon("search", 13), search);
   const list = document.createElement("div");
-  element.append(search, list);
+  list.className = "list-rows";
+  element.append(field, list);
   // Listed once each time the tree is shown, when first searched.
   let listed: Promise<FileReply> | undefined;
   let found: FileReply | undefined;
@@ -97,9 +104,9 @@ export function fileTree(
       ];
     const rows: Node[] = files.map((file) => {
       const button = document.createElement("button");
-      button.className = "row file";
+      button.className = "list-row row file";
       button.title = file;
-      button.textContent = file;
+      button.append(icon("file", 14), named(file));
       button.addEventListener("click", () => opened(`${root}/${file}`));
       return button;
     });
@@ -116,16 +123,23 @@ export function fileTree(
     }
     const shown = treeRows(root, open, folders).map((row) => {
       const button = document.createElement("button");
-      button.style.paddingLeft = `${0.5 + row.depth * 1.1}em`;
+      button.style.paddingLeft = `${8 + row.depth * 14}px`;
       button.title = row.path;
       if (row.note) {
-        button.className = "row note";
+        button.className = "list-row row note";
         button.textContent = row.name;
         return button;
       }
-      const mark = row.directory ? (row.open ? "▾ " : "▸ ") : "  ";
-      button.textContent = `${mark}${row.name}`;
-      const classes = ["row", row.directory ? "folder" : "file"];
+      const chevron = icon("chevron-right", 12);
+      chevron.classList.add("chevron");
+      if (!row.directory) chevron.style.visibility = "hidden";
+      button.append(
+        chevron,
+        icon(row.directory ? (row.open ? "folder-open" : "folder") : "file", 14),
+        named(row.name),
+      );
+      const classes = ["list-row", "row", row.directory ? "folder" : "file"];
+      if (row.open) classes.push("open");
       if (row.name.startsWith(".")) classes.push("hidden");
       button.className = classes.join(" ");
       button.addEventListener("click", () => (row.directory ? toggle(row.path) : opened(row.path)));
@@ -136,13 +150,24 @@ export function fileTree(
     const rows = document.createDocumentFragment();
     if (notice !== null)
       rows.append(
-        Object.assign(document.createElement("p"), { className: "row note", textContent: notice }),
+        Object.assign(document.createElement("p"), {
+          className: "list-row row note",
+          textContent: notice,
+        }),
       );
     for (const row of shown) rows.append(row);
     list.replaceChildren(rows);
   };
   const note = (text: string) =>
-    Object.assign(document.createElement("p"), { className: "row note", textContent: text });
+    Object.assign(document.createElement("p"), {
+      className: "list-row row note",
+      textContent: text,
+    });
+  const named = (text: string) =>
+    Object.assign(document.createElement("span"), {
+      className: "list-row-name",
+      textContent: text,
+    });
   look();
   draw();
   return {

@@ -1,0 +1,186 @@
+// The page's frame, laid out as Adroit's window is: a header over the tree of
+// sessions, the content, and the details of what the content shows, each a
+// panel of its own, the sides resizable and each able to be put away.
+
+import { element } from "./dom.ts";
+import { type IconName, icon } from "./icons.ts";
+
+export type Side = "sidebar" | "details";
+
+export interface Crumb {
+  icon: IconName;
+  text: string;
+  title?: string;
+  mono?: boolean;
+}
+
+export interface Shell {
+  element: HTMLElement;
+  sidebar: HTMLElement;
+  center: HTMLElement;
+  details: HTMLElement;
+  /** Says where the content is, after the machine. */
+  crumbs(parts: Crumb[]): void;
+  /** Says how many sessions wait on the user, and how many are working. */
+  standing(counts: { waiting: number; working: number }): void;
+  /**
+   * Shows a side, or puts it away; `undefined` turns it over. What the user
+   * chose is remembered; what the page does for a narrow screen is not.
+   */
+  toggle(side: Side, shown?: boolean, remember?: boolean): void;
+  /** Whether the details may be shown: only beside something to describe. */
+  describes(on: boolean): void;
+}
+
+/** What remembers the sides' widths and whether they are shown. */
+export type Keep = Pick<Storage, "getItem" | "setItem">;
+
+const WIDTH = { sidebar: 280, details: 360 } as const;
+const MIN = 180;
+
+export function shell(keep?: Keep): Shell {
+  const crumbs = element("div", { className: "header-crumbs" });
+  const chips = element("div", { className: "header-chips" });
+  const toggles = {
+    sidebar: paneToggle("layout-sidebar", "Show or hide the sessions"),
+    details: paneToggle("layout-sidebar-right", "Show or hide the details"),
+  };
+  const header = element(
+    "header",
+    { className: "header" },
+    toggles.sidebar,
+    crumbs,
+    element("span", { className: "flex-spacer" }),
+    chips,
+    toggles.details,
+  );
+  const sidebar = element("aside", { className: "app-panel sidebar" });
+  const center = element("section", { className: "app-panel center-panel" });
+  const details = element("aside", { className: "app-panel details" });
+  const body = element(
+    "div",
+    { className: "app-body" },
+    sidebar,
+    splitter(sidebar, "sidebar", 1),
+    center,
+    splitter(details, "details", -1),
+    details,
+  );
+  const app = element("div", { className: "app" }, header, body);
+  let describing = false;
+  const shown = {
+    sidebar: keep?.getItem("adroit.sidebar") !== "hidden",
+    details: keep?.getItem("adroit.details") !== "hidden",
+  };
+  const draw = () => {
+    for (const side of ["sidebar", "details"] as const) {
+      const on = shown[side] && (side === "sidebar" || describing);
+      app.classList.toggle(`no-${side}`, !on);
+      toggles[side].classList.toggle("on", on);
+      toggles[side].setAttribute("aria-pressed", String(on));
+    }
+    toggles.details.hidden = !describing;
+  };
+  for (const side of ["sidebar", "details"] as const) {
+    const width = Number(keep?.getItem(`adroit.${side}.width`));
+    app.style.setProperty(`--${side}-width`, `${width >= MIN ? width : WIDTH[side]}px`);
+    toggles[side].addEventListener("click", () => made.toggle(side));
+  }
+
+  function splitter(panel: HTMLElement, side: Side, sign: 1 | -1): HTMLElement {
+    const bar = element("div", { className: `panel-splitter ${side}-splitter`, role: "separator" });
+    bar.addEventListener("pointerdown", (down) => {
+      down.preventDefault();
+      bar.setPointerCapture(down.pointerId);
+      body.classList.add("dragging");
+      const from = panel.getBoundingClientRect().width;
+      const move = (event: PointerEvent) => {
+        const width = Math.max(MIN, Math.round(from + sign * (event.clientX - down.clientX)));
+        app.style.setProperty(`--${side}-width`, `${width}px`);
+      };
+      const up = () => {
+        body.classList.remove("dragging");
+        bar.removeEventListener("pointermove", move);
+        keep?.setItem(
+          `adroit.${side}.width`,
+          String(Math.round(panel.getBoundingClientRect().width)),
+        );
+      };
+      bar.addEventListener("pointermove", move);
+      bar.addEventListener("pointerup", up, { once: true });
+      bar.addEventListener("pointercancel", up, { once: true });
+    });
+    return bar;
+  }
+
+  const made: Shell = {
+    element: app,
+    sidebar,
+    center,
+    details,
+    crumbs(parts) {
+      crumbs.replaceChildren();
+      parts.forEach((part, index) => {
+        if (index > 0)
+          crumbs.append(
+            element("span", { className: "header-crumbs-sep" }, icon("chevron-right", 12)),
+          );
+        const item = element(
+          "span",
+          {
+            className: `header-crumbs-item${part.mono ? " header-crumbs-path" : ""}${index === 0 ? " header-crumbs-environment" : ""}`,
+          },
+          icon(part.icon, 14),
+          element("span", { className: "header-crumbs-text" }, part.text),
+        );
+        if (part.title !== undefined) item.title = part.title;
+        crumbs.append(item);
+      });
+    },
+    standing({ waiting, working }) {
+      chips.replaceChildren();
+      if (waiting > 0)
+        chips.append(
+          element(
+            "span",
+            { className: "header-chip wait", title: `${waiting} waiting on you` },
+            glyph("wait", 12),
+            String(waiting),
+            element("span", { className: "chip-words" }, " waiting"),
+          ),
+        );
+      if (working > 0)
+        chips.append(
+          element(
+            "span",
+            { className: "header-chip", title: `${working} working` },
+            glyph("run", 12),
+            String(working),
+            element("span", { className: "chip-words" }, " working"),
+          ),
+        );
+    },
+    toggle(side, on, remember = true) {
+      shown[side] = on ?? !shown[side];
+      if (remember) keep?.setItem(`adroit.${side}`, shown[side] ? "shown" : "hidden");
+      draw();
+    },
+    describes(on) {
+      describing = on;
+      draw();
+    },
+  };
+  draw();
+  return made;
+}
+
+function paneToggle(name: IconName, title: string): HTMLButtonElement {
+  return element("button", { type: "button", className: "pane-toggle", title }, icon(name, 16));
+}
+
+/** How a session stands, drawn as Adroit marks it. */
+export function glyph(state: "wait" | "run" | "idle", size = 14): HTMLElement {
+  const name: IconName = state === "wait" ? "bell" : state === "run" ? "loader" : "circle";
+  const words = state === "wait" ? "Waiting on you" : state === "run" ? "Working" : "Stopped";
+  return element("span", { className: `state-glyph ${state}`, title: words }, icon(name, size));
+}

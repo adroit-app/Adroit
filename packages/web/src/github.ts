@@ -143,6 +143,15 @@ export function checksSummary(item: Item): string {
     .join(" · ");
 }
 
+/** How a pull request's checks stand as one: by the worst of them; none when none ran. */
+export function checksStanding(item: Item): "fail" | "run" | "done" | undefined {
+  const checks = item.pull?.checks;
+  if (checks === undefined) return undefined;
+  if (checks.failed > 0) return "fail";
+  if (checks.pending > 0) return "run";
+  return checks.passed > 0 ? "done" : undefined;
+}
+
 /** `markdown` with each image the machine fetched shown from its bytes rather than its address. */
 export function withImages(markdown: string, images: readonly Image[]): string {
   if (images.length === 0) return markdown;

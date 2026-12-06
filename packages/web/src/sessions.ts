@@ -79,12 +79,17 @@ export function watchSessions(
 
 const LABELS: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
 
+/** The name the page calls `agent` by. */
+export function agentLabel(agent: string): string {
+  return LABELS[agent] ?? agent;
+}
+
 /**
  * The agents the machine names, as the start form offers them. Each may
  * continue a session it kept; one that keeps none offers none to continue.
  */
 export function startAgents(names: readonly string[]): StartAgent[] {
-  return names.map((id) => ({ id, label: LABELS[id] ?? id, resume: "Session" }));
+  return names.map((id) => ({ id, label: agentLabel(id), resume: "Session" }));
 }
 
 /** The sessions to offer to continue, from the machine's answer to `kept`. */

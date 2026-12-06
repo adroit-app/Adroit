@@ -1,0 +1,147 @@
+// A session as the page shows it: its tab, and a file opened beside it, in
+// the content; its files, changes and GitHub in the details.
+
+import { changesView } from "./changes-view.ts";
+import { details } from "./details.ts";
+import { element } from "./dom.ts";
+import { fileTree } from "./file-tree.ts";
+import type { FileView } from "./file-view.ts";
+import type { FileReply } from "./folders.ts";
+import type { Github } from "./github.ts";
+import { githubView } from "./github-view.ts";
+import { icon } from "./icons.ts";
+import type { Session } from "./sessions.ts";
+import { glyph, type Shell } from "./shell.ts";
+import { baseName, sessionCrumbs, sessionName, sessionState } from "./tree-rows.ts";
+import type { WorkWatch } from "./work.ts";
+
+/** What a session's screen is made of, given by the page or by a story. */
+export interface SessionParts {
+  session: Session;
+  /** The session's conversation: an `<adroit-chat>`. */
+  chat: HTMLElement;
+  /** The work stream, opened the first time the files or the changes are shown. */
+  work(): WorkWatch;
+  /** Lists the files of the session's repository, to find one by name. */
+  find(): Promise<FileReply>;
+  /** Opens `path` in a view; `closed` is told when its close button is pressed. */
+  openFile(path: string, closed: () => void): FileView;
+  /** The GitHub stream, opened the first time GitHub is shown. */
+  github(): Github;
+}
+
+export interface SessionScreen {
+  /** Draws how the session stands now. */
+  update(session: Session): void;
+  /** Gives up the streams the screen opened. */
+  close(): void;
+}
+
+export function sessionScreen(frame: Shell, machine: string, parts: SessionParts): SessionScreen {
+  let session = parts.session;
+  const cwd = session.cwd;
+  let work: WorkWatch | undefined;
+  const watch = () => {
+    work ??= parts.work();
+    return work;
+  };
+  let github: Github | undefined;
+
+  const sessionTab = element("button", { type: "button", className: "tab session-tab" });
+  const tabsRow = element("div", { className: "tabs-row" }, sessionTab);
+  const content = element("div", { className: "center-content" }, parts.chat);
+  // A file opened from the details is shown in a tab of its own beside the
+  // session's, until it is closed; opening another closes the one shown.
+  let view: { tab: HTMLElement; file: FileView } | undefined;
+  const choose = (onFile: boolean) => {
+    parts.chat.hidden = onFile;
+    sessionTab.classList.toggle("active", !onFile);
+    if (view !== undefined) {
+      view.file.element.hidden = !onFile;
+      view.tab.classList.toggle("active", onFile);
+    }
+  };
+  const closeFile = () => {
+    if (view === undefined) return;
+    view.file.close();
+    view.file.element.remove();
+    view.tab.remove();
+    view = undefined;
+    choose(false);
+  };
+  const openFile = (path: string) => {
+    closeFile();
+    const file = parts.openFile(path, closeFile);
+    const shut = element(
+      "span",
+      { className: "tab-close", title: "Close the file", role: "button" },
+      icon("x", 12),
+    );
+    shut.addEventListener("click", (event) => {
+      event.stopPropagation();
+      closeFile();
+    });
+    const tab = element(
+      "button",
+      { type: "button", className: "tab file-tab", title: path },
+      icon("file", 14),
+      baseName(path),
+      shut,
+    );
+    tab.addEventListener("click", () => choose(true));
+    tabsRow.append(tab);
+    content.append(file.element);
+    view = { tab, file };
+    choose(true);
+  };
+  sessionTab.addEventListener("click", () => choose(false));
+
+  const draw = () => {
+    sessionTab.replaceChildren(glyph(sessionState(session)), sessionName(session));
+    sessionTab.title = session.cwd;
+    frame.crumbs(sessionCrumbs(machine, session));
+  };
+  draw();
+  choose(false);
+  frame.center.replaceChildren(
+    element("div", { className: "tabs" }, element("div", { className: "tabs-scroll" }, tabsRow)),
+    content,
+  );
+  frame.details.replaceChildren(
+    details([
+      {
+        name: "files",
+        label: "Files",
+        icon: "files",
+        make: () => fileTree(watch(), cwd, openFile, parts.find),
+      },
+      {
+        name: "changes",
+        label: "Changes",
+        icon: "git-commit",
+        make: () => changesView(watch(), cwd),
+      },
+      {
+        name: "github",
+        label: "GitHub",
+        icon: "brand-github",
+        make: () => {
+          github = parts.github();
+          return githubView(github, cwd);
+        },
+      },
+    ]).element,
+  );
+  frame.describes(true);
+  return {
+    update(next) {
+      session = next;
+      draw();
+    },
+    close() {
+      work?.close();
+      github?.close();
+      view?.file.close();
+    },
+  };
+}

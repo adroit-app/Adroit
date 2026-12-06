@@ -84,6 +84,12 @@
         let
           pkgs = pkgsFor system;
           rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+          # Only Chromium: the page's stories are looked at in it alone.
+          browsers = pkgs.playwright-driver.browsers.override {
+            withFirefox = false;
+            withWebkit = false;
+            withFfmpeg = false;
+          };
         in
         {
           default = pkgs.mkShell {
@@ -91,15 +97,21 @@
               rust
               pkgs.just
               pkgs.nixfmt
-              # The TypeScript packages: installed and run with Bun.
+              # The TypeScript packages: installed, and every tool of theirs run,
+              # with Bun.
               pkgs.bun
-              # Vitest runs its CLI on Node.
-              pkgs.nodejs
               # Binds the browser build of Adroit Link for JavaScript; its version
               # is the one Cargo.toml pins wasm-bindgen to.
               pkgs.wasm-bindgen-cli
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ];
+            # Playwright drives the Chromium built here rather than one it
+            # downloads, so the npm `playwright` must be the driver's version;
+            # `just playwright-pin` fails when the two drift apart.
+            PLAYWRIGHT_BROWSERS_PATH = browsers;
+            PLAYWRIGHT_DRIVER_VERSION = pkgs.playwright-driver.version;
+            PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
+            PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "1";
           };
         }
       );

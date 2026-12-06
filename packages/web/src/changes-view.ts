@@ -2,7 +2,8 @@
 // the files being changed, a file's diff, and the history with each
 // revision's files.
 
-import { answers, back, changeName, commitMarks, inHistory } from "./changes.ts";
+import { answers, back, changeName, commitMarks, inHistory, markClass } from "./changes.ts";
+import { icon } from "./icons.ts";
 import type { Look, Repository, WorkWatch } from "./work.ts";
 
 export interface ChangesView {
@@ -92,16 +93,20 @@ export function changesView(watch: WorkWatch, path: string): ChangesView {
       }
       case "log":
         return shown.commits.map((commit) => {
-          const marks = commitMarks(commit);
-          const text = [
-            commit.short,
-            ...marks.map((mark) => `[${mark}]`),
-            commit.subject || "(no description)",
-            `— ${commit.when}`,
-          ].join(" ");
-          return button(text, commit.current ? "row commit current" : "row commit", () =>
+          const row = button("", commit.current ? "row commit current" : "row commit", () =>
             go({ at: "files", rev: commit.id }),
           );
+          const span = (className: string, text: string) =>
+            Object.assign(document.createElement("span"), { className, textContent: text });
+          const subject = span(
+            commit.subject ? "commit-subject" : "commit-subject commit-none",
+            commit.subject || "(no description)",
+          );
+          subject.prepend(
+            ...commitMarks(commit).map((mark) => span(`commit-mark ${markClass(mark)}`, mark)),
+          );
+          row.append(span("commit-hash", commit.short), subject, span("commit-when", commit.when));
+          return row;
         });
     }
   };
@@ -109,7 +114,12 @@ export function changesView(watch: WorkWatch, path: string): ChangesView {
     const bar = document.createElement("div");
     bar.className = "bar";
     const previous = back(look);
-    if (previous !== undefined) bar.append(button("←", "back", () => go(previous)));
+    if (previous !== undefined) {
+      const back = button("", "icon-button", () => go(previous));
+      back.title = "Back";
+      back.append(icon("arrow-left", 14));
+      bar.append(back);
+    }
     const working = !inHistory(look);
     bar.append(
       button("Changes", working ? "tab on" : "tab", () => go({ at: "files" })),

@@ -1,8 +1,9 @@
 // A file shown in the page, read through the ticket it is opened with and
 // closed with the view.
 
-import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import { icon } from "./icons.ts";
 import { keepLinksInView, readable } from "./markdown.ts";
+import { drawnMarkdown } from "./markdown-view.ts";
 import { type ByteChannel, dataUrl, decodeText, openFile, shownAs, TEXT_SHOWN } from "./opened.ts";
 
 export interface FileView {
@@ -21,14 +22,15 @@ export function fileView(
   element.className = "file-view";
   const title = Object.assign(document.createElement("span"), {
     className: "name",
-    textContent: path.slice(path.lastIndexOf("/") + 1),
+    textContent: path,
     title: path,
   });
   const close = Object.assign(document.createElement("button"), {
     type: "button",
-    className: "close",
-    textContent: "Close",
+    className: "close icon-button",
+    title: "Close the file",
   });
+  close.append(icon("x", 14));
   close.addEventListener("click", closed);
   const header = document.createElement("header");
   header.append(title, close);
@@ -59,13 +61,7 @@ export function fileView(
           ? [note(`Only the first ${size(TEXT_SHOWN)} of ${size(file.size)} shown`)]
           : [];
       if (as === "text") return content.replaceChildren(pre, ...cut);
-      // Drawn as the GitHub view draws a post: no HTML of its own runs.
-      const drawn = document.createElement("adroit-markdown");
-      Object.assign(drawn, {
-        source: readable(text),
-        policy: SAFE_MARKDOWN,
-        host: { basePath: "/" },
-      });
+      const drawn = drawnMarkdown(readable(text));
       drawn.className = "markdown";
       const source = Object.assign(document.createElement("button"), {
         type: "button",

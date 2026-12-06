@@ -47,6 +47,13 @@ export function commitMarks(commit: Commit): string[] {
   ];
 }
 
+/** The class a mark of `commitMarks` is drawn with. */
+export function markClass(mark: string): string {
+  if (mark === "@") return "current";
+  if (mark === "conflict") return "conflict";
+  return mark === "empty" ? "" : "bookmark";
+}
+
 /** Whether `look` is in the history rather than in what is being worked on. */
 export function inHistory(look: Look): boolean {
   return look.at === "log" || look.rev !== undefined;

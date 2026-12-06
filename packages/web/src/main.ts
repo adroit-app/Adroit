@@ -1,60 +1,86 @@
-// The browser page: pairs with the machine that serves it, lists its
-// sessions, and shows one in adroit-chat.
+// The browser page: pairs with the machine that serves it, then shows its
+// sessions in a tree beside the one chosen, as Adroit's window does.
 
 import "@adroit-app/chat-ui";
+import "./page.css";
 import type { StartChoice } from "@adroit-app/session-start";
 import "@adroit-app/session-start";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Device, loadDevice, saveDevice } from "./device.ts";
-import { changesView } from "./changes-view.ts";
-import { fileTree } from "./file-tree.ts";
-import { askGithub, type Github } from "./github.ts";
-import { githubView } from "./github-view.ts";
-import { type FileView, fileView } from "./file-view.ts";
+import { element } from "./dom.ts";
+import { fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FileReply } from "./folders.ts";
+import { askGithub } from "./github.ts";
 import { keepLinked } from "./linked.ts";
-import { watchWork, type WorkWatch } from "./work.ts";
+import { pairScreen } from "./pair-screen.ts";
+import { type SessionScreen, sessionScreen } from "./session-screen.ts";
 import {
   keptChoices,
   type Session,
   type SessionsReply,
-  sessionTree,
+  type SessionsWatch,
   startAgents,
-  type WorkspaceSessions,
   watchSessions,
-  worktreeName,
 } from "./sessions.ts";
+import { type Shell, shell } from "./shell.ts";
+import { sidebar } from "./sidebar.ts";
+import { startScreen } from "./start-screen.ts";
+import { standing } from "./tree-rows.ts";
+import { watchWork } from "./work.ts";
 
 const app = document.getElementById("app") as HTMLElement;
 
-/** How many times the page has moved, so a move overtaken draws nothing. */
-let moves = 0;
-/** What the page shows that holds a stream, given up when it moves on. */
-let showing: { close(): void } | undefined;
+/** What the header calls the machine: the host that served the page. */
+const machine = location.hostname || "This machine";
 
 /** Where this page's machine links browsers: the origin that served it. */
 const linkUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
 
+/** A screen too narrow for the sides beside the content shows one at a time. */
+const narrow = matchMedia("(max-width: 760px)");
+
+/** How many times the page has moved, so a move overtaken draws nothing. */
+let moves = 0;
+/** What the content shows that holds a stream, given up when it moves on. */
+let showing: { close(): void } | undefined;
+/** The session the content shows, told of each change to it. */
+let shownSession: SessionScreen | undefined;
+/** The machine's sessions, as last told. */
+let sessions: Session[] = [];
+
+function shownId(): string | undefined {
+  const id = /^#\/session\/(.+)$/.exec(location.hash)?.[1];
+  return id === undefined ? undefined : decodeURIComponent(id);
+}
+
 async function main(): Promise<void> {
   await init();
   const device = loadDevice(localStorage) ?? (await pairDevice());
+  const frame = shell(localStorage);
+  const tree = sidebar();
+  frame.sidebar.append(tree.element);
+  app.replaceChildren(frame.element);
   let link: Link | undefined;
+  let watch: SessionsWatch | undefined;
   const route = async () => {
-    // Each move leaves the session shown before, and only the latest move
+    // Each move leaves what was shown before, and only the latest move
     // draws: one still opening when the user moves on is given up.
     const move = ++moves;
     showing?.close();
     showing = undefined;
+    shownSession = undefined;
     const current = () => move === moves;
-    const id = /^#\/session\/(.+)$/.exec(location.hash)?.[1];
+    const id = shownId();
+    tree.update(sessions, id);
+    if (narrow.matches) frame.toggle("sidebar", id === undefined, false);
     if (!link) return;
     try {
-      if (id) await showSession(link, decodeURIComponent(id), current);
-      else await showSessions(link, current);
+      if (id) await showSession(frame, link, id, current);
+      else await showStart(frame, link, current);
     } catch (error) {
-      if (current()) failed(error);
+      if (current()) failed(frame, error);
     }
   };
   addEventListener("hashchange", () => void route());
@@ -63,6 +89,19 @@ async function main(): Promise<void> {
     linked: (made) => {
       link = made;
       banner.remove();
+      watch?.close();
+      watch = watchSessions(made.open("sessions"), (listed) => {
+        sessions = listed;
+        const id = shownId();
+        tree.update(listed, id);
+        frame.standing(standing(listed));
+        const session = listed.find((one) => one.id === id);
+        if (session !== undefined) shownSession?.update(session);
+      });
+      const watched = watch;
+      void watched.ended.then((reason) => {
+        if (reason !== null && watch === watched) failed(frame, reason);
+      });
       void route();
     },
     lost: (reason) => {
@@ -81,13 +120,7 @@ const banner = element("p", { className: "banner", role: "status" });
 async function pairDevice(): Promise<Device> {
   const secret = generateSecret();
   const code = generateCode();
-  app.className = "";
-  app.replaceChildren(
-    heading("Pair this browser"),
-    paragraph("On the machine, run the command below and type this code:"),
-    element("p", { className: "code" }, code),
-    element("pre", {}, "adroit-next pair"),
-  );
+  app.replaceChildren(pairScreen(code));
   const name = navigator.userAgent.includes("iPhone") ? "iPhone" : "browser";
   let server: string;
   for (;;) {
@@ -106,7 +139,7 @@ async function pairDevice(): Promise<Device> {
   return device;
 }
 
-async function showSessions(link: Link, current: () => boolean): Promise<void> {
+async function showStart(frame: Shell, link: Link, current: () => boolean): Promise<void> {
   const agents = await link.ask<SessionsReply>("sessions", { op: "agents" });
   if (!current()) return;
   const start = document.createElement("adroit-session-start");
@@ -114,7 +147,6 @@ async function showSessions(link: Link, current: () => boolean): Promise<void> {
   start.defaults = { agent: start.agents[0]?.id ?? null };
   start.listSessions = async (agent, cwd) =>
     keptChoices(await link.ask<SessionsReply>("sessions", { op: "kept", agent, cwd }));
-  let known: Session[] = [];
   start.pickFolder = (from) =>
     chooseFolder(
       {
@@ -123,7 +155,7 @@ async function showSessions(link: Link, current: () => boolean): Promise<void> {
             "file",
             path === null ? { op: "list", hidden } : { op: "list", path, hidden },
           ),
-        sessions: known,
+        sessions,
         repositories: async () => {
           const reply = await link.ask<FileReply>("file", { op: "repositories" });
           return reply.op === "repositories" ? reply.paths : [];
@@ -131,16 +163,10 @@ async function showSessions(link: Link, current: () => boolean): Promise<void> {
       },
       from,
     );
-  // The start form is adroit-chat's and knows nothing of worktrees: the
-  // name of a new one is asked beside it.
-  const worktree = element("input", {
-    type: "text",
-    placeholder: "Leave empty to work in the folder itself",
-  });
-  const worktreeField = element("label", { className: "worktree" }, "New worktree ", worktree);
+  const screen = startScreen(frame, machine, start);
   start.addEventListener("start", (event) => {
     const { agent, cwd, resume } = (event as CustomEvent<StartChoice>).detail;
-    const name = worktree.value.trim();
+    const name = screen.worktree();
     start.starting = true;
     start.problem = null;
     void (async () => {
@@ -156,63 +182,24 @@ async function showSessions(link: Link, current: () => boolean): Promise<void> {
       if (started.op === "started") location.hash = `#/session/${started.session.id}`;
       else if (started.op === "refused") start.problem = started.reason;
     })().catch((error) => {
-      if (current()) failed(error);
+      if (current()) failed(frame, error);
     });
   });
-  const list = element("ul", { className: "tree" });
-  const watch = watchSessions(link.open("sessions"), (sessions) => {
-    known = sessions;
-    list.replaceChildren(...sessionTree(sessions).map(workspaceItem));
-  });
-  showing = watch;
-  void watch.ended.then((reason) => {
-    if (reason !== null && current()) failed(reason);
-  });
-  app.className = "";
-  app.replaceChildren(start, worktreeField, heading("Sessions"), list);
 }
 
-function workspaceItem(group: WorkspaceSessions): HTMLElement {
-  const name = group.workspace.split("/").filter(Boolean).pop() ?? group.workspace;
-  const worktrees = group.worktrees.map((tree) => {
-    const sessions = element(
-      "ul",
-      {},
-      ...tree.sessions.map((session) => element("li", {}, sessionLink(session))),
-    );
-    const named = worktreeName(group.workspace, tree.worktree);
-    return named === "" ? element("li", {}, sessions) : element("li", {}, `⎇ ${named}`, sessions);
-  });
-  return element(
-    "li",
-    {},
-    element("strong", {}, name),
-    " ",
-    element("span", { className: "muted" }, group.workspace),
-    element("ul", {}, ...worktrees),
-  );
-}
-
-function sessionLink(session: Session): HTMLElement {
-  const state = !session.running ? "stopped" : session.waiting ? "waiting on you" : "running";
-  const within = session.cwd.startsWith(`${session.worktree}/`)
-    ? `${session.cwd.slice(session.worktree.length + 1)} — `
-    : "";
-  return element(
-    "a",
-    { href: `#/session/${encodeURIComponent(session.id)}` },
-    `${within}${session.agent} · ${new Date(session.started).toLocaleString()} `,
-    element("span", { className: "muted" }, `(${state})`),
-  );
-}
-
-async function showSession(link: Link, id: string, current: () => boolean): Promise<void> {
-  const listed = await link.ask<SessionsReply>("sessions", { op: "list" });
-  if (!current()) return;
-  const cwd =
-    listed.op === "sessions"
-      ? listed.sessions.find((session) => session.id === id)?.cwd
-      : undefined;
+async function showSession(
+  frame: Shell,
+  link: Link,
+  id: string,
+  current: () => boolean,
+): Promise<void> {
+  let session = sessions.find((one) => one.id === id);
+  if (session === undefined) {
+    const listed = await link.ask<SessionsReply>("sessions", { op: "list" });
+    if (!current()) return;
+    session = listed.op === "sessions" ? listed.sessions.find((one) => one.id === id) : undefined;
+  }
+  if (session === undefined) return failed(frame, `No session ${id} on this machine`);
   const connection = await sessionChat(
     link.open(`session/${id}`),
     linkBlobs(() => link.open("blob"), id),
@@ -223,106 +210,41 @@ async function showSession(link: Link, id: string, current: () => boolean): Prom
   }
   const chat = document.createElement("adroit-chat");
   chat.connection = connection;
-  const nav = element("nav", {}, element("a", { href: "#/" }, "← Sessions"));
-  const body = element("div", { className: "body" });
-  // The tree and the repository share one work stream, opened only once
-  // either is first shown, and each is kept while the session is shown.
-  let work: WorkWatch | undefined;
-  const watch = () => {
-    work ??= watchWork(link.open("work"));
-    return work;
-  };
-  let files: ReturnType<typeof fileTree> | undefined;
-  let changes: ReturnType<typeof changesView> | undefined;
-  let github: Github | undefined;
-  let githubPanel: ReturnType<typeof githubView> | undefined;
-  // A file opened from the tree is shown in the chat's place until it is
-  // closed; opening another closes the one shown.
-  let view: FileView | undefined;
-  const closeView = () => {
-    view?.close();
-    view?.element.remove();
-    view = undefined;
-    chat.hidden = false;
-  };
-  const openView = (path: string) => {
-    closeView();
-    view = fileView((name) => link.open(name), path, closeView);
-    chat.hidden = true;
-    body.append(view.element);
-  };
-  if (cwd !== undefined) {
-    const toggle = element("button", { type: "button" }, "Files");
-    toggle.addEventListener("click", () => {
-      if (files === undefined) {
-        files = fileTree(watch(), cwd, openView, () =>
-          link.ask<FileReply>("file", { op: "find", path: cwd }),
-        );
-        body.prepend(files.element);
-      } else if (files.element.hidden) files.show();
-      else files.hide();
-    });
-    nav.append(toggle);
-    const repository = element("button", { type: "button" }, "Changes");
-    repository.addEventListener("click", () => {
-      if (changes === undefined) {
-        changes = changesView(watch(), cwd);
-        body.append(changes.element);
-      } else if (changes.element.hidden) changes.show();
-      else changes.hide();
-    });
-    nav.append(repository);
-    const onGithub = element("button", { type: "button" }, "GitHub");
-    onGithub.addEventListener("click", () => {
-      if (githubPanel === undefined) {
-        github = askGithub(link.open("github"));
-        githubPanel = githubView(github, cwd);
-        body.append(githubPanel.element);
-      } else if (githubPanel.element.hidden) githubPanel.show();
-      else githubPanel.hide();
-    });
-    nav.append(onGithub);
-  }
-  body.append(chat);
+  const cwd = session.cwd;
+  const screen = sessionScreen(frame, machine, {
+    session,
+    chat,
+    work: () => watchWork(link.open("work")),
+    find: () => link.ask<FileReply>("file", { op: "find", path: cwd }),
+    openFile: (path, closed) => fileView((name) => link.open(name), path, closed),
+    github: () => askGithub(link.open("github")),
+  });
+  if (narrow.matches) frame.toggle("details", false, false);
+  shownSession = screen;
   showing = {
     close() {
       connection.close();
-      work?.close();
-      github?.close();
-      view?.close();
+      screen.close();
     },
   };
-  app.className = "chat";
-  app.replaceChildren(nav, body);
   await chat.updateComplete;
   chat.focusInput();
 }
 
-function show(message: string): void {
-  app.className = "";
-  app.replaceChildren(paragraph(message));
+function failed(frame: Shell, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  frame.center.replaceChildren(
+    element(
+      "div",
+      { className: "center-content note-page" },
+      element("p", { className: "problem" }, `Something went wrong: ${message}`),
+    ),
+  );
+  frame.describes(false);
 }
 
-function failed(error: unknown): void {
-  show(`Something went wrong: ${error instanceof Error ? error.message : String(error)}`);
-}
-
-function heading(text: string): HTMLElement {
-  return element("h1", {}, text);
-}
-
-function paragraph(text: string): HTMLElement {
-  return element("p", {}, text);
-}
-
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  properties: Partial<HTMLElementTagNameMap[K]>,
-  ...children: Array<Node | string>
-): HTMLElementTagNameMap[K] {
-  const made = Object.assign(document.createElement(tag), properties);
-  made.append(...children);
-  return made;
-}
-
-main().catch(failed);
+main().catch((error) => {
+  app.replaceChildren(
+    element("p", { className: "problem" }, `Something went wrong: ${String(error)}`),
+  );
+});

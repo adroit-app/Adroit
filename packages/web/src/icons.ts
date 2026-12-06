@@ -1,0 +1,67 @@
+// The icons the page draws: Tabler's, as Adroit draws its own.
+
+import alertTriangle from "@tabler/icons/outline/alert-triangle.svg?raw";
+import arrowLeft from "@tabler/icons/outline/arrow-left.svg?raw";
+import bell from "@tabler/icons/outline/bell.svg?raw";
+import brandGithub from "@tabler/icons/outline/brand-github.svg?raw";
+import check from "@tabler/icons/outline/check.svg?raw";
+import chevronRight from "@tabler/icons/outline/chevron-right.svg?raw";
+import circle from "@tabler/icons/outline/circle.svg?raw";
+import circleDot from "@tabler/icons/outline/circle-dot.svg?raw";
+import deviceDesktop from "@tabler/icons/outline/device-desktop.svg?raw";
+import code from "@tabler/icons/outline/code.svg?raw";
+import file from "@tabler/icons/outline/file.svg?raw";
+import fileText from "@tabler/icons/outline/file-text.svg?raw";
+import files from "@tabler/icons/outline/files.svg?raw";
+import folder from "@tabler/icons/outline/folder.svg?raw";
+import folderOpen from "@tabler/icons/outline/folder-open.svg?raw";
+import gitBranch from "@tabler/icons/outline/git-branch.svg?raw";
+import gitCommit from "@tabler/icons/outline/git-commit.svg?raw";
+import gitPullRequest from "@tabler/icons/outline/git-pull-request.svg?raw";
+import layoutSidebar from "@tabler/icons/outline/layout-sidebar.svg?raw";
+import layoutSidebarRight from "@tabler/icons/outline/layout-sidebar-right.svg?raw";
+import loader from "@tabler/icons/outline/loader-2.svg?raw";
+import plus from "@tabler/icons/outline/plus.svg?raw";
+import refresh from "@tabler/icons/outline/refresh.svg?raw";
+import search from "@tabler/icons/outline/search.svg?raw";
+import x from "@tabler/icons/outline/x.svg?raw";
+
+const SVGS = {
+  "alert-triangle": alertTriangle,
+  "arrow-left": arrowLeft,
+  bell,
+  "brand-github": brandGithub,
+  check,
+  "chevron-right": chevronRight,
+  circle,
+  "circle-dot": circleDot,
+  code,
+  "device-desktop": deviceDesktop,
+  file,
+  "file-text": fileText,
+  files,
+  folder,
+  "folder-open": folderOpen,
+  "git-branch": gitBranch,
+  "git-commit": gitCommit,
+  "git-pull-request": gitPullRequest,
+  "layout-sidebar": layoutSidebar,
+  "layout-sidebar-right": layoutSidebarRight,
+  loader,
+  plus,
+  refresh,
+  search,
+  x,
+};
+
+export type IconName = keyof typeof SVGS;
+
+/** `name` drawn `size` pixels square, in the colour of the text around it. */
+export function icon(name: IconName, size = 14): HTMLElement {
+  const span = document.createElement("span");
+  span.className = `icon icon-${name}`;
+  span.style.setProperty("--icon", `${size}px`);
+  span.innerHTML = SVGS[name];
+  span.querySelector("svg")?.setAttribute("aria-hidden", "true");
+  return span;
+}

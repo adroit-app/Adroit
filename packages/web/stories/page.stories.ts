@@ -1,0 +1,111 @@
+import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vite";
+import { fileView } from "../src/file-view.ts";
+import { sessionScreen } from "../src/session-screen.ts";
+import { shell } from "../src/shell.ts";
+import { sidebar } from "../src/sidebar.ts";
+import { startScreen } from "../src/start-screen.ts";
+import { standing } from "../src/tree-rows.ts";
+import { fakeGithub } from "./fakes.ts";
+import {
+  fakeConversation,
+  fakeFileStreams,
+  fakeFind,
+  fakeWork,
+  NOW,
+  README,
+  SESSIONS,
+} from "./machine.ts";
+
+const meta: Meta = { title: "Page" };
+export default meta;
+
+/** The frame with the machine's sessions in its tree, `shown` marked. */
+function framed(shown: string | undefined) {
+  const frame = shell();
+  const tree = sidebar(() => NOW);
+  frame.sidebar.append(tree.element);
+  tree.update(SESSIONS, shown);
+  frame.standing(standing(SESSIONS));
+  return frame;
+}
+
+function theme(context: StoryContext): "light" | "dark" {
+  return context.globals.theme === "light" ? "light" : "dark";
+}
+
+export const Start: StoryObj = {
+  render: (_, context) => {
+    const frame = framed(undefined);
+    const form = document.createElement("adroit-session-start");
+    form.agents = [
+      { id: "claude", label: "Claude Code", resume: "Session" },
+      { id: "codex", label: "Codex", resume: "Session" },
+    ];
+    form.defaults = { agent: "claude", cwd: SESSIONS[0]?.cwd ?? undefined };
+    form.listSessions = async () => [];
+    form.theme = theme(context);
+    startScreen(frame, "mac-studio", form);
+    return frame.element;
+  },
+};
+
+/** A session shown, with `tab` chosen in the details. */
+function session(
+  tab: "files" | "changes" | "github",
+  context: StoryContext,
+  open?: string,
+  narrow = false,
+) {
+  const frame = framed("s-wait");
+  if (narrow) {
+    frame.toggle("sidebar", false, false);
+    frame.toggle("details", false, false);
+  }
+  const chat = document.createElement("adroit-chat");
+  chat.theme = theme(context);
+  chat.connection = fakeConversation();
+  const shown = SESSIONS[0];
+  if (shown === undefined) throw new Error("no session to show");
+  sessionScreen(frame, "mac-studio", {
+    session: shown,
+    chat,
+    work: fakeWork,
+    find: fakeFind,
+    openFile: (path, closed) => fileView(fakeFileStreams(README), path, closed),
+    github: fakeGithub,
+  });
+  frame.details
+    .querySelectorAll<HTMLButtonElement>(".panel-tab")
+    [["files", "changes", "github"].indexOf(tab)]?.click();
+  if (open !== undefined)
+    queueMicrotask(() =>
+      setTimeout(() => {
+        for (const row of frame.details.querySelectorAll<HTMLButtonElement>(
+          ".files .list-row.file",
+        ))
+          if (row.querySelector(".list-row-name")?.textContent === open) row.click();
+      }, 50),
+    );
+  return frame.element;
+}
+
+export const SessionWithFiles: StoryObj = { render: (_, context) => session("files", context) };
+export const SessionWithChanges: StoryObj = { render: (_, context) => session("changes", context) };
+export const SessionWithGithub: StoryObj = { render: (_, context) => session("github", context) };
+export const SessionWithAFileOpen: StoryObj = {
+  render: (_, context) => session("files", context, "README.md"),
+};
+
+/** On a phone: the content alone, the sides put away. */
+export const NarrowSession: StoryObj = {
+  render: (_, context) => session("files", context, undefined, true),
+};
+
+/** On a phone, the tree drawn over the content. */
+export const NarrowTree: StoryObj = {
+  render: (_, context) => {
+    const frame = session("files", context, undefined, true);
+    frame.querySelector<HTMLButtonElement>(".pane-toggle")?.click();
+    return frame;
+  },
+};

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { answers, back, changeName, commitMarks, inHistory } from "./changes.ts";
+import { answers, back, changeName, commitMarks, inHistory, markClass } from "./changes.ts";
 import type { Commit, Look, Repository } from "./work.ts";
 
 const change = { status: " M", path: "a.rs" };
@@ -79,5 +79,16 @@ describe("the marks of a commit", () => {
     expect(
       commitMarks({ ...commit, current: true, conflict: true, empty: true, bookmarks: ["main"] }),
     ).toEqual(["@", "conflict", "empty", "main"]);
+  });
+});
+
+describe("markClass", () => {
+  it("colours the current revision, a conflict and a bookmark each their own way", () => {
+    expect(["@", "conflict", "empty", "main"].map(markClass)).toEqual([
+      "current",
+      "conflict",
+      "",
+      "bookmark",
+    ]);
   });
 });

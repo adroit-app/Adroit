@@ -14,5 +14,11 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["packages/*/src", "*.ts"]
+  "include": [
+    "packages/*/src",
+    "packages/*/stories",
+    "packages/*/.storybook",
+    "scripts/*.ts",
+    "*.ts"
+  ]
 }

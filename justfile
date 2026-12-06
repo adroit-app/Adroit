@@ -13,13 +13,13 @@ install:
 # Format every source.
 fmt:
     cargo fmt --all
-    bunx biome format --write .
+    bunx --bun biome format --write .
     nixfmt flake.nix
 
 # Check formatting without changing files.
 fmt-check:
     cargo fmt --all --check
-    bunx biome format .
+    bunx --bun biome format .
     nixfmt --check flake.nix
 
 # Lint with every warning as an error.
@@ -27,7 +27,7 @@ lint:
     cargo clippy --workspace --all-targets -- -D warnings
     cargo clippy -p adroit-link-web -p adroit-link --no-default-features --target wasm32-unknown-unknown -- -D warnings
     cargo clippy -p adroit-link --no-default-features --all-targets -- -D warnings
-    bunx biome lint --error-on-warnings .
+    bunx --bun biome lint --error-on-warnings .
 
 # Build Adroit Link for the browser into packages/link/wasm.
 wasm:
@@ -37,16 +37,35 @@ wasm:
 
 # Build the browser page `adroit-next serve --page packages/web/dist` serves.
 page: wasm
-    bunx vite build --config packages/web/vite.config.ts --logLevel warn
+    bunx --bun vite build --config packages/web/vite.config.ts --logLevel warn
 
 # Type-check the TypeScript packages and the configs.
 typecheck: wasm
-    bunx tsc --noEmit -p .
+    bunx --bun tsc --noEmit -p .
 
 # Run the tests.
 test: wasm
     cargo test --workspace
-    bunx vitest run
+    bunx --bun vitest run
+
+# Fail when the npm `playwright` is not the version of the Chromium the dev
+# shell carries, which it drives instead of one it downloads.
+playwright-pin:
+    test "$(bun -p 'require("playwright/package.json").version')" = "$PLAYWRIGHT_DRIVER_VERSION"
+
+# Start Storybook to look at the page's views (opens a local port).
+storybook:
+    bunx --bun storybook dev -c packages/web/.storybook --port 6006
+
+# Build Storybook as static files into dist/storybook.
+storybook-build:
+    bunx --bun storybook build -c packages/web/.storybook --quiet --output-dir dist/storybook
+
+# Screenshots of every story, or of those whose ids hold one of `stories`, in
+# both themes, from the static build opened from disk (no port), into
+# dist/shots.
+shots *stories: playwright-pin storybook-build
+    bun scripts/shots.ts {{ stories }}
 
 # Stamp a copy of the manifests the way a release does, so a placeholder the
 # release workflow would no longer find fails here, on every OS.
@@ -54,4 +73,4 @@ stamp-check:
     tmp=$(mktemp -d) && cp Cargo.toml Cargo.lock "$tmp" && perl scripts/stamp-version.pl 0.0.0-ci "$tmp"
 
 # Everything CI runs.
-ci: install fmt-check lint typecheck test stamp-check
+ci: install fmt-check lint typecheck test storybook-build stamp-check
