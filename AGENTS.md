@@ -60,6 +60,7 @@ Run `just ci` before reporting a change as done. CI runs the same recipe.
 | `crates/term/` | the terminal host: the felis daemon that keeps a machine's terminals, and attaching to one |
 | `crates/vcs/` | what Adroit reads of and makes in git and jj repositories, and the repositories ghq keeps |
 | `crates/github/` | what `gh` says of a repository on GitHub: its open pull requests and issues, one read whole with its images, and the owners it is logged in as; the `github` stream that asks it for a window |
+| `crates/extension/` | the extension protocol and manifest, as hosts and extension authors share them |
 | `crates/server/` | what a machine serves over Adroit Link: admitting clients, routing each stream they open, and its terminals, kept in its terminal host |
 | `crates/sessions/` | the sessions a machine runs, each in a session host of its own: their records, their images, the copies of the program their hosts run from, and reaching one through its host |
 | `crates/files/` | the machine's folders as clients look through them: the `file` stream, and the folders the work stream shows |
@@ -106,6 +107,7 @@ Scoped Commits:
 | `term` | `crates/term/` |
 | `vcs` | `crates/vcs/` |
 | `github` | `crates/github/` |
+| `extension` | `crates/extension/` |
 | `server` | `crates/server/` |
 | `sessions` | `crates/sessions/` |
 | `files` | `crates/files/` |

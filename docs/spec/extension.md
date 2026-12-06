@@ -1,0 +1,151 @@
+# Extensions
+
+An extension adds to what Adroit shows without being part of it: a program of
+its own that a host runs, tells what windows look at, and draws nothing
+itself. This is everything an extension's author relies on: the manifest the
+extension comes with, and the messages it exchanges with its host.
+
+Protocol version: `0.1.0`.
+
+## Where an extension runs
+
+- A **machine** extension runs beside the server, on the machine the work runs
+  on. What it adds reaches every client of that machine.
+- A **window** extension runs beside the desktop app's shell. Browsers and
+  phones have none.
+
+A host runs each extension the user has turned on as a process of its own.
+
+## The manifest
+
+An extension comes with `extension.toml`. A host reads it before running the
+extension and refuses one whose manifest does not read, or that a field it
+does not know appears in.
+
+```toml
+id = "me.load"                 # publisher.name
+version = "1.2.0"              # semver
+runs = "machine"               # or "window"
+clients = ["desktop", "web"]   # optional; every kind of client when left out
+permissions = []               # optional
+signature = "…"                # optional; not checked yet
+
+[engines]
+adroit = "^0.1"                # the protocol versions it speaks
+
+[entry]
+command = ["me-load", "--serve"]
+
+[entry.macos]                  # optional; replaces the command on macOS
+command = ["me-load-mac"]
+
+[[contributes.status]]
+id = "load"
+title = "Load"
+subjects = ["machine"]
+clients = ["desktop"]          # optional; narrows the extension's clients
+
+[[contributes.details]]
+id = "processes"
+title = "Processes"
+subjects = ["machine"]
+
+[[contributes.commands]]
+id = "refresh"
+title = "Read again"
+subjects = ["machine"]
+
+[[contributes.settings]]
+key = "every"
+title = "Seconds between readings"
+type = "number"                # boolean, number, string or choice
+default = 5
+
+[[contributes.settings]]
+key = "unit"
+title = "Unit"
+type = "choice"
+of = ["GB", "GiB"]
+default = "GB"
+```
+
+- `id` is a publisher and a name joined by a dot, each of lower-case letters,
+  digits and `-`. Ids beginning `adroit.` are Adroit's own.
+- `engines.adroit` is a semver range; an extension whose range does not hold
+  the host's protocol version is not run.
+- `entry` holds the command that runs it: the program and its arguments. A
+  table named after an operating system (`macos`, `linux`) replaces it there.
+- `clients` names the kinds of client what it adds is for: `desktop`, `web`,
+  `ios`, or a kind yet to come. A contribution may narrow them further. A
+  window is sent only what is for its kind; this decides what a window shows,
+  not what a client may reach.
+- `permissions` names what it asks to reach of what the core mediates.
+- Each contribution has an `id` unique among its kind, a `title`, and the
+  kinds of subject it is made about: `machine`, `workspace`, `worktree`,
+  `session`, `account`.
+- Settings are drawn by the core; their values are kept in the extension's
+  table of the settings file and handed over when the extension starts. Each
+  `key` is declared once, and a choice's default is one of its choices.
+
+## Messages
+
+Host and extension speak JSON-RPC 2.0 on the extension's standard input and
+output, one message to a line. What the extension writes to its standard error
+is kept as its log.
+
+### From the host
+
+| Method | Kind | Params | Answer |
+| --- | --- | --- | --- |
+| `initialize` | request | `protocol`, `settings` | `{"protocol": "…"}` |
+| `watch` | notification | `subject` | |
+| `unwatch` | notification | `subject` | |
+| `command` | request | `id`, `subject` | `{"message": "…"}`, message optional |
+| `shutdown` | request | | `null` |
+| `exit` | notification | | |
+
+- `initialize` comes first, and nothing else is sent before its answer. The
+  extension answers with the protocol version it speaks.
+- `watch` says a window now looks at a subject; `unwatch` says none does any
+  more. An extension tells what it adds only about watched subjects.
+- `shutdown` asks it to let go of what it holds; `exit` follows the answer.
+
+### From the extension
+
+| Method | Kind | Params |
+| --- | --- | --- |
+| `update` | notification | `subject`, `contributions` |
+
+`update` is everything the extension adds about a subject now, replacing what
+it told before; an empty list takes it all away.
+
+### Subjects
+
+```json
+{"kind": "machine"}
+{"kind": "workspace", "path": "/abs/path"}
+{"kind": "worktree", "path": "/abs/path"}
+{"kind": "session", "id": "…"}
+{"kind": "account", "agent": "claude"}
+```
+
+### Contributions
+
+A meter:
+
+```json
+{"kind": "status", "id": "load", "text": "1.2", "level": 0.3, "tone": "ok"}
+```
+
+`level`, from 0 to 1, is how full it is, and `tone` (`ok`, `warn`, `fail`) how
+it stands; both are optional.
+
+A section of the subject's details, handed to one of the core's viewers:
+
+```json
+{"kind": "details", "id": "processes", "title": "Processes",
+ "view": {"as": "markdown", "markdown": "…"}}
+```
+
+A view is `{"as": "text", "text": "…"}` or `{"as": "markdown", "markdown":
+"…"}`.

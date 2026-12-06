@@ -1,0 +1,16 @@
+[package]
+name = "adroit-extension"
+description = "Adroit's extension protocol and manifest, for hosts and for extension authors"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+adroit-protocol.workspace = true
+semver = { version = "1.0.28", features = ["serde"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml = "1.2.3"

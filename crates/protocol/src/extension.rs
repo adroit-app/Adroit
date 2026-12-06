@@ -1,0 +1,151 @@
+//! What extensions add to a window, as a window is told it: each addition is
+//! data the window draws, about a subject the window looks at.
+
+use serde::{Deserialize, Serialize};
+
+/// What a window looks at that extensions may add to.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Subject {
+    /// The machine itself.
+    Machine,
+    /// A workspace, by its absolute path.
+    Workspace { path: String },
+    /// A worktree of a workspace, by its absolute path.
+    Worktree { path: String },
+    /// A session, by its id.
+    Session { id: String },
+    /// The account an agent runs as, by the agent's name.
+    Account { agent: String },
+}
+
+/// One thing an extension adds about a subject. Its `id` is the one the
+/// extension's manifest declares.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Contribution {
+    /// A meter: how full something is, or how it stands.
+    Status {
+        id: String,
+        /// What it says, short enough for a header.
+        text: String,
+        /// How full it is, from 0 to 1, when it measures something.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        level: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+    },
+    /// A section of the details of the subject.
+    Details {
+        id: String,
+        title: String,
+        view: View,
+    },
+}
+
+/// How a meter stands, for the window to colour it by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tone {
+    Ok,
+    Warn,
+    Fail,
+}
+
+/// Content for one of the window's viewers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "as", rename_all = "snake_case")]
+pub enum View {
+    Text { text: String },
+    Markdown { markdown: String },
+}
+
+/// The kind of client a window is, which extensions may narrow what they add
+/// to. An open set: a kind this build does not know is kept as it is named.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ClientKind(pub String);
+
+impl ClientKind {
+    pub fn new(kind: impl Into<String>) -> Self {
+        Self(kind.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn round_trip<T>(value: T, wire: Value)
+    where
+        T: Serialize + for<'de> Deserialize<'de> + PartialEq + std::fmt::Debug,
+    {
+        assert_eq!(serde_json::to_value(&value).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<T>(wire).unwrap(), value);
+    }
+
+    #[test]
+    fn a_subject_names_its_kind_and_what_it_is() {
+        round_trip(Subject::Machine, json!({"kind": "machine"}));
+        round_trip(
+            Subject::Worktree {
+                path: "/src/a".into(),
+            },
+            json!({"kind": "worktree", "path": "/src/a"}),
+        );
+        round_trip(
+            Subject::Session { id: "s1".into() },
+            json!({"kind": "session", "id": "s1"}),
+        );
+        round_trip(
+            Subject::Account {
+                agent: "claude".into(),
+            },
+            json!({"kind": "account", "agent": "claude"}),
+        );
+    }
+
+    #[test]
+    fn a_meter_says_what_it_shows_and_may_say_how_full_and_how_it_stands() {
+        round_trip(
+            Contribution::Status {
+                id: "memory".into(),
+                text: "12 of 32 GB".into(),
+                level: Some(0.375),
+                tone: Some(Tone::Ok),
+            },
+            json!({"kind": "status", "id": "memory", "text": "12 of 32 GB", "level": 0.375, "tone": "ok"}),
+        );
+        round_trip(
+            Contribution::Status {
+                id: "load".into(),
+                text: "1.2".into(),
+                level: None,
+                tone: None,
+            },
+            json!({"kind": "status", "id": "load", "text": "1.2"}),
+        );
+    }
+
+    #[test]
+    fn a_section_of_the_details_is_handed_to_a_viewer() {
+        round_trip(
+            Contribution::Details {
+                id: "limits".into(),
+                title: "Limits".into(),
+                view: View::Markdown {
+                    markdown: "- 5h: 40%".into(),
+                },
+            },
+            json!({"kind": "details", "id": "limits", "title": "Limits", "view": {"as": "markdown", "markdown": "- 5h: 40%"}}),
+        );
+    }
+
+    #[test]
+    fn a_kind_of_client_is_its_name() {
+        round_trip(ClientKind::new("ios"), json!("ios"));
+        round_trip(ClientKind::new("android"), json!("android"));
+    }
+}
