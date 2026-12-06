@@ -1,0 +1,73 @@
+// The `sessions` stream's messages (crates/protocol/src/sessions.rs), and
+// watching the list on it.
+
+import type { StartAgent } from "@adroit-app/session-start";
+
+export interface Session {
+  id: string;
+  cwd: string;
+  agent: string;
+  started: number;
+  running: boolean;
+  waiting: boolean;
+}
+
+export type SessionsReply =
+  | { op: "sessions"; sessions: Session[] }
+  | { op: "started"; session: Session }
+  | { op: "agents"; agents: string[] }
+  | { op: "refused"; reason: string };
+
+/** A stream that carries one JSON message per link message; a link's `Stream` is one. */
+export interface JsonChannel {
+  sendJson(message: unknown): Promise<void>;
+  /** The next message, or `undefined` once the other side ended the stream. */
+  recvJson<Message>(): Promise<Message | undefined>;
+  close(): void;
+}
+
+export interface SessionsWatch {
+  /** Gives the watch up; nothing more is told. */
+  close(): void;
+  /** Resolves once the watch is over: with the machine's reason when it refused, else null. */
+  readonly ended: Promise<string | null>;
+}
+
+/** Watches the machine's sessions on `stream`, telling `seen` each list, newest first. */
+export function watchSessions(
+  stream: JsonChannel,
+  seen: (sessions: Session[]) => void,
+): SessionsWatch {
+  let closed = false;
+  const watching = async (): Promise<string | null> => {
+    try {
+      await stream.sendJson({ op: "watch" });
+      for (;;) {
+        const reply = await stream.recvJson<SessionsReply>();
+        if (closed || reply === undefined) return null;
+        if (reply.op === "refused") return reply.reason;
+        if (reply.op === "sessions")
+          seen([...reply.sessions].sort((a, b) => b.started - a.started));
+      }
+    } catch (error) {
+      return closed ? null : String(error);
+    } finally {
+      stream.close();
+    }
+  };
+  const ended = watching();
+  return {
+    close() {
+      closed = true;
+      stream.close();
+    },
+    ended,
+  };
+}
+
+const LABELS: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
+
+/** The agents the machine names, as the start form offers them. */
+export function startAgents(names: readonly string[]): StartAgent[] {
+  return names.map((id) => ({ id, label: LABELS[id] ?? id }));
+}

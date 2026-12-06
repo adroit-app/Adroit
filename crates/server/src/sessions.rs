@@ -97,6 +97,9 @@ impl Sessions {
                 Ok(session) => SessionsReply::Started { session },
                 Err(reason) => SessionsReply::Refused { reason },
             },
+            SessionsRequest::Agents => SessionsReply::Agents {
+                agents: self.agents.keys().cloned().collect(),
+            },
         }
     }
 
@@ -509,5 +512,23 @@ mod tests {
             })
             .await;
         assert!(matches!(refused, SessionsReply::Refused { .. }));
+    }
+
+    #[tokio::test]
+    async fn the_agents_are_named_as_the_settings_name_them() {
+        let (mut sessions, _dir) = sessions(fake_host());
+        sessions.agents.insert(
+            "codex".into(),
+            Agent::Adapter {
+                adapter: Adapter::Codex,
+            },
+        );
+
+        assert_eq!(
+            sessions.answer(SessionsRequest::Agents).await,
+            SessionsReply::Agents {
+                agents: vec!["claude".into(), "codex".into()]
+            }
+        );
     }
 }

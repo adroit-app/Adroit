@@ -1,0 +1,42 @@
+// The browser's key and the machine it paired with, kept in localStorage so
+// the page links again without pairing.
+
+const KEY = "adroit-next.device";
+
+/** A device paired with a machine. */
+export interface Device {
+  /** The device key's secret. */
+  secret: Uint8Array;
+  /** The fingerprint of the machine it paired with. */
+  server: string;
+}
+
+/** Where the device is kept; `localStorage` is one. */
+export interface DeviceStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export function loadDevice(storage: DeviceStorage): Device | undefined {
+  const kept = storage.getItem(KEY);
+  if (kept === null) return undefined;
+  try {
+    const { secret, server } = JSON.parse(kept) as { secret: string; server: string };
+    return { secret: fromHex(secret), server };
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveDevice(storage: DeviceStorage, device: Device): void {
+  storage.setItem(KEY, JSON.stringify({ secret: toHex(device.secret), server: device.server }));
+}
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function fromHex(hex: string): Uint8Array {
+  const pairs = hex.match(/../g) ?? [];
+  return new Uint8Array(pairs.map((pair) => Number.parseInt(pair, 16)));
+}

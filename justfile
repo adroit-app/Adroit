@@ -35,6 +35,10 @@ wasm:
     wasm-bindgen --target web --out-dir packages/link/wasm \
         target/wasm32-unknown-unknown/release/adroit_link_web.wasm
 
+# Build the browser page `adroit-next serve --page packages/web/dist` serves.
+page: wasm
+    bunx vite build --config packages/web/vite.config.ts --logLevel warn
+
 # Type-check the TypeScript packages and the configs.
 typecheck: wasm
     bunx tsc --noEmit -p .

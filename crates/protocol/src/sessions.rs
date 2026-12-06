@@ -16,6 +16,8 @@ pub enum SessionsRequest {
     /// The list, then the list again each time it changes, until the client
     /// ends the stream.
     Watch,
+    /// The names of the agents sessions can be started with.
+    Agents,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +28,10 @@ pub enum SessionsReply {
     },
     Started {
         session: Session,
+    },
+    /// The agents the machine's settings name, in the order of their names.
+    Agents {
+        agents: Vec<String>,
     },
     /// The request was not carried out, and why, in words for the user.
     Refused {
@@ -125,6 +131,21 @@ mod tests {
         round_trip_reply(
             SessionsReply::Started { session },
             json!({"op": "started", "session": wire}),
+        );
+    }
+
+    #[test]
+    fn asking_for_the_agents_asks_for_nothing_more() {
+        round_trip_request(SessionsRequest::Agents, json!({"op": "agents"}));
+    }
+
+    #[test]
+    fn the_agents_are_named() {
+        round_trip_reply(
+            SessionsReply::Agents {
+                agents: vec!["claude".into(), "codex".into()],
+            },
+            json!({"op": "agents", "agents": ["claude", "codex"]}),
         );
     }
 

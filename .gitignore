@@ -3,6 +3,6 @@
 .direnv/
 result
 /.claude/worktrees/
-/node_modules
+node_modules/
 dist/
 /packages/link/wasm/

@@ -65,6 +65,8 @@ Run `just ci` before reporting a change as done. CI runs the same recipe.
 | `crates/link-web/` | Adroit Link for the browser, built to WebAssembly (`just wasm`) |
 | `packages/` | the TypeScript packages: the UI and what it is built from |
 | `packages/link/` | Adroit Link for the TypeScript UI, with types, over `crates/link-web` |
+| `packages/chat/` | a session's stream as adroit-chat's `ChatConnection` |
+| `packages/web/` | the browser page: pairing, the sessions, and a session in `<adroit-chat>` (`just page`) |
 | `scripts/` | scripts the justfile and the workflows run |
 | `docs/` | concept, ADRs, specs |
 
@@ -100,6 +102,8 @@ Scoped Commits:
 | `server` | `crates/server/` |
 | `app` | `crates/adroit-next/` |
 | `link` | `crates/link/`, `crates/link-web/`, `packages/link/` |
+| `chat` | `packages/chat/` |
+| `web` | `packages/web/` |
 | `docs` | `docs/concept.md`, `README.md`, `AGENTS.md`, `LICENSE` |
 | `adr` | `docs/adr/` |
 | `spec` | `docs/spec/` |
