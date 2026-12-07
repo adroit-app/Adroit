@@ -1,0 +1,402 @@
+//! adroit.github: the pull requests and issues open on GitHub of the
+//! repository a worktree belongs to, read with `gh`, and one of them read
+//! whole when the user opens it.
+
+use std::collections::HashMap;
+use std::io;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use adroit_extension::{Commanded, Event, Link, Replier, RpcError};
+use adroit_protocol::extension::{Contribution, ItemCommand, Subject, Tone, TreeItem, View};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+
+use crate::markdown::written;
+use crate::{Counts, Item, Listing, Read, choose, count, list, thread};
+
+/// Its manifest. The host replaces the program it names with the one it
+/// runs from.
+pub const MANIFEST: &str = r#"
+id = "adroit.github"
+version = "0.1.0"
+runs = "machine"
+permissions = ["vcs"]
+
+[engines]
+adroit = "^0.1"
+
+[entry]
+command = ["adroit-next", "extension", "github"]
+
+[[contributes.status]]
+id = "open"
+title = "GitHub"
+subjects = ["worktree"]
+
+[[contributes.details]]
+id = "pulls"
+title = "Pull requests"
+subjects = ["worktree"]
+
+[[contributes.details]]
+id = "issues"
+title = "Issues"
+subjects = ["worktree"]
+
+[[contributes.commands]]
+id = "refresh"
+title = "Ask GitHub again"
+subjects = ["worktree"]
+
+[[contributes.commands]]
+id = "open"
+title = "Open"
+subjects = ["worktree"]
+
+[[contributes.settings]]
+key = "every"
+title = "Minutes between readings"
+type = "number"
+default = 5
+"#;
+
+/// The fewest and the most minutes between readings: GitHub counts every
+/// call.
+const SHORTEST: f64 = 1.0;
+const LONGEST: f64 = 1440.0;
+
+/// The most a thread's Markdown holds, leaving room in a link's message for
+/// the rest of the answer.
+const THREAD_BOUND: usize = 12 << 20;
+
+/// What the command `open` is run with: the item chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Chosen {
+    listing: Listing,
+    number: u64,
+}
+
+/// Serves its host on standard input and output until the host is done.
+pub async fn run() -> io::Result<()> {
+    let (mut link, settings) = Link::stdio().await?;
+    let every = settings
+        .get("every")
+        .and_then(Value::as_f64)
+        .filter(|every| every.is_finite())
+        .map_or(5.0, |every| every.clamp(SHORTEST, LONGEST));
+    let every = Duration::from_secs_f64(every * 60.0);
+    let (told, mut read) = mpsc::unbounded_channel();
+    let mut reading: HashMap<Subject, JoinHandle<()>> = HashMap::new();
+    let start = |subject: &Subject, path: &str, link: &Link<_>| {
+        let (replier, path, subject, told) = (
+            link.replier(),
+            path.to_string(),
+            subject.clone(),
+            told.clone(),
+        );
+        tokio::spawn(async move {
+            loop {
+                let contributions = added(&replier, &path).await;
+                if told.send((subject.clone(), contributions)).is_err() {
+                    return;
+                }
+                tokio::time::sleep(every).await;
+            }
+        })
+    };
+    loop {
+        tokio::select! {
+            event = link.next() => match event {
+                Event::Watch(subject) => {
+                    if let Subject::Worktree { path } = &subject {
+                        let task = start(&subject, path, &link);
+                        if let Some(old) = reading.insert(subject, task) {
+                            old.abort();
+                        }
+                    }
+                }
+                Event::Unwatch(subject) => {
+                    if let Some(task) = reading.remove(&subject) {
+                        task.abort();
+                    }
+                }
+                Event::Command { request, id, subject, argument } => {
+                    let Subject::Worktree { path } = &subject else {
+                        link.answer(&request, Err(refused("only a worktree is read"))).await?;
+                        continue;
+                    };
+                    match id.as_str() {
+                        "refresh" => {
+                            if reading.contains_key(&subject) {
+                                let task = start(&subject, path, &link);
+                                if let Some(old) = reading.insert(subject.clone(), task) {
+                                    old.abort();
+                                }
+                            }
+                            let done = Commanded { message: Some("Asking GitHub again".into()), view: None };
+                            link.answer(&request, Ok(done)).await?;
+                        }
+                        "open" => {
+                            let replier = link.replier();
+                            let path = path.clone();
+                            tokio::spawn(async move {
+                                let opened = open(&replier, &path, argument).await;
+                                let _ = replier.answer(&request, opened.map_err(|e| refused(&e))).await;
+                            });
+                        }
+                        _ => link.answer(&request, Err(refused("no such command"))).await?,
+                    }
+                }
+                Event::Provide { request, provider, .. } => {
+                    let refused = RpcError {
+                        code: RpcError::METHOD_NOT_FOUND,
+                        message: format!("it provides no {provider}"),
+                    };
+                    link.provided(&request, Err(refused)).await?;
+                }
+                Event::Shutdown { request } => {
+                    for (_, task) in reading.drain() {
+                        task.abort();
+                    }
+                    link.let_go(&request).await?;
+                }
+                Event::End => return Ok(()),
+            },
+            Some((subject, contributions)) = read.recv() => {
+                if reading.contains_key(&subject) {
+                    link.update(subject, contributions).await?;
+                }
+            }
+        }
+    }
+}
+
+fn refused(why: &str) -> RpcError {
+    RpcError {
+        code: -32000,
+        message: why.into(),
+    }
+}
+
+/// The root of the worktree holding `path`, where `gh` is run, and the
+/// repository on GitHub it belongs to; `None` when it is on no GitHub.
+async fn located<W>(replier: &Replier<W>, path: &str) -> Result<Option<(PathBuf, String)>, String>
+where
+    W: tokio::io::AsyncWrite + Unpin,
+{
+    let Some(repository) = replier.repository(path).await.map_err(|e| e.message)? else {
+        return Ok(None);
+    };
+    let remotes: Vec<(String, String)> = repository
+        .remotes
+        .into_iter()
+        .map(|remote| (remote.name, remote.url))
+        .collect();
+    Ok(choose(&remotes).map(|remote| (PathBuf::from(repository.root), remote.slug)))
+}
+
+/// What it adds about the worktree holding `path`: nothing when it is on no
+/// GitHub, what is open there, or why that could not be read.
+async fn added<W>(replier: &Replier<W>, path: &str) -> Vec<Contribution>
+where
+    W: tokio::io::AsyncWrite + Unpin,
+{
+    let failed = |reason: String| {
+        vec![
+            Contribution::Status {
+                id: "open".into(),
+                title: None,
+                text: reason,
+                level: None,
+                tone: Some(Tone::Warn),
+            },
+            refresh(),
+        ]
+    };
+    let (root, slug) = match located(replier, path).await {
+        Ok(Some(found)) => found,
+        Ok(None) => return Vec::new(),
+        Err(reason) => return failed(reason),
+    };
+    let (counted, pulls, issues) = tokio::join!(
+        count(&root, &slug),
+        list(&root, &slug, Listing::Pulls),
+        list(&root, &slug, Listing::Issues),
+    );
+    match counted {
+        Ok(counted) => contributions(&slug, counted, pulls, issues),
+        Err(reason) => failed(reason),
+    }
+}
+
+fn contributions(slug: &str, counted: Counts, pulls: Read, issues: Read) -> Vec<Contribution> {
+    let plural = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let status = Contribution::Status {
+        id: "open".into(),
+        title: None,
+        text: format!(
+            "{}, {} on {slug}",
+            plural(counted.pulls, "pull request", "pull requests"),
+            plural(counted.issues, "issue", "issues"),
+        ),
+        level: None,
+        tone: None,
+    };
+    let section = |id: &str, title: &str, listing: Listing, read: Read| Contribution::Details {
+        id: id.into(),
+        title: title.into(),
+        view: match read {
+            Ok(items) if items.is_empty() => View::Text {
+                text: "None open".into(),
+            },
+            Ok(items) => View::Tree {
+                items: items.iter().map(|item| tree_item(item, listing)).collect(),
+            },
+            Err(reason) => View::Text { text: reason },
+        },
+    };
+    vec![
+        status,
+        refresh(),
+        section("pulls", "Pull requests", Listing::Pulls, pulls),
+        section("issues", "Issues", Listing::Issues, issues),
+    ]
+}
+
+fn refresh() -> Contribution {
+    Contribution::Command {
+        id: "refresh".into(),
+        title: None,
+    }
+}
+
+fn tree_item(item: &Item, listing: Listing) -> TreeItem {
+    let mut said = vec![item.author.clone()];
+    if item.draft {
+        said.push("draft".into());
+    }
+    if let Some(checks) = item.pull.as_ref().map(|pull| &pull.checks) {
+        for (n, mark) in [
+            (checks.failed, "✗"),
+            (checks.pending, "…"),
+            (checks.passed, "✓"),
+        ] {
+            if n > 0 {
+                said.push(format!("{mark} {n}"));
+            }
+        }
+    }
+    let chosen = Chosen {
+        listing,
+        number: item.number,
+    };
+    TreeItem {
+        label: format!("#{} {}", item.number, item.title),
+        text: Some(said.join(" · ")),
+        command: Some(ItemCommand {
+            id: "open".into(),
+            argument: serde_json::to_value(chosen).expect("a choice serializes"),
+        }),
+        items: Vec::new(),
+    }
+}
+
+/// The item `argument` chose, of the repository the worktree holding `path`
+/// belongs to, read whole.
+async fn open<W>(replier: &Replier<W>, path: &str, argument: Value) -> Result<Commanded, String>
+where
+    W: tokio::io::AsyncWrite + Unpin,
+{
+    let chosen: Chosen =
+        serde_json::from_value(argument).map_err(|e| format!("no item chosen: {e}"))?;
+    let (root, slug) = located(replier, path)
+        .await?
+        .ok_or("the repository has no remote on GitHub")?;
+    let read = thread(&root, &slug, chosen.listing, chosen.number).await?;
+    Ok(Commanded {
+        message: None,
+        view: Some(View::Markdown {
+            markdown: written(&read, THREAD_BOUND)?,
+        }),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use adroit_extension::Manifest;
+
+    use super::*;
+    use crate::{Checks, Pull};
+
+    #[test]
+    fn its_manifest_reads_as_one_of_adroit_s_own() {
+        let manifest = Manifest::parse(MANIFEST, true).unwrap();
+
+        assert_eq!(manifest.id, "adroit.github");
+        assert!(manifest.permissions.contains("vcs"));
+    }
+
+    #[test]
+    fn what_is_open_is_counted_and_each_item_opens_by_its_number() {
+        let pull = Item {
+            number: 12,
+            title: "Fix the login".into(),
+            author: "alice".into(),
+            draft: true,
+            pull: Some(Pull {
+                checks: Checks {
+                    failed: 1,
+                    passed: 3,
+                    ..Checks::default()
+                },
+                ..Pull::default()
+            }),
+            ..Item::default()
+        };
+        let counted = Counts {
+            pulls: 1,
+            issues: 40,
+        };
+
+        let added = contributions(
+            "o/r",
+            counted,
+            Ok(vec![pull]),
+            Err("gh is not logged in".into()),
+        );
+
+        let [
+            Contribution::Status { text, .. },
+            Contribution::Command { id: refresh, .. },
+            Contribution::Details { view: pulls, .. },
+            Contribution::Details { view: issues, .. },
+        ] = added.as_slice()
+        else {
+            panic!("{added:?}");
+        };
+        assert_eq!(text, "1 pull request, 40 issues on o/r");
+        assert_eq!(refresh, "refresh");
+        let View::Tree { items } = pulls else {
+            panic!("{pulls:?}");
+        };
+        assert_eq!(items[0].label, "#12 Fix the login");
+        assert_eq!(items[0].text.as_deref(), Some("alice · draft · ✗ 1 · ✓ 3"));
+        let command = items[0].command.as_ref().unwrap();
+        assert_eq!(
+            serde_json::from_value::<Chosen>(command.argument.clone()).unwrap(),
+            Chosen {
+                listing: Listing::Pulls,
+                number: 12
+            }
+        );
+        assert_eq!(
+            issues,
+            &View::Text {
+                text: "gh is not logged in".into()
+            }
+        );
+    }
+}

@@ -438,6 +438,7 @@ fn run(command: Command) -> Result<(), String> {
             .block_on(async {
                 match which {
                     Bundled::Resources => adroit_resources::run().await,
+                    Bundled::Github => adroit_github::run().await,
                     Bundled::Git => adroit_vcs_provider::run(Vcs::Git).await,
                     Bundled::Jj => adroit_vcs_provider::run(Vcs::Jj).await,
                 }
@@ -505,6 +506,8 @@ enum Bundled {
     Git,
     /// adroit.jj: repositories read and worktrees made through jj.
     Jj,
+    /// adroit.github: the pull requests and issues open on GitHub.
+    Github,
 }
 
 #[cfg(test)]

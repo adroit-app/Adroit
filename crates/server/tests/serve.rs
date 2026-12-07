@@ -7,7 +7,6 @@ use std::time::Duration;
 use adroit_link::{Connection, Error, Identity, byte_stream, connect, local};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::file::{Entry, FileReply, FileRequest};
-use adroit_protocol::github::{GithubReply, GithubRequest, Listing};
 use adroit_protocol::session::{AcpRevision, Lines, SessionReply, SessionRequest, line};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
 use adroit_protocol::work::{Folder, Sight, WorkChange, WorkMessage};
@@ -638,47 +637,6 @@ async fn a_folder_shown_on_the_work_stream_follows_its_entries_until_the_window_
             changes: vec![WorkChange::Folder { path, folder: None }]
         }
     );
-}
-
-fn git(dir: &Path, args: &[&str]) {
-    let status = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .stdin(std::process::Stdio::null())
-        .status()
-        .unwrap();
-    assert!(status.success(), "git {args:?}");
-}
-
-#[tokio::test]
-async fn a_folder_no_provider_of_version_control_keeps_is_answered_why() {
-    let dir = tempfile::tempdir().unwrap();
-    let state = dir.path().join("state");
-    tokio::spawn(serve(config(&state)));
-    let connection = link(&state).await;
-    let work = dir.path().join("work");
-    std::fs::create_dir_all(&work).unwrap();
-    git(&work, &["init", "-q", "-b", "main"]);
-
-    let mut stream = connection.open("github").unwrap();
-    let request = GithubRequest::List {
-        path: work.display().to_string(),
-        listing: Listing::Pulls,
-    };
-    stream
-        .send(serde_json::to_vec(&request).unwrap())
-        .await
-        .unwrap();
-    let reply = tokio::time::timeout(Duration::from_secs(30), stream.recv())
-        .await
-        .expect("the github stream said nothing")
-        .unwrap()
-        .expect("the github stream ended");
-
-    let GithubReply::Failed { reason } = serde_json::from_slice(&reply).unwrap() else {
-        panic!("expected a failure");
-    };
-    assert!(reason.contains("in no repository"), "{reason}");
 }
 
 #[tokio::test]

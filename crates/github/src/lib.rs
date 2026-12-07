@@ -1,19 +1,20 @@
-//! What GitHub holds open of a repository, asked of `gh`, which keeps the
-//! login: Adroit holds no token of its own.
+//! adroit.github: what GitHub holds open of a repository, asked of `gh`,
+//! which keeps the login: Adroit holds no token of its own.
 
 use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::command::{Error, run};
+use crate::command::Error;
 
 mod command;
+mod extension;
+mod markdown;
 mod model;
-mod stream;
 mod thread;
 
+pub use extension::*;
 pub use model::*;
-pub use stream::*;
 pub use thread::*;
 
 /// The most items of a listing read.
@@ -26,11 +27,6 @@ pub struct Remote {
     pub name: String,
     /// `owner/name` on GitHub.
     pub slug: String,
-}
-
-/// Whether `gh` can be run.
-pub async fn installed() -> bool {
-    run("gh", &["--version"], None).await.is_ok()
 }
 
 /// What is open of `listing` in the repository `slug`, asked in `root`.
@@ -50,7 +46,7 @@ pub async fn list(root: impl AsRef<Path>, slug: impl AsRef<str>, listing: Listin
     let args = [
         command, "list", "--repo", slug, "--state", "open", "--limit", &limit, "--json", fields,
     ];
-    match run("gh", &args, Some(root)).await {
+    match command::run("gh", &args, Some(root)).await {
         Ok(out) => items(&out),
         Err(Error::Failed { stderr, .. }) => Err(reason(&stderr)),
         Err(e) => Err(e.to_string()),
@@ -67,7 +63,7 @@ pub async fn count(root: impl AsRef<Path>, slug: impl AsRef<str>) -> Result<Coun
         .ok_or_else(|| format!("{slug} names no repository on GitHub"))?;
     let args = count_args(owner, name);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    match run("gh", &args, Some(root)).await {
+    match command::run("gh", &args, Some(root)).await {
         Ok(out) => counted(&out),
         Err(Error::Failed { stderr, .. }) => Err(reason(&stderr)),
         Err(e) => Err(e.to_string()),
@@ -88,62 +84,6 @@ fn count_args(owner: &str, name: &str) -> Vec<String> {
             format!("name={name}"),
         ])
         .collect()
-}
-
-/// The most repositories of an owner read.
-pub const OWNED_LIMIT: usize = 1000;
-
-/// The names of `owner`'s repositories, as many as [`OWNED_LIMIT`], those
-/// pushed to last first.
-pub async fn repositories(owner: impl AsRef<str>) -> Result<Vec<String>, String> {
-    let owner = owner.as_ref();
-    let limit = OWNED_LIMIT.to_string();
-    let args = ["repo", "list", owner, "--limit", &limit, "--json", "name"];
-    match run("gh", &args, None).await {
-        Ok(out) => named(&out),
-        Err(Error::Failed { stderr, .. }) => Err(reason(&stderr)),
-        Err(e) => Err(e.to_string()),
-    }
-}
-
-/// The names `gh repo list --json name` printed.
-fn named(out: &str) -> Result<Vec<String>, String> {
-    #[derive(Deserialize)]
-    struct Named {
-        name: String,
-    }
-    let printed: Vec<Named> =
-        serde_json::from_str(out).map_err(|e| format!("gh printed what cannot be read: {e}"))?;
-    Ok(printed.into_iter().map(|n| n.name).collect())
-}
-
-/// The owners `gh` is logged in as: the user, then the organizations they
-/// belong to.
-pub async fn accounts() -> Result<Vec<String>, String> {
-    let ask = |args: &'static [&'static str]| async move {
-        match run("gh", args, None).await {
-            Ok(out) => Ok(out),
-            Err(Error::Failed { stderr, .. }) => Err(reason(&stderr)),
-            Err(e) => Err(e.to_string()),
-        }
-    };
-    let (user, orgs) = tokio::join!(
-        ask(&["api", "user", "--jq", ".login"]),
-        ask(&["api", "--paginate", "user/orgs", "--jq", ".[].login"]),
-    );
-    Ok(logins(&user?, &orgs.unwrap_or_default()))
-}
-
-/// The logins `gh api --jq` printed, one a line, of the user and of the
-/// organizations, each once.
-fn logins(user: &str, orgs: &str) -> Vec<String> {
-    let mut found: Vec<String> = Vec::new();
-    for login in user.lines().take(1).chain(orgs.lines()).map(str::trim) {
-        if !login.is_empty() && !found.iter().any(|f| f == login) {
-            found.push(login.to_string());
-        }
-    }
-    found
 }
 
 /// The counts `gh api graphql` printed for [`count`]'s query.
@@ -362,23 +302,6 @@ fn reason(stderr: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_owners_repositories_are_read_by_name_in_the_order_gh_lists_them() {
-        assert_eq!(
-            named(r#"[{"name":"adroit"},{"name":"vim-x"}]"#),
-            Ok(vec!["adroit".to_string(), "vim-x".to_string()])
-        );
-        assert!(named("not json").is_err());
-    }
-
-    #[test]
-    fn the_owners_logged_in_as_are_the_user_then_each_organization_once() {
-        assert_eq!(
-            logins("me\n", "org\n\nother\norg\n"),
-            ["me", "org", "other"]
-        );
-    }
 
     #[test]
     fn a_github_url_in_any_form_git_takes_names_its_repository() {

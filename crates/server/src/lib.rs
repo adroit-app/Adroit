@@ -2,7 +2,6 @@
 
 pub mod page;
 pub mod pairing;
-mod repositories;
 pub mod serve;
 pub mod settings;
 pub mod terminals;

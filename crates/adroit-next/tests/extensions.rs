@@ -8,9 +8,8 @@ use std::process::{Child, Command};
 use std::time::Duration;
 
 use adroit_link::{Identity, byte_stream, connect, local};
-use adroit_protocol::extension::{ClientKind, Contribution, Subject};
+use adroit_protocol::extension::{ClientKind, Contribution, Subject, View};
 use adroit_protocol::file::{FileReply, FileRequest};
-use adroit_protocol::github::{GithubReply, GithubRequest, Listing};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
 use adroit_protocol::work::{
     FileChange, Look, RepositorySight, Shown, Sight, WorkChange, WorkMessage,
@@ -368,34 +367,88 @@ async fn a_worktree_is_made_of_the_repository_a_linked_folder_leads_to() {
     assert!(!reason.contains("no repository"), "{reason}");
 }
 
+/// A stand-in for `gh` in `bin`: the repository has one pull request open
+/// and no issue.
+fn fake_gh(bin: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(bin).unwrap();
+    let pull = r#"[{"number":12,"title":"Fix the login","url":"https://github.com/o/r/pull/12","author":{"login":"alice"},"isDraft":false,"createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-02T00:00:00Z","labels":[],"assignees":[],"headRefName":"fix","baseRefName":"main","additions":1,"deletions":1,"changedFiles":1,"reviewDecision":"","reviewRequests":[],"statusCheckRollup":[]}]"#;
+    let counts =
+        r#"{"data":{"repository":{"pullRequests":{"totalCount":1},"issues":{"totalCount":0}}}}"#;
+    let script = format!(
+        "#!/bin/sh\ncase \"$1 $2\" in\n  'api graphql') echo '{counts}' ;;\n  'pr list') echo '{pull}' ;;\n  'issue list') echo '[]' ;;\n  *) echo \"no $*\" >&2; exit 1 ;;\nesac\n"
+    );
+    let gh = bin.join("gh");
+    std::fs::write(&gh, script).unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 #[tokio::test]
-async fn a_repository_s_remotes_are_read_by_git_for_github() {
+async fn a_worktree_on_github_is_shown_what_is_open_there() {
     let dir = tempfile::tempdir().unwrap();
     let state = common::seeded(dir.path());
-    let _server = serve(&state, &dir.path().join("no-settings.toml"));
+    let bin = dir.path().join("bin");
+    fake_gh(&bin);
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let _server = Running(
+        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+            .args(["serve", "--no-listen", "--no-listen-web", "--state"])
+            .arg(&state)
+            .arg("--settings")
+            .arg(dir.path().join("no-settings.toml"))
+            .env("PATH", path)
+            .spawn()
+            .unwrap(),
+    );
     let connection = link(&state).await;
     let work = dir.path().join("work");
     std::fs::create_dir_all(work.join("src")).unwrap();
     git(&work, &["init", "-q", "-b", "main"]);
     git(
         &work,
-        &["remote", "add", "origin", "git@gitlab.com:o/r.git"],
+        &["remote", "add", "origin", "git@github.com:o/r.git"],
     );
+    let mut stream = connection.open("work").unwrap();
 
-    let reply: GithubReply = ask(
-        &connection,
-        "github",
-        &GithubRequest::List {
-            path: work.join("src").display().to_string(),
-            listing: Listing::Pulls,
-        },
-    )
-    .await;
+    let worktree = Subject::Worktree {
+        path: work.join("src").display().to_string(),
+    };
+    let sight = Sight {
+        subjects: [worktree.clone()].into(),
+        ..Sight::default()
+    };
+    stream
+        .send(serde_json::to_vec(&sight).unwrap())
+        .await
+        .unwrap();
 
-    assert_eq!(
-        reply,
-        GithubReply::Failed {
-            reason: "the repository has no remote on GitHub".into()
+    let added = loop {
+        let told = changes(&mut stream).await;
+        if let Some(added) = told.into_iter().find_map(|change| match change {
+            WorkChange::Added {
+                extension,
+                contributions,
+                ..
+            } if extension == "adroit.github" => Some(contributions),
+            _ => None,
+        }) {
+            break added;
         }
-    );
+    };
+    let Some(Contribution::Status { text, .. }) = added.first() else {
+        panic!("{added:?}");
+    };
+    assert_eq!(text, "1 pull request, 0 issues on o/r");
+    let pulls = added.iter().find_map(|contribution| match contribution {
+        Contribution::Details { id, view, .. } if id == "pulls" => Some(view),
+        _ => None,
+    });
+    let Some(View::Tree { items }) = pulls else {
+        panic!("{added:?}");
+    };
+    assert_eq!(items[0].label, "#12 Fix the login");
 }

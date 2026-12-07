@@ -1,5 +1,6 @@
 // A session as the page shows it: its tab, and a file opened beside it, in
-// the content; its files, changes and GitHub in the details.
+// the content; its files, its changes and what extensions add about its
+// worktree in the details.
 
 import { changesView } from "./changes-view.ts";
 import { details } from "./details.ts";
@@ -7,8 +8,6 @@ import { element } from "./dom.ts";
 import { fileTree } from "./file-tree.ts";
 import type { FileView } from "./file-view.ts";
 import type { FileReply } from "./folders.ts";
-import type { Github } from "./github.ts";
-import { githubView } from "./github-view.ts";
 import type { CommandReply, Subject } from "./work.ts";
 import { worktreeAdded } from "./worktree-added.ts";
 import { icon } from "./icons.ts";
@@ -28,8 +27,6 @@ export interface SessionParts {
   find(): Promise<FileReply>;
   /** Opens `path` in a view; `closed` is told when its close button is pressed. */
   openFile(path: string, closed: () => void): FileView;
-  /** The GitHub stream, opened the first time GitHub is shown. */
-  github(): Github;
   /** Has an extension run its command about `subject`. */
   run(subject: Subject, extension: string, id: string, argument?: unknown): Promise<CommandReply>;
 }
@@ -49,7 +46,6 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     work ??= parts.work();
     return work;
   };
-  let github: Github | undefined;
 
   const sessionTab = element("button", { type: "button", className: "tab session-tab" });
   const tabsRow = element("div", { className: "tabs-row" }, sessionTab);
@@ -131,15 +127,6 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         icon: "puzzle",
         make: () => worktreeAdded(watch, session.worktree, parts.run),
       },
-      {
-        name: "github",
-        label: "GitHub",
-        icon: "brand-github",
-        make: () => {
-          github = parts.github();
-          return githubView(github, cwd);
-        },
-      },
     ]).element,
   );
   frame.describes(true);
@@ -150,7 +137,6 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     },
     close() {
       work?.close();
-      github?.close();
       view?.file.close();
     },
   };

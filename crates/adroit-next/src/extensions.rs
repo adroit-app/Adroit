@@ -14,6 +14,7 @@ pub const BUNDLED: &[(&str, &str, &str)] = &[
     ("adroit.resources", adroit_resources::MANIFEST, "resources"),
     ("adroit.git", adroit_vcs_provider::GIT_MANIFEST, "git"),
     ("adroit.jj", adroit_vcs_provider::JJ_MANIFEST, "jj"),
+    ("adroit.github", adroit_github::MANIFEST, "github"),
 ];
 
 /// The extensions to run, from `tables`, the `extensions` tables of the

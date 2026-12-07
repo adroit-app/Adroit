@@ -7,7 +7,6 @@
 pub mod blob;
 pub mod extension;
 pub mod file;
-pub mod github;
 pub mod pairing;
 pub mod session;
 pub mod sessions;

@@ -12,7 +12,6 @@ import { element } from "./dom.ts";
 import { fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FileReply } from "./folders.ts";
-import { askGithub } from "./github.ts";
 import { keepLinked } from "./linked.ts";
 import { pairScreen } from "./pair-screen.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
@@ -255,7 +254,6 @@ async function showSession(
     work: () => watchWork(link.open("work")),
     find: () => link.ask<FileReply>("file", { op: "find", path: cwd }),
     openFile: (path, closed) => fileView((name) => link.open(name), path, closed),
-    github: () => askGithub(link.open("github")),
     run: (subject, extension, id, argument) =>
       runCommand(link.open("command"), extension, id, subject, argument),
   });

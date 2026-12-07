@@ -2,6 +2,7 @@
 // its meters, the commands it offers, and the sections of its details.
 
 import { element } from "./dom.ts";
+import { keepLinksInView, readable } from "./markdown.ts";
 import { drawnMarkdown } from "./markdown-view.ts";
 import type { Added, CommandReply, Contribution, TreeItem, View } from "./work.ts";
 
@@ -171,8 +172,15 @@ type Choose = (extension: string, item: TreeItem, button: HTMLButtonElement) => 
 /** `view` drawn; the items of a tree of `extension` run what they offer through `choose`. */
 export function viewed(view: View, extension?: string, choose?: Choose): HTMLElement {
   switch (view.as) {
-    case "markdown":
-      return element("div", { className: "contributed-markdown" }, drawnMarkdown(view.markdown));
+    case "markdown": {
+      const drawn = element(
+        "div",
+        { className: "contributed-markdown" },
+        drawnMarkdown(readable(view.markdown)),
+      );
+      keepLinksInView(drawn);
+      return drawn;
+    }
     case "text":
       return element("pre", { className: "contributed-text" }, view.text);
     case "tree":

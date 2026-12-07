@@ -298,10 +298,6 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
         "file" => answer_file(stream, &shared.files, &shared.tickets, &shared.extensions).await,
         "work" => adroit_work::serve(stream, &shared.extensions).await,
-        "github" => {
-            let repositories = crate::repositories::Provided::new(shared.extensions.clone());
-            adroit_github::serve(stream, Arc::new(repositories)).await
-        }
         "terminals" => answer_terminals(stream, &shared.terminals).await,
         "settings" => {
             answer_once(stream, async |asked| {

@@ -1,6 +1,6 @@
 [package]
 name = "adroit-github"
-description = "What `gh` says of a repository on GitHub: its open pull requests and issues, one of them read whole with its images, and the owners it is logged in as"
+description = "adroit.github: the pull requests and issues open on GitHub of a worktree's repository, as an Adroit extension"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-adroit-link = { workspace = true, features = ["native"] }
+adroit-extension.workspace = true
 adroit-protocol.workspace = true
 base64.workspace = true
 serde.workspace = true
