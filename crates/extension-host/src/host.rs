@@ -344,6 +344,7 @@ impl Host {
         let offered = Contribution::Command {
             id: id.into(),
             title: None,
+            icon: None,
         };
         let running = self
             .running

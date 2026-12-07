@@ -54,19 +54,32 @@ export function addedView(
   const shownSections = new Map<string, { element: HTMLDetailsElement; view: View }>();
   const command = (extension: string, it: Of<"command">) => {
     const key = `${extension}/${it.id}`;
+    const title = it.title ?? it.id;
+    const drawn = it.icon === undefined ? undefined : viewIcon(it.icon);
     const kept = buttons.get(key);
     if (kept) {
-      kept.textContent = it.title ?? it.id;
+      if (drawn === undefined) kept.textContent = title;
+      kept.title = title;
+      kept.ariaLabel = title;
       return kept;
     }
-    const button = element("button", {
-      className: "contributed-command",
-      type: "button",
-      title: `${extension}: ${it.id}`,
-      textContent: it.title ?? it.id,
-    });
+    // A command with an icon the page draws is that icon alone, quietly,
+    // beside the extension's meter; any other says its title.
+    const button =
+      drawn === undefined
+        ? element("button", {
+            className: "contributed-command",
+            type: "button",
+            title: `${extension}: ${it.id}`,
+            textContent: title,
+          })
+        : element(
+            "button",
+            { className: "contributed-command quiet", type: "button", title, ariaLabel: title },
+            icon(drawn, 13),
+          );
     button.addEventListener("click", () =>
-      running(button, () => run(extension, it.id), button.textContent ?? it.id, extension, note),
+      running(button, () => run(extension, it.id), it.title ?? it.id, extension, note),
     );
     buttons.set(key, button);
     return button;
@@ -149,14 +162,25 @@ export function addedView(
     update(added) {
       const statuses: HTMLElement[] = [];
       const offered: HTMLElement[] = [];
+      const placed: HTMLElement[] = [];
       const details: HTMLElement[] = [];
-      for (const { extension, contributions } of added)
+      for (const { extension, contributions } of added) {
+        const own: HTMLElement[] = [];
+        const quiet: HTMLElement[] = [];
         for (const it of contributions)
           if (!kinds.includes(it.kind)) continue;
-          else if (it.kind === "status") statuses.push(meter(extension, it));
-          else if (it.kind === "command") offered.push(command(extension, it));
-          else details.push(section(extension, it));
-      forgetOthers(buttons, offered, (button) => button);
+          else if (it.kind === "status") own.push(meter(extension, it));
+          else if (it.kind === "command") {
+            const button = command(extension, it);
+            (button.classList.contains("quiet") ? quiet : offered).push(button);
+          } else details.push(section(extension, it));
+        const head = own.at(-1)?.querySelector(".meter-head");
+        if (head) head.append(...quiet);
+        else offered.push(...quiet);
+        placed.push(...(head ? quiet : []));
+        statuses.push(...own);
+      }
+      forgetOthers(buttons, [...offered, ...placed], (button) => button);
       forgetOthers(shownSections, details, (kept) => kept.element);
       meters.replaceChildren(...statuses);
       holding(commands, offered);

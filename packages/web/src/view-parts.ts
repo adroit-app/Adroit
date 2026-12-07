@@ -48,6 +48,7 @@ const VIEW_ICONS = new Map<string, IconName>([
   ["processor", "cpu"],
   ["memory", "database"],
   ["usage", "gauge"],
+  ["refresh", "refresh"],
 ]);
 
 /** The page's icon for one an extension names; none for a name it does not know. */

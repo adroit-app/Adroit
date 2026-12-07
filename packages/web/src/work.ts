@@ -94,7 +94,7 @@ export type Contribution =
       icon?: string;
     }
   | { kind: "details"; id: string; title: string; view: View }
-  | { kind: "command"; id: string; title?: string };
+  | { kind: "command"; id: string; title?: string; icon?: string };
 
 /** How a command went (crates/protocol/src/extension.rs). */
 export type CommandReply =

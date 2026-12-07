@@ -195,6 +195,7 @@ fn contributions(
     contributions.push(Contribution::Command {
         id: "refresh".into(),
         title: None,
+        icon: Some("refresh".into()),
     });
     contributions
 }
@@ -397,7 +398,8 @@ mod tests {
             shown[2],
             Contribution::Command {
                 id: "refresh".into(),
-                title: None
+                title: None,
+                icon: Some("refresh".into()),
             }
         );
     }

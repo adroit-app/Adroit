@@ -1544,6 +1544,7 @@ adroit-chat[hidden],
 }
 .meter-text {
   flex: none;
+  margin-left: auto;
   color: var(--text);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -2086,4 +2087,23 @@ kbd {
 /* As in Adroit, only the chosen tab says its name; the others are their icons. */
 .panel-tab:not(.active) > .panel-tab-label {
   display: none;
+}
+/* A command drawn as its icon alone, quiet beside the meter it belongs to. */
+.contributed-command.quiet {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-3);
+}
+.contributed-command.quiet:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.meter-head > .contributed-command.quiet {
+  margin: -2px -4px -2px 0;
 }

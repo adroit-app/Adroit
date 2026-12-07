@@ -281,6 +281,7 @@ fn refresh() -> Contribution {
     Contribution::Command {
         id: "refresh".into(),
         title: None,
+        icon: None,
     }
 }
 

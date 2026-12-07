@@ -209,7 +209,8 @@ pointed at, `muted: true` to be drawn quieter, and a `link`, an `http` or
 
 An icon is named by one of `pull-request`, `pull-request-draft`, `merged`,
 `issue`, `issue-closed`, `check`, `x`, `running`, `skipped`, `comment`,
-`file`, `branch`, `commit`, `warning`, `processor`, `memory` and `usage`; one a
+`file`, `branch`, `commit`, `warning`, `processor`, `memory`, `usage` and
+`refresh`; one a
 window does not know is left out.
 
 A view may also be `{"as": "diff", "patch": "…"}`, a unified diff, or views
@@ -229,7 +230,9 @@ A command a window may run about the subject now:
 {"kind": "command", "id": "refresh"}
 ```
 
-A window is told it with the `title` its manifest declares. Running it sends
+A window is told it with the `title` its manifest declares. It may name an
+`icon`, by the names a view uses, for a window to draw it as that icon alone,
+beside the extension's meter. Running it sends
 `command` to the extension about that subject; one its manifest does not
 declare for the subject's kind is refused, and one not answered within 60
 seconds is given up. An item's command is run the same way, with the item's

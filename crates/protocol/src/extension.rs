@@ -58,6 +58,10 @@ pub enum Contribution {
         /// The title its manifest declares, which the host fills in.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
+        /// What it does, by one of the icon names a view uses: a window with
+        /// an icon for it may draw the command as that icon alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
     },
 }
 
@@ -353,8 +357,17 @@ mod tests {
             Contribution::Command {
                 id: "refresh".into(),
                 title: None,
+                icon: None,
             },
             json!({"kind": "command", "id": "refresh"}),
+        );
+        round_trip(
+            Contribution::Command {
+                id: "refresh".into(),
+                title: None,
+                icon: Some("refresh".into()),
+            },
+            json!({"kind": "command", "id": "refresh", "icon": "refresh"}),
         );
     }
 

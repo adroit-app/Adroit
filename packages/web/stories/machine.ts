@@ -60,7 +60,7 @@ export const ADDED: Added[] = [
         level: 0.75,
         tone: "warn",
       },
-      { kind: "command", id: "refresh", title: "Read the limits again" },
+      { kind: "command", id: "refresh", title: "Read the limits again", icon: "refresh" },
       {
         kind: "details",
         id: "limits",

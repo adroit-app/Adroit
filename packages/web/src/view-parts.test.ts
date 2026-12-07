@@ -59,6 +59,7 @@ describe("viewIcon", () => {
       "processor",
       "memory",
       "usage",
+      "refresh",
     ])
       expect(viewIcon(name), name).toBeDefined();
     expect(viewIcon("rocket")).toBeUndefined();

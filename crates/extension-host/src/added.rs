@@ -232,6 +232,7 @@ subjects = ["machine"]
         let command = |id: &str, title: Option<&str>| Contribution::Command {
             id: id.into(),
             title: title.map(Into::into),
+            icon: None,
         };
 
         assert_eq!(
