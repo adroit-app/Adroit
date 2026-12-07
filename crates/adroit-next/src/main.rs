@@ -17,6 +17,7 @@ use clap::{Args, Parser, Subcommand};
 
 mod extensions;
 mod kept_settings;
+mod mcp;
 mod operator;
 mod settings;
 
@@ -230,6 +231,16 @@ enum Command {
         #[arg(last = true, required_unless_present = "adapter")]
         agent: Vec<String>,
     },
+    /// Serve a session's agent the tools that reach the machine's other
+    /// sessions, over MCP; the session host names it to the agent.
+    #[command(hide = true)]
+    Mcp {
+        #[command(flatten)]
+        state: State,
+        /// The session whose agent it serves.
+        #[arg(long, env = mcp::SESSION_VARIABLE)]
+        session: String,
+    },
     /// Serve Claude Code the tool it asks permission through; Claude Code
     /// starts this itself, for a session acp-adapter runs.
     #[command(hide = true)]
@@ -287,6 +298,17 @@ enum TerminalCommand {
         /// The terminal's id, as `terminal list` lists it.
         id: String,
     },
+}
+
+/// The server's state folder and the session's id, for a host listening
+/// where the server keeps its sessions, `<state>/sessions/<id>.sock`; none
+/// for a host run on its own, which has no server to reach.
+fn served(socket: &std::path::Path) -> Option<(&std::path::Path, &str)> {
+    let sessions = socket.parent()?;
+    if sessions.file_name()? != "sessions" || socket.extension()? != "sock" {
+        return None;
+    }
+    Some((sessions.parent()?, socket.file_stem()?.to_str()?))
 }
 
 fn main() -> ExitCode {
@@ -439,6 +461,13 @@ fn run(command: Command) -> Result<(), String> {
             let (Some(socket), Some(log)) = (socket, log) else {
                 return Err("a session host needs --socket and --log".into());
             };
+            let mcp_servers = match served(&socket) {
+                Some((state, id)) => {
+                    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+                    vec![mcp::server_for(&program, state, id)]
+                }
+                None => Vec::new(),
+            };
             runtime
                 .block_on(adroit_session_host::run::run(
                     adroit_session_host::run::Config {
@@ -450,10 +479,12 @@ fn run(command: Command) -> Result<(), String> {
                         cwd,
                         resume,
                         acp,
+                        mcp_servers,
                     },
                 ))
                 .map_err(|e| e.to_string())
         }
+        Command::Mcp { state, session } => runtime.block_on(mcp::serve(state.resolve()?, session)),
         Command::Extension { which } => runtime
             .block_on(async {
                 match which {

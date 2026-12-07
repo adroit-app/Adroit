@@ -27,17 +27,33 @@ pub struct Opened {
     pub early: Vec<Value>,
 }
 
-/// Initializes the agent over ACP v2 and opens a session working in `cwd`:
-/// the one the agent kept as `resume`, whose conversation it replays, or else
-/// a new one.
+/// The MCP servers a session is opened with, as ACP's `McpServer`s.
+pub struct McpServers<'a> {
+    pub servers: &'a [Value],
+    /// Whether the agent takes them though it does not say it runs MCP
+    /// servers over standard I/O, as acp-adapter does.
+    pub unannounced: bool,
+}
+
+/// Initializes the agent over ACP v2 and opens a session working in `cwd`,
+/// with `mcp`'s servers for its tools when the agent takes them: the one the
+/// agent kept as `resume`, whose conversation it replays, or else a new one.
 pub async fn open(
     to: &mut (impl AsyncWrite + Unpin),
     from: &mut Lines<impl AsyncBufRead + Unpin>,
     cwd: &Path,
     resume: Option<&str>,
+    mcp: McpServers<'_>,
 ) -> io::Result<Opened> {
     let mut early = Vec::new();
     let initialized = initialize(to, from, &mut early).await?;
+    // An agent refuses a session with servers of a kind it does not run.
+    let runs_stdio = initialized["agentCapabilities"]["session"]["mcp"]["stdio"].is_object();
+    let mcp_servers = if runs_stdio || mcp.unannounced {
+        mcp.servers
+    } else {
+        &[]
+    };
     let session = match resume {
         Some(resume) => {
             ask(
@@ -46,7 +62,7 @@ pub async fn open(
                 &mut early,
                 RESUME_SESSION,
                 "session/resume",
-                json!({"sessionId": resume, "cwd": cwd, "replayFrom": {"type": "start"}}),
+                json!({"sessionId": resume, "cwd": cwd, "replayFrom": {"type": "start"}, "mcpServers": mcp_servers}),
             )
             .await?;
             resume.to_string()
@@ -58,7 +74,7 @@ pub async fn open(
                 &mut early,
                 NEW_SESSION,
                 "session/new",
-                json!({"cwd": cwd}),
+                json!({"cwd": cwd, "mcpServers": mcp_servers}),
             )
             .await?;
             opened["sessionId"]
@@ -200,8 +216,27 @@ mod tests {
             }
         });
         let mut lines = Lines::new(BufReader::new(host_read), 4096);
-        open(&mut host_write, &mut lines, Path::new("/work"), None).await
+        open(
+            &mut host_write,
+            &mut lines,
+            Path::new("/work"),
+            None,
+            McpServers {
+                servers: std::slice::from_ref(&*SERVER),
+                unannounced: false,
+            },
+        )
+        .await
     }
+
+    /// What an agent that runs MCP servers over standard I/O says it can do.
+    static STDIO: std::sync::LazyLock<Value> =
+        std::sync::LazyLock::new(|| json!({"session": {"mcp": {"stdio": {}}}}));
+
+    /// An MCP server the session gives its agent.
+    static SERVER: std::sync::LazyLock<Value> = std::sync::LazyLock::new(
+        || json!({"type": "stdio", "name": "adroit", "command": "/bin/adroit-next", "args": ["mcp"]}),
+    );
 
     fn result(request: &Value, result: Value) -> Value {
         json!({"jsonrpc": "2.0", "id": request["id"], "result": result})
@@ -212,10 +247,14 @@ mod tests {
         let opened = open_with(|request| match request["method"].as_str() {
             Some("initialize") => {
                 assert_eq!(request["params"]["protocolVersion"], 2);
-                vec![result(request, json!({"protocolVersion": 2}))]
+                vec![result(
+                    request,
+                    json!({"protocolVersion": 2, "agentCapabilities": STDIO.clone()}),
+                )]
             }
             Some("session/new") => {
                 assert_eq!(request["params"]["cwd"], "/work");
+                assert_eq!(request["params"]["mcpServers"], json!([*SERVER]));
                 vec![result(request, json!({"sessionId": "s1"}))]
             }
             _ => vec![],
@@ -226,11 +265,27 @@ mod tests {
         assert_eq!(
             opened,
             Opened {
-                initialized: json!({"protocolVersion": 2}),
+                initialized: json!({"protocolVersion": 2, "agentCapabilities": *STDIO}),
                 session: "s1".into(),
                 early: vec![],
             }
         );
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_does_not_say_it_runs_mcp_servers_is_given_none() {
+        let opened = open_with(|request| match request["method"].as_str() {
+            Some("initialize") => vec![result(request, json!({"protocolVersion": 2}))],
+            Some("session/new") => {
+                assert_eq!(request["params"]["mcpServers"], json!([]));
+                vec![result(request, json!({"sessionId": "s1"}))]
+            }
+            _ => vec![],
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(opened.session, "s1");
     }
 
     #[tokio::test]
@@ -248,6 +303,7 @@ mod tests {
                         assert_eq!(request["params"]["sessionId"], "kept");
                         assert_eq!(request["params"]["replayFrom"], json!({"type": "start"}));
                         assert_eq!(request["params"]["cwd"], "/work");
+                        assert_eq!(request["params"]["mcpServers"], json!([*SERVER]));
                         vec![
                             json!({"jsonrpc": "2.0", "method": "session/update", "params": {"said": "before"}}),
                             result(&request, json!({})),
@@ -269,6 +325,10 @@ mod tests {
             &mut lines,
             Path::new("/work"),
             Some("kept"),
+            McpServers {
+                servers: std::slice::from_ref(&*SERVER),
+                unannounced: true,
+            },
         )
         .await
         .unwrap();

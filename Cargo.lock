@@ -118,6 +118,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "adroit-mcp"
+version = "0.0.0"
+dependencies = [
+ "adroit-protocol",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "adroit-next"
 version = "0.0.0"
 dependencies = [
@@ -126,6 +135,7 @@ dependencies = [
  "adroit-extension-host",
  "adroit-github",
  "adroit-link",
+ "adroit-mcp",
  "adroit-protocol",
  "adroit-resources",
  "adroit-server",

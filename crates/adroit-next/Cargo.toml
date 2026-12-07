@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 acp-adapter.workspace = true
 adroit-link = { workspace = true, features = ["native"] }
+adroit-mcp.workspace = true
 adroit-extension.workspace = true
 adroit-extension-host.workspace = true
 adroit-github.workspace = true
@@ -22,7 +23,7 @@ adroit-server.workspace = true
 adroit-sessions.workspace = true
 adroit-term.workspace = true
 adroit-session-host.workspace = true
-clap = { version = "4.6.10", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive", "env"] }
 serde.workspace = true
 toml = "1.2.3"
 toml_edit = "0.25.21"

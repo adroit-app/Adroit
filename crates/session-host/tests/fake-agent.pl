@@ -5,7 +5,8 @@
 # With `notify`, it tells an update while it opens the session; with
 # `refuse`, it refuses to open one. With `deaf`, it reads nothing more once
 # the session is open. With `big=N`, each prompt is first answered with an
-# update N bytes long. It keeps one earlier session, `kept-1`, which
+# update N bytes long. Each prompt's first update names, as `mcp`, the MCP
+# servers the session was opened with. It keeps one earlier session, `kept-1`, which
 # `session/list` names and `session/resume` opens, replaying one update.
 use strict;
 use warnings;
@@ -19,19 +20,21 @@ alarm 30;
 my $json = JSON::PP->new->canonical;
 my %waiting;    # permission id => prompt id it holds up
 my $asked = 0;
+my @mcp;      # names of the MCP servers the session was opened with
 my %mode = map { /^([^=]+)=(.*)$/ ? ($1 => $2) : ($_ => 1) } @ARGV;
 
 while (my $line = <STDIN>) {
     my $msg = $json->decode($line);
     my $method = $msg->{method} // '';
     if ($method eq 'initialize') {
-        print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {protocolVersion => 2, agentInfo => {name => 'fake', version => '0'}, agentCapabilities => {}}}), "\n";
+        print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {protocolVersion => 2, agentInfo => {name => 'fake', version => '0'}, agentCapabilities => {session => {mcp => {stdio => {}}}}}}), "\n";
     } elsif ($method eq 'session/new') {
         if ($mode{refuse}) {
             print $json->encode({jsonrpc => '2.0', id => $msg->{id}, error => {code => -32000, message => 'no session for you'}}), "\n";
             next;
         }
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => 'commands'}}), "\n" if $mode{notify};
+        @mcp = map { $_->{name} } @{ $msg->{params}{mcpServers} // [] };
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {sessionId => 'fake-1', cwd => $msg->{params}{cwd}}}), "\n";
         sleep 30 if $mode{deaf};
     } elsif ($method eq 'session/list') {
@@ -41,7 +44,7 @@ while (my $line = <STDIN>) {
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {}}), "\n";
     } elsif ($method eq 'session/prompt') {
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {pad => 'x' x $mode{big}}}), "\n" if $mode{big};
-        print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {text => "thinking", cwd => getcwd()}}), "\n";
+        print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {text => "thinking", cwd => getcwd(), mcp => [@mcp]}}), "\n";
         my $ask = 'p' . ++$asked;
         $waiting{$ask} = $msg->{id};
         print $json->encode({jsonrpc => '2.0', id => $ask, method => 'session/request_permission', params => {}}), "\n";

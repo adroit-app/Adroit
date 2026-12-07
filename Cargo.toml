@@ -17,6 +17,7 @@ base64 = "0.23.1"
 serde = { version = "1.0.229", features = ["derive"] }
 adroit-protocol = { path = "crates/protocol", version = "0.0.0" }
 adroit-session-host = { path = "crates/session-host", version = "0.0.0" }
+adroit-mcp = { path = "crates/mcp", version = "0.0.0" }
 adroit-files = { path = "crates/files", version = "0.0.0" }
 adroit-server = { path = "crates/server", version = "0.0.0" }
 adroit-sessions = { path = "crates/sessions", version = "0.0.0" }

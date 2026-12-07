@@ -14,7 +14,7 @@ use tokio::net::UnixStream;
 
 /// Links to the server whose state folder is `state`, as a client of its own
 /// user.
-async fn link(state: &Path) -> Result<Connection, String> {
+pub(crate) async fn link(state: &Path) -> Result<Connection, String> {
     let socket = state.join(local::SOCKET_FILE);
     let stream = UnixStream::connect(&socket)
         .await

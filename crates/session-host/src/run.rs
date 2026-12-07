@@ -43,6 +43,9 @@ pub struct Config {
     pub resume: Option<String>,
     /// The revision of ACP the agent speaks, named to every client.
     pub acp: AcpRevision,
+    /// The MCP servers the agent is given for the session, as ACP's
+    /// `McpServer`s.
+    pub mcp_servers: Vec<serde_json::Value>,
 }
 
 /// What the session talks to.
@@ -171,6 +174,8 @@ pub async fn kept(agent: Agent, cwd: &Path) -> io::Result<Vec<serde_json::Value>
 pub async fn run(config: Config) -> io::Result<()> {
     let log = Log::open(config.log, config.cap)?;
 
+    // acp-adapter runs the MCP servers a session names though it does not say so.
+    let unannounced = !matches!(config.agent, Agent::Program(_));
     let (mut agent_in, agent_out, running) = start(config.agent, config.cwd.as_deref())?;
     let max_entry = usize::try_from(config.max_entry).unwrap_or(usize::MAX);
     let mut agent_out = crate::line::Lines::new(BufReader::new(agent_out), max_entry);
@@ -186,6 +191,10 @@ pub async fn run(config: Config) -> io::Result<()> {
         &mut agent_out,
         &cwd,
         config.resume.as_deref(),
+        crate::handshake::McpServers {
+            servers: &config.mcp_servers,
+            unannounced,
+        },
     )
     .await?;
     let mut hub = Hub::new(log, config.acp, opened.session, opened.initialized);

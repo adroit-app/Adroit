@@ -38,6 +38,7 @@ fn host(dir: &Path) -> PathBuf {
             protocol: 2,
             sdk: "test".into(),
         },
+        mcp_servers: Vec::new(),
     }));
     socket
 }

@@ -1,0 +1,12 @@
+//! The MCP server Adroit gives each session's agent. Through its tools an
+//! agent sees the machine's sessions, starts one, prompts one, reads what one
+//! said, and stops one; what carries those out is the caller's, behind
+//! [`Adroit`].
+
+mod conversation;
+mod serve;
+mod tools;
+
+pub use conversation::*;
+pub use serve::*;
+pub use tools::*;

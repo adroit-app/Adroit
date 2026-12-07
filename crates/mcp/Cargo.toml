@@ -1,0 +1,13 @@
+[package]
+name = "adroit-mcp"
+description = "The MCP server Adroit gives each session's agent: the tools by which it works with the machine's other sessions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+adroit-protocol.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

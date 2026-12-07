@@ -41,6 +41,7 @@ fn start_host(sessions: &Path, id: &str) {
             protocol: 2,
             sdk: "test".into(),
         },
+        mcp_servers: Vec::new(),
     }));
 }
 

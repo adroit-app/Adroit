@@ -1,0 +1,195 @@
+//! MCP over standard input and output: newline-delimited JSON-RPC, answering
+//! `initialize`, `ping`, `tools/list` and `tools/call`.
+
+use std::io;
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+
+use crate::tools::{Adroit, call, tools};
+
+/// The revisions of MCP served, oldest first: the client's is answered with
+/// when served, the newest otherwise.
+const REVISIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+
+const INSTRUCTIONS: &str = "You run in an Adroit session. These tools reach the machine's other \
+Adroit sessions: list them, start one with a prompt, prompt one, read what one said, or stop one. \
+Each is shown to the user in Adroit.";
+
+/// Serves the tools to the agent of the session `caller` until it closes
+/// `read`.
+pub async fn serve(
+    read: impl AsyncRead + Unpin,
+    mut write: impl AsyncWrite + Unpin,
+    adroit: &impl Adroit,
+    caller: &str,
+) -> io::Result<()> {
+    let mut lines = BufReader::new(read).lines();
+    while let Some(line) = lines.next_line().await? {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Some(answer) = answer(&line, adroit, caller).await else {
+            continue;
+        };
+        let mut out = serde_json::to_vec(&answer)?;
+        out.push(b'\n');
+        write.write_all(&out).await?;
+        write.flush().await?;
+    }
+    Ok(())
+}
+
+/// The answer to the message `line`; none to a notification.
+async fn answer(line: &str, adroit: &impl Adroit, caller: &str) -> Option<Value> {
+    let Ok(message) = serde_json::from_str::<Value>(line) else {
+        return Some(error(Value::Null, -32700, "the message is not JSON"));
+    };
+    let id = message.get("id")?.clone();
+    let params = &message["params"];
+    let result = match message["method"].as_str() {
+        Some("initialize") => {
+            let asked = params["protocolVersion"].as_str();
+            let revision = REVISIONS
+                .iter()
+                .find(|revision| Some(**revision) == asked)
+                .or(REVISIONS.last())
+                .copied();
+            json!({
+                "protocolVersion": revision,
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "adroit", "version": env!("CARGO_PKG_VERSION")},
+                "instructions": INSTRUCTIONS,
+            })
+        }
+        Some("ping") => json!({}),
+        Some("tools/list") => json!({"tools": tools()}),
+        Some("tools/call") => {
+            let Some(name) = params["name"].as_str() else {
+                return Some(error(id, -32602, "tools/call names no tool"));
+            };
+            if !tools()
+                .as_array()
+                .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == name))
+            {
+                return Some(error(id, -32602, &format!("there is no tool named {name}")));
+            }
+            let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
+            let (text, failed) = match call(adroit, caller, name, &arguments).await {
+                Ok(text) => (text, false),
+                Err(reason) => (reason, true),
+            };
+            json!({"content": [{"type": "text", "text": text}], "isError": failed})
+        }
+        Some(method) => return Some(error(id, -32601, &format!("no method {method}"))),
+        None => return Some(error(id, -32600, "the request names no method")),
+    };
+    Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+}
+
+fn error(id: Value, code: i64, message: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::duplex;
+
+    use super::*;
+    use crate::tools::tests::{Fake, session};
+
+    /// What the server answers to `requests`, one line each, in order.
+    async fn exchange(fake: &Fake, requests: &[Value]) -> Vec<Value> {
+        let mut input = String::new();
+        for request in requests {
+            input.push_str(&request.to_string());
+            input.push('\n');
+        }
+        let (mut out, read_out) = duplex(1 << 16);
+        serve(input.as_bytes(), &mut out, fake, "me").await.unwrap();
+        drop(out);
+        let mut answers = Vec::new();
+        let mut lines = BufReader::new(read_out).lines();
+        while let Some(line) = lines.next_line().await.unwrap() {
+            answers.push(serde_json::from_str(&line).unwrap());
+        }
+        answers
+    }
+
+    #[tokio::test]
+    async fn the_client_s_revision_is_kept_when_served_and_the_newest_given_otherwise() {
+        let answers = exchange(
+            &Fake::default(),
+            &[
+                json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
+                json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+                json!({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "2099-01-01"}}),
+            ],
+        )
+        .await;
+
+        assert_eq!(answers.len(), 2);
+        assert_eq!(answers[0]["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(answers[0]["result"]["serverInfo"]["name"], "adroit");
+        assert_eq!(answers[0]["result"]["capabilities"], json!({"tools": {}}));
+        assert_eq!(answers[1]["result"]["protocolVersion"], "2025-11-25");
+    }
+
+    #[tokio::test]
+    async fn the_tools_are_listed_and_called_with_failures_told_as_errors() {
+        let fake = Fake {
+            sessions: vec![session("me", true, false)],
+            ..Fake::default()
+        };
+
+        let answers = exchange(
+            &fake,
+            &[
+                json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+                json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "sessions", "arguments": {}}}),
+                json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "send", "arguments": {"to": "me", "body": "x"}}}),
+            ],
+        )
+        .await;
+
+        let names: Vec<&str> = answers[0]["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "sessions",
+                "start_session",
+                "send",
+                "read_session",
+                "stop_session"
+            ]
+        );
+        assert_eq!(answers[1]["result"]["isError"], false);
+        assert_eq!(answers[2]["result"]["isError"], true);
+        assert_eq!(
+            answers[2]["result"]["content"][0]["text"],
+            "a session cannot prompt itself"
+        );
+    }
+
+    #[tokio::test]
+    async fn what_is_not_a_known_request_is_refused_as_json_rpc_says() {
+        let answers = exchange(
+            &Fake::default(),
+            &[
+                json!({"jsonrpc": "2.0", "id": 1, "method": "resources/list"}),
+                json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
+                json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "nothing", "arguments": {}}}),
+            ],
+        )
+        .await;
+
+        assert_eq!(answers[0]["error"]["code"], -32601);
+        assert_eq!(answers[1]["result"], json!({}));
+        assert_eq!(answers[2]["error"]["code"], -32602);
+    }
+}

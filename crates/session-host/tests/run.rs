@@ -78,6 +78,7 @@ fn config(dir: &Path) -> Config {
             protocol: 2,
             sdk: "test".into(),
         },
+        mcp_servers: Vec::new(),
     }
 }
 
