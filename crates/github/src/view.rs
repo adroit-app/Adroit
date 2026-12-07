@@ -142,6 +142,7 @@ fn check(check: &Check) -> TreeItem {
             tone,
             title: Some(title.into()),
         }),
+        link: (!check.link.is_empty()).then(|| check.link.clone()),
         ..TreeItem::default()
     }
 }
@@ -316,7 +317,9 @@ mod tests {
                 .map(|mark| (mark.icon.as_str(), mark.tone)),
             Some(("x", Some(Tone::Fail)))
         );
+        assert_eq!(items[0].link.as_deref(), Some("https://ci/1"));
         assert_eq!(items[1].text, None);
+        assert_eq!(items[1].link, None);
         let files = sections(shown[4].view.clone());
         assert_eq!(files[0].title, "modified src/a.rs");
         assert!(files[0].folded);

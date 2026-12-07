@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { badgeColor, diffLineKind, viewIcon } from "./view-parts.ts";
+import { badgeColor, diffLineKind, viewIcon, webLink } from "./view-parts.ts";
 
 describe("diffLineKind", () => {
   it("tells hunks, added, removed and context lines apart", () => {
@@ -25,6 +25,17 @@ describe("badgeColor", () => {
     expect(badgeColor("red")).toBeUndefined();
     expect(badgeColor("#fff); background: url(x)")).toBeUndefined();
     expect(badgeColor(undefined)).toBeUndefined();
+  });
+});
+
+describe("webLink", () => {
+  it("is an http or https address, and nothing else", () => {
+    expect(webLink("https://ci/1")).toBe("https://ci/1");
+    expect(webLink("http://ci/1")).toBe("http://ci/1");
+    expect(webLink("javascript:alert(1)")).toBeUndefined();
+    expect(webLink("data:text/html,x")).toBeUndefined();
+    expect(webLink("/relative")).toBeUndefined();
+    expect(webLink(undefined)).toBeUndefined();
   });
 });
 

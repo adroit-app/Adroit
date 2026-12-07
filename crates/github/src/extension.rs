@@ -316,7 +316,7 @@ fn tree_item(item: &Item, listing: Listing) -> TreeItem {
         badges,
         mark: item.pull.as_ref().and_then(|pull| checked(&pull.checks)),
         muted: item.draft,
-        items: Vec::new(),
+        ..TreeItem::default()
     }
 }
 

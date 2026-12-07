@@ -58,6 +58,8 @@ export interface TreeItem {
   mark?: Mark;
   /** Drawn quieter, as a draft is. */
   muted?: boolean;
+  /** A page it leads to, opened beside the page. */
+  link?: string;
 }
 
 /** A short word after an item's label, in its colour, `#rrggbb`. */

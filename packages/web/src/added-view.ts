@@ -5,7 +5,7 @@ import { element } from "./dom.ts";
 import { keepLinksInView, readable } from "./markdown.ts";
 import { icon } from "./icons.ts";
 import { drawnMarkdown } from "./markdown-view.ts";
-import { badgeColor, diffLineKind, viewIcon } from "./view-parts.ts";
+import { badgeColor, diffLineKind, viewIcon, webLink } from "./view-parts.ts";
 import type { Added, CommandReply, Contribution, StartOffer, TreeItem, View } from "./work.ts";
 
 /** Runs the command `id` of `extension` about the subject drawn, with what the item that offers it gave. */
@@ -244,10 +244,22 @@ function branch(items: readonly TreeItem[], extension?: string, choose?: Choose)
     "ul",
     { className: "contributed-tree" },
     ...items.map((item) => {
+      const link = webLink(item.link);
       const label =
         item.command !== undefined && extension !== undefined && choose !== undefined
           ? chosen(item, extension, choose)
-          : element("span", { className: "contributed-label" }, item.label);
+          : link !== undefined
+            ? element(
+                "a",
+                {
+                  className: "contributed-label contributed-link",
+                  href: link,
+                  target: "_blank",
+                  rel: "noopener noreferrer",
+                },
+                item.label,
+              )
+            : element("span", { className: "contributed-label" }, item.label);
       const row = element(
         "li",
         { className: item.muted === true ? "contributed-row muted" : "contributed-row" },

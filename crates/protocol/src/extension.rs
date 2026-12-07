@@ -166,6 +166,9 @@ pub struct TreeItem {
     /// Drawn quieter, as a draft is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub muted: bool,
+    /// A page it leads to, `http` or `https`, opened beside the window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 /// A short word drawn after an item's label.
@@ -458,11 +461,13 @@ mod tests {
                     title: Some("1 check failed".into()),
                 }),
                 muted: true,
+                link: Some("https://github.com/o/r/pull/12".into()),
                 ..TreeItem::default()
             },
             json!({"label": "#12 Fix the login", "icon": "pull-request",
                 "badges": [{"text": "bug", "color": "#d73a4a"}],
-                "mark": {"icon": "x", "tone": "fail", "title": "1 check failed"}, "muted": true}),
+                "mark": {"icon": "x", "tone": "fail", "title": "1 check failed"}, "muted": true,
+                "link": "https://github.com/o/r/pull/12"}),
         );
     }
 

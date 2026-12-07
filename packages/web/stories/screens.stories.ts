@@ -92,6 +92,7 @@ export const AnsweredView: StoryObj = {
                 {
                   label: "ci / test (macos)",
                   text: "GitHub Actions",
+                  link: "https://github.com/o/r/actions/runs/1",
                   mark: { icon: "x", tone: "fail", title: "failed" },
                 },
                 {

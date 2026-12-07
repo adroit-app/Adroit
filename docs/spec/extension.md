@@ -197,7 +197,8 @@ it, the `command` choosing it runs, and the `items` under it:
 An item may also carry an `icon` before its label, `badges` after it, each
 a `text` and optionally a `color` (`#rrggbb`), a `mark` at the end of its
 row, an `icon` coloured by an optional `tone` with a `title` said when
-pointed at, and `muted: true` to be drawn quieter:
+pointed at, `muted: true` to be drawn quieter, and a `link`, an `http` or
+`https` address it leads to:
 
 ```json
 {"label": "#12 Fix the login", "icon": "pull-request", "muted": true,

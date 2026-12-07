@@ -19,6 +19,17 @@ export function badgeColor(color: string | undefined): string | undefined {
   return color !== undefined && /^#[0-9a-f]{6}$/i.test(color) ? color : undefined;
 }
 
+/** `link` when it leads to a web page, `http` or `https`: another could run in the page. */
+export function webLink(link: string | undefined): string | undefined {
+  if (link === undefined) return undefined;
+  try {
+    const url = new URL(link);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const VIEW_ICONS = new Map<string, IconName>([
   ["pull-request", "git-pull-request"],
   ["pull-request-draft", "git-pull-request-draft"],
