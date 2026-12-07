@@ -210,6 +210,7 @@ async fn a_window_runs_a_command_an_extension_declares_and_is_told_how_it_went()
         CommandReply::Done {
             message: Some("ran refresh".into()),
             view: None,
+            start: None,
         }
     );
     assert!(matches!(unknown, CommandReply::Refused { .. }));

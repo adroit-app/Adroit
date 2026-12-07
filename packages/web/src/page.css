@@ -1464,12 +1464,23 @@ dialog.view-dialog h2 {
   overflow: auto;
   font-size: 13px;
 }
-.view-close {
-  align-self: flex-end;
+.view-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.view-close,
+.view-action {
   padding: 3px 12px;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
   background: var(--raised);
+}
+.view-action {
+  border-color: var(--run);
+  background: var(--run);
+  color: var(--on-run);
+  font-weight: 500;
 }
 .contributed-item {
   padding: 0;

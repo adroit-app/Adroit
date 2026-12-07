@@ -121,7 +121,7 @@ is kept as its log.
 | `initialize` | request | `protocol`, `settings` | `{"protocol": "…"}` |
 | `watch` | notification | `subject` | |
 | `unwatch` | notification | `subject` | |
-| `command` | request | `id`, `subject`, `argument` | `{"message": "…", "view": …}`, both optional |
+| `command` | request | `id`, `subject`, `argument` | `{"message": "…", "view": …, "start": …}`, each optional |
 | `provide` | request | `provider`, `request` | in the provider kind's terms |
 | `shutdown` | request | | `null` |
 | `exit` | notification | | |
@@ -205,7 +205,9 @@ A window is told it with the `title` its manifest declares. Running it sends
 declare for the subject's kind is refused, and one not answered within 60
 seconds is given up. An item's command is run the same way, with the item's
 `argument`. A `view` in the answer is shown to the user in a viewer of its
-own.
+own. A `start`, `{"cwd": "…", "worktree": "…", "from": …}` with `from` as
+`create_worktree` takes it, is offered to the user there as a session to
+start in a new worktree; the user chooses the agent and whether to start it.
 
 ## Providers
 

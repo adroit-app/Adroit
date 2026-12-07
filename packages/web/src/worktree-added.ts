@@ -1,20 +1,23 @@
 // What the extensions add about a session's worktree, in a tab of the
 // details: watched while the tab is shown.
 
-import { addedView, type RunCommand } from "./added-view.ts";
+import { addedView, type RunCommand, type ShowView } from "./added-view.ts";
 import type { DetailView } from "./details.ts";
 import { element } from "./dom.ts";
-import { showView } from "./view-dialog.ts";
 import { addedAbout, type Subject, type WorkWatch } from "./work.ts";
 
-/** What the extensions add about the worktree at `path`, on `watch`; commands run through `run`. */
+/**
+ * What the extensions add about the worktree at `path`, on `watch`; commands
+ * run through `run`, and what they answer is shown by `show`.
+ */
 export function worktreeAdded(
   watch: () => WorkWatch,
   path: string,
   run: (subject: Subject, ...asked: Parameters<RunCommand>) => ReturnType<RunCommand>,
+  show: ShowView,
 ): DetailView {
   const subject: Subject = { kind: "worktree", path };
-  const added = addedView("Worktree", (...asked) => run(subject, ...asked), showView);
+  const added = addedView("Worktree", (...asked) => run(subject, ...asked), show);
   const empty = element(
     "p",
     { className: "note" },

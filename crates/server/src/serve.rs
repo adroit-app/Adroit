@@ -318,6 +318,7 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
                     Ok(ran) => CommandReply::Done {
                         message: ran.message,
                         view: ran.view,
+                        start: ran.start,
                     },
                     Err(error) => CommandReply::Refused {
                         reason: error.to_string(),

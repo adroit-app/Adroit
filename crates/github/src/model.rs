@@ -52,6 +52,10 @@ pub struct Pull {
     /// The branch it merges, and the one it merges into.
     pub head: String,
     pub base: String,
+    /// The repository its branch is in, `owner/name`; none when that is
+    /// gone, as a fork deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_repository: Option<String>,
     pub additions: u64,
     pub deletions: u64,
     pub changed_files: u64,

@@ -563,6 +563,7 @@ mod tests {
             Ok(Commanded {
                 message: Some("read again".into()),
                 view: None,
+                start: None,
             }),
         )
         .await

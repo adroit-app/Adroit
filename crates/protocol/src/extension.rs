@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::sessions::Fetched;
+
 /// What a window looks at that extensions may add to.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -75,9 +77,23 @@ pub enum CommandReply {
         /// What to show the user, in a viewer of its own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         view: Option<View>,
+        /// A session the user may start from what it showed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<StartOffer>,
     },
     /// It did not run, and why.
     Refused { reason: String },
+}
+
+/// A session an extension offers to start: in a new worktree named
+/// `worktree` of the repository `cwd` lies in, made on what `from` fetched.
+/// The user still chooses the agent, and whether to start it at all.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartOffer {
+    pub cwd: String,
+    pub worktree: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Fetched>,
 }
 
 /// How a meter stands, for the window to colour it by.
@@ -272,8 +288,25 @@ mod tests {
             CommandReply::Done {
                 message: Some("read again".into()),
                 view: None,
+                start: None,
             },
             json!({"op": "done", "message": "read again"}),
+        );
+        round_trip(
+            CommandReply::Done {
+                message: None,
+                view: None,
+                start: Some(StartOffer {
+                    cwd: "/src/r".into(),
+                    worktree: "pr-12".into(),
+                    from: Some(Fetched::Reference {
+                        remote: "origin".into(),
+                        reference: "refs/pull/12/head".into(),
+                    }),
+                }),
+            },
+            json!({"op": "done", "start": {"cwd": "/src/r", "worktree": "pr-12",
+                "from": {"kind": "reference", "remote": "origin", "reference": "refs/pull/12/head"}}}),
         );
         round_trip(
             CommandReply::Refused {
@@ -312,6 +345,7 @@ mod tests {
                 view: Some(View::Markdown {
                     markdown: "# Fix the login".into(),
                 }),
+                start: None,
             },
             json!({"op": "done", "view": {"as": "markdown", "markdown": "# Fix the login"}}),
         );

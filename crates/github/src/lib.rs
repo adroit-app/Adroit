@@ -264,6 +264,7 @@ fn items(out: &str) -> Read {
             milestone: l.milestone.map(|m| m.title),
             pull: l.head_ref_name.map(|head| Pull {
                 head,
+                head_repository: None,
                 base: l.base_ref_name,
                 additions: l.additions,
                 deletions: l.deletions,
@@ -406,6 +407,7 @@ mod tests {
             item.pull,
             Some(Pull {
                 head: "fix".into(),
+                head_repository: None,
                 base: "main".into(),
                 additions: 10,
                 deletions: 2,

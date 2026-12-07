@@ -193,9 +193,14 @@ fn read(
         milestone: Option<Titled>,
     }
     #[derive(Deserialize)]
+    struct Repo {
+        full_name: String,
+    }
+    #[derive(Deserialize)]
     struct Ref {
         #[serde(rename = "ref")]
         name: String,
+        repo: Option<Repo>,
     }
     #[derive(Deserialize)]
     struct PullRead {
@@ -303,6 +308,7 @@ fn read(
             assignees: issue.assignees.into_iter().map(|a| a.login).collect(),
             milestone: issue.milestone.map(|m| m.title),
             pull: pull.map(|p| Pull {
+                head_repository: p.head.repo.map(|repo| repo.full_name),
                 head: p.head.name,
                 base: p.base.name,
                 additions: p.additions,

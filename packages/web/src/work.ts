@@ -55,8 +55,23 @@ export type Contribution =
 
 /** How a command went (crates/protocol/src/extension.rs). */
 export type CommandReply =
-  | { op: "done"; message?: string; view?: View }
+  | { op: "done"; message?: string; view?: View; start?: StartOffer }
   | { op: "refused"; reason: string };
+
+/** What a new worktree is made on, fetched from a remote of the repository first. */
+export type Fetched =
+  | { kind: "branch"; remote: string; branch: string }
+  | { kind: "reference"; remote: string; reference: string };
+
+/**
+ * A session an extension offers to start: in a new worktree named
+ * `worktree` of the repository `cwd` lies in, made on what `from` fetched.
+ */
+export interface StartOffer {
+  cwd: string;
+  worktree: string;
+  from?: Fetched;
+}
 
 /**
  * Has `extension` run its command `id` about `subject`, with what the item

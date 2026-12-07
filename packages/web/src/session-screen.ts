@@ -8,6 +8,7 @@ import { element } from "./dom.ts";
 import { fileTree } from "./file-tree.ts";
 import type { FileView } from "./file-view.ts";
 import type { FileReply } from "./folders.ts";
+import type { ShowView } from "./added-view.ts";
 import type { CommandReply, Subject } from "./work.ts";
 import { worktreeAdded } from "./worktree-added.ts";
 import { icon } from "./icons.ts";
@@ -29,6 +30,8 @@ export interface SessionParts {
   openFile(path: string, closed: () => void): FileView;
   /** Has an extension run its command about `subject`. */
   run(subject: Subject, extension: string, id: string, argument?: unknown): Promise<CommandReply>;
+  /** Shows what a command answered. */
+  show: ShowView;
 }
 
 export interface SessionScreen {
@@ -125,7 +128,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         name: "added",
         label: "Extensions",
         icon: "puzzle",
-        make: () => worktreeAdded(watch, session.worktree, parts.run),
+        make: () => worktreeAdded(watch, session.worktree, parts.run, parts.show),
       },
     ]).element,
   );

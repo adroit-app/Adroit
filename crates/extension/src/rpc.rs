@@ -1,7 +1,7 @@
 //! The messages a host and an extension exchange: JSON-RPC 2.0, one message
 //! to a line, on the extension's standard input and output.
 
-use adroit_protocol::extension::{Contribution, Subject, View};
+use adroit_protocol::extension::{Contribution, StartOffer, Subject, View};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -76,14 +76,16 @@ pub struct Initialized {
     pub protocol: String,
 }
 
-/// The answer to `command`: what to tell the user, and what to show them,
-/// if anything.
+/// The answer to `command`: what to tell the user, what to show them, and
+/// a session to offer them, if anything.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Commanded {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<View>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<StartOffer>,
 }
 
 /// One line from the other side, sorted by what it is.

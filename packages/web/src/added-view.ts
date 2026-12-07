@@ -4,7 +4,7 @@
 import { element } from "./dom.ts";
 import { keepLinksInView, readable } from "./markdown.ts";
 import { drawnMarkdown } from "./markdown-view.ts";
-import type { Added, CommandReply, Contribution, TreeItem, View } from "./work.ts";
+import type { Added, CommandReply, Contribution, StartOffer, TreeItem, View } from "./work.ts";
 
 /** Runs the command `id` of `extension` about the subject drawn, with what the item that offers it gave. */
 export type RunCommand = (
@@ -13,8 +13,11 @@ export type RunCommand = (
   argument?: unknown,
 ) => Promise<CommandReply>;
 
-/** Shows the user `drawn`, the view a command answered with, under `title`. */
-export type ShowView = (title: string, drawn: HTMLElement) => void;
+/**
+ * Shows the user `drawn`, the view a command answered with, under `title`,
+ * with the session it offered to start, if any.
+ */
+export type ShowView = (title: string, drawn: HTMLElement, start?: StartOffer) => void;
 
 export interface AddedView {
   element: HTMLElement;
@@ -72,9 +75,11 @@ export function addedView(label: string, run: RunCommand, show: ShowView): Added
       const reply = await act();
       if (reply.op === "done") {
         said.textContent = reply.message ?? "";
-        if (reply.view !== undefined) {
+        if (reply.view !== undefined || reply.start !== undefined) {
           const own = element("p", { className: "contributed-note", role: "status" });
-          show(title, element("div", {}, own, viewed(reply.view, extension, chooser(own))));
+          const drawn =
+            reply.view === undefined ? [] : [viewed(reply.view, extension, chooser(own))];
+          show(title, element("div", {}, own, ...drawn), reply.start);
         }
       } else said.textContent = reply.reason;
     } catch (error) {

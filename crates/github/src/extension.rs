@@ -4,18 +4,21 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use adroit_extension::{Commanded, Event, Link, Replier, RpcError};
-use adroit_protocol::extension::{Contribution, ItemCommand, Subject, Tone, TreeItem, View};
+use adroit_protocol::extension::{
+    Contribution, ItemCommand, StartOffer, Subject, Tone, TreeItem, View,
+};
+use adroit_protocol::sessions::Fetched;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::markdown::written;
-use crate::{Counts, Item, Listing, Read, choose, count, list, thread};
+use crate::{Counts, Item, Listing, Pull, Read, Remote, choose, count, list, thread};
 
 /// Its manifest. The host replaces the program it names with the one it
 /// runs from.
@@ -136,7 +139,10 @@ pub async fn run() -> io::Result<()> {
                                     old.abort();
                                 }
                             }
-                            let done = Commanded { message: Some("Asking GitHub again".into()), view: None };
+                            let done = Commanded {
+                                message: Some("Asking GitHub again".into()),
+                                ..Commanded::default()
+                            };
                             link.answer(&request, Ok(done)).await?;
                         }
                         "open" => {
@@ -182,8 +188,9 @@ fn refused(why: &str) -> RpcError {
 }
 
 /// The root of the worktree holding `path`, where `gh` is run, and the
-/// repository on GitHub it belongs to; `None` when it is on no GitHub.
-async fn located<W>(replier: &Replier<W>, path: &str) -> Result<Option<(PathBuf, String)>, String>
+/// remote of the repository on GitHub it belongs to; `None` when it is on no
+/// GitHub.
+async fn located<W>(replier: &Replier<W>, path: &str) -> Result<Option<(PathBuf, Remote)>, String>
 where
     W: tokio::io::AsyncWrite + Unpin,
 {
@@ -195,7 +202,7 @@ where
         .into_iter()
         .map(|remote| (remote.name, remote.url))
         .collect();
-    Ok(choose(&remotes).map(|remote| (PathBuf::from(repository.root), remote.slug)))
+    Ok(choose(&remotes).map(|remote| (PathBuf::from(repository.root), remote)))
 }
 
 /// What it adds about the worktree holding `path`: nothing when it is on no
@@ -217,7 +224,7 @@ where
         ]
     };
     let (root, slug) = match located(replier, path).await {
-        Ok(Some(found)) => found,
+        Ok(Some((root, remote))) => (root, remote.slug),
         Ok(None) => return Vec::new(),
         Err(reason) => return failed(reason),
     };
@@ -312,16 +319,46 @@ where
 {
     let chosen: Chosen =
         serde_json::from_value(argument).map_err(|e| format!("no item chosen: {e}"))?;
-    let (root, slug) = located(replier, path)
+    let (root, remote) = located(replier, path)
         .await?
         .ok_or("the repository has no remote on GitHub")?;
-    let read = thread(&root, &slug, chosen.listing, chosen.number).await?;
+    let read = thread(&root, &remote.slug, chosen.listing, chosen.number).await?;
+    let start = read
+        .item
+        .pull
+        .as_ref()
+        .map(|pull| offered(&root, &remote, chosen.number, pull));
     Ok(Commanded {
         message: None,
         view: Some(View::Markdown {
             markdown: written(&read, THREAD_BOUND)?,
         }),
+        start,
     })
+}
+
+/// A session on the pull request `number`, in a worktree of the repository
+/// at `root` on its branch when it is in the repository itself, or else at
+/// its head, which GitHub keeps for a fork's too.
+fn offered(root: &Path, remote: &Remote, number: u64, pull: &Pull) -> StartOffer {
+    let (worktree, from) = if pull.head_repository.as_deref() == Some(remote.slug.as_str()) {
+        let from = Fetched::Branch {
+            remote: remote.name.clone(),
+            branch: pull.head.clone(),
+        };
+        (pull.head.clone(), from)
+    } else {
+        let from = Fetched::Reference {
+            remote: remote.name.clone(),
+            reference: format!("refs/pull/{number}/head"),
+        };
+        (format!("pr-{number}"), from)
+    };
+    StartOffer {
+        cwd: root.display().to_string(),
+        worktree,
+        from: Some(from),
+    }
 }
 
 #[cfg(test)]
@@ -329,7 +366,7 @@ mod tests {
     use adroit_extension::Manifest;
 
     use super::*;
-    use crate::{Checks, Pull};
+    use crate::Checks;
 
     #[test]
     fn its_manifest_reads_as_one_of_adroit_s_own() {
@@ -337,6 +374,50 @@ mod tests {
 
         assert_eq!(manifest.id, "adroit.github");
         assert!(manifest.permissions.contains("vcs"));
+    }
+
+    #[test]
+    fn a_pull_request_is_offered_on_its_branch_or_else_at_its_head() {
+        let remote = Remote {
+            name: "upstream".into(),
+            slug: "o/r".into(),
+        };
+        let own = Pull {
+            head: "fix-login".into(),
+            head_repository: Some("o/r".into()),
+            ..Pull::default()
+        };
+        let fork = Pull {
+            head: "main".into(),
+            head_repository: Some("someone/r".into()),
+            ..Pull::default()
+        };
+
+        let on_branch = offered(Path::new("/src/r"), &remote, 12, &own);
+        let at_head = offered(Path::new("/src/r"), &remote, 13, &fork);
+
+        assert_eq!(
+            on_branch,
+            StartOffer {
+                cwd: "/src/r".into(),
+                worktree: "fix-login".into(),
+                from: Some(Fetched::Branch {
+                    remote: "upstream".into(),
+                    branch: "fix-login".into()
+                }),
+            }
+        );
+        assert_eq!(
+            at_head,
+            StartOffer {
+                cwd: "/src/r".into(),
+                worktree: "pr-13".into(),
+                from: Some(Fetched::Reference {
+                    remote: "upstream".into(),
+                    reference: "refs/pull/13/head".into()
+                }),
+            }
+        );
     }
 
     #[test]

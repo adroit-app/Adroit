@@ -27,10 +27,11 @@ import { type Shell, shell } from "./shell.ts";
 import { sidebar } from "./sidebar.ts";
 import { startScreen } from "./start-screen.ts";
 import { standing } from "./tree-rows.ts";
-import { addedAbout, runCommand, type WorkWatch, watchWork } from "./work.ts";
+import { addedAbout, runCommand, type StartOffer, type WorkWatch, watchWork } from "./work.ts";
 import { addedView } from "./added-view.ts";
 import { askSettings } from "./settings.ts";
 import { showView } from "./view-dialog.ts";
+import type { ShowView } from "./added-view.ts";
 import { editSettings } from "./settings-dialog.ts";
 
 const app = document.getElementById("app") as HTMLElement;
@@ -52,6 +53,26 @@ let showing: { close(): void } | undefined;
 let shownSession: SessionScreen | undefined;
 /** The machine's sessions, as last told. */
 let sessions: Session[] = [];
+/** A session an extension offered, for the start screen to fill its form with once. */
+let offered: StartOffer | undefined;
+
+/** The route to the start screen, where `offered` is taken. */
+const NEW = "#/new";
+
+/** Shows what a command answered, the session it offered starting on the start screen. */
+const show: ShowView = (title, drawn, start) =>
+  showView(
+    title,
+    drawn,
+    start && {
+      label: "Start a session on it",
+      act() {
+        offered = start;
+        if (location.hash === NEW) dispatchEvent(new HashChangeEvent("hashchange"));
+        else location.hash = NEW;
+      },
+    },
+  );
 
 function shownId(): string | undefined {
   const id = /^#\/session\/(.+)$/.exec(location.hash)?.[1];
@@ -77,7 +98,7 @@ async function main(): Promise<void> {
       if (!link) return { op: "refused", reason: "The machine is not linked" };
       return runCommand(link.open("command"), extension, id, { kind: "machine" }, argument);
     },
-    showView,
+    show,
   );
   tree.element.append(machineMeters.element);
   // Put away on the click rather than on the move: a link to what is
@@ -179,7 +200,12 @@ async function showStart(frame: Shell, link: Link, current: () => boolean): Prom
   if (!current()) return;
   const start = document.createElement("adroit-session-start");
   start.agents = startAgents(agents.op === "agents" ? agents.agents : []);
-  start.defaults = { agent: start.agents[0]?.id ?? null };
+  const offer = offered;
+  offered = undefined;
+  start.defaults = {
+    agent: start.agents[0]?.id ?? null,
+    ...(offer === undefined ? {} : { cwd: offer.cwd }),
+  };
   start.listSessions = async (agent, cwd) =>
     keptChoices(await link.ask<SessionsReply>("sessions", { op: "kept", agent, cwd }));
   start.pickFolder = (from) =>
@@ -198,7 +224,7 @@ async function showStart(frame: Shell, link: Link, current: () => boolean): Prom
       },
       from,
     );
-  const screen = startScreen(frame, machine, start);
+  const screen = startScreen(frame, machine, start, offer?.worktree);
   start.addEventListener("start", (event) => {
     const { agent, cwd, resume } = (event as CustomEvent<StartChoice>).detail;
     const name = screen.worktree();
@@ -211,6 +237,10 @@ async function showStart(frame: Shell, link: Link, current: () => boolean): Prom
         agent,
         ...(resume === null ? {} : { resume }),
         ...(name === "" ? {} : { worktree: name }),
+        // What it was offered on holds for the folder and the name offered.
+        ...(offer?.from !== undefined && cwd === offer.cwd && name === offer.worktree
+          ? { from: offer.from }
+          : {}),
       });
       if (!current()) return;
       start.starting = false;
@@ -256,6 +286,7 @@ async function showSession(
     openFile: (path, closed) => fileView((name) => link.open(name), path, closed),
     run: (subject, extension, id, argument) =>
       runCommand(link.open("command"), extension, id, subject, argument),
+    show,
   });
   if (narrow.matches) frame.toggle("details", false, false);
   shownSession = screen;

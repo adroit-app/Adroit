@@ -30,7 +30,7 @@ function framed(shown: string | undefined) {
   const machine = addedView(
     "Machine",
     async (_, id) => ({ op: "done", message: `Ran ${id}` }),
-    showView,
+    (title, drawn) => showView(title, drawn),
   );
   tree.element.append(machine.element);
   machine.update(ADDED);
@@ -85,6 +85,8 @@ function session(
       op: "done",
       view: { as: "markdown", markdown: `**${id}** ${JSON.stringify(argument)}` },
     }),
+    show: (title, drawn, start) =>
+      showView(title, drawn, start && { label: "Start a session on it", act() {} }),
   });
   frame.details
     .querySelectorAll<HTMLButtonElement>(".panel-tab")

@@ -71,6 +71,7 @@ export const AnsweredView: StoryObj = {
         markdown:
           "**alice** opened this 2 days ago\n\nThe login fails when the token has expired.\n\n---\n\n**bob** approved\n\n> Looks good.",
       }),
+      { label: "Start a session on it", act() {} },
     );
     return document.createElement("div");
   },
