@@ -194,6 +194,33 @@ it, the `command` choosing it runs, and the `items` under it:
    "command": {"id": "open", "argument": {"number": 12}}}]}]}
 ```
 
+An item may also carry an `icon` before its label, `badges` after it, each
+a `text` and optionally a `color` (`#rrggbb`), a `mark` at the end of its
+row, an `icon` coloured by an optional `tone` with a `title` said when
+pointed at, and `muted: true` to be drawn quieter:
+
+```json
+{"label": "#12 Fix the login", "icon": "pull-request", "muted": true,
+ "badges": [{"text": "bug", "color": "#d73a4a"}],
+ "mark": {"icon": "x", "tone": "fail", "title": "1 check failed"}}
+```
+
+An icon is named by one of `pull-request`, `pull-request-draft`, `merged`,
+`issue`, `issue-closed`, `check`, `x`, `running`, `skipped`, `comment`,
+`file`, `branch`, `commit` and `warning`; one a window does not know is left
+out.
+
+A view may also be `{"as": "diff", "patch": "…"}`, a unified diff, or views
+one after another under titles of their own, each optionally with `text`
+said beside its title and `folded: true` to be shown folded until opened:
+
+```json
+{"as": "sections", "sections": [
+  {"title": "alice opened", "view": {"as": "markdown", "markdown": "…"}},
+  {"title": "src/a.rs", "text": "+1 −1", "folded": true,
+   "view": {"as": "diff", "patch": "…"}}]}
+```
+
 A command a window may run about the subject now:
 
 ```json

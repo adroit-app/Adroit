@@ -307,7 +307,7 @@ fn tree_item(item: &Item, listing: Listing) -> TreeItem {
             id: "open".into(),
             argument: serde_json::to_value(chosen).expect("a choice serializes"),
         }),
-        items: Vec::new(),
+        ..TreeItem::default()
     }
 }
 

@@ -1333,6 +1333,59 @@ adroit-chat[hidden],
   margin-left: 6px;
   color: var(--text-4);
 }
+.contributed-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 5px;
+}
+.contributed-row > .contributed-tree {
+  flex-basis: 100%;
+}
+.contributed-row > .contributed-quiet {
+  margin-left: 1px;
+}
+.contributed-row.muted > :not(.contributed-tree) {
+  opacity: 0.6;
+}
+.contributed-icon {
+  align-self: center;
+  color: var(--text-3);
+}
+.contributed-badge {
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--badge, var(--text-3)) 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--badge, var(--text-3)) 16%, transparent);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 16px;
+}
+.contributed-mark {
+  align-self: center;
+  margin-left: auto;
+  color: var(--text-3);
+}
+.contributed-mark.ok {
+  color: var(--done);
+}
+.contributed-mark.warn {
+  color: var(--wait);
+}
+.contributed-mark.fail {
+  color: var(--fail);
+}
+.contributed-sections {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+.view-section > summary {
+  cursor: pointer;
+}
+.view-section > :not(summary) {
+  margin-left: 14px;
+}
 .meter {
   display: grid;
   grid-template-columns: 1fr auto;

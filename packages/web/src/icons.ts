@@ -24,14 +24,25 @@ import refresh from "@tabler/icons/outline/refresh.svg?raw";
 import search from "@tabler/icons/outline/search.svg?raw";
 import settings from "@tabler/icons/outline/settings.svg?raw";
 import x from "@tabler/icons/outline/x.svg?raw";
+import check from "@tabler/icons/outline/check.svg?raw";
+import circleCheck from "@tabler/icons/outline/circle-check.svg?raw";
+import circleDot from "@tabler/icons/outline/circle-dot.svg?raw";
+import gitMerge from "@tabler/icons/outline/git-merge.svg?raw";
+import gitPullRequest from "@tabler/icons/outline/git-pull-request.svg?raw";
+import gitPullRequestDraft from "@tabler/icons/outline/git-pull-request-draft.svg?raw";
+import message from "@tabler/icons/outline/message.svg?raw";
+import playerSkipForward from "@tabler/icons/outline/player-skip-forward.svg?raw";
 
 const SVGS = {
   "alert-triangle": alertTriangle,
   "arrow-left": arrowLeft,
   "arrow-forward-up": arrowForwardUp,
   bell,
+  check,
   "chevron-right": chevronRight,
   circle,
+  "circle-check": circleCheck,
+  "circle-dot": circleDot,
   code,
   "device-desktop": deviceDesktop,
   file,
@@ -41,9 +52,14 @@ const SVGS = {
   "folder-open": folderOpen,
   "git-branch": gitBranch,
   "git-commit": gitCommit,
+  "git-merge": gitMerge,
+  "git-pull-request": gitPullRequest,
+  "git-pull-request-draft": gitPullRequestDraft,
   "layout-sidebar": layoutSidebar,
   "layout-sidebar-right": layoutSidebarRight,
   loader,
+  message,
+  "player-skip-forward": playerSkipForward,
   plus,
   puzzle,
   refresh,

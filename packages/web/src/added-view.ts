@@ -3,7 +3,9 @@
 
 import { element } from "./dom.ts";
 import { keepLinksInView, readable } from "./markdown.ts";
+import { icon } from "./icons.ts";
 import { drawnMarkdown } from "./markdown-view.ts";
+import { badgeColor, diffLineKind, viewIcon } from "./view-parts.ts";
 import type { Added, CommandReply, Contribution, StartOffer, TreeItem, View } from "./work.ts";
 
 /** Runs the command `id` of `extension` about the subject drawn, with what the item that offers it gave. */
@@ -27,7 +29,13 @@ export interface AddedView {
 
 type Of<K extends Contribution["kind"]> = Extract<Contribution, { kind: K }>;
 
-export function addedView(label: string, run: RunCommand, show: ShowView): AddedView {
+/** What it adds, drawn under `label`; its sections start open when `opened`. */
+export function addedView(
+  label: string,
+  run: RunCommand,
+  show: ShowView,
+  opened = false,
+): AddedView {
   const meters = element("div", { className: "meters" });
   const commands = element("div", { className: "contributed-commands" });
   const note = element("p", { className: "contributed-note", role: "status" });
@@ -127,6 +135,7 @@ export function addedView(label: string, run: RunCommand, show: ShowView): Added
       if (shown.open && shown.childElementCount === 1)
         shown.append(viewed(entry.view, extension, choose));
     });
+    shown.open = opened;
     shownSections.set(key, entry);
     return shown;
   };
@@ -190,7 +199,44 @@ export function viewed(view: View, extension?: string, choose?: Choose): HTMLEle
       return element("pre", { className: "contributed-text" }, view.text);
     case "tree":
       return branch(view.items, extension, choose);
+    case "diff": {
+      const pre = element("pre", { className: "diff" });
+      for (const line of view.patch.split("\n"))
+        pre.append(element("span", { className: diffLineKind(line) }, `${line}\n`));
+      return pre;
+    }
+    case "sections":
+      return element(
+        "div",
+        { className: "contributed-sections" },
+        ...view.sections.map((section) => {
+          const summary = element(
+            "summary",
+            {},
+            element("span", { className: "contributed-title" }, section.title),
+          );
+          if (section.text !== undefined)
+            summary.append(element("span", { className: "contributed-quiet" }, section.text));
+          const drawn = element(
+            "details",
+            { className: "view-section" },
+            summary,
+            viewed(section.view, extension, choose),
+          );
+          drawn.open = section.folded !== true;
+          return drawn;
+        }),
+      );
   }
+}
+
+function iconNamed(name: string, classes: readonly string[], title?: string): HTMLElement[] {
+  const known = viewIcon(name);
+  if (known === undefined) return [];
+  const drawn = icon(known, 13);
+  drawn.classList.add(...classes);
+  if (title !== undefined) drawn.title = title;
+  return [drawn];
 }
 
 function branch(items: readonly TreeItem[], extension?: string, choose?: Choose): HTMLElement {
@@ -202,9 +248,28 @@ function branch(items: readonly TreeItem[], extension?: string, choose?: Choose)
         item.command !== undefined && extension !== undefined && choose !== undefined
           ? chosen(item, extension, choose)
           : element("span", { className: "contributed-label" }, item.label);
-      const row = element("li", {}, label);
+      const row = element(
+        "li",
+        { className: item.muted === true ? "contributed-row muted" : "contributed-row" },
+        ...(item.icon === undefined ? [] : iconNamed(item.icon, ["contributed-icon"])),
+        label,
+      );
+      for (const badge of item.badges ?? []) {
+        const drawn = element("span", { className: "contributed-badge" }, badge.text);
+        const color = badgeColor(badge.color);
+        if (color !== undefined) drawn.style.setProperty("--badge", color);
+        row.append(drawn);
+      }
       if (item.text !== undefined)
         row.append(element("span", { className: "contributed-quiet" }, item.text));
+      if (item.mark !== undefined)
+        row.append(
+          ...iconNamed(
+            item.mark.icon,
+            ["contributed-mark", ...(item.mark.tone === undefined ? [] : [item.mark.tone])],
+            item.mark.title,
+          ),
+        );
       if (item.items !== undefined && item.items.length > 0)
         row.append(branch(item.items, extension, choose));
       return row;

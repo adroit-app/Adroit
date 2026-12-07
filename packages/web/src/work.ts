@@ -30,7 +30,18 @@ export type Tone = "ok" | "warn" | "fail";
 export type View =
   | { as: "text"; text: string }
   | { as: "markdown"; markdown: string }
-  | { as: "tree"; items: TreeItem[] };
+  | { as: "tree"; items: TreeItem[] }
+  | { as: "diff"; patch: string }
+  | { as: "sections"; sections: Section[] };
+
+/** One of the views of a `sections` view, under a title of its own. */
+export interface Section {
+  title: string;
+  text?: string;
+  view: View;
+  /** Shown folded, opened when the user asks. */
+  folded?: boolean;
+}
 
 /** One item of a tree view, and the items under it. */
 export interface TreeItem {
@@ -39,6 +50,27 @@ export interface TreeItem {
   /** What choosing it runs. */
   command?: ItemCommand;
   items?: TreeItem[];
+  /** An icon before the label, by a name the spec gives. */
+  icon?: string;
+  /** Short words after the label. */
+  badges?: Badge[];
+  /** How it stands, at the end of its row. */
+  mark?: Mark;
+  /** Drawn quieter, as a draft is. */
+  muted?: boolean;
+}
+
+/** A short word after an item's label, in its colour, `#rrggbb`. */
+export interface Badge {
+  text: string;
+  color?: string;
+}
+
+/** How an item stands: an icon coloured by `tone`, with `title` said when pointed at. */
+export interface Mark {
+  icon: string;
+  tone?: Tone;
+  title?: string;
 }
 
 /** A command an extension declares, run with `argument` when an item is chosen. */

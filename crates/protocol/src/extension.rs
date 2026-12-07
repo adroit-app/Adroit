@@ -109,13 +109,40 @@ pub enum Tone {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "as", rename_all = "snake_case")]
 pub enum View {
-    Text { text: String },
-    Markdown { markdown: String },
-    Tree { items: Vec<TreeItem> },
+    Text {
+        text: String,
+    },
+    Markdown {
+        markdown: String,
+    },
+    Tree {
+        items: Vec<TreeItem>,
+    },
+    /// A unified diff, coloured as one.
+    Diff {
+        patch: String,
+    },
+    /// Views one after another, each under a title of its own.
+    Sections {
+        sections: Vec<Section>,
+    },
+}
+
+/// One of the views of [`View::Sections`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Section {
+    pub title: String,
+    /// What is said beside the title, quieter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    pub view: View,
+    /// Shown folded, opened when the user asks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folded: bool,
 }
 
 /// One item of a tree view, and the items under it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TreeItem {
     pub label: String,
     /// What is said beside the label, quieter.
@@ -126,6 +153,39 @@ pub struct TreeItem {
     pub command: Option<ItemCommand>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<TreeItem>,
+    /// An icon before the label, by one of the names the window draws; one
+    /// it does not know is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Short words after the label, such as an issue's labels.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub badges: Vec<Badge>,
+    /// How it stands, at the end of its row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<Mark>,
+    /// Drawn quieter, as a draft is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
+}
+
+/// A short word drawn after an item's label.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Badge {
+    pub text: String,
+    /// Its colour, `#rrggbb`; another is not drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+/// How an item stands: an icon, by one of the names the window draws,
+/// coloured by `tone`, and `title` said of it when pointed at.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    pub icon: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// A command the extension declares, run with `argument` when an item is
@@ -321,12 +381,11 @@ mod tests {
         round_trip(
             TreeItem {
                 label: "#12 Fix the login".into(),
-                text: None,
                 command: Some(ItemCommand {
                     id: "open".into(),
                     argument: json!({"number": 12}),
                 }),
-                items: vec![],
+                ..TreeItem::default()
             },
             json!({"label": "#12 Fix the login", "command": {"id": "open", "argument": {"number": 12}}}),
         );
@@ -371,17 +430,69 @@ mod tests {
             View::Tree {
                 items: vec![TreeItem {
                     label: "Pull requests".into(),
-                    text: None,
-                    command: None,
                     items: vec![TreeItem {
                         label: "#12 Fix the login".into(),
                         text: Some("alice".into()),
-                        command: None,
-                        items: vec![],
+                        ..TreeItem::default()
                     }],
+                    ..TreeItem::default()
                 }],
             },
             json!({"as": "tree", "items": [{"label": "Pull requests", "items": [{"label": "#12 Fix the login", "text": "alice"}]}]}),
+        );
+    }
+
+    #[test]
+    fn an_item_may_carry_an_icon_badges_and_a_mark_and_be_drawn_quieter() {
+        round_trip(
+            TreeItem {
+                label: "#12 Fix the login".into(),
+                icon: Some("pull-request".into()),
+                badges: vec![Badge {
+                    text: "bug".into(),
+                    color: Some("#d73a4a".into()),
+                }],
+                mark: Some(Mark {
+                    icon: "x".into(),
+                    tone: Some(Tone::Fail),
+                    title: Some("1 check failed".into()),
+                }),
+                muted: true,
+                ..TreeItem::default()
+            },
+            json!({"label": "#12 Fix the login", "icon": "pull-request",
+                "badges": [{"text": "bug", "color": "#d73a4a"}],
+                "mark": {"icon": "x", "tone": "fail", "title": "1 check failed"}, "muted": true}),
+        );
+    }
+
+    #[test]
+    fn sections_hold_views_under_titles_and_a_diff_is_a_view_of_its_own() {
+        round_trip(
+            View::Sections {
+                sections: vec![
+                    Section {
+                        title: "alice opened".into(),
+                        text: None,
+                        view: View::Markdown {
+                            markdown: "Fails".into(),
+                        },
+                        folded: false,
+                    },
+                    Section {
+                        title: "src/a.rs".into(),
+                        text: Some("+1 −1".into()),
+                        view: View::Diff {
+                            patch: "@@ -1 +1 @@\n-a\n+b".into(),
+                        },
+                        folded: true,
+                    },
+                ],
+            },
+            json!({"as": "sections", "sections": [
+                {"title": "alice opened", "view": {"as": "markdown", "markdown": "Fails"}},
+                {"title": "src/a.rs", "text": "+1 −1", "view": {"as": "diff", "patch": "@@ -1 +1 @@\n-a\n+b"}, "folded": true},
+            ]}),
         );
     }
 

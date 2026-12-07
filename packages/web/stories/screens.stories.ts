@@ -67,9 +67,61 @@ export const AnsweredView: StoryObj = {
     showView(
       "#12 Fix the login",
       viewed({
-        as: "markdown",
-        markdown:
-          "**alice** opened this 2 days ago\n\nThe login fails when the token has expired.\n\n---\n\n**bob** approved\n\n> Looks good.",
+        as: "sections",
+        sections: [
+          {
+            title: "open · fix-login → main",
+            view: { as: "markdown", markdown: "[Open on GitHub](https://github.com/o/r/pull/12)" },
+          },
+          {
+            title: "alice opened",
+            text: "2026-12-06 09:12 UTC",
+            view: { as: "markdown", markdown: "The login fails when the token has expired." },
+          },
+          {
+            title: "bob approved",
+            text: "2026-12-07 10:02 UTC",
+            view: { as: "markdown", markdown: "> Looks good." },
+          },
+          {
+            title: "Checks",
+            text: "1 failed, 1 passed",
+            view: {
+              as: "tree",
+              items: [
+                {
+                  label: "ci / test (macos)",
+                  text: "GitHub Actions",
+                  mark: { icon: "x", tone: "fail", title: "failed" },
+                },
+                {
+                  label: "ci / test (linux)",
+                  text: "GitHub Actions",
+                  mark: { icon: "check", tone: "ok", title: "passed" },
+                },
+              ],
+            },
+          },
+          {
+            title: "Files",
+            text: "1 file, +2 −1",
+            view: {
+              as: "sections",
+              sections: [
+                {
+                  title: "modified src/login.rs",
+                  text: "+2 −1",
+                  folded: false,
+                  view: {
+                    as: "diff",
+                    patch:
+                      "@@ -10,3 +10,4 @@\n fn login() {\n-    let token = read();\n+    let token = read()?;\n+    refresh(&token)?;\n }",
+                  },
+                },
+              ],
+            },
+          },
+        ],
       }),
       { label: "Start a session on it", act() {} },
     );

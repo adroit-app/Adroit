@@ -85,12 +85,19 @@ const WORKTREE_ADDED: Added[] = [
           items: [
             {
               label: "#12 Fix the login",
-              text: "alice",
+              text: "alice · 2026-12-06",
+              icon: "pull-request",
+              badges: [{ text: "bug", color: "#d73a4a" }],
+              mark: { icon: "x", tone: "fail", title: "1 failed, 3 passed" },
               command: { id: "open", argument: { listing: "pulls", number: 12 } },
             },
             {
               label: "#9 Draw the meters",
-              text: "bob",
+              text: "bob · 2026-12-02 · draft",
+              icon: "pull-request-draft",
+              muted: true,
+              badges: [{ text: "ui", color: "#a2eeef" }],
+              mark: { icon: "running", tone: "warn", title: "2 running" },
               command: { id: "open", argument: { listing: "pulls", number: 9 } },
             },
           ],

@@ -17,7 +17,7 @@ export function worktreeAdded(
   show: ShowView,
 ): DetailView {
   const subject: Subject = { kind: "worktree", path };
-  const added = addedView("Worktree", (...asked) => run(subject, ...asked), show);
+  const added = addedView("Worktree", (...asked) => run(subject, ...asked), show, true);
   const empty = element(
     "p",
     { className: "note" },
