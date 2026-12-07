@@ -34,6 +34,16 @@ pub enum HostRequest {
     Shutdown,
 }
 
+/// What an extension asks its host, and is answered.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "method", content = "params", rename_all = "snake_case")]
+pub enum ExtensionRequest {
+    /// The repository the absolute `path` lies in; answered with a
+    /// [`crate::vcs::Repository`], or `null` when no version control keeps
+    /// it. Only an extension permitted [`crate::vcs::KIND`] is answered.
+    Repository { path: String },
+}
+
 /// What a host tells an extension, needing no answer.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
@@ -106,6 +116,7 @@ impl RpcError {
     pub const INVALID_REQUEST: i64 = -32600;
     pub const METHOD_NOT_FOUND: i64 = -32601;
     pub const INVALID_PARAMS: i64 = -32602;
+    pub const INTERNAL_ERROR: i64 = -32603;
 }
 
 /// `request`, with the id `id`, as a line.
@@ -197,6 +208,10 @@ impl Methods for HostRequest {
 
 impl Methods for HostNotification {
     const METHODS: &'static [&'static str] = &["watch", "unwatch", "exit"];
+}
+
+impl Methods for ExtensionRequest {
+    const METHODS: &'static [&'static str] = &["repository"];
 }
 
 impl Methods for ExtensionNotification {

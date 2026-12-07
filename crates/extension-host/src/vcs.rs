@@ -4,10 +4,10 @@
 use std::path::Path;
 use std::time::Duration;
 
-use adroit_extension::vcs::{KIND, Request, Rooted};
+use adroit_extension::vcs::{KIND, Remote, Repository, Request, Rooted};
 use serde::de::DeserializeOwned;
 
-use crate::host::{AskError, Host};
+use crate::host::{AskError, Host, Shared};
 
 /// How long a provider has to say whether it keeps a folder, which needs no
 /// more than a look at the folders above it.
@@ -27,15 +27,31 @@ pub struct Kept {
 }
 
 impl Host {
+    /// The worktree holding the absolute `path`, as [`Shared::vcs_root`] finds it.
+    pub async fn vcs_root(&self, path: &str) -> Option<Kept> {
+        self.shared.vcs_root(path).await
+    }
+
+    /// Asks the provider of version control `provider` for `request`.
+    pub async fn ask_vcs<T: DeserializeOwned>(
+        &self,
+        provider: &str,
+        request: &Request,
+    ) -> Result<T, AskError> {
+        self.shared.ask_within(provider, request, PATIENCE).await
+    }
+}
+
+impl Shared {
     /// The worktree holding the absolute `path`: the nearest root a provider
     /// of version control keeps, where its links lead, of the higher-ranked
     /// provider where two keep the same. A provider that gives no answer
     /// keeps nothing.
-    pub async fn vcs_root(&self, path: &str) -> Option<Kept> {
+    pub(crate) async fn vcs_root(&self, path: &str) -> Option<Kept> {
         let mut nearest: Option<(usize, Kept)> = None;
         for provider in self.providers(KIND) {
             let asked = Request::Root { path: path.into() };
-            let asked = self.ask_within::<Option<Rooted>>(provider, &asked, ROOT_PATIENCE);
+            let asked = self.ask_within::<Option<Rooted>>(&provider, &asked, ROOT_PATIENCE);
             let Ok(Some(rooted)) = asked.await else {
                 continue;
             };
@@ -49,7 +65,7 @@ impl Host {
                 .count();
             if nearest.as_ref().is_none_or(|(deepest, _)| depth > *deepest) {
                 let kept = Kept {
-                    provider: provider.into(),
+                    provider,
                     root: rooted.root,
                     vcs: rooted.vcs,
                 };
@@ -59,13 +75,21 @@ impl Host {
         nearest.map(|(_, kept)| kept)
     }
 
-    /// Asks the provider of version control `provider` for `request`.
-    pub async fn ask_vcs<T: DeserializeOwned>(
-        &self,
-        provider: &str,
-        request: &Request,
-    ) -> Result<T, AskError> {
-        self.ask_within(provider, request, PATIENCE).await
+    /// The repository the absolute `path` lies in, with its remotes, or
+    /// `None` when no provider of version control keeps it.
+    pub(crate) async fn repository(&self, path: &str) -> Result<Option<Repository>, AskError> {
+        let Some(kept) = self.vcs_root(path).await else {
+            return Ok(None);
+        };
+        let asked = Request::Remotes {
+            root: kept.root.clone(),
+        };
+        let remotes: Vec<Remote> = self.ask_within(&kept.provider, &asked, PATIENCE).await?;
+        Ok(Some(Repository {
+            root: kept.root,
+            vcs: kept.vcs,
+            remotes,
+        }))
     }
 
     async fn ask_within<T: DeserializeOwned>(

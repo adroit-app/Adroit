@@ -2,7 +2,7 @@
 //! it runs.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use adroit_extension::{Commanded, HostRequest, Manifest, RpcError};
 use adroit_protocol::extension::{ClientKind, Contribution, Subject};
@@ -55,13 +55,12 @@ pub enum SetError {
 /// How long an extension has to run a command.
 const COMMAND_PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// Sends `request` to the extension `running` runs, and waits for its answer.
-async fn ask(running: &Running, request: HostRequest) -> Result<Value, AskError> {
-    let extension = &running.manifest.id;
+/// Sends `request` to the extension `peer` runs, and waits for its answer.
+async fn ask(peer: &Peer, request: HostRequest) -> Result<Value, AskError> {
+    let extension = &peer.manifest.id;
     let ended = || AskError::Ended(extension.clone());
     let (answer, answered) = oneshot::channel();
-    running
-        .told
+    peer.told
         .send(Told::Ask { request, answer })
         .map_err(|_| ended())?;
     match answered.await {
@@ -76,21 +75,29 @@ async fn ask(running: &Running, request: HostRequest) -> Result<Value, AskError>
 
 /// The extensions a host runs, and what they add.
 pub struct Host {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
     running: Vec<Running>,
 }
 
 struct Running {
-    manifest: Arc<Manifest>,
+    peer: Peer,
     /// The settings it was last run with.
     settings: Mutex<Map<String, Value>>,
-    told: mpsc::UnboundedSender<Told>,
     task: JoinHandle<()>,
+}
+
+/// An extension a host runs, as the others' requests reach it.
+#[derive(Clone)]
+pub(crate) struct Peer {
+    pub(crate) manifest: Arc<Manifest>,
+    pub(crate) told: mpsc::UnboundedSender<Told>,
 }
 
 pub(crate) struct Shared {
     pub(crate) state: Mutex<State>,
     pub(crate) changes: broadcast::Sender<Added>,
+    /// Every extension the host runs, once all are started.
+    pub(crate) peers: OnceLock<Vec<Peer>>,
 }
 
 #[derive(Default)]
@@ -166,6 +173,51 @@ impl Shared {
         }
     }
 
+    fn peers(&self) -> &[Peer] {
+        self.peers.get().map_or(&[], Vec::as_slice)
+    }
+
+    /// The extensions that provide `kind`, of the highest rank first, and
+    /// in the order they were started among those of one rank.
+    pub(crate) fn providers(&self, kind: &str) -> Vec<String> {
+        let mut providers: Vec<(i64, &str)> = self
+            .peers()
+            .iter()
+            .filter_map(|peer| {
+                let provides = peer.manifest.provides(kind)?;
+                Some((provides.rank, peer.manifest.id.as_str()))
+            })
+            .collect();
+        providers.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+        providers
+            .into_iter()
+            .map(|(_, id)| id.to_string())
+            .collect()
+    }
+
+    /// Asks `extension` for `request`, in the terms of a provider of `kind`,
+    /// and waits for its answer as long as it runs.
+    pub(crate) async fn provide(
+        &self,
+        extension: &str,
+        kind: &str,
+        request: Value,
+    ) -> Result<Value, AskError> {
+        let peer = self
+            .peers()
+            .iter()
+            .find(|peer| peer.manifest.id == extension && peer.manifest.provides(kind).is_some())
+            .ok_or_else(|| AskError::NotProvided {
+                extension: extension.into(),
+                kind: kind.into(),
+            })?;
+        let request = HostRequest::Provide {
+            provider: kind.into(),
+            request,
+        };
+        ask(peer, request).await
+    }
+
     pub(crate) fn watched(&self) -> Vec<Subject> {
         let state = self.state.lock().expect("the host's state is not poisoned");
         state.watched.keys().cloned().collect()
@@ -178,22 +230,32 @@ impl Host {
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             changes: broadcast::channel(256).0,
+            peers: OnceLock::new(),
         });
-        let running = extensions
+        let starting: Vec<_> = extensions
             .into_iter()
             .map(|extension| {
                 let manifest = Arc::new(extension.manifest);
                 let (told, hears) = mpsc::unbounded_channel();
+                (Peer { manifest, told }, extension.settings, hears)
+            })
+            .collect();
+        // Every peer is known before any starts, so that what the first
+        // asks reaches the last.
+        let peers = starting.iter().map(|(peer, ..)| peer.clone()).collect();
+        let _ = shared.peers.set(peers);
+        let running = starting
+            .into_iter()
+            .map(|(peer, settings, hears)| {
                 let task = tokio::spawn(run(
-                    manifest.clone(),
-                    extension.settings.clone(),
+                    peer.manifest.clone(),
+                    settings.clone(),
                     shared.clone(),
                     hears,
                 ));
                 Running {
-                    manifest,
-                    settings: Mutex::new(extension.settings),
-                    told,
+                    peer,
+                    settings: Mutex::new(settings),
                     task,
                 }
             })
@@ -236,7 +298,7 @@ impl Host {
                 Shared::keep(
                     &mut state,
                     &self.shared.changes,
-                    &running.manifest.id,
+                    &running.peer.manifest.id,
                     subject,
                     Vec::new(),
                 );
@@ -246,25 +308,16 @@ impl Host {
 
     fn tell(&self, subject: &Subject, told: impl Fn() -> Told) {
         for running in &self.running {
-            if cares_about(&running.manifest, subject) {
-                let _ = running.told.send(told());
+            if cares_about(&running.peer.manifest, subject) {
+                let _ = running.peer.told.send(told());
             }
         }
     }
 
     /// The extensions that provide `kind`, of the highest rank first, and
     /// in the order they were started among those of one rank.
-    pub fn providers(&self, kind: &str) -> Vec<&str> {
-        let mut providers: Vec<(i64, &str)> = self
-            .running
-            .iter()
-            .filter_map(|running| {
-                let provides = running.manifest.provides(kind)?;
-                Some((provides.rank, running.manifest.id.as_str()))
-            })
-            .collect();
-        providers.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
-        providers.into_iter().map(|(_, id)| id).collect()
+    pub fn providers(&self, kind: &str) -> Vec<String> {
+        self.shared.providers(kind)
     }
 
     /// Asks `extension` for `request`, in the terms of a provider of `kind`,
@@ -275,21 +328,7 @@ impl Host {
         kind: &str,
         request: Value,
     ) -> Result<Value, AskError> {
-        let running = self
-            .running
-            .iter()
-            .find(|running| {
-                running.manifest.id == extension && running.manifest.provides(kind).is_some()
-            })
-            .ok_or_else(|| AskError::NotProvided {
-                extension: extension.into(),
-                kind: kind.into(),
-            })?;
-        let request = HostRequest::Provide {
-            provider: kind.into(),
-            request,
-        };
-        ask(running, request).await
+        self.shared.provide(extension, kind, request).await
     }
 
     /// Has `extension` run its command `id` about `subject` with `argument`,
@@ -310,8 +349,8 @@ impl Host {
             .running
             .iter()
             .find(|running| {
-                running.manifest.id == extension
-                    && declared(&running.manifest, subject, &offered).is_some()
+                running.peer.manifest.id == extension
+                    && declared(&running.peer.manifest, subject, &offered).is_some()
             })
             .ok_or_else(|| AskError::NotDeclared {
                 extension: extension.into(),
@@ -323,7 +362,7 @@ impl Host {
             subject: subject.clone(),
             argument,
         };
-        let answer = tokio::time::timeout(COMMAND_PATIENCE, ask(running, request))
+        let answer = tokio::time::timeout(COMMAND_PATIENCE, ask(&running.peer, request))
             .await
             .map_err(|_| AskError::TimedOut(extension.into()))??;
         serde_json::from_value(answer).map_err(|e| AskError::Unreadable {
@@ -338,7 +377,7 @@ impl Host {
             .iter()
             .map(|running| {
                 let settings = running.settings.lock().expect("settings").clone();
-                (running.manifest.clone(), settings)
+                (running.peer.manifest.clone(), settings)
             })
             .collect()
     }
@@ -357,15 +396,15 @@ impl Host {
         let running = self
             .running
             .iter()
-            .find(|running| running.manifest.id == extension)
+            .find(|running| running.peer.manifest.id == extension)
             .ok_or_else(|| SetError::NotRunning(extension.into()))?;
         let mut settings = running.settings.lock().expect("settings");
         let mut given = settings.clone();
         given.insert(key.into(), value);
-        let checked = running.manifest.settings(&given)?;
+        let checked = running.peer.manifest.settings(&given)?;
         keep().map_err(SetError::NotKept)?;
         *settings = checked.clone();
-        let _ = running.told.send(Told::Settings(checked));
+        let _ = running.peer.told.send(Told::Settings(checked));
         Ok(())
     }
 
@@ -393,10 +432,10 @@ impl Host {
         let contributions = self
             .running
             .iter()
-            .find(|running| running.manifest.id == added.extension)
+            .find(|running| running.peer.manifest.id == added.extension)
             .map(|running| {
                 for_client(
-                    &running.manifest,
+                    &running.peer.manifest,
                     &added.subject,
                     &added.contributions,
                     client,
@@ -413,7 +452,7 @@ impl Host {
     pub async fn shutdown(mut self) {
         let running = std::mem::take(&mut self.running);
         for one in &running {
-            let _ = one.told.send(Told::Shutdown);
+            let _ = one.peer.told.send(Told::Shutdown);
         }
         for running in running {
             let _ = running.task.await;

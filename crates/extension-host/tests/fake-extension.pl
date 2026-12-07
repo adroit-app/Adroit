@@ -14,7 +14,9 @@
 # it runs is answered with what it ran, and shows what it was given, or
 # refused with `refuse`. As a
 # provider of version control, it keeps the folder `root=PATH` and what is
-# under it, as named or where links lead; with `mute`, it answers nothing.
+# under it, as named or where links lead, and its one remote; with `mute`,
+# it answers nothing. With `repository=PATH`, on each watch it asks its host
+# for the repository PATH lies in, and writes what it is answered to its log.
 use strict;
 use warnings;
 use Cwd qw(realpath);
@@ -33,6 +35,12 @@ sub send_line { print $json->encode({jsonrpc => '2.0', %{$_[0]}}), "\n" }
 while (my $line = <STDIN>) {
     my $msg = $json->decode($line);
     my $method = $msg->{method};
+    if (!defined $method) {
+        delete $msg->{jsonrpc};
+        delete $msg->{id};
+        print $log "answered ", $json->encode($msg), "\n";
+        next;
+    }
     print $log "$method\n";
     if ($method eq 'initialize') {
         if ($mode{settings}) {
@@ -48,6 +56,8 @@ while (my $line = <STDIN>) {
         push @meters, {kind => 'status', id => 'cpu', text => 'hot'} if $mode{stray};
         send_line({method => 'update', params => {subject => {kind => 'session', id => 'nobody'}, contributions => [$meters[0]]}}) if $mode{stray};
         send_line({method => 'update', params => {subject => $subject, contributions => \@meters}});
+        send_line({id => 'r', method => 'repository', params => {path => $mode{repository}}})
+            if $mode{repository};
         if ($mode{once} && !-e $mode{once}) {
             open my $mark, '>', $mode{once} or die;
             close $mark;
@@ -57,6 +67,10 @@ while (my $line = <STDIN>) {
     } elsif ($method eq 'provide' && $msg->{params}{provider} eq 'vcs') {
         exit 1 if $mode{gone};
         next if $mode{mute};
+        if ($msg->{params}{request}{call} eq 'remotes') {
+            send_line({id => $msg->{id}, result => [{name => 'origin', url => 'git@github.com:me/fake.git'}]});
+            next;
+        }
         my $path = $msg->{params}{request}{path};
         my $under = sub { my ($p, $r) = @_; defined $p && defined $r && index("$p/", "$r/") == 0 };
         my $kept = $mode{root}

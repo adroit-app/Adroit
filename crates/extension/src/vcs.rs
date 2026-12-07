@@ -5,7 +5,8 @@ use adroit_protocol::work::{Look, Revision, Shown};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The kind of provider this vocabulary is for.
+/// The kind of provider this vocabulary is for, and the permission an
+/// extension declares to ask its host about a repository.
 pub const KIND: &str = "vcs";
 
 /// What the core asks a provider of version control.
@@ -62,6 +63,17 @@ pub struct Files {
 pub struct Remote {
     pub name: String,
     pub url: String,
+}
+
+/// The repository a folder lies in, as the provider of version control
+/// keeping it tells: the answer to an extension's `repository`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Repository {
+    /// The root of the worktree holding the folder, absolute.
+    pub root: String,
+    /// The version control's name.
+    pub vcs: String,
+    pub remotes: Vec<Remote>,
 }
 
 /// A worktree made.

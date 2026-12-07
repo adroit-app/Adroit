@@ -8,14 +8,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use adroit_extension::{
-    ExtensionNotification, HostNotification, HostRequest, Incoming, Manifest, PROTOCOL, RpcError,
-    notification_line, read_line, request_line, response_line,
+    ExtensionNotification, ExtensionRequest, HostNotification, HostRequest, Incoming, Manifest,
+    PROTOCOL, RpcError, notification_line, read_line, request_line, response_line, vcs,
 };
 use adroit_protocol::extension::Subject;
 use serde_json::{Map, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::added::{accepted, cares_about};
@@ -186,8 +187,8 @@ impl Process {
 
     async fn serve(
         self,
-        manifest: &Manifest,
-        shared: &Shared,
+        manifest: &Arc<Manifest>,
+        shared: &Arc<Shared>,
         hears: &mut mpsc::UnboundedReceiver<Told>,
     ) -> Ended {
         let Self {
@@ -212,6 +213,10 @@ impl Process {
         };
         let mut settled = None;
         let mut watching = BTreeSet::new();
+        // What it asked, being answered, by the id it asked with; refused
+        // when it is asked to end.
+        let mut answering = JoinSet::new();
+        let mut asked: HashMap<tokio::task::Id, Value> = HashMap::new();
         for subject in shared.watched() {
             if cares_about(manifest, &subject) && watching.insert(subject.clone()) {
                 let _ = queue.send(notification_line(&HostNotification::Watch { subject }));
@@ -243,6 +248,18 @@ impl Process {
                     };
                     let _ = queue.send(notification_line(&told));
                 }
+                Some(done) = answering.join_next_with_id(), if !answering.is_empty() => {
+                    let (task, outcome) = match done {
+                        Ok((task, outcome)) => (task, Some(outcome)),
+                        Err(e) => (e.id(), None),
+                    };
+                    if let Some(id) = asked.remove(&task) {
+                        let _ = queue.send(match outcome {
+                            Some(outcome) => response_line(&id, outcome),
+                            None => refusal(&id),
+                        });
+                    }
+                }
                 _ = &mut writer => {
                     last_words(manifest, shared, &watching, &mut pending, &mut stdout).await;
                     return Ended::Failed;
@@ -255,19 +272,27 @@ impl Process {
                     let Ok(Some(line)) = line else {
                         return Ended::Failed;
                     };
-                    if let Some(answer) = heard(manifest, shared, &watching, &mut pending, line.as_bytes()) {
-                        let _ = queue.send(answer);
+                    if let Some((id, request)) = heard(manifest, shared, &watching, &mut pending, line.as_bytes()) {
+                        let (manifest, shared) = (manifest.clone(), shared.clone());
+                        let task = answering.spawn(async move {
+                            answer(&manifest, &shared, request).await
+                        });
+                        asked.insert(task.id(), id);
                     }
                 }
             }
         }
         drop(pending);
+        drop(answering);
+        for id in asked.values() {
+            let _ = queue.send(refusal(id));
+        }
         // Asked to end, it is still heard while it lets go, so it is never
         // left unable to write what it says before it answers.
         let _ = queue.send(request_line(next_id, &HostRequest::Shutdown));
         let answered = timeout(PATIENCE, async {
             while let Ok(Some(line)) = stdout.next_line().await {
-                match read_line::<HostRequest, ExtensionNotification>(line.as_bytes()) {
+                match read_line::<ExtensionRequest, ExtensionNotification>(line.as_bytes()) {
                     Some(Incoming::Response { id, .. }) if id == next_id => return true,
                     Some(Incoming::Request { id, .. } | Incoming::Refused { id, .. }) => {
                         let _ = queue.send(refusal(&id));
@@ -324,15 +349,16 @@ async fn last_words(
     .await;
 }
 
-/// What `line` asks an answer to, if anything, having kept what it tells.
+/// What `line` asks, to be answered with its id, if anything, having kept
+/// what it tells.
 fn heard(
     manifest: &Manifest,
     shared: &Shared,
     watching: &BTreeSet<Subject>,
     pending: &mut HashMap<u64, Waiting>,
     line: &[u8],
-) -> Option<Vec<u8>> {
-    match read_line::<HostRequest, ExtensionNotification>(line)? {
+) -> Option<(Value, Result<ExtensionRequest, RpcError>)> {
+    match read_line::<ExtensionRequest, ExtensionNotification>(line)? {
         Incoming::Notification(ExtensionNotification::Update {
             subject,
             contributions,
@@ -343,7 +369,8 @@ fn heard(
             }
             None
         }
-        Incoming::Request { id, .. } | Incoming::Refused { id, .. } => Some(refusal(&id)),
+        Incoming::Request { id, request } => Some((id, Ok(request))),
+        Incoming::Refused { id, error } => Some((id, Err(error))),
         Incoming::Response { id, outcome } => {
             if let Some(waiting) = id.as_u64().and_then(|id| pending.remove(&id)) {
                 let _ = waiting.send(outcome);
@@ -353,11 +380,44 @@ fn heard(
     }
 }
 
-/// The refusal of the request `id`: an extension asks its host nothing yet.
+/// The answer to what the extension of `manifest` asked, or why there is
+/// none.
+async fn answer(
+    manifest: &Manifest,
+    shared: &Shared,
+    asked: Result<ExtensionRequest, RpcError>,
+) -> Result<Value, RpcError> {
+    let refused = |message: String| RpcError {
+        code: REFUSED,
+        message,
+    };
+    match asked? {
+        ExtensionRequest::Repository { path } => {
+            if !manifest.permissions.contains(vcs::KIND) {
+                return Err(refused(format!(
+                    "{} is not permitted {}",
+                    manifest.id,
+                    vcs::KIND
+                )));
+            }
+            let repository = shared
+                .repository(&path)
+                .await
+                .map_err(|e| refused(e.to_string()))?;
+            Ok(serde_json::to_value(repository).expect("a repository serializes"))
+        }
+    }
+}
+
+/// The code of a request the host understood and would not answer.
+const REFUSED: i64 = -32000;
+
+/// The refusal of the request `id`, asked while the extension is shutting
+/// down.
 fn refusal(id: &Value) -> Vec<u8> {
     let refused = RpcError {
-        code: RpcError::METHOD_NOT_FOUND,
-        message: "the host answers no requests".into(),
+        code: REFUSED,
+        message: "the extension is shutting down".into(),
     };
     response_line(id, Err(refused))
 }

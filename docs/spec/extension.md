@@ -92,7 +92,8 @@ default = "GB"
   window is sent only what is for its kind, and one that names no kind only
   what is for every kind; this decides what a window shows, not what a client
   may reach.
-- `permissions` names what it asks to reach of what the core mediates.
+- `permissions` names what it asks to reach of what the core mediates: `vcs`
+  to ask about a repository.
 - Each contribution has an `id` unique among its kind, a `title`, and the
   kinds of subject it is made about: `machine`, `workspace`, `worktree`,
   `session`, `account`.
@@ -134,13 +135,13 @@ is kept as its log.
   unanswered.
 - `shutdown` asks it to let go of what it holds; `exit` follows the answer.
   An extension that does not answer, or has not ended soon after, is stopped.
-- An extension asks its host nothing; a request from it is refused.
 
 ### From the extension
 
-| Method | Kind | Params |
-| --- | --- | --- |
-| `update` | notification | `subject`, `contributions` |
+| Method | Kind | Params | Answer |
+| --- | --- | --- | --- |
+| `update` | notification | `subject`, `contributions` | |
+| `repository` | request | `path` | `{"root": "…", "vcs": "git", "remotes": [{"name": "…", "url": "…"}]}`, or `null` |
 
 `update` is everything the extension adds about a subject now, replacing what
 it told before; an empty list takes it all away. What its manifest does not
@@ -148,6 +149,11 @@ declare for that kind of subject, a meter whose `level` is outside 0 to 1, and
 anything about a subject no window watches, is dropped. What it adds about one
 subject is kept up to 1 MiB of JSON, in the order told; the rest is dropped. When no window watches
 a subject any more, what was added about it is taken away.
+
+`repository` asks for the repository an absolute path lies in, as the
+provider of version control keeping it tells; `null` when none keeps it. It
+is answered only to an extension whose manifest declares the permission
+`vcs`. A request made while the extension is shutting down is refused.
 
 ### Subjects
 

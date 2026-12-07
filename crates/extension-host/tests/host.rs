@@ -26,11 +26,17 @@ fn fake_providing(kind: &str, id: &str, rank: i64, log: &Path, mode: &[String]) 
         format!("log={}", log.display()),
     ];
     command.extend(mode.iter().cloned());
+    let permissions = if mode.iter().any(|one| one == "permitted") {
+        r#"["vcs"]"#
+    } else {
+        "[]"
+    };
     let manifest = format!(
         r#"
 id = "{id}"
 version = "1.0.0"
 runs = "machine"
+permissions = {permissions}
 
 [engines]
 adroit = "^0.1"
@@ -530,5 +536,51 @@ async fn a_setting_changed_is_checked_and_the_extension_runs_again_with_it() {
     let configured = host.configured();
     assert_eq!(configured[0].0.id, "me.fake");
     assert_eq!(configured[0].1["unit"], "GiB");
+    host.shutdown().await;
+}
+
+/// What the fake at `log` was answered when it asked its host, once it was.
+async fn answered(log: &Path) -> serde_json::Value {
+    timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(line) = told(log)
+                .iter()
+                .find_map(|line| line.strip_prefix("answered ").map(str::to_string))
+            {
+                return serde_json::from_str(&line).unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the fake was answered in time")
+}
+
+#[tokio::test]
+async fn an_extension_permitted_to_is_told_the_repository_a_folder_lies_in() {
+    let dir = Dir::new();
+    let asking = |permitted: bool| {
+        let mut mode = vec!["repository=/w/src".to_string()];
+        if permitted {
+            mode.push("permitted".into());
+        }
+        mode
+    };
+    let host = Host::start([
+        keeping(&dir, "me.vcs", 0, "/w"),
+        fake_as("me.asker", 0, &dir.at("asker"), &asking(true)),
+        fake_as("me.other", 0, &dir.at("other"), &asking(false)),
+    ]);
+    host.watch(&Subject::Machine);
+
+    let asked = answered(&dir.at("asker")).await;
+    let refused = answered(&dir.at("other")).await;
+
+    assert_eq!(
+        asked,
+        json!({"result": {"root": "/w", "vcs": "fake", "remotes": [
+            {"name": "origin", "url": "git@github.com:me/fake.git"}]}})
+    );
+    assert!(refused.get("error").is_some(), "{refused}");
     host.shutdown().await;
 }
