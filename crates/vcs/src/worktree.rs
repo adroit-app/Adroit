@@ -74,8 +74,7 @@ async fn create_through(
 
 /// Makes a worktree named `name` of the repository holding `source`, through
 /// `backend` when one is given, at what `remote` names `reference`: fetched
-/// first, and kept as `remote`'s branch of the worktree's own name, so that
-/// jj sees it too.
+/// first as a new branch of the worktree's own name, which jj sees too.
 pub async fn create_fetched(
     backend: Option<Backend>,
     source: impl AsRef<Path>,
@@ -87,13 +86,22 @@ pub async fn create_fetched(
     let (remote, reference) = (remote.as_ref(), reference.as_ref());
     let spot = Spot::find(source.as_ref(), name.as_ref(), backend).await?;
     let native = spot.native.clone();
-    spot.fetch(remote, reference, &native).await?;
-    let fetched = match spot.backend {
-        Backend::Jj => remote_bookmark(&native, remote),
-        Backend::Git => format!("refs/remotes/{remote}/{native}"),
+    // A branch of its own: a remote's branch of the same name is not taken.
+    let branch = format!("refs/heads/{native}");
+    spot.fetch(remote, reference, &branch).await?;
+    let base = match spot.backend {
+        Backend::Jj => {
+            let bookmark = format!("bookmarks(exact:{})", revset_string(&native));
+            let base = revision(&spot.source, spot.backend, &bookmark, false).await?;
+            spot.workspace(&base, description.as_ref()).await?;
+            base
+        }
+        Backend::Git => {
+            let base = revision(&spot.source, spot.backend, &branch, false).await?;
+            spot.git(&[spot.path.as_os_str(), native.as_ref()]).await?;
+            base
+        }
     };
-    let base = revision(&spot.source, spot.backend, &fetched, false).await?;
-    spot.make(&base, description.as_ref()).await?;
     Ok(spot.with(base, Some(native)))
 }
 
@@ -112,7 +120,8 @@ pub async fn create_on_branch(
     let (source, branch, remote) = (source.as_ref(), branch.as_ref(), remote.as_ref());
     let description = description.as_ref();
     let spot = Spot::find(source, branch, backend).await?;
-    spot.fetch(remote, &format!("refs/heads/{branch}"), branch)
+    let tracked = format!("refs/remotes/{remote}/{branch}");
+    spot.fetch(remote, &format!("+refs/heads/{branch}"), &tracked)
         .await?;
     match spot.backend {
         Backend::Jj => {
@@ -137,7 +146,6 @@ pub async fn create_on_branch(
         Backend::Git => {
             // Named in full: a tag of the same short name would come first.
             let local = format!("refs/heads/{branch}");
-            let tracked = format!("refs/remotes/{remote}/{branch}");
             let base = revision(&spot.source, spot.backend, &tracked, false).await?;
             let has = command(
                 &spot.root,
@@ -162,13 +170,25 @@ pub async fn create_on_branch(
                 Ok(spot.with(base, None))
             } else {
                 spot.git(&[
-                    "--track".as_ref(),
+                    "--no-track".as_ref(),
                     "-b".as_ref(),
                     branch.as_ref(),
                     spot.path.as_os_str(),
                     tracked.as_ref(),
                 ])
                 .await?;
+                // Set by hand: `--track` refuses a branch the remote's
+                // configured fetch does not cover, as a single branch's
+                // clone's.
+                for (key, value) in [("remote", remote.to_string()), ("merge", local.clone())] {
+                    let key = format!("branch.{branch}.{key}");
+                    command(
+                        &spot.root,
+                        "git",
+                        &["config".as_ref(), key.as_ref(), value.as_ref()],
+                    )
+                    .await?;
+                }
                 Ok(spot.with(base, Some(branch.to_string())))
             }
         }
@@ -276,10 +296,11 @@ impl Spot {
         }
     }
 
-    /// Fetches what `remote` names `reference` as `remote`'s branch `branch`,
-    /// through the git repository jj keeps when it is jj's.
-    async fn fetch(&self, remote: &str, reference: &str, branch: &str) -> Result<()> {
-        let refspec = format!("+{reference}:refs/remotes/{remote}/{branch}");
+    /// Fetches what `remote` names `reference` into the ref `into`, through
+    /// the git repository jj keeps when it is jj's; a `reference` that starts
+    /// with `+` may move `into` wherever.
+    async fn fetch(&self, remote: &str, reference: &str, into: &str) -> Result<()> {
+        let refspec = format!("{reference}:{into}");
         let store = match self.backend {
             Backend::Jj => Some(jj(&self.root, &["git".as_ref(), "root".as_ref()]).await?),
             Backend::Git => None,
@@ -604,7 +625,24 @@ async fn named(root: &Path, backend: Backend, name: &str) -> Result<bool> {
                 ],
             )
             .await?;
-            Ok(listed.lines().any(|listed| listed == name))
+            if listed.lines().any(|listed| listed == name) {
+                return Ok(true);
+            }
+            let bookmark = format!("exact:{}", revset_string(name));
+            let bookmarks = command(
+                root,
+                "jj",
+                &[
+                    "--no-pager".as_ref(),
+                    "bookmark".as_ref(),
+                    "list".as_ref(),
+                    "-T".as_ref(),
+                    "if(!remote, name ++ \"\\n\")".as_ref(),
+                    bookmark.as_ref(),
+                ],
+            )
+            .await?;
+            Ok(bookmarks.lines().any(|listed| listed == name))
         }
     }
 }
@@ -927,6 +965,56 @@ mod tests {
         assert_eq!(made.base, later);
         let branch = run(&made.path, "git", &["branch", "--show-current"]);
         assert_eq!(branch.trim(), "pr-12");
+    }
+
+    #[tokio::test]
+    async fn a_reference_fetched_takes_no_remote_branch_s_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let (clone, later) = cloned_before(dir.path(), "refs/pull/12/head");
+        let main = run(&clone, "git", &["rev-parse", "origin/main"]);
+
+        let made = create_fetched(None, &clone, "main", "origin", "refs/pull/12/head", "t")
+            .await
+            .unwrap();
+
+        assert_eq!(made.base, later);
+        assert_eq!(run(&clone, "git", &["rev-parse", "origin/main"]), main);
+    }
+
+    #[tokio::test]
+    async fn a_branch_a_single_branch_clone_does_not_fetch_gets_a_worktree_tracking_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = git_repository(dir.path());
+        run(&hub, "git", &["branch", "fix"]);
+        run(
+            dir.path(),
+            "git",
+            &["clone", "-q", "--single-branch", "api", "clone"],
+        );
+        let clone = dir.path().join("clone");
+
+        let made = create_on_branch(None, &clone, "fix", "origin", "t")
+            .await
+            .unwrap();
+
+        let remote = run(&made.path, "git", &["config", "branch.fix.remote"]);
+        let merge = run(&made.path, "git", &["config", "branch.fix.merge"]);
+        assert_eq!((remote.trim(), merge.trim()), ("origin", "refs/heads/fix"));
+    }
+
+    #[tokio::test]
+    async fn a_jj_workspace_takes_no_name_a_bookmark_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let (clone, later) = cloned_before(dir.path(), "refs/pull/12/head");
+        run(&clone, "jj", &["git", "init", "--colocate", "--quiet"]);
+        run(&clone, "jj", &["bookmark", "create", "pr-12", "-r", "@-"]);
+
+        let made = create_fetched(None, &clone, "pr-12", "origin", "refs/pull/12/head", "t")
+            .await
+            .unwrap();
+
+        assert_eq!(made.base, later);
+        assert!(made.path.ends_with("pr-12-2"), "{}", made.path.display());
     }
 
     #[tokio::test]
