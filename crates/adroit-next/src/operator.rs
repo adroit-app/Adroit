@@ -6,7 +6,7 @@ use std::io::BufRead;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use adroit_link::{Connection, Identity, byte_stream, connect, local};
+use adroit_link::{Connection, Identity, PairingCode, byte_stream, connect, local};
 use adroit_protocol::pairing::{PairingReply, PairingRequest};
 use adroit_protocol::sessions::{Session, SessionsReply, SessionsRequest};
 use adroit_protocol::terminals::{Terminal, TerminalsReply, TerminalsRequest};
@@ -109,6 +109,111 @@ async fn approve_one(connection: &Connection, closes: Instant) -> Result<(), Str
             Err(reason) => println!("Not paired: {reason}"),
         }
     }
+}
+
+/// Opens the page at `page` in this machine's browser with a code of its own
+/// in its address, and pairs the browser that asks with it, for up to
+/// `minutes`. A browser that paired before asks nothing and opens as it is.
+pub async fn open(state: &Path, page: &str, minutes: u64) -> Result<(), String> {
+    let connection = link(state).await?;
+    let code = PairingCode::generate();
+    ask(
+        &connection,
+        PairingRequest::Open {
+            seconds: minutes * 60,
+        },
+    )
+    .await?;
+    let address = address(page, &code);
+    let opener = state.join(OPENER_FILE);
+    if let Err(e) = browse(&opener, &address) {
+        println!("Open {address} in a browser on this machine ({e}).");
+    }
+    let open = Duration::from_secs(minutes * 60).min(adroit_server::pairing::LONGEST);
+    let result = approve_first(&connection, &code, Instant::now() + open).await;
+    let _ = ask(&connection, PairingRequest::Close).await;
+    let _ = std::fs::remove_file(&opener);
+    result
+}
+
+/// The page that sends the browser on to the address with the code, in the
+/// state folder: a program's arguments are seen by every user of the machine.
+const OPENER_FILE: &str = "open.html";
+
+/// `page` with `code` as its fragment, which a browser keeps to itself.
+fn address(page: &str, code: &PairingCode) -> String {
+    let page = page.split_once('#').map_or(page, |(page, _)| page);
+    let digits: String = code
+        .to_string()
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect();
+    format!("{page}#pair={digits}")
+}
+
+/// Opens `address` in the browser through a page written to `opener`, readable
+/// by this user alone.
+fn browse(opener: &Path, address: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let page = format!(
+        "<!DOCTYPE html><meta charset=\"utf-8\"><script>location.replace({})</script>\n",
+        serde_json::to_string(address).map_err(std::io::Error::other)?
+    );
+    let _ = std::fs::remove_file(opener);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(opener)?
+        .write_all(page.as_bytes())?;
+    let browser = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let status = std::process::Command::new(browser).arg(opener).status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "{browser} ended with {status}"
+        )))
+    }
+}
+
+/// Approves the first request with `code`, or none once `closes` passes. Only
+/// the first: approving each that comes would let another guess the code
+/// again and again.
+async fn approve_first(
+    connection: &Connection,
+    code: &PairingCode,
+    closes: Instant,
+) -> Result<(), String> {
+    let request = loop {
+        let PairingReply::Waiting { requests } = ask(connection, PairingRequest::Waiting).await?
+        else {
+            return Err("the server answered something other than the waiting requests".into());
+        };
+        if let Some(request) = requests.into_iter().next() {
+            break request;
+        }
+        if Instant::now() >= closes {
+            println!("No browser asked to pair; one that paired before opens as it is.");
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    let approved = PairingRequest::Approve {
+        id: request.id,
+        code: code.to_string(),
+    };
+    ask(connection, approved)
+        .await
+        .map_err(|reason| format!("{} was not paired: {reason}", request.name))?;
+    println!("Paired {}.", request.name);
+    Ok(())
 }
 
 /// The next line the user types, or `None` once input ends.
@@ -273,6 +378,20 @@ fn line(session: &Session) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_page_is_opened_with_the_code_in_its_fragment() {
+        let code: PairingCode = "123-456".parse().unwrap();
+
+        assert_eq!(
+            address("http://127.0.0.1:7414/", &code),
+            "http://127.0.0.1:7414/#pair=123456"
+        );
+        assert_eq!(
+            address("http://127.0.0.1:7414/#/session/s1", &code),
+            "http://127.0.0.1:7414/#pair=123456"
+        );
+    }
 
     fn session(running: bool, waiting: bool) -> Session {
         Session {

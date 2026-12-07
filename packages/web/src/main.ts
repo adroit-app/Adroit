@@ -7,7 +7,7 @@ import type { StartChoice } from "@adroit-app/session-start";
 import "@adroit-app/session-start";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
-import { type Device, loadDevice, saveDevice } from "./device.ts";
+import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { element } from "./dom.ts";
 import { fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
@@ -81,7 +81,9 @@ function shownId(): string | undefined {
 
 async function main(): Promise<void> {
   await init();
-  const device = loadDevice(localStorage) ?? (await pairDevice());
+  const given = pairingCode(location.hash);
+  if (given !== undefined) history.replaceState(null, "", location.pathname + location.search);
+  const device = loadDevice(localStorage) ?? (await pairDevice(given));
   const frame = shell(localStorage);
   let link: Link | undefined;
   const tree = sidebar(Date.now, () =>
@@ -172,11 +174,14 @@ async function main(): Promise<void> {
 /** Says the page is not linked, above whatever it shows meanwhile. */
 const banner = element("p", { className: "banner", role: "status" });
 
-/** Pairs a new key with the machine: the user types the code shown here on it. */
-async function pairDevice(): Promise<Device> {
+/**
+ * Pairs a new key with the machine: with `given`, the code the machine put in
+ * the page's address, or else with one shown here for the user to type on it.
+ */
+async function pairDevice(given: string | undefined): Promise<Device> {
   const secret = generateSecret();
-  const code = generateCode();
-  app.replaceChildren(pairScreen(code));
+  const code = given ?? generateCode();
+  app.replaceChildren(pairScreen(given === undefined ? code : undefined));
   const name = navigator.userAgent.includes("iPhone") ? "iPhone" : "browser";
   let server: string;
   for (;;) {

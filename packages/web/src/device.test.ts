@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadDevice, saveDevice } from "./device.ts";
+import { loadDevice, pairingCode, saveDevice } from "./device.ts";
 
 class MemoryStorage {
   readonly items = new Map<string, string>();
@@ -30,5 +30,19 @@ describe("the device kept in the browser", () => {
     storage.setItem("adroit-next.device", "{");
 
     expect(loadDevice(storage)).toBeUndefined();
+  });
+});
+
+describe("pairingCode", () => {
+  it("is the code the page's address gives to pair with", () => {
+    expect(pairingCode("#pair=123456")).toBe("123456");
+  });
+
+  it("is nothing for any other address", () => {
+    expect(pairingCode("")).toBeUndefined();
+    expect(pairingCode("#/session/s1")).toBeUndefined();
+    expect(pairingCode("#pair=12345")).toBeUndefined();
+    expect(pairingCode("#pair=1234567")).toBeUndefined();
+    expect(pairingCode("#pair=12a456")).toBeUndefined();
   });
 });

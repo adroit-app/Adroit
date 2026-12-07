@@ -10,6 +10,7 @@ const meta: Meta = { title: "Screens" };
 export default meta;
 
 export const Pairing: StoryObj = { render: () => pairScreen("7K4-Q9P") };
+export const PairingFromItsAddress: StoryObj = { render: () => pairScreen(undefined) };
 
 export const ChoosingAFolder: StoryObj = {
   render: () => {

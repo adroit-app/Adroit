@@ -118,7 +118,9 @@ that follows is a tag as one byte, then a body.
 | 8 | queued | server | empty |
 
 - **The code** is six decimal digits, shown as `123-456`. The operator types on
-  the server the code the client shows.
+  the server the code the client shows, or, for a browser on the server's own
+  machine, gives the page the code to pair with in its address's fragment,
+  `#pair=123456`, and approves its request with that code.
 - **The flow.** The server answers hello with queued once the operator can see
   the request, or with closed when it accepts no requests, or with busy when
   too many wait. A client may ask again after closed or busy. After queued, the

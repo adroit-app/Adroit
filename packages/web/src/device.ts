@@ -40,3 +40,8 @@ function fromHex(hex: string): Uint8Array {
   const pairs = hex.match(/../g) ?? [];
   return new Uint8Array(pairs.map((pair) => Number.parseInt(pair, 16)));
 }
+
+/** The code `hash`, a page address's fragment, gives to pair with, as `adroit-next open` writes it. */
+export function pairingCode(hash: string): string | undefined {
+  return /^#pair=(\d{6})$/.exec(hash)?.[1];
+}

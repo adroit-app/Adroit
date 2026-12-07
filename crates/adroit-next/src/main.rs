@@ -165,6 +165,18 @@ enum Command {
         #[arg(long, default_value_t = 5)]
         minutes: u64,
     },
+    /// Open this machine's page in its browser, pairing that browser with no
+    /// code to type.
+    Open {
+        #[command(flatten)]
+        state: State,
+        /// The page's address, where `serve` serves it.
+        #[arg(long, default_value = "http://127.0.0.1:7414/")]
+        page: String,
+        /// How long to wait for the browser to ask to pair.
+        #[arg(long, default_value_t = 2)]
+        minutes: u64,
+    },
     /// List the devices paired with this machine.
     Devices {
         #[command(flatten)]
@@ -364,6 +376,14 @@ fn run(command: Command) -> Result<(), String> {
         Command::Pair { state, minutes } => {
             let state = state.resolve()?;
             runtime.block_on(operator::pair(&state, minutes))
+        }
+        Command::Open {
+            state,
+            page,
+            minutes,
+        } => {
+            let state = state.resolve()?;
+            runtime.block_on(operator::open(&state, &page, minutes))
         }
         Command::Sessions { state } => {
             let state = state.resolve()?;
