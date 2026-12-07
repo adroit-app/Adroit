@@ -26,7 +26,7 @@ import {
 import { type Shell, shell } from "./shell.ts";
 import { sidebar } from "./sidebar.ts";
 import { startScreen } from "./start-screen.ts";
-import { standing } from "./tree-rows.ts";
+import { machineName, standing } from "./tree-rows.ts";
 import { addedAbout, runCommand, type StartOffer, type WorkWatch, watchWork } from "./work.ts";
 import { addedView } from "./added-view.ts";
 import { askSettings } from "./settings.ts";
@@ -37,7 +37,7 @@ import { editSettings } from "./settings-dialog.ts";
 const app = document.getElementById("app") as HTMLElement;
 
 /** What the header calls the machine: the host that served the page. */
-const machine = location.hostname || "This machine";
+const machine = machineName(location.hostname);
 
 /** Where this page's machine links browsers: the origin that served it. */
 const linkUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
@@ -86,12 +86,15 @@ async function main(): Promise<void> {
   const device = loadDevice(localStorage) ?? (await pairDevice(given));
   const frame = shell(localStorage);
   let link: Link | undefined;
-  const tree = sidebar(Date.now, () =>
-    editSettings(async (request) =>
-      link
-        ? askSettings(link.open("settings"), request)
-        : { op: "refused", reason: "The machine is not linked" },
-    ),
+  const tree = sidebar(
+    Date.now,
+    () =>
+      editSettings(async (request) =>
+        link
+          ? askSettings(link.open("settings"), request)
+          : { op: "refused", reason: "The machine is not linked" },
+      ),
+    machine,
   );
   frame.sidebar.append(tree.element);
   const machineMeters = addedView(

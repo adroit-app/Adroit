@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Session } from "./sessions.ts";
-import { sessionCrumbs, standing, treeRows, when } from "./tree-rows.ts";
+import { machineName, sessionCrumbs, standing, type TreeRow, treeRows, when } from "./tree-rows.ts";
 
 function session(overrides: Partial<Session>): Session {
   return {
@@ -16,28 +16,83 @@ function session(overrides: Partial<Session>): Session {
   };
 }
 
+/** Each row as `depth kind name`, for a tree read at a glance. */
+function outline(rows: readonly TreeRow[]): string[] {
+  return rows.map((row) => {
+    const name = row.kind === "session" ? row.id : row.name;
+    const open = "open" in row ? (row.open ? " -" : " +") : "";
+    const count = row.kind === "group" ? ` (${row.count})` : "";
+    return `${"  ".repeat(row.depth)}${row.kind} ${name}${count}${open}`;
+  });
+}
+
+const FIX = "/src/app/.claude/worktrees/fix";
+
 describe("treeRows", () => {
-  it("puts each workspace's sessions under it, a named worktree's under the worktree", () => {
-    const rows = treeRows(
-      [
-        session({ id: "a", started: 2 }),
-        session({
-          id: "b",
-          started: 1,
-          worktree: "/src/app/.claude/worktrees/fix",
-          cwd: "/src/app/.claude/worktrees/fix",
-        }),
-      ],
-      "",
-    );
-    expect(
-      rows.map((row) => [row.kind, row.depth, row.kind === "session" ? row.id : row.name]),
-    ).toEqual([
-      ["workspace", 0, "app"],
-      ["session", 1, "a"],
-      ["worktree", 1, ".claude/worktrees/fix"],
-      ["session", 2, "b"],
+  it("lists the machine, then each workspace with its sessions under a heading", () => {
+    const rows = treeRows([session({ id: "a" })], { machine: "mac", filter: "" });
+
+    expect(outline(rows)).toEqual([
+      "environment mac -",
+      "workspace app -",
+      "  group Sessions (1) -",
+      "    session a",
     ]);
+  });
+
+  it("lists every session of a workspace with worktrees, then each worktree folded", () => {
+    const rows = treeRows(
+      [session({ id: "a", started: 2 }), session({ id: "b", started: 1, worktree: FIX, cwd: FIX })],
+      { machine: "mac", filter: "" },
+    );
+
+    expect(outline(rows)).toEqual([
+      "environment mac -",
+      "workspace app -",
+      "  group Sessions (2) -",
+      "    session a",
+      "    session b",
+      "  worktree app +",
+      "  worktree .claude/worktrees/fix +",
+    ]);
+  });
+
+  it("opens and folds what the user turned over", () => {
+    const rows = treeRows(
+      [session({ id: "a", started: 2 }), session({ id: "b", started: 1, worktree: FIX, cwd: FIX })],
+      {
+        machine: "mac",
+        filter: "",
+        turned: new Set([`worktree:${FIX}`, "sessions:/src/app"]),
+      },
+    );
+
+    expect(outline(rows)).toEqual([
+      "environment mac -",
+      "workspace app -",
+      "  group Sessions (2) +",
+      "  worktree app +",
+      "  worktree .claude/worktrees/fix -",
+      "    group Sessions (1) -",
+      "      session b",
+    ]);
+  });
+
+  it("hides a folded machine's and a folded workspace's rows", () => {
+    expect(
+      outline(
+        treeRows([session({})], { machine: "mac", filter: "", turned: new Set(["environment"]) }),
+      ),
+    ).toEqual(["environment mac +"]);
+    expect(
+      outline(
+        treeRows([session({})], {
+          machine: "mac",
+          filter: "",
+          turned: new Set(["workspace:/src/app"]),
+        }),
+      ),
+    ).toEqual(["environment mac -", "workspace app +"]);
   });
 
   it("tells a session waiting on the user from one working, one stopped and one released", () => {
@@ -48,7 +103,7 @@ describe("treeRows", () => {
         session({ id: "i", started: 1 }),
         session({ id: "m", started: 0, released: true }),
       ],
-      "",
+      { machine: "mac", filter: "" },
     );
     expect(rows.flatMap((row) => (row.kind === "session" ? [[row.id, row.state]] : []))).toEqual([
       ["w", "wait"],
@@ -58,21 +113,21 @@ describe("treeRows", () => {
     ]);
   });
 
-  it("names a session by its agent, and the folder it works in when below the worktree", () => {
+  it("names a session by the folder below its worktree it works in, its agent apart", () => {
     const rows = treeRows(
       [
         session({ id: "a", started: 2, agent: "codex" }),
         session({ id: "b", started: 1, cwd: "/src/app/crates/web" }),
       ],
-      "",
+      { machine: "mac", filter: "" },
     );
-    expect(rows.flatMap((row) => (row.kind === "session" ? [row.name] : []))).toEqual([
-      "Codex",
-      "Claude Code · crates/web",
+    expect(rows.flatMap((row) => (row.kind === "session" ? [[row.name, row.agent]] : []))).toEqual([
+      ["Session", "Codex"],
+      ["crates/web", "Claude Code"],
     ]);
   });
 
-  it("keeps only the sessions the filter finds, with the places they are in", () => {
+  it("keeps only what the filter finds, everything open, with the places it is in", () => {
     const rows = treeRows(
       [
         session({
@@ -83,19 +138,16 @@ describe("treeRows", () => {
           worktree: "/src/api",
           cwd: "/src/api",
         }),
-        session({ id: "b", started: 1 }),
+        session({ id: "b", started: 1, worktree: FIX, cwd: FIX }),
       ],
-      "CODEX",
+      { machine: "mac", filter: "CODEX", turned: new Set(["environment"]) },
     );
-    expect(rows.map((row) => (row.kind === "session" ? row.id : row.name))).toEqual(["api", "a"]);
-  });
-
-  it("finds a session by the place it is in", () => {
-    const rows = treeRows(
-      [session({ id: "a" }), session({ id: "b", workspace: "/src/api", worktree: "/src/api" })],
-      "api",
-    );
-    expect(rows.flatMap((row) => (row.kind === "session" ? [row.id] : []))).toEqual(["b"]);
+    expect(outline(rows)).toEqual([
+      "environment mac -",
+      "workspace api -",
+      "  group Sessions (1) -",
+      "    session a",
+    ]);
   });
 });
 
@@ -147,5 +199,15 @@ describe("sessionCrumbs", () => {
       "app",
       "Claude Code",
     ]);
+  });
+});
+
+describe("machineName", () => {
+  it("calls the machine this page runs on this computer, and another by its host", () => {
+    expect(machineName("127.0.0.1")).toBe("This computer");
+    expect(machineName("localhost")).toBe("This computer");
+    expect(machineName("[::1]")).toBe("This computer");
+    expect(machineName("")).toBe("This computer");
+    expect(machineName("mac-studio.tail1234.ts.net")).toBe("mac-studio");
   });
 });

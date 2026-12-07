@@ -4,6 +4,7 @@ import alertTriangle from "@tabler/icons/outline/alert-triangle.svg?raw";
 import arrowLeft from "@tabler/icons/outline/arrow-left.svg?raw";
 import arrowForwardUp from "@tabler/icons/outline/arrow-forward-up.svg?raw";
 import bell from "@tabler/icons/outline/bell.svg?raw";
+import chevronDown from "@tabler/icons/outline/chevron-down.svg?raw";
 import chevronRight from "@tabler/icons/outline/chevron-right.svg?raw";
 import circle from "@tabler/icons/outline/circle.svg?raw";
 import deviceDesktop from "@tabler/icons/outline/device-desktop.svg?raw";
@@ -11,6 +12,7 @@ import code from "@tabler/icons/outline/code.svg?raw";
 import file from "@tabler/icons/outline/file.svg?raw";
 import fileText from "@tabler/icons/outline/file-text.svg?raw";
 import files from "@tabler/icons/outline/files.svg?raw";
+import filter from "@tabler/icons/outline/filter.svg?raw";
 import folder from "@tabler/icons/outline/folder.svg?raw";
 import folderOpen from "@tabler/icons/outline/folder-open.svg?raw";
 import gitBranch from "@tabler/icons/outline/git-branch.svg?raw";
@@ -39,6 +41,7 @@ const SVGS = {
   "arrow-forward-up": arrowForwardUp,
   bell,
   check,
+  "chevron-down": chevronDown,
   "chevron-right": chevronRight,
   circle,
   "circle-check": circleCheck,
@@ -48,6 +51,7 @@ const SVGS = {
   file,
   "file-text": fileText,
   files,
+  filter,
   folder,
   "folder-open": folderOpen,
   "git-branch": gitBranch,

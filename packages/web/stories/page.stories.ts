@@ -24,7 +24,7 @@ export default meta;
 /** The frame with the machine's sessions in its tree, `shown` marked. */
 function framed(shown: string | undefined) {
   const frame = shell();
-  const tree = sidebar(() => NOW);
+  const tree = sidebar(() => NOW, undefined, "mac-studio");
   frame.sidebar.append(tree.element);
   tree.update(SESSIONS, shown);
   const machine = addedView(

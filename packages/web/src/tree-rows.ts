@@ -1,5 +1,6 @@
-// The rows of the sidebar's tree: each workspace, the named worktrees in it,
-// and the sessions in each, as Adroit's tree lays them out.
+// The rows of the sidebar's tree, as Adroit's tree lays them out: the
+// machine, each workspace on it, the sessions of the workspace under a
+// heading, and its worktrees, each folded with its own sessions inside.
 
 import { agentLabel, type Session, sessionTree, worktreeName } from "./sessions.ts";
 import type { Crumb } from "./shell.ts";
@@ -8,17 +9,37 @@ import type { Crumb } from "./shell.ts";
 export type SessionState = "wait" | "run" | "idle" | "moved";
 
 export type TreeRow =
-  | { kind: "workspace"; depth: 0; name: string; path: string }
-  | { kind: "worktree"; depth: 1; name: string; path: string }
+  | { kind: "environment"; depth: 0; key: string; name: string; open: boolean; waiting: number }
+  | { kind: "workspace"; depth: 0; key: string; name: string; path: string; open: boolean }
+  | { kind: "group"; depth: number; key: string; name: string; count: number; open: boolean }
+  | {
+      kind: "worktree";
+      depth: number;
+      key: string;
+      name: string;
+      path: string;
+      open: boolean;
+      vacant: boolean;
+    }
   | {
       kind: "session";
-      depth: 1 | 2;
+      depth: number;
       id: string;
       name: string;
       agent: string;
       state: SessionState;
       started: number;
     };
+
+/** What the tree is drawn for. */
+export interface TreeOptions {
+  /** The machine's name, its heading's. */
+  machine: string;
+  /** Words that keep only the sessions they find. */
+  filter: string;
+  /** The keys of the rows the user turned from how they start, open or folded. */
+  turned?: ReadonlySet<string>;
+}
 
 export function sessionState(session: Session): SessionState {
   if (!session.running) return session.released ? "moved" : "idle";
@@ -32,11 +53,15 @@ export function baseName(path: string): string {
 
 /** What a session is called: its agent, and the folder below its worktree it works in. */
 export function sessionName(session: Session): string {
-  const within = session.cwd.startsWith(`${session.worktree}/`)
-    ? session.cwd.slice(session.worktree.length + 1)
-    : "";
+  const within = withinWorktree(session);
   const agent = agentLabel(session.agent);
   return within === "" ? agent : `${agent} · ${within}`;
+}
+
+function withinWorktree(session: Session): string {
+  return session.cwd.startsWith(`${session.worktree}/`)
+    ? session.cwd.slice(session.worktree.length + 1)
+    : "";
 }
 
 function finds(session: Session, words: string): boolean {
@@ -50,30 +75,84 @@ function finds(session: Session, words: string): boolean {
   ].some((text) => text.toLowerCase().includes(words));
 }
 
-/** The tree's rows for `sessions`, keeping only those `filter` finds, with the places they are in. */
-export function treeRows(sessions: readonly Session[], filter: string): TreeRow[] {
-  const words = filter.trim().toLowerCase();
+/** The tree's rows for `sessions`: what is folded hides what it holds. */
+export function treeRows(sessions: readonly Session[], options: TreeOptions): TreeRow[] {
+  const words = options.filter.trim().toLowerCase();
+  const turned = options.turned ?? new Set<string>();
+  // While filtering, everything found is shown.
+  const open = (key: string, first: boolean) => words !== "" || first !== turned.has(key);
+  const kept = sessions.filter((session) => finds(session, words));
   const rows: TreeRow[] = [];
-  for (const group of sessionTree(sessions.filter((session) => finds(session, words)))) {
+  const environment = open("environment", true);
+  rows.push({
+    kind: "environment",
+    depth: 0,
+    key: "environment",
+    name: options.machine,
+    open: environment,
+    waiting: kept.filter((session) => sessionState(session) === "wait").length,
+  });
+  if (!environment) return rows;
+  const listed = (depth: number, sessions: readonly Session[]) =>
+    sessions.map(
+      (session): TreeRow => ({
+        kind: "session",
+        depth,
+        id: session.id,
+        name: withinWorktree(session) || "Session",
+        agent: agentLabel(session.agent),
+        state: sessionState(session),
+        started: session.started,
+      }),
+    );
+  const group = (depth: number, scope: string, sessions: readonly Session[]) => {
+    const key = `sessions:${scope}`;
+    const opened = open(key, true);
+    rows.push({
+      kind: "group",
+      depth,
+      key,
+      name: "Sessions",
+      count: sessions.length,
+      open: opened,
+    });
+    if (opened) rows.push(...listed(depth + 1, sessions));
+  };
+  for (const { workspace, worktrees } of sessionTree(kept)) {
+    const key = `workspace:${workspace}`;
+    const opened = open(key, true);
     rows.push({
       kind: "workspace",
       depth: 0,
-      name: baseName(group.workspace),
-      path: group.workspace,
+      key,
+      name: baseName(workspace),
+      path: workspace,
+      open: opened,
     });
-    for (const tree of group.worktrees) {
-      const named = worktreeName(group.workspace, tree.worktree);
-      if (named !== "") rows.push({ kind: "worktree", depth: 1, name: named, path: tree.worktree });
-      for (const session of tree.sessions)
-        rows.push({
-          kind: "session",
-          depth: named === "" ? 1 : 2,
-          id: session.id,
-          name: sessionName(session),
-          agent: session.agent,
-          state: sessionState(session),
-          started: session.started,
-        });
+    if (!opened) continue;
+    const named = worktrees.some(({ worktree }) => worktree !== workspace);
+    group(
+      1,
+      workspace,
+      worktrees.flatMap(({ sessions }) => sessions),
+    );
+    if (!named) continue;
+    const ordered = [...worktrees].sort(
+      (a, b) => Number(b.worktree === workspace) - Number(a.worktree === workspace),
+    );
+    for (const { worktree, sessions } of ordered) {
+      const treeKey = `worktree:${worktree}`;
+      const treeOpen = open(treeKey, false);
+      rows.push({
+        kind: "worktree",
+        depth: 1,
+        key: treeKey,
+        name: worktreeName(workspace, worktree) || baseName(workspace),
+        path: worktree,
+        open: treeOpen,
+        vacant: !sessions.some((session) => session.running),
+      });
+      if (treeOpen) group(2, worktree, sessions);
     }
   }
   return rows;
@@ -115,4 +194,10 @@ export function sessionCrumbs(machine: string, session: Session): Crumb[] {
       : [{ icon: "git-branch" as const, text: named, title: session.worktree, mono: true }]),
     { icon: "file-text", text: sessionName(session) },
   ];
+}
+
+/** What the tree calls the machine at `host`: this computer, or the host's first name. */
+export function machineName(host: string): string {
+  if (["", "localhost", "127.0.0.1", "[::1]", "::1"].includes(host)) return "This computer";
+  return host.split(".")[0] ?? host;
 }
