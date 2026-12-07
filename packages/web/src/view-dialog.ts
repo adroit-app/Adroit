@@ -14,7 +14,11 @@ export interface ViewAction {
  * `action` offered beside, which closes it too.
  */
 export function showView(title: string, drawn: HTMLElement, action?: ViewAction): void {
-  const close = element("button", { type: "button", className: "view-close" }, "Close");
+  const close = element(
+    "button",
+    { type: "button", className: "view-close", autofocus: true },
+    "Close",
+  );
   const buttons = element("div", { className: "view-buttons" });
   const dialog = element(
     "dialog",
