@@ -20,7 +20,7 @@ pub struct Worktree {
     backend: Backend,
     root: PathBuf,
     native: String,
-    /// The branch git made for it, which goes with it.
+    /// The branch, or jj's bookmark, made for it, which goes with it.
     branch: Option<String>,
 }
 
@@ -68,8 +68,8 @@ async fn create_through(
     )
     .await?;
     spot.make(&base, description).await?;
-    let native = spot.native.clone();
-    Ok(spot.with(base, Some(native)))
+    let branch = (spot.backend == Backend::Git).then(|| spot.native.clone());
+    Ok(spot.with(base, branch))
 }
 
 /// Makes a worktree named `name` of the repository holding `source`, through
@@ -169,30 +169,56 @@ pub async fn create_on_branch(
                 spot.git(&[spot.path.as_os_str(), branch.as_ref()]).await?;
                 Ok(spot.with(base, None))
             } else {
+                // A branch the remote's configured fetch leaves out, as a
+                // single branch's clone does, git would not track.
+                if !fetches(&spot.root, remote, branch).await? {
+                    command(
+                        &spot.root,
+                        "git",
+                        &[
+                            "remote".as_ref(),
+                            "set-branches".as_ref(),
+                            "--add".as_ref(),
+                            remote.as_ref(),
+                            branch.as_ref(),
+                        ],
+                    )
+                    .await?;
+                }
                 spot.git(&[
-                    "--no-track".as_ref(),
+                    "--track".as_ref(),
                     "-b".as_ref(),
                     branch.as_ref(),
                     spot.path.as_os_str(),
                     tracked.as_ref(),
                 ])
                 .await?;
-                // Set by hand: `--track` refuses a branch the remote's
-                // configured fetch does not cover, as a single branch's
-                // clone's.
-                for (key, value) in [("remote", remote.to_string()), ("merge", local.clone())] {
-                    let key = format!("branch.{branch}.{key}");
-                    command(
-                        &spot.root,
-                        "git",
-                        &["config".as_ref(), key.as_ref(), value.as_ref()],
-                    )
-                    .await?;
-                }
                 Ok(spot.with(base, Some(branch.to_string())))
             }
         }
     }
+}
+
+/// Whether `remote`'s configured fetch keeps its branch `branch` as
+/// `remote`'s.
+async fn fetches(root: &Path, remote: &str, branch: &str) -> Result<bool> {
+    let key = format!("remote.{remote}.fetch");
+    let args: &[&OsStr] = &["config".as_ref(), "--get-all".as_ref(), key.as_ref()];
+    let configured = output(root, "git", args).await?;
+    let (one, all) = (
+        (
+            format!("refs/heads/{branch}"),
+            format!("refs/remotes/{remote}/{branch}"),
+        ),
+        (
+            "refs/heads/*".to_string(),
+            format!("refs/remotes/{remote}/*"),
+        ),
+    );
+    Ok(String::from_utf8_lossy(&configured.stdout)
+        .lines()
+        .filter_map(|spec| spec.trim_start_matches('+').split_once(':'))
+        .any(|(from, to)| (from, to) == (&one.0, &one.1) || (from, to) == (&all.0, &all.1)))
 }
 
 /// The revset of `remote`'s bookmark `branch`, quoted: a branch may hold what
@@ -373,6 +399,20 @@ pub async fn remove(worktree: &Worktree) -> Result<()> {
                 std::fs::remove_dir_all(&worktree.path).map_err(|error| {
                     format!("cannot remove {}: {error}", worktree.path.display())
                 })?;
+            }
+            if let Some(branch) = &worktree.branch {
+                let bookmark = format!("exact:{}", revset_string(branch));
+                command(
+                    &worktree.root,
+                    "jj",
+                    &[
+                        "--no-pager".as_ref(),
+                        "bookmark".as_ref(),
+                        "delete".as_ref(),
+                        bookmark.as_ref(),
+                    ],
+                )
+                .await?;
             }
         }
         Backend::Git => {
@@ -997,9 +1037,8 @@ mod tests {
             .await
             .unwrap();
 
-        let remote = run(&made.path, "git", &["config", "branch.fix.remote"]);
-        let merge = run(&made.path, "git", &["config", "branch.fix.merge"]);
-        assert_eq!((remote.trim(), merge.trim()), ("origin", "refs/heads/fix"));
+        let upstream = run(&made.path, "git", &["rev-parse", "--abbrev-ref", "@{u}"]);
+        assert_eq!(upstream.trim(), "origin/fix");
     }
 
     #[tokio::test]
@@ -1015,6 +1054,9 @@ mod tests {
 
         assert_eq!(made.base, later);
         assert!(made.path.ends_with("pr-12-2"), "{}", made.path.display());
+        remove(&made).await.unwrap();
+        let left = run(&clone, "jj", &["bookmark", "list", "-T", "name ++ \"\\n\""]);
+        assert!(!left.contains("pr-12-2"), "{left}");
     }
 
     #[tokio::test]
