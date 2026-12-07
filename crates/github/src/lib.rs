@@ -9,9 +9,9 @@ use crate::command::Error;
 
 mod command;
 mod extension;
-mod markdown;
 mod model;
 mod thread;
+mod view;
 
 pub use extension::*;
 pub use model::*;

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use adroit_extension::{Commanded, Event, Link, Replier, RpcError};
 use adroit_protocol::extension::{
-    Contribution, ItemCommand, StartOffer, Subject, Tone, TreeItem, View,
+    Badge, Contribution, ItemCommand, Mark, StartOffer, Subject, Tone, TreeItem, View,
 };
 use adroit_protocol::sessions::Fetched;
 use serde::{Deserialize, Serialize};
@@ -17,8 +17,8 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::markdown::written;
-use crate::{Counts, Item, Listing, Pull, Read, Remote, choose, count, list, thread};
+use crate::view::viewed;
+use crate::{Checks, Counts, Item, Listing, Pull, Read, Remote, choose, count, list, thread};
 
 /// Its manifest. The host replaces the program it names with the one it
 /// runs from.
@@ -282,20 +282,25 @@ fn refresh() -> Contribution {
 
 fn tree_item(item: &Item, listing: Listing) -> TreeItem {
     let mut said = vec![item.author.clone()];
+    if let Some(day) = item.updated_at.get(..10) {
+        said.push(day.into());
+    }
     if item.draft {
         said.push("draft".into());
     }
-    if let Some(checks) = item.pull.as_ref().map(|pull| &pull.checks) {
-        for (n, mark) in [
-            (checks.failed, "✗"),
-            (checks.pending, "…"),
-            (checks.passed, "✓"),
-        ] {
-            if n > 0 {
-                said.push(format!("{mark} {n}"));
-            }
-        }
-    }
+    let icon = match (&item.pull, item.draft) {
+        (Some(_), true) => "pull-request-draft",
+        (Some(_), false) => "pull-request",
+        (None, _) => "issue",
+    };
+    let badges = item
+        .labels
+        .iter()
+        .map(|label| Badge {
+            text: label.name.clone(),
+            color: (!label.color.is_empty()).then(|| format!("#{}", label.color)),
+        })
+        .collect();
     let chosen = Chosen {
         listing,
         number: item.number,
@@ -307,8 +312,39 @@ fn tree_item(item: &Item, listing: Listing) -> TreeItem {
             id: "open".into(),
             argument: serde_json::to_value(chosen).expect("a choice serializes"),
         }),
-        ..TreeItem::default()
+        icon: Some(icon.into()),
+        badges,
+        mark: item.pull.as_ref().and_then(|pull| checked(&pull.checks)),
+        muted: item.draft,
+        items: Vec::new(),
     }
+}
+
+/// How a pull request's checks stand, the worst first; none with no check.
+fn checked(checks: &Checks) -> Option<Mark> {
+    let (icon, tone) = if checks.failed > 0 {
+        ("x", Tone::Fail)
+    } else if checks.pending > 0 {
+        ("running", Tone::Warn)
+    } else if checks.passed > 0 {
+        ("check", Tone::Ok)
+    } else {
+        return None;
+    };
+    let said: Vec<String> = [
+        (checks.failed, "failed"),
+        (checks.pending, "running"),
+        (checks.passed, "passed"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, said)| format!("{n} {said}"))
+    .collect();
+    Some(Mark {
+        icon: icon.into(),
+        tone: Some(tone),
+        title: Some(said.join(", ")),
+    })
 }
 
 /// The item `argument` chose, of the repository the worktree holding `path`
@@ -330,9 +366,7 @@ where
         .map(|pull| offered(&root, &remote, chosen.number, pull));
     Ok(Commanded {
         message: None,
-        view: Some(View::Markdown {
-            markdown: written(&read, THREAD_BOUND)?,
-        }),
+        view: Some(viewed(&read, THREAD_BOUND)?),
         start,
     })
 }
@@ -366,7 +400,7 @@ mod tests {
     use adroit_extension::Manifest;
 
     use super::*;
-    use crate::Checks;
+    use crate::Label;
 
     #[test]
     fn its_manifest_reads_as_one_of_adroit_s_own() {
@@ -427,6 +461,17 @@ mod tests {
             title: "Fix the login".into(),
             author: "alice".into(),
             draft: true,
+            updated_at: "2026-12-06T09:00:00Z".into(),
+            labels: vec![
+                Label {
+                    name: "bug".into(),
+                    color: "d73a4a".into(),
+                },
+                Label {
+                    name: "plain".into(),
+                    color: String::new(),
+                },
+            ],
             pull: Some(Pull {
                 checks: Checks {
                     failed: 1,
@@ -464,7 +509,30 @@ mod tests {
             panic!("{pulls:?}");
         };
         assert_eq!(items[0].label, "#12 Fix the login");
-        assert_eq!(items[0].text.as_deref(), Some("alice · draft · ✗ 1 · ✓ 3"));
+        assert_eq!(items[0].text.as_deref(), Some("alice · 2026-12-06 · draft"));
+        assert_eq!(items[0].icon.as_deref(), Some("pull-request-draft"));
+        assert!(items[0].muted);
+        assert_eq!(
+            items[0].badges,
+            [
+                Badge {
+                    text: "bug".into(),
+                    color: Some("#d73a4a".into())
+                },
+                Badge {
+                    text: "plain".into(),
+                    color: None
+                },
+            ]
+        );
+        assert_eq!(
+            items[0].mark,
+            Some(Mark {
+                icon: "x".into(),
+                tone: Some(Tone::Fail),
+                title: Some("1 failed, 3 passed".into()),
+            })
+        );
         let command = items[0].command.as_ref().unwrap();
         assert_eq!(
             serde_json::from_value::<Chosen>(command.argument.clone()).unwrap(),
