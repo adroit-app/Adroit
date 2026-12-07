@@ -69,6 +69,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): void {
   );
   const worktree = element("input", {
     className: "launch-input",
+    ariaLabel: "New worktree",
     type: "text",
     placeholder: "Work in the folder itself",
     spellcheck: false,

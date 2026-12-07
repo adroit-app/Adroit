@@ -1,0 +1,170 @@
+// The keys the page takes itself, bound as Adroit binds them: each sequence
+// of keys runs a named action, in the area the keys are in or everywhere.
+
+/** Where the keys are: the tree, the content, the details, or a text being written. */
+export type Area = "tree" | "content" | "details" | "prompt";
+
+export type Action =
+  | "window.left"
+  | "window.right"
+  | "window.next"
+  | "window.prev"
+  | "window.top"
+  | "window.bottom"
+  | "waiting.next"
+  | "waiting.prev"
+  | "session.new"
+  | "cursor.down"
+  | "cursor.up"
+  | "cursor.first"
+  | "cursor.last"
+  | "cursor.go"
+  | "cursor.fold"
+  | "prompt.write"
+  | "prompt.leave";
+
+type Bindings = Readonly<Record<string, Action>>;
+
+const GLOBAL: Bindings = {
+  "Ctrl+q h": "window.left",
+  "Ctrl+q ArrowLeft": "window.left",
+  "Ctrl+q l": "window.right",
+  "Ctrl+q ArrowRight": "window.right",
+  "Ctrl+q q": "window.next",
+  "Ctrl+q Q": "window.prev",
+  "Ctrl+q t": "window.top",
+  "Ctrl+q b": "window.bottom",
+  "Ctrl+q n": "session.new",
+  "Mod+j": "waiting.next",
+  "Mod+k": "waiting.prev",
+};
+
+const AREAS: Readonly<Record<Area, Bindings>> = {
+  tree: {
+    j: "cursor.down",
+    ArrowDown: "cursor.down",
+    k: "cursor.up",
+    ArrowUp: "cursor.up",
+    "g g": "cursor.first",
+    G: "cursor.last",
+    Enter: "cursor.go",
+    o: "cursor.go",
+    l: "cursor.go",
+    h: "cursor.fold",
+  },
+  content: { i: "prompt.write", a: "prompt.write" },
+  details: {},
+  prompt: { Escape: "prompt.leave" },
+};
+
+const MODIFIERS = new Set(["Control", "Meta", "Alt", "Shift", "AltGraph", "CapsLock", "OS"]);
+
+export interface Pressed {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}
+
+/**
+ * The key pressed as a binding writes it: its modifiers, then its name.
+ * Command on macOS, and Ctrl with Shift elsewhere, is `Mod`. After a prefix
+ * held with Ctrl, a key held with Ctrl is the key alone, as after Vim's Ctrl-w.
+ */
+export function keyName(pressed: Pressed, mac: boolean, prefixed = false): string | undefined {
+  if (MODIFIERS.has(pressed.key)) return undefined;
+  if (prefixed && pressed.ctrlKey && pressed.key !== "Tab")
+    return keyName({ ...pressed, ctrlKey: false }, mac);
+  const named = pressed.key === " " ? "Space" : pressed.key;
+  const character = [...named].length === 1;
+  const mod = mac ? pressed.metaKey : pressed.ctrlKey && pressed.shiftKey;
+  const held: string[] = [];
+  if (mod) held.push("Mod");
+  else if (pressed.metaKey) held.push("Cmd");
+  if (pressed.ctrlKey && !(mod && !mac)) held.push("Ctrl");
+  if (pressed.altKey) held.push("Alt");
+  if (pressed.shiftKey && !character && !(mod && !mac)) held.push("Shift");
+  const key = mod && !mac && character ? named.toLowerCase() : named;
+  return [...held, key].join("+");
+}
+
+export interface Pressing {
+  /** The action the keys so far ended in. */
+  run?: Action;
+  /** The keys so far, when they begin a binding and end none. */
+  pending?: string;
+}
+
+/** The keys pressed one after another, read against Adroit's bindings. */
+export class Keys {
+  #typed: string[] = [];
+
+  /** Whether the keys typed so far began with one held with Ctrl. */
+  get prefixed(): boolean {
+    return this.#typed[0]?.startsWith("Ctrl+") ?? false;
+  }
+
+  press(key: string, area: Area): Pressing {
+    const begun = this.#typed.length > 0;
+    const read =
+      begun && this.#typed[0]?.startsWith("Ctrl+") && key.startsWith("Ctrl+") && key !== "Ctrl+Tab"
+        ? key.slice("Ctrl+".length)
+        : key;
+    const typed = [...this.#typed, read].join(" ");
+    const tables = [AREAS[area], area === "prompt" ? held(GLOBAL) : GLOBAL];
+    const run = tables.map((table) => table[typed]).find((action) => action !== undefined);
+    if (run !== undefined) {
+      this.#typed = [];
+      return { run };
+    }
+    if (tables.some((table) => Object.keys(table).some((keys) => keys.startsWith(`${typed} `)))) {
+      this.#typed.push(read);
+      return { pending: typed };
+    }
+    this.#typed = [];
+    return begun ? this.press(key, area) : {};
+  }
+
+  /** Forgets the keys typed so far. */
+  reset(): void {
+    this.#typed = [];
+  }
+}
+
+/** The global bindings a text being written leaves to the page: those begun with a held key. */
+function held(bindings: Bindings): Bindings {
+  return Object.fromEntries(
+    Object.entries(bindings).filter(([keys]) => /^(Mod|Cmd|Ctrl)\+/.test(keys)),
+  );
+}
+
+export interface Hint {
+  keys: string;
+  does: string;
+}
+
+const HINTS: Readonly<Record<Area, readonly Hint[]>> = {
+  tree: [
+    { keys: "j k", does: "move" },
+    { keys: "l", does: "open" },
+    { keys: "h", does: "fold" },
+  ],
+  content: [{ keys: "i", does: "write" }],
+  details: [],
+  prompt: [{ keys: "Esc", does: "leave" }],
+};
+
+/**
+ * What the foot of the page says the keys do where they are. A prompt is
+ * sent with Command and Enter on macOS, and with Ctrl and Enter elsewhere,
+ * as the composer takes it.
+ */
+export function hints(area: Area, mac = true): Hint[] {
+  return [
+    ...HINTS[area],
+    ...(area === "prompt" ? [{ keys: mac ? "Cmd+Enter" : "Ctrl+Enter", does: "send" }] : []),
+    { keys: "Ctrl+q h l", does: "move between panes" },
+    { keys: "Mod+j", does: "next waiting" },
+  ];
+}

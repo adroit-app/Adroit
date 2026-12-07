@@ -4,6 +4,7 @@
 
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
+import { type Area, hints } from "./keys.ts";
 
 export type Side = "sidebar" | "details";
 
@@ -35,6 +36,8 @@ export interface Shell {
   toggle(side: Side, shown?: boolean, remember?: boolean): void;
   /** Whether the content describes something, which the details then show. */
   describes(on: boolean): void;
+  /** Says at the foot where the keys are and what they do there, and the keys typed so far. */
+  keysAt(area: Area, pending?: string): void;
 }
 
 /** What remembers the sides' widths and whether they are shown. */
@@ -74,7 +77,12 @@ export function shell(keep?: Keep): Shell {
     splitter(details, "details", -1),
     details,
   );
-  const app = element("div", { className: "app" }, header, body);
+  const mode = element("span", { className: "mode-chip normal" }, "NORMAL");
+  const keyList = element("span", { className: "kbd-list" });
+  const footer = element("footer", { className: "footer" }, mode, keyList);
+  center.tabIndex = -1;
+  details.tabIndex = -1;
+  const app = element("div", { className: "app" }, header, body, footer);
   let describing = false;
   const shown = {
     sidebar: keep?.getItem("adroit.sidebar") !== "hidden",
@@ -180,8 +188,29 @@ export function shell(keep?: Keep): Shell {
       describing = on;
       draw();
     },
+    keysAt(area, pending) {
+      const [name, kind] =
+        pending !== undefined
+          ? [pending, "cmd"]
+          : area === "prompt"
+            ? ["INSERT", "insert"]
+            : ["NORMAL", "normal"];
+      mode.textContent = name;
+      mode.className = `mode-chip ${kind}`;
+      keyList.replaceChildren(
+        ...hints(area, MAC).map((hint) =>
+          element(
+            "span",
+            { className: "kbd-hint" },
+            ...hint.keys.split(" ").map((key) => element("kbd", {}, shownKey(key))),
+            ` ${hint.does}`,
+          ),
+        ),
+      );
+    },
   };
   draw();
+  made.keysAt("content");
   return made;
 }
 
@@ -201,3 +230,10 @@ const GLYPHS: Record<"wait" | "run" | "idle" | "moved", [IconName, string]> = {
   idle: ["circle", "Stopped"],
   moved: ["arrow-forward-up", "Released to be continued elsewhere"],
 };
+
+const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+/** A key as this computer's keyboard writes it: `Mod` is Command on macOS. */
+function shownKey(key: string): string {
+  return key.replace(/^Mod\+/, MAC ? "Cmd+" : "Ctrl+Shift+");
+}

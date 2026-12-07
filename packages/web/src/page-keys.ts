@@ -1,0 +1,202 @@
+// The page's keys: where they are, and what each action does there.
+
+import { type Action, type Area, Keys, keyName } from "./keys.ts";
+import type { Shell } from "./shell.ts";
+
+export interface KeyParts {
+  /** Shows the waiting session `step` after the one shown. */
+  waiting(step: 1 | -1): void;
+  /** Starts drafting a new session. */
+  draft(): void;
+}
+
+export function bindKeys(frame: Shell, parts: KeyParts): void {
+  const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+  const keys = new Keys();
+  const where = () => areaOf(frame, deepActive());
+  const run = (action: Action, area: Area) => {
+    switch (action) {
+      case "window.left":
+      case "window.right":
+      case "window.next":
+      case "window.prev":
+      case "window.top":
+      case "window.bottom":
+        return movePane(frame, action, area);
+      case "waiting.next":
+        return parts.waiting(1);
+      case "waiting.prev":
+        return parts.waiting(-1);
+      case "session.new":
+        return parts.draft();
+      case "cursor.down":
+        return moveRow(frame, 1);
+      case "cursor.up":
+        return moveRow(frame, -1);
+      case "cursor.first":
+        return moveRow(frame, -Infinity);
+      case "cursor.last":
+        return moveRow(frame, Infinity);
+      case "cursor.go":
+        return deepActive()?.click();
+      case "cursor.fold":
+        return fold(frame);
+      case "prompt.write":
+        return write(frame);
+      case "prompt.leave":
+        return leave(frame);
+    }
+  };
+  document.addEventListener("keydown", (event) => {
+    // A key the focused part already took, one composing text, or one
+    // pressed in a dialog over the page is not the page's.
+    if (event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]"))
+      return;
+    const name = keyName(event, mac, keys.prefixed);
+    if (name === undefined) return;
+    const area = where();
+    const pressed = keys.press(name, area);
+    if (pressed.pending !== undefined) {
+      event.preventDefault();
+      frame.keysAt(area, pressed.pending);
+      return;
+    }
+    if (pressed.run !== undefined) {
+      event.preventDefault();
+      run(pressed.run, area);
+    }
+    frame.keysAt(where());
+  });
+  document.addEventListener("focusin", () => {
+    keys.reset();
+    frame.keysAt(where());
+  });
+  frame.keysAt(where());
+}
+
+/** The element with the focus, looked for inside the shadow roots it opens. */
+function deepActive(): HTMLElement | undefined {
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  return active instanceof HTMLElement ? active : undefined;
+}
+
+function areaOf(frame: Shell, active: HTMLElement | undefined): Area {
+  if (active === undefined) return "content";
+  if (writes(active)) return "prompt";
+  const pane = paneOf(frame, active);
+  return pane === frame.sidebar
+    ? "tree"
+    : pane === frame.details.parentElement
+      ? "details"
+      : "content";
+}
+
+function writes(element: HTMLElement): boolean {
+  if (element.isContentEditable || element instanceof HTMLTextAreaElement) return true;
+  if (element instanceof HTMLSelectElement) return true;
+  return (
+    element instanceof HTMLInputElement &&
+    !["button", "checkbox", "radio", "submit", "reset", "range", "color", "file"].includes(
+      element.type,
+    )
+  );
+}
+
+function panes(frame: Shell): HTMLElement[] {
+  return [frame.sidebar, frame.center, frame.details.parentElement]
+    .filter((pane): pane is HTMLElement => pane instanceof HTMLElement)
+    .filter((pane) => pane.getClientRects().length > 0);
+}
+
+/** The pane `active` is in; a shadow root's host stands for what is inside it. */
+function paneOf(frame: Shell, active: HTMLElement): HTMLElement | undefined {
+  let node: Node | null = active;
+  while (node) {
+    const found = panes(frame).find((pane) => pane.contains(node));
+    if (found) return found;
+    const root = node.getRootNode();
+    node = root instanceof ShadowRoot ? root.host : null;
+  }
+  return undefined;
+}
+
+function movePane(frame: Shell, action: Action, area: Area): void {
+  const shown = panes(frame);
+  const active = deepActive();
+  const at = active === undefined ? -1 : shown.indexOf(paneOf(frame, active) ?? frame.center);
+  const from = at < 0 ? shown.indexOf(frame.center) : at;
+  const last = shown.length - 1;
+  const to =
+    action === "window.left"
+      ? Math.max(0, from - 1)
+      : action === "window.right"
+        ? Math.min(last, from + 1)
+        : action === "window.next"
+          ? (from + 1) % shown.length
+          : action === "window.prev"
+            ? (from + last) % shown.length
+            : action === "window.top"
+              ? 0
+              : last;
+  const pane = shown[to];
+  if (pane !== undefined && (to !== from || area === "prompt")) focusPane(frame, pane);
+}
+
+function focusPane(frame: Shell, pane: HTMLElement): void {
+  if (pane === frame.sidebar) {
+    const row =
+      pane.querySelector<HTMLElement>('[data-key][aria-current="page"]') ??
+      pane.querySelector<HTMLElement>("[data-key]");
+    if (row) {
+      row.focus();
+      return;
+    }
+  }
+  pane.focus();
+}
+
+function rows(frame: Shell): HTMLElement[] {
+  return [...frame.sidebar.querySelectorAll<HTMLElement>("[data-key]")];
+}
+
+function moveRow(frame: Shell, step: number): void {
+  const all = rows(frame);
+  const active = deepActive()?.closest<HTMLElement>("[data-key]");
+  const at = active ? all.indexOf(active) : -1;
+  const to = Math.min(all.length - 1, Math.max(0, at < 0 ? 0 : at + step));
+  const row = all[to];
+  row?.focus();
+  row?.scrollIntoView({ block: "nearest" });
+}
+
+/** Folds the row the keys are on, or goes to the row it sits under. */
+function fold(frame: Shell): void {
+  const active = deepActive()?.closest<HTMLElement>("[data-key]");
+  if (!active) return;
+  if (active.ariaExpanded === "true") {
+    active.click();
+    return;
+  }
+  const all = rows(frame);
+  const depth = Number(active.dataset.depth);
+  const above = all
+    .slice(0, all.indexOf(active))
+    .reverse()
+    .find((row) => Number(row.dataset.depth) < depth);
+  above?.focus();
+}
+
+function write(frame: Shell): void {
+  const chat = frame.center.querySelector("adroit-chat");
+  if (chat && chat.getClientRects().length > 0) chat.focusInput();
+  else frame.center.querySelector<HTMLElement>(".draft-input")?.focus();
+}
+
+/** Leaves the text being written for the pane it is in. */
+function leave(frame: Shell): void {
+  const active = deepActive();
+  const pane = (active && paneOf(frame, active)) ?? frame.center;
+  active?.blur();
+  focusPane(frame, pane);
+}

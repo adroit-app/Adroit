@@ -11,6 +11,7 @@ import { fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FileReply } from "./folders.ts";
 import { keepLinked } from "./linked.ts";
+import { bindKeys } from "./page-keys.ts";
 import { pairScreen } from "./pair-screen.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
 import {
@@ -138,6 +139,24 @@ async function main(): Promise<void> {
     }
   };
   addEventListener("hashchange", () => void route());
+  bindKeys(frame, {
+    waiting(step) {
+      const waiting = sessions.filter((session) => session.waiting);
+      if (waiting.length === 0) return;
+      const at = waiting.findIndex((session) => session.id === shownId());
+      const next =
+        at < 0
+          ? step > 0
+            ? 0
+            : waiting.length - 1
+          : (at + step + waiting.length) % waiting.length;
+      const session = waiting[next];
+      if (session) location.hash = `#/session/${encodeURIComponent(session.id)}`;
+    },
+    draft() {
+      location.hash = NEW;
+    },
+  });
   await keepLinked({
     connect: () => connect(linkUrl, device.secret, device.server),
     linked: (made) => {

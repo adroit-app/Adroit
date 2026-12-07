@@ -195,6 +195,7 @@ function drawRow(
 
 function indent(row: HTMLElement, depth: number): void {
   row.style.paddingLeft = `${8 + depth * STEP}px`;
+  row.dataset.depth = String(depth);
 }
 
 function mark(name: IconName, size: number): HTMLElement {

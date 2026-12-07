@@ -604,9 +604,17 @@ div.list-row[role="button"]:hover {
   padding: 12px 16px 6px;
   white-space: nowrap;
 }
-.list-rows.sidebar-inbox {
+.sidebar-waiting {
   flex: none;
+  display: flex;
+  flex-direction: column;
   max-height: 40%;
+  min-height: 0;
+}
+.list-rows.sidebar-inbox {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 .sidebar-inbox .list-row {
   height: auto;
@@ -1975,4 +1983,57 @@ kbd {
 }
 .draft-send:disabled {
   opacity: 0.5;
+}
+
+/* The foot of the page, as Adroit's: where the keys are, and what they do there. */
+.footer {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px;
+  flex: none;
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.kbd-list {
+  display: flex;
+  gap: 14px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.kbd-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.mode-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 11px;
+}
+.mode-chip.insert {
+  background: color-mix(in srgb, var(--done) 16%, transparent);
+  color: var(--done);
+}
+.mode-chip.normal {
+  background: color-mix(in srgb, var(--run) 16%, transparent);
+  color: var(--run);
+}
+.mode-chip.cmd {
+  background: color-mix(in srgb, var(--coord, #9d79d6) 16%, transparent);
+  color: var(--coord, #9d79d6);
+}
+@media (max-width: 760px) {
+  .footer {
+    display: none;
+  }
 }

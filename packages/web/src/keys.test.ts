@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import { hints, keyName, Keys } from "./keys.ts";
+
+const press = (
+  key: string,
+  held: Partial<Record<"ctrl" | "meta" | "alt" | "shift", boolean>> = {},
+) => ({
+  key,
+  ctrlKey: held.ctrl ?? false,
+  metaKey: held.meta ?? false,
+  altKey: held.alt ?? false,
+  shiftKey: held.shift ?? false,
+});
+
+describe("keyName", () => {
+  it("names a key by its modifiers, then the key, as Adroit writes it", () => {
+    expect(keyName(press("q", { ctrl: true }), true)).toBe("Ctrl+q");
+    expect(keyName(press("j", { meta: true }), false)).toBe("Cmd+j");
+    expect(keyName(press("Enter", { ctrl: true }), false)).toBe("Ctrl+Enter");
+    expect(keyName(press("ArrowLeft", { alt: true }), false)).toBe("Alt+ArrowLeft");
+  });
+
+  it("lets a character carry its own case, and names Shift only beside a key that is none", () => {
+    expect(keyName(press("G", { shift: true }), false)).toBe("G");
+    expect(keyName(press("Tab", { shift: true }), false)).toBe("Shift+Tab");
+    expect(keyName(press(" "), false)).toBe("Space");
+  });
+
+  it("names Mod as Command on macOS and as Ctrl with Shift elsewhere", () => {
+    expect(keyName(press("j", { meta: true }), true)).toBe("Mod+j");
+    expect(keyName(press("J", { ctrl: true, shift: true }), false)).toBe("Mod+j");
+    expect(keyName(press("j", { ctrl: true }), false)).toBe("Ctrl+j");
+    expect(keyName(press("j", { ctrl: true }), true)).toBe("Ctrl+j");
+  });
+
+  it("names a key held with Ctrl after the prefix as the key alone, Shift and all", () => {
+    expect(keyName(press("Q", { ctrl: true, shift: true }), false, true)).toBe("Q");
+    expect(keyName(press("h", { ctrl: true }), true, true)).toBe("h");
+    expect(keyName(press("j", { meta: true }), true, true)).toBe("Mod+j");
+  });
+
+  it("names nothing for a modifier pressed alone", () => {
+    expect(keyName(press("Control", { ctrl: true }), false)).toBeUndefined();
+    expect(keyName(press("Shift", { shift: true }), false)).toBeUndefined();
+  });
+});
+
+describe("Keys", () => {
+  it("runs the action a sequence ends in, in the area the keys are in or else globally", () => {
+    const keys = new Keys();
+
+    expect(keys.press("j", "tree")).toEqual({ run: "cursor.down" });
+    expect(keys.press("j", "content")).toEqual({});
+    expect(keys.press("Ctrl+q", "content")).toEqual({ pending: "Ctrl+q" });
+    expect(keys.press("h", "content")).toEqual({ run: "window.left" });
+    expect(keys.press("Mod+j", "tree")).toEqual({ run: "waiting.next" });
+  });
+
+  it("reads a later key held with Ctrl as the key alone, as Vim's Ctrl-w does", () => {
+    const keys = new Keys();
+
+    keys.press("Ctrl+q", "tree");
+    expect(keys.prefixed).toBe(true);
+    expect(keys.press("Ctrl+l", "tree")).toEqual({ run: "window.right" });
+    expect(keys.prefixed).toBe(false);
+  });
+
+  it("drops a sequence that ends in nothing, and takes the key that broke it afresh", () => {
+    const keys = new Keys();
+
+    keys.press("Ctrl+q", "tree");
+    expect(keys.press("z", "tree")).toEqual({});
+    keys.press("g", "tree");
+    expect(keys.press("j", "tree")).toEqual({ run: "cursor.down" });
+    keys.press("g", "tree");
+    expect(keys.press("g", "tree")).toEqual({ run: "cursor.first" });
+  });
+
+  it("gives a text being written only the global keys held with Mod or the prefix, and Escape", () => {
+    const keys = new Keys();
+
+    expect(keys.press("j", "prompt")).toEqual({});
+    expect(keys.press("i", "prompt")).toEqual({});
+    expect(keys.press("Escape", "prompt")).toEqual({ run: "prompt.leave" });
+    expect(keys.press("Mod+j", "prompt")).toEqual({ run: "waiting.next" });
+    expect(keys.press("Ctrl+q", "prompt")).toEqual({ pending: "Ctrl+q" });
+    expect(keys.press("l", "prompt")).toEqual({ run: "window.right" });
+  });
+});
+
+describe("hints", () => {
+  it("names the keys bound in the area the keys are in, with those that hold everywhere", () => {
+    const tree = hints("tree");
+    expect(tree).toContainEqual({ keys: "j k", does: "move" });
+    expect(tree).toContainEqual({ keys: "Mod+j", does: "next waiting" });
+    expect(hints("prompt")).toContainEqual({ keys: "Esc", does: "leave" });
+    expect(hints("prompt", true)).toContainEqual({ keys: "Cmd+Enter", does: "send" });
+    expect(hints("prompt", false)).toContainEqual({ keys: "Ctrl+Enter", does: "send" });
+    expect(hints("content")).toContainEqual({ keys: "i", does: "write" });
+  });
+});
