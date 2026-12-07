@@ -718,23 +718,6 @@ adroit-chat {
   flex-direction: column;
   gap: 16px;
 }
-/* The start form centres itself in what it is given; the worktree, asked
-   apart from it, lines up under its fields. */
-.start-page {
-  overflow: auto;
-  align-items: center;
-  justify-content: center;
-  padding-bottom: 48px;
-}
-.start-page adroit-session-start {
-  align-self: stretch;
-  min-height: 0;
-  background: transparent;
-}
-.start-page .worktree {
-  width: min(520px, calc(100% - 48px));
-  margin-top: -10px;
-}
 .pair-card {
   padding: 24px;
   background: var(--panel);
@@ -1685,4 +1668,210 @@ dialog.view-dialog h2 {
   max-height: none;
   overflow: visible;
   border-top: 0;
+}
+
+/* A new session's draft: what it starts with in a card, and the prompt card. */
+.console {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.console-empty {
+  position: absolute;
+  inset: 0;
+  bottom: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 24px 32px;
+  color: var(--text-2);
+  text-align: center;
+  line-height: 1.7;
+}
+.console-empty-title {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 500;
+}
+.console-empty-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.console-empty-icon {
+  color: var(--text-3);
+  margin-bottom: 6px;
+}
+.console-empty-path {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.launch-form {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 16px;
+  align-items: center;
+  width: 100%;
+  max-width: 400px;
+  margin-top: 10px;
+  padding: 14px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: left;
+  line-height: normal;
+}
+.launch-form-label {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.launch-input {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+select.launch-input {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 26px;
+  background: var(--raised)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23868c96' stroke-width='1.5'/%3E%3C/svg%3E")
+    no-repeat right 9px center;
+}
+.launch-input::placeholder {
+  color: var(--text-3);
+}
+.launch-input:focus {
+  border-color: var(--run);
+}
+.launch-form-where {
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.launch-form-agent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.console-legend {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 6px 12px;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: left;
+  line-height: normal;
+}
+.console-legend-keys {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+}
+.prompt {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: 0 -6px 30px var(--shadow);
+}
+.prompt:focus-within {
+  border-color: var(--focus-border);
+}
+.prompt-grid {
+  position: relative;
+  padding: 10px 14px 4px;
+}
+.prompt.answering {
+  border-color: var(--wait);
+}
+.prompt.answering .prompt-grid {
+  opacity: 0.4;
+}
+.draft-input {
+  display: block;
+  width: 100%;
+  min-height: 51px;
+  max-height: 204px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  font: 13px / 17px var(--mono);
+}
+.draft-input::placeholder {
+  color: var(--text-3);
+}
+.prompt-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 12px 6px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.prompt-foot-target {
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.prompt-foot-icon {
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+.button {
+  display: inline-flex;
+  flex: none;
+  border: 0;
+  font: inherit;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  background: var(--select);
+  color: var(--text);
+  cursor: default;
+}
+.button:hover {
+  background: var(--line-strong);
+}
+kbd {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--text-2);
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 5px;
+  line-height: 16px;
+  display: inline-block;
 }

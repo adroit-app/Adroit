@@ -4,7 +4,6 @@
   "type": "module",
   "dependencies": {
     "@adroit-app/chat-ui": "0.2.0",
-    "@adroit-app/session-start": "0.1.0",
     "@arto-app/markdown": "0.50.1",
     "@next-adroit/chat": "workspace:*",
     "@next-adroit/link": "workspace:*",

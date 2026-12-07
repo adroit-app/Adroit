@@ -1,0 +1,197 @@
+// A new session before it starts, as Adroit drafts one: where it starts and
+// with which agent in a card, and its first prompt written below; sending
+// the prompt starts it.
+
+import { element } from "./dom.ts";
+import { icon } from "./icons.ts";
+import type { Shell } from "./shell.ts";
+import { baseName } from "./tree-rows.ts";
+
+/** The folder a new session's address, `#/new/<folder>`, names. */
+export function draftPlace(hash: string): string | undefined {
+  const folder = /^#\/new\/(.+)$/.exec(hash)?.[1];
+  return folder === undefined ? undefined : decodeURIComponent(folder);
+}
+
+/** An agent a draft may start, by the name the machine runs it under. */
+export interface DraftAgent {
+  id: string;
+  label: string;
+}
+
+/** A session an agent kept, which a draft may continue. */
+export interface DraftKept {
+  id: string;
+  title: string;
+}
+
+/** What the user chose when they sent the draft. */
+export interface DraftChoice {
+  cwd: string;
+  agent: string;
+  /** The name of a new worktree to start in; empty for the folder itself. */
+  worktree: string;
+  /** A kept session to continue, if any. */
+  resume?: string;
+  /** The first prompt; empty to start with none. */
+  prompt: string;
+}
+
+export interface DraftParts {
+  machine: string;
+  agents: readonly DraftAgent[];
+  cwd: string;
+  worktree?: string;
+  /** The sessions `agent` kept in `cwd`, to continue one. */
+  kept(agent: string, cwd: string): Promise<DraftKept[]>;
+  /** Asks the user for another folder, from `from`; none if they chose none. */
+  choose(from: string): Promise<string | null>;
+  /** Starts the session; a refusal's reason, if it was refused. */
+  start(choice: DraftChoice): Promise<string | undefined>;
+}
+
+export function draftScreen(frame: Shell, parts: DraftParts): void {
+  let cwd = parts.cwd;
+  const path = element("div", { className: "console-empty-path" }, cwd);
+  const where = element("span", { className: "launch-form-where", title: cwd }, cwd);
+  const choose = element("button", { type: "button", className: "button" }, "Choose…");
+  const agent = element(
+    "select",
+    { className: "launch-input", ariaLabel: "Agent setup" },
+    ...parts.agents.map((one) => element("option", { value: one.id }, one.label)),
+  );
+  const worktree = element("input", {
+    className: "launch-input",
+    type: "text",
+    placeholder: "Work in the folder itself",
+    spellcheck: false,
+    value: parts.worktree ?? "",
+  });
+  const resume = element("select", { className: "launch-input", ariaLabel: "Continues" });
+  const form = element(
+    "div",
+    { className: "launch-form" },
+    label("Environment"),
+    element("span", { className: "launch-form-where" }, parts.machine),
+    label("Starts in"),
+    element("div", { className: "launch-form-agent" }, where, choose),
+    label("Agent setup"),
+    agent,
+    label("New worktree"),
+    worktree,
+    label("Continues"),
+    resume,
+  );
+  const text = element("textarea", {
+    className: "draft-input",
+    placeholder: "Write the first prompt",
+    rows: 3,
+    spellcheck: false,
+  });
+  const problem = element("p", { className: "problem", role: "alert" });
+  problem.hidden = true;
+  const prompt = element(
+    "div",
+    { className: "prompt draft-prompt" },
+    element("div", { className: "prompt-grid" }, text),
+    element(
+      "div",
+      { className: "prompt-foot" },
+      element("span", { className: "prompt-foot-target" }, footIcon(), "new session"),
+      element("span", { className: "flex-spacer" }),
+      element("kbd", {}, "Cmd+Enter"),
+      " send",
+    ),
+  );
+  const empty = element(
+    "div",
+    { className: "console-empty" },
+    element(
+      "div",
+      { className: "console-empty-head" },
+      startIcon(),
+      element("div", { className: "console-empty-title" }, "New session"),
+      path,
+    ),
+    form,
+    element(
+      "div",
+      { className: "console-legend" },
+      element("span", {}, "Send the prompt written below"),
+      element("span", { className: "console-legend-keys" }, element("kbd", {}, "Cmd+Enter")),
+    ),
+    problem,
+  );
+  frame.center.replaceChildren(element("div", { className: "console draft" }, empty, prompt));
+  frame.details.replaceChildren();
+  frame.describes(false);
+  const crumbs = () =>
+    frame.crumbs([
+      { icon: "device-desktop", text: parts.machine },
+      { icon: "folder", text: baseName(cwd), title: cwd },
+      { icon: "message-plus", text: "new session" },
+    ]);
+  crumbs();
+
+  let asked = 0;
+  const listKept = async () => {
+    const ask = ++asked;
+    resume.replaceChildren(element("option", { value: "" }, "A new conversation"));
+    const kept = await parts.kept(agent.value, cwd).catch(() => []);
+    if (ask !== asked) return;
+    resume.append(...kept.map((one) => element("option", { value: one.id }, one.title)));
+  };
+  const place = (folder: string) => {
+    cwd = folder;
+    path.textContent = folder;
+    where.textContent = folder;
+    where.title = folder;
+    crumbs();
+    void listKept();
+  };
+  agent.addEventListener("change", () => void listKept());
+  choose.addEventListener("click", async () => {
+    const chosen = await parts.choose(cwd);
+    if (chosen !== null) place(chosen);
+  });
+  let sending = false;
+  text.addEventListener("keydown", async (event) => {
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || sending) return;
+    event.preventDefault();
+    sending = true;
+    prompt.classList.add("answering");
+    problem.hidden = true;
+    const refused = await parts
+      .start({
+        cwd,
+        agent: agent.value,
+        worktree: worktree.value.trim(),
+        ...(resume.value === "" ? {} : { resume: resume.value }),
+        prompt: text.value.trim(),
+      })
+      .catch((error: unknown) => String(error));
+    sending = false;
+    prompt.classList.remove("answering");
+    if (refused === undefined) return;
+    problem.textContent = refused;
+    problem.hidden = false;
+  });
+  void listKept();
+  text.focus();
+}
+
+function label(text: string): HTMLElement {
+  return element("span", { className: "launch-form-label" }, text);
+}
+
+function startIcon(): HTMLElement {
+  const drawn = icon("message-plus", 28);
+  drawn.classList.add("console-empty-icon");
+  return drawn;
+}
+
+function footIcon(): HTMLElement {
+  const drawn = icon("arrow-right", 12);
+  drawn.classList.add("prompt-foot-icon");
+  return drawn;
+}

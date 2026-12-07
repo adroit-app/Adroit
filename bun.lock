@@ -29,7 +29,6 @@
       "name": "@next-adroit/web",
       "dependencies": {
         "@adroit-app/chat-ui": "0.2.0",
-        "@adroit-app/session-start": "0.1.0",
         "@arto-app/markdown": "0.50.1",
         "@next-adroit/chat": "workspace:*",
         "@next-adroit/link": "workspace:*",
@@ -41,8 +40,6 @@
     "@adroit-app/chat-core": ["@adroit-app/chat-core@0.2.0", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.12.1" } }, "sha512-SJPtSLWV/umPa6++kQ+r19sMLZOKHrAhIHCf3rdp/ceIirJWRh0+6NtDN186gDjsaBkiRu9n8+c9I+PEioax4A=="],
 
     "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.2.0", "", { "dependencies": { "@adroit-app/chat-core": "0.2.0", "@agentclientprotocol/sdk": "^2.12.1", "@arto-app/markdown": "^0.50.1", "@tabler/icons": "^3.55.0", "lit": "^3.3.3" } }, "sha512-Q9H7J249s07nP9SkMpGrA4UFWvDOrqsFF0eN7GeY3EgURkX9mRaqR4/lEwKMZfTTJEI48bZFuBP7uKdINX55SQ=="],
-
-    "@adroit-app/session-start": ["@adroit-app/session-start@0.1.0", "", { "dependencies": { "@adroit-app/chat-ui": "0.1.0", "lit": "^3.3.3" } }, "sha512-cesUTYN6lJFKmx63L45oSppXL52ONQYyfAvwKgi78ryOxfp5o5Y1dltWL3JmZPMAEPz8CAgjuF+7/qbOO/xC7w=="],
 
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.12.1", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-STHv/LxeTJaJyZkEsz0HxMxNY3Vmqflh4IZiJcmn/1XdzVRtV8Mte5AKbyNycK4eNav8/B20ThkzVxi2E8jmEg=="],
 
@@ -464,8 +461,6 @@
 
     "zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
 
-    "@adroit-app/session-start/@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.1.0", "", { "dependencies": { "@adroit-app/chat-core": "0.1.0", "@agentclientprotocol/sdk": "^2.12.1", "@arto-app/markdown": "^0.50.1", "@tabler/icons": "^3.55.0", "lit": "^3.3.3" } }, "sha512-K0f09qcpSim5owbJI8Nmll9wQyg9AebSjL8TVLyHY+cMQMz/3K+l5RAvMLahlOQ+OVui+1uLYkamEXX5nY57gA=="],
-
     "@rolldown/binding-wasm32-wasi/@oxc-project/types": ["@oxc-project/types@0.160.0", "", {}, "sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA=="],
 
     "@wc-toolkit/cem-generator/typescript": ["typescript@6.0.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
@@ -475,7 +470,5 @@
     "@wc-toolkit/cem-generator-utils/typescript": ["typescript@6.0.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 
     "rolldown/@oxc-project/types": ["@oxc-project/types@0.160.0", "", {}, "sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA=="],
-
-    "@adroit-app/session-start/@adroit-app/chat-ui/@adroit-app/chat-core": ["@adroit-app/chat-core@0.1.0", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.12.1" } }, "sha512-PLldN6h7gSGck+hkViwc+p2Dz5OV+EmG+PyfqVcYuA3FZGwsGauMEy6PcbD56IFvSWOg7EkzVNr7bEtnvXiNKg=="],
   }
 }

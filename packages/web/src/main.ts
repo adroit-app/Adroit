@@ -3,8 +3,6 @@
 
 import "@adroit-app/chat-ui";
 import "./page.css";
-import type { StartChoice } from "@adroit-app/session-start";
-import "@adroit-app/session-start";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
@@ -25,7 +23,7 @@ import {
 } from "./sessions.ts";
 import { type Shell, shell } from "./shell.ts";
 import { sidebar } from "./sidebar.ts";
-import { startScreen } from "./start-screen.ts";
+import { draftPlace, draftScreen } from "./draft.ts";
 import { machineName, standing } from "./tree-rows.ts";
 import { addedAbout, runCommand, type StartOffer, type WorkWatch, watchWork } from "./work.ts";
 import { addedView } from "./added-view.ts";
@@ -55,6 +53,9 @@ let shownSession: SessionScreen | undefined;
 let sessions: Session[] = [];
 /** A session an extension offered, for the start screen to fill its form with once. */
 let offered: StartOffer | undefined;
+
+/** The first prompt of a session just started from a draft, sent once its chat shows. */
+let firstPrompt: { id: string; text: string } | undefined;
 
 /** The route to the start screen, where `offered` is taken. */
 const NEW = "#/new";
@@ -131,7 +132,7 @@ async function main(): Promise<void> {
     if (!link) return;
     try {
       if (id) await showSession(frame, link, id, current);
-      else await showStart(frame, link, current);
+      else await showDraft(frame, link, current);
     } catch (error) {
       if (current()) failed(frame, error);
     }
@@ -203,60 +204,53 @@ async function pairDevice(given: string | undefined): Promise<Device> {
   return device;
 }
 
-async function showStart(frame: Shell, link: Link, current: () => boolean): Promise<void> {
+async function showDraft(frame: Shell, link: Link, current: () => boolean): Promise<void> {
   const agents = await link.ask<SessionsReply>("sessions", { op: "agents" });
   if (!current()) return;
-  const start = document.createElement("adroit-session-start");
-  start.agents = startAgents(agents.op === "agents" ? agents.agents : []);
   const offer = offered;
   offered = undefined;
-  start.defaults = {
-    agent: start.agents[0]?.id ?? null,
-    ...(offer === undefined ? {} : { cwd: offer.cwd }),
-  };
-  start.listSessions = async (agent, cwd) =>
-    keptChoices(await link.ask<SessionsReply>("sessions", { op: "kept", agent, cwd }));
-  start.pickFolder = (from) =>
-    chooseFolder(
-      {
-        list: (path, hidden) =>
-          link.ask<FileReply>(
-            "file",
-            path === null ? { op: "list", hidden } : { op: "list", path, hidden },
-          ),
-        sessions,
-        repositories: async () => {
-          const reply = await link.ask<FileReply>("file", { op: "repositories" });
-          return reply.op === "repositories" ? reply.paths : [];
+  const recent = [...sessions].sort((a, b) => b.started - a.started)[0];
+  draftScreen(frame, {
+    machine,
+    agents: startAgents(agents.op === "agents" ? agents.agents : []),
+    cwd: offer?.cwd ?? draftPlace(location.hash) ?? recent?.workspace ?? "",
+    worktree: offer?.worktree ?? "",
+    kept: async (agent, cwd) =>
+      keptChoices(await link.ask<SessionsReply>("sessions", { op: "kept", agent, cwd })),
+    choose: (from) =>
+      chooseFolder(
+        {
+          list: (path, hidden) =>
+            link.ask<FileReply>(
+              "file",
+              path === null ? { op: "list", hidden } : { op: "list", path, hidden },
+            ),
+          sessions,
+          repositories: async () => {
+            const reply = await link.ask<FileReply>("file", { op: "repositories" });
+            return reply.op === "repositories" ? reply.paths : [];
+          },
         },
-      },
-      from,
-    );
-  const screen = startScreen(frame, machine, start, offer?.worktree);
-  start.addEventListener("start", (event) => {
-    const { agent, cwd, resume } = (event as CustomEvent<StartChoice>).detail;
-    const name = screen.worktree();
-    start.starting = true;
-    start.problem = null;
-    void (async () => {
+        from,
+      ),
+    start: async ({ cwd, agent, worktree, resume, prompt }) => {
       const started = await link.ask<SessionsReply>("sessions", {
         op: "start",
         cwd,
         agent,
-        ...(resume === null ? {} : { resume }),
-        ...(name === "" ? {} : { worktree: name }),
+        ...(resume === undefined ? {} : { resume }),
+        ...(worktree === "" ? {} : { worktree }),
         // What it was offered on holds for the folder and the name offered.
-        ...(offer?.from !== undefined && cwd === offer.cwd && name === offer.worktree
+        ...(offer?.from !== undefined && cwd === offer.cwd && worktree === offer.worktree
           ? { from: offer.from }
           : {}),
       });
-      if (!current()) return;
-      start.starting = false;
-      if (started.op === "started") location.hash = `#/session/${started.session.id}`;
-      else if (started.op === "refused") start.problem = started.reason;
-    })().catch((error) => {
-      if (current()) failed(frame, error);
-    });
+      if (started.op === "refused") return started.reason;
+      if (started.op !== "started") return "The machine answered something else";
+      if (prompt !== "") firstPrompt = { id: started.session.id, text: prompt };
+      if (current()) location.hash = `#/session/${encodeURIComponent(started.session.id)}`;
+      return undefined;
+    },
   });
 }
 
@@ -305,6 +299,10 @@ async function showSession(
     },
   };
   await chat.updateComplete;
+  if (firstPrompt?.id === id) {
+    chat.send(firstPrompt.text);
+    firstPrompt = undefined;
+  }
   chat.focusInput();
 }
 

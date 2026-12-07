@@ -1,7 +1,7 @@
 // The `sessions` stream's messages (crates/protocol/src/sessions.rs), and
 // watching the list on it.
 
-import type { SessionChoice, StartAgent } from "@adroit-app/session-start";
+import type { DraftAgent, DraftKept } from "./draft.ts";
 
 export interface Session {
   id: string;
@@ -90,18 +90,14 @@ export function agentLabel(agent: string): string {
  * The agents the machine names, as the start form offers them. Each may
  * continue a session it kept; one that keeps none offers none to continue.
  */
-export function startAgents(names: readonly string[]): StartAgent[] {
-  return names.map((id) => ({ id, label: agentLabel(id), resume: "Session" }));
+export function startAgents(names: readonly string[]): DraftAgent[] {
+  return names.map((id) => ({ id, label: agentLabel(id) }));
 }
 
 /** The sessions to offer to continue, from the machine's answer to `kept`. */
-export function keptChoices(reply: SessionsReply): SessionChoice[] {
+export function keptChoices(reply: SessionsReply): DraftKept[] {
   if (reply.op !== "kept") return [];
-  return reply.sessions.map((session) => ({
-    id: session.id,
-    title: session.title ?? null,
-    updatedAt: session.updated_at ?? null,
-  }));
+  return reply.sessions.map((session) => ({ id: session.id, title: session.title ?? session.id }));
 }
 
 export interface WorktreeSessions {

@@ -1,6 +1,5 @@
 import type { Preview } from "@storybook/web-components-vite";
 import "@adroit-app/chat-ui";
-import "@adroit-app/session-start";
 import "../src/page.css";
 
 const preview: Preview = {

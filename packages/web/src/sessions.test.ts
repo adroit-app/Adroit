@@ -104,9 +104,9 @@ describe("watching the sessions", () => {
 describe("the agents offered to start", () => {
   it("name the agents acp-adapter serves as their makers do, and any other by its name", () => {
     expect(startAgents(["claude", "codex", "gemini"])).toEqual([
-      { id: "claude", label: "Claude Code", resume: "Session" },
-      { id: "codex", label: "Codex", resume: "Session" },
-      { id: "gemini", label: "gemini", resume: "Session" },
+      { id: "claude", label: "Claude Code" },
+      { id: "codex", label: "Codex" },
+      { id: "gemini", label: "gemini" },
     ]);
   });
 });
@@ -165,8 +165,8 @@ describe("the sessions an agent kept", () => {
         sessions: [{ id: "a", title: "earlier", updated_at: "2026-12-06T01:00:00Z" }, { id: "b" }],
       }),
     ).toEqual([
-      { id: "a", title: "earlier", updatedAt: "2026-12-06T01:00:00Z" },
-      { id: "b", title: null, updatedAt: null },
+      { id: "a", title: "earlier" },
+      { id: "b", title: "b" },
     ]);
     expect(keptChoices({ op: "refused", reason: "no" })).toEqual([]);
   });

@@ -2,6 +2,7 @@
 
 import alertTriangle from "@tabler/icons/outline/alert-triangle.svg?raw";
 import arrowLeft from "@tabler/icons/outline/arrow-left.svg?raw";
+import arrowRight from "@tabler/icons/outline/arrow-right.svg?raw";
 import arrowForwardUp from "@tabler/icons/outline/arrow-forward-up.svg?raw";
 import bell from "@tabler/icons/outline/bell.svg?raw";
 import chevronDown from "@tabler/icons/outline/chevron-down.svg?raw";
@@ -33,11 +34,13 @@ import gitMerge from "@tabler/icons/outline/git-merge.svg?raw";
 import gitPullRequest from "@tabler/icons/outline/git-pull-request.svg?raw";
 import gitPullRequestDraft from "@tabler/icons/outline/git-pull-request-draft.svg?raw";
 import message from "@tabler/icons/outline/message.svg?raw";
+import messagePlus from "@tabler/icons/outline/message-plus.svg?raw";
 import playerSkipForward from "@tabler/icons/outline/player-skip-forward.svg?raw";
 
 const SVGS = {
   "alert-triangle": alertTriangle,
   "arrow-left": arrowLeft,
+  "arrow-right": arrowRight,
   "arrow-forward-up": arrowForwardUp,
   bell,
   check,
@@ -63,6 +66,7 @@ const SVGS = {
   "layout-sidebar-right": layoutSidebarRight,
   loader,
   message,
+  "message-plus": messagePlus,
   "player-skip-forward": playerSkipForward,
   plus,
   puzzle,

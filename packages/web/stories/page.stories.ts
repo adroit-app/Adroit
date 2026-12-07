@@ -4,7 +4,7 @@ import { addedView } from "../src/added-view.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { shell } from "../src/shell.ts";
 import { sidebar } from "../src/sidebar.ts";
-import { startScreen } from "../src/start-screen.ts";
+import { draftScreen } from "../src/draft.ts";
 import { standing } from "../src/tree-rows.ts";
 import { showView } from "../src/view-dialog.ts";
 import {
@@ -43,17 +43,19 @@ function theme(context: StoryContext): "light" | "dark" {
 }
 
 export const Start: StoryObj = {
-  render: (_, context) => {
+  render: () => {
     const frame = framed(undefined);
-    const form = document.createElement("adroit-session-start");
-    form.agents = [
-      { id: "claude", label: "Claude Code", resume: "Session" },
-      { id: "codex", label: "Codex", resume: "Session" },
-    ];
-    form.defaults = { agent: "claude", cwd: SESSIONS[0]?.cwd ?? undefined };
-    form.listSessions = async () => [];
-    form.theme = theme(context);
-    startScreen(frame, "mac-studio", form);
+    draftScreen(frame, {
+      machine: "mac-studio",
+      agents: [
+        { id: "claude", label: "Claude Code" },
+        { id: "codex", label: "Codex" },
+      ],
+      cwd: SESSIONS[0]?.workspace ?? "/Users/me/src/next-Adroit",
+      kept: async () => [{ id: "k1", title: "Lay the page out as Adroit's window" }],
+      choose: async () => null,
+      start: async () => undefined,
+    });
     return frame.element;
   },
 };
