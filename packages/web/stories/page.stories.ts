@@ -1,6 +1,6 @@
 import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vite";
 import { fileView } from "../src/file-view.ts";
-import { addedView } from "../src/added-view.ts";
+import { machineView } from "../src/machine-view.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { shell } from "../src/shell.ts";
 import { sidebar } from "../src/sidebar.ts";
@@ -27,13 +27,12 @@ function framed(shown: string | undefined) {
   const tree = sidebar(() => NOW, undefined, "mac-studio");
   frame.sidebar.append(tree.element);
   tree.update(SESSIONS, shown);
-  const machine = addedView(
-    "Machine",
+  machineView(
+    frame,
+    "mac-studio",
     async (_, id) => ({ op: "done", message: `Ran ${id}` }),
     (title, drawn) => showView(title, drawn),
-  );
-  tree.element.append(machine.element);
-  machine.update(ADDED);
+  ).update(ADDED);
   frame.standing(standing(SESSIONS));
   return frame;
 }

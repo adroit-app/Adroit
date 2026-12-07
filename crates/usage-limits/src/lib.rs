@@ -175,14 +175,11 @@ fn contributions(
         contributions.push(Contribution::Status {
             id: "usage".into(),
             title: None,
-            text: format!(
-                "{:.0}% of {}'s {}",
-                limit.percent,
-                named(agent),
-                limit.label
-            ),
+            text: format!("{:.0}% left", (100.0 - limit.percent).max(0.0)),
             level: Some(level),
             tone: Some(tone(limit.severity)),
+            note: Some(used(agent, limit, now)),
+            icon: Some("usage".into()),
         });
     }
     contributions.push(Contribution::Details {
@@ -276,6 +273,19 @@ fn tone(severity: Severity) -> Tone {
 }
 
 /// `milliseconds` read as the two largest units it spans.
+/// What the meter says under it about `limit` of `agent`: whose it is, how
+/// much is used and when it resets.
+fn used(agent: &str, limit: &UsageLimit, now: u64) -> String {
+    let mut said = vec![
+        format!("{}'s {}", named(agent), limit.label),
+        format!("{:.0}% used", limit.percent),
+    ];
+    if let Some(resets_at) = limit.resets_at {
+        said.push(format!("resets in {}", left(resets_at.saturating_sub(now))));
+    }
+    said.join(" · ")
+}
+
 fn left(milliseconds: u64) -> String {
     let minutes = milliseconds.div_ceil(60_000);
     let (days, hours, minutes) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
@@ -350,9 +360,11 @@ mod tests {
             Contribution::Status {
                 id: "usage".into(),
                 title: None,
-                text: "85% of Claude Code's Weekly".into(),
+                text: "15% left".into(),
                 level: Some(0.85),
                 tone: Some(Tone::Warn),
+                note: Some("Claude Code's Weekly · 85% used · resets in 1h 0m".into()),
+                icon: Some("usage".into()),
             }
         );
     }

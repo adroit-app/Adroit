@@ -219,6 +219,8 @@ where
                 text: reason,
                 level: None,
                 tone: Some(Tone::Warn),
+                note: None,
+                icon: None,
             },
             refresh(),
         ]
@@ -251,6 +253,8 @@ fn contributions(slug: &str, counted: Counts, pulls: Read, issues: Read) -> Vec<
         ),
         level: None,
         tone: None,
+        note: None,
+        icon: None,
     };
     let section = |id: &str, title: &str, listing: Listing, read: Read| Contribution::Details {
         id: id.into(),

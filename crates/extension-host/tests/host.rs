@@ -85,6 +85,8 @@ fn load() -> Vec<Contribution> {
         text: "busy".into(),
         level: None,
         tone: None,
+        note: None,
+        icon: None,
     }]
 }
 

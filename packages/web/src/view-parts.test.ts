@@ -56,6 +56,9 @@ describe("viewIcon", () => {
       "branch",
       "commit",
       "warning",
+      "processor",
+      "memory",
+      "usage",
     ])
       expect(viewIcon(name), name).toBeDefined();
     expect(viewIcon("rocket")).toBeUndefined();

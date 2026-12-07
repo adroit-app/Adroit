@@ -105,8 +105,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         started: session.started,
       }),
     );
-  const group = (depth: number, scope: string, sessions: readonly Session[]) => {
-    const key = `sessions:${scope}`;
+  const group = (depth: number, key: string, sessions: readonly Session[]) => {
     const opened = open(key, true);
     rows.push({
       kind: "group",
@@ -133,7 +132,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
     const named = worktrees.some(({ worktree }) => worktree !== workspace);
     group(
       1,
-      workspace,
+      `sessions:${workspace}`,
       worktrees.flatMap(({ sessions }) => sessions),
     );
     if (!named) continue;
@@ -152,7 +151,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         open: treeOpen,
         vacant: !sessions.some((session) => session.running),
       });
-      if (treeOpen) group(2, worktree, sessions);
+      if (treeOpen) group(2, `worktree-sessions:${worktree}`, sessions);
     }
   }
   return rows;

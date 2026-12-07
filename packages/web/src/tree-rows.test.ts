@@ -57,6 +57,23 @@ describe("treeRows", () => {
     ]);
   });
 
+  it("folds a workspace's sessions apart from those of its main worktree", () => {
+    const rows = treeRows(
+      [session({ id: "a", started: 2 }), session({ id: "b", started: 1, worktree: FIX, cwd: FIX })],
+      { machine: "mac", filter: "", turned: new Set(["worktree:/src/app", "sessions:/src/app"]) },
+    );
+
+    expect(outline(rows)).toEqual([
+      "environment mac -",
+      "workspace app -",
+      "  group Sessions (2) +",
+      "  worktree app -",
+      "    group Sessions (1) -",
+      "      session a",
+      "  worktree .claude/worktrees/fix +",
+    ]);
+  });
+
   it("opens and folds what the user turned over", () => {
     const rows = treeRows(
       [session({ id: "a", started: 2 }), session({ id: "b", started: 1, worktree: FIX, cwd: FIX })],

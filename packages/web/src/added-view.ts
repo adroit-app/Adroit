@@ -3,7 +3,7 @@
 
 import { element } from "./dom.ts";
 import { keepLinksInView, readable } from "./markdown.ts";
-import { icon } from "./icons.ts";
+import { type IconName, icon } from "./icons.ts";
 import { drawnMarkdown } from "./markdown-view.ts";
 import { badgeColor, diffLineKind, viewIcon, webLink } from "./view-parts.ts";
 import type { Added, CommandReply, Contribution, StartOffer, TreeItem, View } from "./work.ts";
@@ -29,12 +29,17 @@ export interface AddedView {
 
 type Of<K extends Contribution["kind"]> = Extract<Contribution, { kind: K }>;
 
-/** What it adds, drawn under `label`; its sections start open when `opened`. */
+/**
+ * What it adds, drawn under `label`; its sections start open when `opened`.
+ * Only the contributions of `kinds` are drawn, so what is added about one
+ * subject may be drawn in more than one place.
+ */
 export function addedView(
   label: string,
   run: RunCommand,
   show: ShowView,
   opened = false,
+  kinds: readonly Contribution["kind"][] = ["status", "command", "details"],
 ): AddedView {
   const meters = element("div", { className: "meters" });
   const commands = element("div", { className: "contributed-commands" });
@@ -147,7 +152,8 @@ export function addedView(
       const details: HTMLElement[] = [];
       for (const { extension, contributions } of added)
         for (const it of contributions)
-          if (it.kind === "status") statuses.push(meter(extension, it));
+          if (!kinds.includes(it.kind)) continue;
+          else if (it.kind === "status") statuses.push(meter(extension, it));
           else if (it.kind === "command") offered.push(command(extension, it));
           else details.push(section(extension, it));
       forgetOthers(buttons, offered, (button) => button);
@@ -300,16 +306,37 @@ function chosen(item: TreeItem, extension: string, choose: Choose): HTMLButtonEl
 }
 
 function meter(extension: string, status: Of<"status">): HTMLElement {
+  const named = status.icon === undefined ? undefined : viewIcon(status.icon);
   const row = element(
     "div",
-    { className: `meter ${status.tone ?? ""}`.trim(), title: `${extension}: ${status.id}` },
-    element("span", { className: "meter-title" }, status.title ?? status.id),
-    element("span", { className: "meter-text" }, status.text),
+    {
+      className: `meter ${status.icon ?? ""} ${status.tone ?? ""}`.trim(),
+      title: `${extension}: ${status.id}`,
+    },
+    element(
+      "div",
+      { className: "meter-head" },
+      element(
+        "span",
+        { className: "meter-title" },
+        ...(named === undefined ? [] : [meterIcon(named)]),
+        status.title ?? status.id,
+      ),
+      element("span", { className: "meter-text" }, status.text),
+    ),
   );
   if (status.level !== undefined) {
-    const bar = element("span", { className: "meter-bar" });
-    bar.style.setProperty("--level", String(Math.min(1, Math.max(0, status.level))));
-    row.append(bar);
+    const fill = element("span", { className: "meter-fill" });
+    fill.style.width = `${Math.min(1, Math.max(0, status.level)) * 100}%`;
+    row.append(element("span", { className: "meter-bar" }, fill));
   }
+  if (status.note !== undefined)
+    row.append(element("span", { className: "meter-note" }, status.note));
   return row;
+}
+
+function meterIcon(name: IconName): HTMLElement {
+  const drawn = icon(name, 13);
+  drawn.classList.add("meter-icon");
+  return drawn;
 }

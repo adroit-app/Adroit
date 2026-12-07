@@ -311,6 +311,8 @@ mod tests {
                     text: "12 GB".into(),
                     level: None,
                     tone: Some(Tone::Warn),
+                    note: None,
+                    icon: None,
                 }],
             }))
         );

@@ -3,6 +3,7 @@
 import alertTriangle from "@tabler/icons/outline/alert-triangle.svg?raw";
 import arrowLeft from "@tabler/icons/outline/arrow-left.svg?raw";
 import arrowRight from "@tabler/icons/outline/arrow-right.svg?raw";
+import arrowUp from "@tabler/icons/outline/arrow-up.svg?raw";
 import arrowForwardUp from "@tabler/icons/outline/arrow-forward-up.svg?raw";
 import bell from "@tabler/icons/outline/bell.svg?raw";
 import chevronDown from "@tabler/icons/outline/chevron-down.svg?raw";
@@ -10,9 +11,12 @@ import chevronRight from "@tabler/icons/outline/chevron-right.svg?raw";
 import circle from "@tabler/icons/outline/circle.svg?raw";
 import deviceDesktop from "@tabler/icons/outline/device-desktop.svg?raw";
 import code from "@tabler/icons/outline/code.svg?raw";
+import cpu from "@tabler/icons/outline/cpu.svg?raw";
+import database from "@tabler/icons/outline/database.svg?raw";
 import file from "@tabler/icons/outline/file.svg?raw";
 import fileText from "@tabler/icons/outline/file-text.svg?raw";
 import files from "@tabler/icons/outline/files.svg?raw";
+import gauge from "@tabler/icons/outline/gauge.svg?raw";
 import filter from "@tabler/icons/outline/filter.svg?raw";
 import folder from "@tabler/icons/outline/folder.svg?raw";
 import folderOpen from "@tabler/icons/outline/folder-open.svg?raw";
@@ -41,6 +45,7 @@ const SVGS = {
   "alert-triangle": alertTriangle,
   "arrow-left": arrowLeft,
   "arrow-right": arrowRight,
+  "arrow-up": arrowUp,
   "arrow-forward-up": arrowForwardUp,
   bell,
   check,
@@ -50,10 +55,13 @@ const SVGS = {
   "circle-check": circleCheck,
   "circle-dot": circleDot,
   code,
+  cpu,
+  database,
   "device-desktop": deviceDesktop,
   file,
   "file-text": fileText,
   files,
+  gauge,
   filter,
   folder,
   "folder-open": folderOpen,

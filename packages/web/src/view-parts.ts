@@ -45,6 +45,9 @@ const VIEW_ICONS = new Map<string, IconName>([
   ["branch", "git-branch"],
   ["commit", "git-commit"],
   ["warning", "alert-triangle"],
+  ["processor", "cpu"],
+  ["memory", "database"],
+  ["usage", "gauge"],
 ]);
 
 /** The page's icon for one an extension names; none for a name it does not know. */

@@ -53,7 +53,14 @@ export interface DraftParts {
 export function draftScreen(frame: Shell, parts: DraftParts): void {
   let cwd = parts.cwd;
   const path = element("div", { className: "console-empty-path" }, cwd);
-  const where = element("span", { className: "launch-form-where", title: cwd }, cwd);
+  const where = element("input", {
+    type: "text",
+    className: "launch-input",
+    ariaLabel: "Starts in",
+    spellcheck: false,
+    value: cwd,
+  });
+
   const choose = element("button", { type: "button", className: "button" }, "Choose…");
   const agent = element(
     "select",
@@ -88,6 +95,16 @@ export function draftScreen(frame: Shell, parts: DraftParts): void {
     rows: 3,
     spellcheck: false,
   });
+  const send = element(
+    "button",
+    {
+      type: "button",
+      className: "draft-send",
+      title: "Start the session",
+      ariaLabel: "Start the session",
+    },
+    icon("arrow-up", 14),
+  );
   const problem = element("p", { className: "problem", role: "alert" });
   problem.hidden = true;
   const prompt = element(
@@ -101,6 +118,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): void {
       element("span", { className: "flex-spacer" }),
       element("kbd", {}, "Cmd+Enter"),
       " send",
+      send,
     ),
   );
   const empty = element(
@@ -123,7 +141,6 @@ export function draftScreen(frame: Shell, parts: DraftParts): void {
     problem,
   );
   frame.center.replaceChildren(element("div", { className: "console draft" }, empty, prompt));
-  frame.details.replaceChildren();
   frame.describes(false);
   const crumbs = () =>
     frame.crumbs([
@@ -144,21 +161,24 @@ export function draftScreen(frame: Shell, parts: DraftParts): void {
   const place = (folder: string) => {
     cwd = folder;
     path.textContent = folder;
-    where.textContent = folder;
-    where.title = folder;
+    where.value = folder;
     crumbs();
     void listKept();
   };
   agent.addEventListener("change", () => void listKept());
+  where.addEventListener("change", () => {
+    const typed = where.value.trim();
+    if (typed !== "" && typed !== cwd) place(typed);
+  });
   choose.addEventListener("click", async () => {
     const chosen = await parts.choose(cwd);
     if (chosen !== null) place(chosen);
   });
   let sending = false;
-  text.addEventListener("keydown", async (event) => {
-    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || sending) return;
-    event.preventDefault();
+  const started = async () => {
+    if (sending) return;
     sending = true;
+    send.disabled = true;
     prompt.classList.add("answering");
     problem.hidden = true;
     const refused = await parts
@@ -171,11 +191,18 @@ export function draftScreen(frame: Shell, parts: DraftParts): void {
       })
       .catch((error: unknown) => String(error));
     sending = false;
+    send.disabled = false;
     prompt.classList.remove("answering");
     if (refused === undefined) return;
     problem.textContent = refused;
     problem.hidden = false;
+  };
+  text.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    void started();
   });
+  send.addEventListener("click", () => void started());
   void listKept();
   text.focus();
 }

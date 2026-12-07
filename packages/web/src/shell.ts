@@ -18,7 +18,12 @@ export interface Shell {
   element: HTMLElement;
   sidebar: HTMLElement;
   center: HTMLElement;
+  /** The details of what the content shows. */
   details: HTMLElement;
+  /** What the details show while the content describes nothing. */
+  detailsIdle: HTMLElement;
+  /** The foot of the details, shown whatever they describe. */
+  detailsFoot: HTMLElement;
   /** Says where the content is, after the machine. */
   crumbs(parts: Crumb[]): void;
   /** Says how many sessions wait on the user, and how many are working. */
@@ -28,7 +33,7 @@ export interface Shell {
    * chose is remembered; what the page does for a narrow screen is not.
    */
   toggle(side: Side, shown?: boolean, remember?: boolean): void;
-  /** Whether the details may be shown: only beside something to describe. */
+  /** Whether the content describes something, which the details then show. */
   describes(on: boolean): void;
 }
 
@@ -56,7 +61,10 @@ export function shell(keep?: Keep): Shell {
   );
   const sidebar = element("aside", { className: "app-panel sidebar" });
   const center = element("section", { className: "app-panel center-panel" });
-  const details = element("aside", { className: "app-panel details" });
+  const own = element("div", { className: "details-own" });
+  const idle = element("div", { className: "details-idle" });
+  const foot = element("div", { className: "details-foot" });
+  const details = element("aside", { className: "app-panel details" }, own, idle, foot);
   const body = element(
     "div",
     { className: "app-body" },
@@ -74,12 +82,12 @@ export function shell(keep?: Keep): Shell {
   };
   const draw = () => {
     for (const side of ["sidebar", "details"] as const) {
-      const on = shown[side] && (side === "sidebar" || describing);
-      app.classList.toggle(`no-${side}`, !on);
-      toggles[side].classList.toggle("on", on);
-      toggles[side].setAttribute("aria-pressed", String(on));
+      app.classList.toggle(`no-${side}`, !shown[side]);
+      toggles[side].classList.toggle("on", shown[side]);
+      toggles[side].setAttribute("aria-pressed", String(shown[side]));
     }
-    toggles.details.hidden = !describing;
+    own.hidden = !describing;
+    idle.hidden = describing;
   };
   for (const side of ["sidebar", "details"] as const) {
     const width = Number(keep?.getItem(`adroit.${side}.width`));
@@ -118,7 +126,9 @@ export function shell(keep?: Keep): Shell {
     element: app,
     sidebar,
     center,
-    details,
+    details: own,
+    detailsIdle: idle,
+    detailsFoot: foot,
     crumbs(parts) {
       crumbs.replaceChildren();
       parts.forEach((part, index) => {

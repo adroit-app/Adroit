@@ -174,6 +174,8 @@ subjects = ["machine"]
             text: "1".into(),
             level,
             tone: None,
+            note: None,
+            icon: None,
         }
     }
 
@@ -215,6 +217,8 @@ subjects = ["machine"]
             text: "1".into(),
             level: None,
             tone: None,
+            note: None,
+            icon: None,
         };
 
         assert_eq!(

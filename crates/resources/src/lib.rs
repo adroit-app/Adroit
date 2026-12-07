@@ -102,15 +102,23 @@ fn meters(busy: f32, used: u64, total: u64) -> Vec<Contribution> {
         text: format!("{:.0}%", cpu * 100.0),
         level: Some(cpu),
         tone: Some(tone(cpu)),
+        note: None,
+        icon: Some("processor".into()),
     }];
     if total > 0 {
         let memory = (used.min(total) as f64) / (total as f64);
         meters.push(Contribution::Status {
             id: "memory".into(),
             title: None,
-            text: format!("{} of {}", gigabytes(used.min(total)), gigabytes(total)),
+            text: format!("{:.0}%", memory * 100.0),
             level: Some(memory),
             tone: Some(tone(memory)),
+            note: Some(format!(
+                "{} of {}",
+                gigabytes(used.min(total)),
+                gigabytes(total)
+            )),
+            icon: Some("memory".into()),
         });
     }
     meters
@@ -136,7 +144,13 @@ mod tests {
 
     use super::*;
 
-    fn meter(contributions: &[Contribution], id: &str) -> (String, Option<f64>, Option<Tone>) {
+    fn meter(contributions: &[Contribution], id: &str) -> Reading {
+        said(contributions, id).0
+    }
+
+    type Reading = (String, Option<f64>, Option<Tone>);
+
+    fn said(contributions: &[Contribution], id: &str) -> (Reading, Option<String>, Option<String>) {
         contributions
             .iter()
             .find_map(|contribution| match contribution {
@@ -145,8 +159,10 @@ mod tests {
                     text,
                     level,
                     tone,
+                    note,
+                    icon,
                     ..
-                } if of == id => Some((text.clone(), *level, *tone)),
+                } if of == id => Some(((text.clone(), *level, *tone), note.clone(), icon.clone())),
                 _ => None,
             })
             .expect("the meter is there")
@@ -175,8 +191,10 @@ mod tests {
     fn memory_says_how_much_is_used_of_how_much() {
         let meters = meters(0.0, 12_300_000_000, 32_000_000_000);
 
-        let (text, level, tone) = meter(&meters, "memory");
-        assert_eq!(text, "12.3 GB of 32.0 GB");
+        let ((text, level, tone), note, icon) = said(&meters, "memory");
+        assert_eq!(text, "38%");
+        assert_eq!(note.as_deref(), Some("12.3 GB of 32.0 GB"));
+        assert_eq!(icon.as_deref(), Some("memory"));
         assert!((level.unwrap() - 0.384375).abs() < 1e-9);
         assert_eq!(tone, Some(Tone::Ok));
     }

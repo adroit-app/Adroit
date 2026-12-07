@@ -39,6 +39,12 @@ pub enum Contribution {
         level: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tone: Option<Tone>,
+        /// A line under it that says more, such as what it measures.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        /// What it measures, by one of the icon names a view uses.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
     },
     /// A section of the details of the subject.
     Details {
@@ -310,8 +316,22 @@ mod tests {
                 text: "12 of 32 GB".into(),
                 level: Some(0.375),
                 tone: Some(Tone::Ok),
+                note: None,
+                icon: None,
             },
             json!({"kind": "status", "id": "memory", "text": "12 of 32 GB", "level": 0.375, "tone": "ok"}),
+        );
+        round_trip(
+            Contribution::Status {
+                id: "memory".into(),
+                title: None,
+                text: "38%".into(),
+                level: None,
+                tone: None,
+                note: Some("12 of 32 GB".into()),
+                icon: Some("memory".into()),
+            },
+            json!({"kind": "status", "id": "memory", "text": "38%", "note": "12 of 32 GB", "icon": "memory"}),
         );
         round_trip(
             Contribution::Status {
@@ -320,6 +340,8 @@ mod tests {
                 text: "1.2".into(),
                 level: None,
                 tone: None,
+                note: None,
+                icon: None,
             },
             json!({"kind": "status", "id": "load", "text": "1.2"}),
         );

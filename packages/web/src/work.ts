@@ -83,7 +83,16 @@ export interface ItemCommand {
 
 /** A meter, a section of a subject's details, or a command the window may run. */
 export type Contribution =
-  | { kind: "status"; id: string; title?: string; text: string; level?: number; tone?: Tone }
+  | {
+      kind: "status";
+      id: string;
+      title?: string;
+      text: string;
+      level?: number;
+      tone?: Tone;
+      note?: string;
+      icon?: string;
+    }
   | { kind: "details"; id: string; title: string; view: View }
   | { kind: "command"; id: string; title?: string };
 

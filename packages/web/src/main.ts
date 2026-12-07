@@ -26,7 +26,8 @@ import { sidebar } from "./sidebar.ts";
 import { draftPlace, draftScreen } from "./draft.ts";
 import { machineName, standing } from "./tree-rows.ts";
 import { addedAbout, runCommand, type StartOffer, type WorkWatch, watchWork } from "./work.ts";
-import { addedView } from "./added-view.ts";
+import type { RunCommand } from "./added-view.ts";
+import { machineView } from "./machine-view.ts";
 import { askSettings } from "./settings.ts";
 import { showView } from "./view-dialog.ts";
 import type { ShowView } from "./added-view.ts";
@@ -54,8 +55,8 @@ let sessions: Session[] = [];
 /** A session an extension offered, for the start screen to fill its form with once. */
 let offered: StartOffer | undefined;
 
-/** The first prompt of a session just started from a draft, sent once its chat shows. */
-let firstPrompt: { id: string; text: string } | undefined;
+/** The first prompts of sessions started from a draft, each sent once its chat shows. */
+const firstPrompts = new Map<string, string>();
 
 /** The route to the start screen, where `offered` is taken. */
 const NEW = "#/new";
@@ -98,15 +99,11 @@ async function main(): Promise<void> {
     machine,
   );
   frame.sidebar.append(tree.element);
-  const machineMeters = addedView(
-    "Machine",
-    async (extension, id, argument) => {
-      if (!link) return { op: "refused", reason: "The machine is not linked" };
-      return runCommand(link.open("command"), extension, id, { kind: "machine" }, argument);
-    },
-    show,
-  );
-  tree.element.append(machineMeters.element);
+  const runOnMachine: RunCommand = async (extension, id, argument) => {
+    if (!link) return { op: "refused", reason: "The machine is not linked" };
+    return runCommand(link.open("command"), extension, id, { kind: "machine" }, argument);
+  };
+  const machineAdded = machineView(frame, machine, runOnMachine, show);
   // Put away on the click rather than on the move: a link to what is
   // already shown moves nowhere, yet the user asked to see it.
   tree.element.addEventListener("click", (event) => {
@@ -128,7 +125,10 @@ async function main(): Promise<void> {
     tree.update(sessions, id);
     // A narrow screen opens on the tree, as a home; after that each move
     // shows what was moved to, which the tree would cover.
-    if (narrow.matches) frame.toggle("sidebar", move === 1 && id === undefined, false);
+    if (narrow.matches) {
+      frame.toggle("sidebar", move === 1 && id === undefined, false);
+      frame.toggle("details", false, false);
+    }
     if (!link) return;
     try {
       if (id) await showSession(frame, link, id, current);
@@ -153,10 +153,10 @@ async function main(): Promise<void> {
         if (session !== undefined) shownSession?.update(session);
       });
       machineWork?.close();
-      machineMeters.update([]);
+      machineAdded.update([]);
       machineWork = watchWork(made.open("work"));
       machineWork.look({ subjects: [{ kind: "machine" }], client: "web" });
-      machineWork.watch((work) => machineMeters.update(addedAbout(work, { kind: "machine" })));
+      machineWork.watch((work) => machineAdded.update(addedAbout(work, { kind: "machine" })));
       const watched = watch;
       void watched.ended.then((reason) => {
         if (reason !== null && watch === watched) failed(frame, reason);
@@ -167,7 +167,7 @@ async function main(): Promise<void> {
       link = undefined;
       machineWork?.close();
       machineWork = undefined;
-      machineMeters.update([]);
+      machineAdded.update([]);
       banner.textContent = `Linking again… (${reason})`;
       document.body.prepend(banner);
     },
@@ -247,7 +247,7 @@ async function showDraft(frame: Shell, link: Link, current: () => boolean): Prom
       });
       if (started.op === "refused") return started.reason;
       if (started.op !== "started") return "The machine answered something else";
-      if (prompt !== "") firstPrompt = { id: started.session.id, text: prompt };
+      if (prompt !== "") firstPrompts.set(started.session.id, prompt);
       if (current()) location.hash = `#/session/${encodeURIComponent(started.session.id)}`;
       return undefined;
     },
@@ -299,9 +299,10 @@ async function showSession(
     },
   };
   await chat.updateComplete;
-  if (firstPrompt?.id === id) {
-    chat.send(firstPrompt.text);
-    firstPrompt = undefined;
+  const first = firstPrompts.get(id);
+  if (first !== undefined) {
+    firstPrompts.delete(id);
+    chat.send(first);
   }
   chat.focusInput();
 }

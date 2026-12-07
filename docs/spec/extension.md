@@ -174,8 +174,9 @@ A meter:
 ```
 
 `level`, from 0 to 1, is how full it is, and `tone` (`ok`, `warn`, `fail`) how
-it stands; both are optional. A window is told each meter with the `title` its
-manifest declares; a title the extension gives is replaced.
+it stands; `note` says more under it, and `icon` names what it measures. All
+four are optional. A window is told each meter with the `title` its manifest
+declares; a title the extension gives is replaced.
 
 A section of the subject's details, handed to one of the core's viewers:
 
@@ -208,8 +209,8 @@ pointed at, `muted: true` to be drawn quieter, and a `link`, an `http` or
 
 An icon is named by one of `pull-request`, `pull-request-draft`, `merged`,
 `issue`, `issue-closed`, `check`, `x`, `running`, `skipped`, `comment`,
-`file`, `branch`, `commit` and `warning`; one a window does not know is left
-out.
+`file`, `branch`, `commit`, `warning`, `processor`, `memory` and `usage`; one a
+window does not know is left out.
 
 A view may also be `{"as": "diff", "patch": "…"}`, a unified diff, or views
 one after another under titles of their own, each optionally with `text`

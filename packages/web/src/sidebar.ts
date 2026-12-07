@@ -79,7 +79,13 @@ export function sidebar(
           sessions.length === 0 ? "No sessions yet" : "No session matches",
         ),
       );
+    // Every row is drawn afresh, so the one with the focus is found again by its key.
+    const active = document.activeElement;
+    const focused =
+      active instanceof HTMLElement && rows.contains(active) ? active.dataset.key : undefined;
     rows.replaceChildren(...made);
+    if (focused !== undefined)
+      rows.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
     inbox.replaceChildren(...waiting(sessions, shown));
   };
   const turn = (key: string) => {
@@ -124,6 +130,7 @@ function drawRow(
       element("span", { className: "agent-badge" }, row.agent),
     );
     indent(link, row.depth);
+    link.dataset.key = `session:${row.id}`;
     if (shown) link.ariaCurrent = "page";
     return link;
   }
@@ -133,12 +140,14 @@ function drawRow(
     turn(row.key);
   });
   drawn.addEventListener("keydown", (event) => {
+    if (event.target !== drawn) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       turn(row.key);
     }
   });
   drawn.ariaExpanded = String(row.open);
+  drawn.dataset.key = row.key;
   indent(drawn, row.depth);
   const chevron = () => mark(row.open ? "chevron-down" : "chevron-right", 13);
   switch (row.kind) {
