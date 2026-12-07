@@ -275,6 +275,7 @@ async fn with_no_agent_set_up_claude_code_runs_through_acp_adapter_inside_the_se
     let SessionsReply::Started { session } = reply else {
         panic!("expected started, got {reply:?}");
     };
+    let session_id = session.id.clone();
     let mut stream = Session::open(&connection, &session.id);
     stream.send(SessionRequest::Subscribe { from: 1 }).await;
     let hello: SessionReply = serde_json::from_slice(&stream.next().await).unwrap();
@@ -295,6 +296,18 @@ async fn with_no_agent_set_up_claude_code_runs_through_acp_adapter_inside_the_se
         .unwrap()
         .contains("echo: hi")
     {}
+
+    // Nothing else ends its session host: the stand-in never quits.
+    let mut release = connection.open("sessions").unwrap();
+    release
+        .send(serde_json::to_vec(&SessionsRequest::Release { id: session_id }).unwrap())
+        .await
+        .unwrap();
+    let released: SessionsReply = serde_json::from_slice(&next(&mut release).await).unwrap();
+    assert!(
+        matches!(released, SessionsReply::Released { .. }),
+        "{released:?}"
+    );
 }
 
 #[tokio::test]
