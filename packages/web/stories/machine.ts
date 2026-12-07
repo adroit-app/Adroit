@@ -19,7 +19,7 @@ import type {
 export const NOW = new Date(2026, 11, 7, 15, 0).getTime();
 
 const HOUR = 3_600_000;
-/** What adroit.resources, and an extension of someone else's, add about the machine. */
+/** What adroit.resources, adroit.usage-limits and an extension of someone else's add about the machine. */
 export const ADDED: Added[] = [
   {
     extension: "adroit.resources",
@@ -33,6 +33,48 @@ export const ADDED: Added[] = [
         text: "26.1 GB of 32.0 GB",
         level: 0.82,
         tone: "warn",
+      },
+    ],
+  },
+  {
+    extension: "adroit.usage-limits",
+    subject: { kind: "machine" },
+    contributions: [
+      {
+        kind: "status",
+        id: "usage",
+        title: "Usage limits",
+        text: "75% of Claude Code's Weekly",
+        level: 0.75,
+        tone: "warn",
+      },
+      { kind: "command", id: "refresh", title: "Read the limits again" },
+      {
+        kind: "details",
+        id: "limits",
+        title: "Usage limits",
+        view: {
+          as: "tree",
+          items: [
+            {
+              label: "Claude Code",
+              text: "/Users/me/.claude",
+              items: [
+                {
+                  label: "Weekly",
+                  text: "75% · resets in 3d 0h",
+                  mark: { icon: "warning", tone: "warn", title: "near its limit" },
+                },
+                { label: "5h", text: "12% · resets in 2h 40m" },
+              ],
+            },
+            {
+              label: "Codex",
+              text: "/Users/me/.codex",
+              items: [{ label: "Weekly", text: "13% · resets in 2d 18h" }],
+            },
+          ],
+        },
       },
     ],
   },

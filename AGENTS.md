@@ -63,6 +63,7 @@ Run `just ci` before reporting a change as done. CI runs the same recipe.
 | `crates/extension/` | the extension protocol and manifest, as hosts and extension authors share them |
 | `crates/extension-host/` | running the extensions a user turned on: starting each, telling it what windows watch, and keeping what it adds |
 | `crates/resources/` | adroit.resources: the machine's processor and memory, as an extension |
+| `crates/usage-limits/` | adroit.usage-limits: how much of the usage limits of the agents' accounts is used, read through acp-adapter, as an extension |
 | `crates/vcs-provider/` | adroit.git and adroit.jj: version control, provided to the core as extensions |
 | `crates/server/` | what a machine serves over Adroit Link: admitting clients, routing each stream they open, and its terminals, kept in its terminal host |
 | `crates/sessions/` | the sessions a machine runs, each in a session host of its own: their records, their images, the copies of the program their hosts run from, and reaching one through its host |
@@ -113,6 +114,7 @@ Scoped Commits:
 | `extension` | `crates/extension/` |
 | `extension-host` | `crates/extension-host/` |
 | `resources` | `crates/resources/` |
+| `usage-limits` | `crates/usage-limits/` |
 | `vcs-provider` | `crates/vcs-provider/` |
 | `server` | `crates/server/` |
 | `sessions` | `crates/sessions/` |

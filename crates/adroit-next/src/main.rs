@@ -439,6 +439,7 @@ fn run(command: Command) -> Result<(), String> {
                 match which {
                     Bundled::Resources => adroit_resources::run().await,
                     Bundled::Github => adroit_github::run().await,
+                    Bundled::UsageLimits => adroit_usage_limits::run().await,
                     Bundled::Git => adroit_vcs_provider::run(Vcs::Git).await,
                     Bundled::Jj => adroit_vcs_provider::run(Vcs::Jj).await,
                 }
@@ -508,6 +509,8 @@ enum Bundled {
     Jj,
     /// adroit.github: the pull requests and issues open on GitHub.
     Github,
+    /// adroit.usage-limits: how much of the agents' usage limits is used.
+    UsageLimits,
 }
 
 #[cfg(test)]

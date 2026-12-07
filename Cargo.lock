@@ -132,6 +132,7 @@ dependencies = [
  "adroit-session-host",
  "adroit-sessions",
  "adroit-term",
+ "adroit-usage-limits",
  "adroit-vcs-provider",
  "clap",
  "felis-client-core",
@@ -224,6 +225,17 @@ dependencies = [
  "felis-protocol",
  "felis-transport",
  "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "adroit-usage-limits"
+version = "0.0.0"
+dependencies = [
+ "acp-adapter",
+ "adroit-extension",
+ "adroit-protocol",
+ "serde_json",
  "tokio",
 ]
 
