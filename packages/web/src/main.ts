@@ -256,6 +256,8 @@ async function showSession(
     find: () => link.ask<FileReply>("file", { op: "find", path: cwd }),
     openFile: (path, closed) => fileView((name) => link.open(name), path, closed),
     github: () => askGithub(link.open("github")),
+    run: (subject, extension, id, argument) =>
+      runCommand(link.open("command"), extension, id, subject, argument),
   });
   if (narrow.matches) frame.toggle("details", false, false);
   shownSession = screen;

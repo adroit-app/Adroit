@@ -23,6 +23,7 @@ import layoutSidebar from "@tabler/icons/outline/layout-sidebar.svg?raw";
 import layoutSidebarRight from "@tabler/icons/outline/layout-sidebar-right.svg?raw";
 import loader from "@tabler/icons/outline/loader-2.svg?raw";
 import plus from "@tabler/icons/outline/plus.svg?raw";
+import puzzle from "@tabler/icons/outline/puzzle.svg?raw";
 import refresh from "@tabler/icons/outline/refresh.svg?raw";
 import search from "@tabler/icons/outline/search.svg?raw";
 import settings from "@tabler/icons/outline/settings.svg?raw";
@@ -52,6 +53,7 @@ const SVGS = {
   "layout-sidebar-right": layoutSidebarRight,
   loader,
   plus,
+  puzzle,
   refresh,
   search,
   settings,

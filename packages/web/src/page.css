@@ -1618,3 +1618,15 @@ dialog.view-dialog h2 {
   opacity: 0.6;
   cursor: progress;
 }
+
+/* What extensions add about a session's worktree, in a tab of its own. */
+.worktree-added {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.worktree-added > .contributed {
+  max-height: none;
+  overflow: visible;
+  border-top: 0;
+}

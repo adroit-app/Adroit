@@ -61,7 +61,7 @@ export const Start: StoryObj = {
 
 /** A session shown, with `tab` chosen in the details. */
 function session(
-  tab: "files" | "changes" | "github",
+  tab: "files" | "changes" | "added" | "github",
   context: StoryContext,
   open?: string,
   narrow = false,
@@ -83,10 +83,14 @@ function session(
     find: fakeFind,
     openFile: (path, closed) => fileView(fakeFileStreams(README), path, closed),
     github: fakeGithub,
+    run: async (_, __, id, argument) => ({
+      op: "done",
+      view: { as: "markdown", markdown: `**${id}** ${JSON.stringify(argument)}` },
+    }),
   });
   frame.details
     .querySelectorAll<HTMLButtonElement>(".panel-tab")
-    [["files", "changes", "github"].indexOf(tab)]?.click();
+    [["files", "changes", "added", "github"].indexOf(tab)]?.click();
   if (open !== undefined)
     queueMicrotask(() =>
       setTimeout(() => {
@@ -101,6 +105,9 @@ function session(
 
 export const SessionWithFiles: StoryObj = { render: (_, context) => session("files", context) };
 export const SessionWithChanges: StoryObj = { render: (_, context) => session("changes", context) };
+export const SessionWithExtensions: StoryObj = {
+  render: (_, context) => session("added", context),
+};
 export const SessionWithGithub: StoryObj = { render: (_, context) => session("github", context) };
 export const SessionWithAFileOpen: StoryObj = {
   render: (_, context) => session("files", context, "README.md"),

@@ -69,6 +69,37 @@ export const ADDED: Added[] = [
 
 export const ROOT = "/Users/me/src/next-Adroit";
 
+/** What extensions add about a worktree. */
+const WORKTREE_ADDED: Added[] = [
+  {
+    extension: "adroit.github",
+    subject: { kind: "worktree", path: ROOT },
+    contributions: [
+      { kind: "status", id: "open", title: "GitHub", text: "2 pull requests, 1 issue" },
+      {
+        kind: "details",
+        id: "pulls",
+        title: "Pull requests",
+        view: {
+          as: "tree",
+          items: [
+            {
+              label: "#12 Fix the login",
+              text: "alice",
+              command: { id: "open", argument: { listing: "pulls", number: 12 } },
+            },
+            {
+              label: "#9 Draw the meters",
+              text: "bob",
+              command: { id: "open", argument: { listing: "pulls", number: 9 } },
+            },
+          ],
+        },
+      },
+    ],
+  },
+];
+
 export const SESSIONS: Session[] = [
   {
     id: "s-wait",
@@ -230,6 +261,11 @@ export function fakeWork(): WorkWatch {
       });
     const shown = repository(sight);
     const work: Work = shown === undefined ? { folders } : { folders, repository: shown };
+    const worktree = sight.subjects?.find((subject) => subject.kind === "worktree");
+    if (worktree !== undefined)
+      work.added = new Map(
+        WORKTREE_ADDED.map((added) => [added.extension, { ...added, subject: worktree }]),
+      );
     for (const seen of watchers) seen(work);
   };
   return {

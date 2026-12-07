@@ -9,6 +9,8 @@ import type { FileView } from "./file-view.ts";
 import type { FileReply } from "./folders.ts";
 import type { Github } from "./github.ts";
 import { githubView } from "./github-view.ts";
+import type { CommandReply, Subject } from "./work.ts";
+import { worktreeAdded } from "./worktree-added.ts";
 import { icon } from "./icons.ts";
 import type { Session } from "./sessions.ts";
 import { glyph, type Shell } from "./shell.ts";
@@ -28,6 +30,8 @@ export interface SessionParts {
   openFile(path: string, closed: () => void): FileView;
   /** The GitHub stream, opened the first time GitHub is shown. */
   github(): Github;
+  /** Has an extension run its command about `subject`. */
+  run(subject: Subject, extension: string, id: string, argument?: unknown): Promise<CommandReply>;
 }
 
 export interface SessionScreen {
@@ -120,6 +124,12 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         label: "Changes",
         icon: "git-commit",
         make: () => changesView(watch(), cwd),
+      },
+      {
+        name: "added",
+        label: "Extensions",
+        icon: "puzzle",
+        make: () => worktreeAdded(watch, session.worktree, parts.run),
       },
       {
         name: "github",
