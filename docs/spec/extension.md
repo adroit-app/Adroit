@@ -120,7 +120,7 @@ is kept as its log.
 | `initialize` | request | `protocol`, `settings` | `{"protocol": "…"}` |
 | `watch` | notification | `subject` | |
 | `unwatch` | notification | `subject` | |
-| `command` | request | `id`, `subject` | `{"message": "…"}`, message optional |
+| `command` | request | `id`, `subject`, `argument` | `{"message": "…", "view": …}`, both optional |
 | `provide` | request | `provider`, `request` | in the provider kind's terms |
 | `shutdown` | request | | `null` |
 | `exit` | notification | | |
@@ -180,11 +180,12 @@ A section of the subject's details, handed to one of the core's viewers:
 
 A view is `{"as": "text", "text": "…"}`, `{"as": "markdown", "markdown":
 "…"}`, or a tree of items, each with a `label`, optionally `text` said beside
-it, and the `items` under it:
+it, the `command` choosing it runs, and the `items` under it:
 
 ```json
 {"as": "tree", "items": [{"label": "Pull requests", "items": [
-  {"label": "#12 Fix the login", "text": "alice"}]}]}
+  {"label": "#12 Fix the login", "text": "alice",
+   "command": {"id": "open", "argument": {"number": 12}}}]}]}
 ```
 
 A command a window may run about the subject now:
@@ -196,7 +197,9 @@ A command a window may run about the subject now:
 A window is told it with the `title` its manifest declares. Running it sends
 `command` to the extension about that subject; one its manifest does not
 declare for the subject's kind is refused, and one not answered within 60
-seconds is given up.
+seconds is given up. An item's command is run the same way, with the item's
+`argument`. A `view` in the answer is shown to the user in a viewer of its
+own.
 
 ## Providers
 

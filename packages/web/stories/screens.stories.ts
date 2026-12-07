@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { chooseFolder } from "../src/folder-dialog.ts";
 import { pairScreen } from "../src/pair-screen.ts";
 import { editSettings } from "../src/settings-dialog.ts";
+import { showView } from "../src/view-dialog.ts";
+import { viewed } from "../src/added-view.ts";
 import { ROOT, SESSIONS } from "./machine.ts";
 
 const meta: Meta = { title: "Screens" };
@@ -55,6 +57,20 @@ export const ExtensionSettings: StoryObj = {
             ],
           }
         : { op: "set" },
+    );
+    return document.createElement("div");
+  },
+};
+
+export const AnsweredView: StoryObj = {
+  render: () => {
+    showView(
+      "#12 Fix the login",
+      viewed({
+        as: "markdown",
+        markdown:
+          "**alice** opened this 2 days ago\n\nThe login fails when the token has expired.\n\n---\n\n**bob** approved\n\n> Looks good.",
+      }),
     );
     return document.createElement("div");
   },

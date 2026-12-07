@@ -1,7 +1,7 @@
 //! The messages a host and an extension exchange: JSON-RPC 2.0, one message
 //! to a line, on the extension's standard input and output.
 
-use adroit_protocol::extension::{Contribution, Subject};
+use adroit_protocol::extension::{Contribution, Subject, View};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -19,8 +19,14 @@ pub enum HostRequest {
         #[serde(default)]
         settings: serde_json::Map<String, Value>,
     },
-    /// Runs the command `id` the extension declares, about `subject`.
-    Command { id: String, subject: Subject },
+    /// Runs the command `id` the extension declares, about `subject`, with
+    /// what the item that offers it gave.
+    Command {
+        id: String,
+        subject: Subject,
+        #[serde(default, skip_serializing_if = "Value::is_null")]
+        argument: Value,
+    },
     /// Asks what it declares it provides as `provider` for `request`, in
     /// the terms of that kind of provider.
     Provide { provider: String, request: Value },
@@ -60,11 +66,14 @@ pub struct Initialized {
     pub protocol: String,
 }
 
-/// The answer to `command`: what to tell the user, if anything.
+/// The answer to `command`: what to tell the user, and what to show them,
+/// if anything.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Commanded {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<View>,
 }
 
 /// One line from the other side, sorted by what it is.
@@ -372,6 +381,7 @@ mod tests {
             HostRequest::Command {
                 id: "x".into(),
                 subject: subject.clone(),
+                argument: Value::Null,
             },
             HostRequest::Provide {
                 provider: "vcs".into(),

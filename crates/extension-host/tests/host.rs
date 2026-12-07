@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use adroit_extension::{Manifest, RpcError};
 use adroit_extension_host::{Added, AskError, Extension, Host, SetError};
-use adroit_protocol::extension::{Contribution, Subject};
+use adroit_protocol::extension::{Contribution, Subject, View};
+use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use tokio::time::timeout;
 
@@ -451,16 +452,26 @@ async fn a_command_declared_for_the_subject_is_run_and_answered() {
         fake_as("me.refusing", 0, &dir.at("refusing"), &["refuse".into()]),
     ]);
 
-    let ran = host.command("me.fake", "refresh", &Subject::Machine).await;
-    let undeclared = host
-        .command("me.fake", "refresh", &Subject::Session { id: "s".into() })
+    let machine = Subject::Machine;
+    let ran = host
+        .command("me.fake", "refresh", &machine, Value::Null)
         .await;
-    let unknown = host.command("me.fake", "delete", &Subject::Machine).await;
+    let given = host.command("me.fake", "refresh", &machine, json!(7)).await;
+    let session = Subject::Session { id: "s".into() };
+    let undeclared = host
+        .command("me.fake", "refresh", &session, Value::Null)
+        .await;
+    let unknown = host
+        .command("me.fake", "delete", &machine, Value::Null)
+        .await;
     let refused = host
-        .command("me.refusing", "refresh", &Subject::Machine)
+        .command("me.refusing", "refresh", &machine, Value::Null)
         .await;
 
-    assert_eq!(ran, Ok(Some("ran refresh".into())));
+    let ran = ran.unwrap();
+    assert_eq!(ran.message.as_deref(), Some("ran refresh"));
+    assert_eq!(ran.view, None);
+    assert_eq!(given.unwrap().view, Some(View::Text { text: "7".into() }));
     assert!(matches!(undeclared, Err(AskError::NotDeclared { .. })));
     assert!(matches!(unknown, Err(AskError::NotDeclared { .. })));
     assert!(matches!(refused, Err(AskError::Refused { .. })));

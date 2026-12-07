@@ -11,7 +11,8 @@
 # settings each initialize hands it to PATH. Asked what it provides, it answers with
 # the provider and what was asked; with `refuse`, it refuses; with `gone`,
 # it ends instead; with `last`, it ends right after it answers. A command
-# it runs is answered with what it ran, or refused with `refuse`. As a
+# it runs is answered with what it ran, and shows what it was given, or
+# refused with `refuse`. As a
 # provider of version control, it keeps the folder `root=PATH` and what is
 # under it, as named or where links lead; with `mute`, it answers nothing.
 use strict;
@@ -73,7 +74,10 @@ while (my $line = <STDIN>) {
         if ($mode{refuse}) {
             send_line({id => $msg->{id}, error => {code => -32000, message => 'not now'}});
         } else {
-            send_line({id => $msg->{id}, result => {message => "ran $msg->{params}{id}"}});
+            my %result = (message => "ran $msg->{params}{id}");
+            $result{view} = {as => 'text', text => $json->encode($msg->{params}{argument})}
+                if exists $msg->{params}{argument};
+            send_line({id => $msg->{id}, result => \%result});
         }
     } elsif ($method eq "shutdown") {
         if ($mode{asking}) {

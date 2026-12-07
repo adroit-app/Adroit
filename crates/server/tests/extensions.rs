@@ -183,6 +183,7 @@ async fn command(connection: &Connection, id: &str) -> CommandReply {
         extension: "me.fake".into(),
         id: id.into(),
         subject: Subject::Machine,
+        argument: serde_json::Value::Null,
     };
     stream
         .send(serde_json::to_vec(&asked).unwrap())
@@ -207,7 +208,8 @@ async fn a_window_runs_a_command_an_extension_declares_and_is_told_how_it_went()
     assert_eq!(
         ran,
         CommandReply::Done {
-            message: Some("ran refresh".into())
+            message: Some("ran refresh".into()),
+            view: None,
         }
     );
     assert!(matches!(unknown, CommandReply::Refused { .. }));

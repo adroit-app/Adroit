@@ -62,6 +62,18 @@ describe("running an extension's command", () => {
 
     expect((await ran).op).toBe("refused");
   });
+
+  it("sends what an item gave, and hands on the view it is answered with", async () => {
+    const stream = new FakeStream();
+    const ran = runCommand(stream, "me.hub", "open", { kind: "machine" }, { number: 12 });
+    const view = { as: "markdown", markdown: "# Fix the login" };
+    stream.reply({ op: "done", view });
+
+    expect(await ran).toEqual({ op: "done", view });
+    expect(stream.sent).toEqual([
+      { extension: "me.hub", id: "open", subject: { kind: "machine" }, argument: { number: 12 } },
+    ]);
+  });
 });
 
 function listed(...names: Array<string>): Folder {

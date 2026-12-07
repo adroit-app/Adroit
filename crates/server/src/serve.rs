@@ -312,11 +312,17 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
         }
         "command" => {
             answer_once(stream, async |asked: CommandRequest| {
-                let ran = shared
-                    .extensions
-                    .command(&asked.extension, &asked.id, &asked.subject);
+                let ran = shared.extensions.command(
+                    &asked.extension,
+                    &asked.id,
+                    &asked.subject,
+                    asked.argument,
+                );
                 match ran.await {
-                    Ok(message) => CommandReply::Done { message },
+                    Ok(ran) => CommandReply::Done {
+                        message: ran.message,
+                        view: ran.view,
+                    },
                     Err(error) => CommandReply::Refused {
                         reason: error.to_string(),
                     },

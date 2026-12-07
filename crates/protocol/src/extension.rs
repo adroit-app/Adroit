@@ -54,12 +54,14 @@ pub enum Contribution {
 }
 
 /// What a window asks on a `command` stream: that `extension` run its
-/// command `id` about `subject`.
+/// command `id` about `subject`, with what the item that offers it gave.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandRequest {
     pub extension: String,
     pub id: String,
     pub subject: Subject,
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub argument: serde_json::Value,
 }
 
 /// The answer to a [`CommandRequest`].
@@ -70,6 +72,9 @@ pub enum CommandReply {
     Done {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<String>,
+        /// What to show the user, in a viewer of its own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        view: Option<View>,
     },
     /// It did not run, and why.
     Refused { reason: String },
@@ -100,8 +105,20 @@ pub struct TreeItem {
     /// What is said beside the label, quieter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// What choosing it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<ItemCommand>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<TreeItem>,
+}
+
+/// A command the extension declares, run with `argument` when an item is
+/// chosen.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemCommand {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub argument: serde_json::Value,
 }
 
 /// What a window asks on a `settings` stream.
@@ -247,12 +264,14 @@ mod tests {
                 extension: "me.load".into(),
                 id: "refresh".into(),
                 subject: Subject::Machine,
+                argument: Value::Null,
             },
             json!({"extension": "me.load", "id": "refresh", "subject": {"kind": "machine"}}),
         );
         round_trip(
             CommandReply::Done {
                 message: Some("read again".into()),
+                view: None,
             },
             json!({"op": "done", "message": "read again"}),
         );
@@ -261,6 +280,40 @@ mod tests {
                 reason: "no".into(),
             },
             json!({"op": "refused", "reason": "no"}),
+        );
+    }
+
+    #[test]
+    fn an_item_s_command_is_asked_with_what_the_item_gave_and_may_answer_with_a_view() {
+        round_trip(
+            TreeItem {
+                label: "#12 Fix the login".into(),
+                text: None,
+                command: Some(ItemCommand {
+                    id: "open".into(),
+                    argument: json!({"number": 12}),
+                }),
+                items: vec![],
+            },
+            json!({"label": "#12 Fix the login", "command": {"id": "open", "argument": {"number": 12}}}),
+        );
+        round_trip(
+            CommandRequest {
+                extension: "me.hub".into(),
+                id: "open".into(),
+                subject: Subject::Machine,
+                argument: json!({"number": 12}),
+            },
+            json!({"extension": "me.hub", "id": "open", "subject": {"kind": "machine"}, "argument": {"number": 12}}),
+        );
+        round_trip(
+            CommandReply::Done {
+                message: None,
+                view: Some(View::Markdown {
+                    markdown: "# Fix the login".into(),
+                }),
+            },
+            json!({"op": "done", "view": {"as": "markdown", "markdown": "# Fix the login"}}),
         );
     }
 
@@ -285,9 +338,11 @@ mod tests {
                 items: vec![TreeItem {
                     label: "Pull requests".into(),
                     text: None,
+                    command: None,
                     items: vec![TreeItem {
                         label: "#12 Fix the login".into(),
                         text: Some("alice".into()),
+                        command: None,
                         items: vec![],
                     }],
                 }],

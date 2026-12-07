@@ -1568,3 +1568,53 @@ dialog.settings h2 {
   border-radius: 6px;
   background: var(--raised);
 }
+
+/* A view a command answered with. */
+dialog.view-dialog {
+  width: min(720px, 92vw);
+  max-height: 84vh;
+  padding: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 16px 48px var(--shadow);
+}
+dialog.view-dialog::backdrop {
+  background: var(--scrim);
+}
+dialog.view-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+dialog.view-dialog h2 {
+  margin: 0;
+  font-size: 14px;
+}
+.view-body {
+  overflow: auto;
+  font-size: 13px;
+}
+.view-close {
+  align-self: flex-end;
+  padding: 3px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--raised);
+}
+.contributed-item {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--run);
+  text-align: start;
+  cursor: pointer;
+}
+.contributed-item:hover {
+  text-decoration: underline;
+}
+.contributed-item:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}

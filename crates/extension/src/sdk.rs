@@ -19,12 +19,13 @@ use crate::rpc::{
 pub enum Event {
     Watch(Subject),
     Unwatch(Subject),
-    /// The command `id` the extension declares, about `subject`, to be
-    /// answered with [`Link::answer`].
+    /// The command `id` the extension declares, about `subject`, with what
+    /// the item that offers it gave, to be answered with [`Link::answer`].
     Command {
         request: Value,
         id: String,
         subject: Subject,
+        argument: Value,
     },
     /// The host asks what it provides as `provider`, `asked` in that kind of
     /// provider's terms, to be answered with [`Link::provided`].
@@ -207,11 +208,13 @@ async fn hear<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     HostRequest::Command {
                         id: command,
                         subject,
+                        argument,
                     },
             }) => Event::Command {
                 request: id,
                 id: command,
                 subject,
+                argument,
             },
             Some(Incoming::Request {
                 id,
@@ -414,19 +417,28 @@ mod tests {
             &HostRequest::Command {
                 id: "refresh".into(),
                 subject: Subject::Machine,
+                argument: json!(7),
             },
         ))
         .await
         .unwrap();
 
-        let Event::Command { request, id, .. } = link.next().await else {
+        let Event::Command {
+            request,
+            id,
+            argument,
+            ..
+        } = link.next().await
+        else {
             panic!("no command");
         };
         assert_eq!(id, "refresh");
+        assert_eq!(argument, json!(7));
         link.answer(
             &request,
             Ok(Commanded {
                 message: Some("read again".into()),
+                view: None,
             }),
         )
         .await

@@ -6,6 +6,7 @@ import { shell } from "../src/shell.ts";
 import { sidebar } from "../src/sidebar.ts";
 import { startScreen } from "../src/start-screen.ts";
 import { standing } from "../src/tree-rows.ts";
+import { showView } from "../src/view-dialog.ts";
 import { fakeGithub } from "./fakes.ts";
 import {
   fakeConversation,
@@ -27,7 +28,11 @@ function framed(shown: string | undefined) {
   const tree = sidebar(() => NOW);
   frame.sidebar.append(tree.element);
   tree.update(SESSIONS, shown);
-  const machine = addedView("Machine", async (_, id) => ({ op: "done", message: `Ran ${id}` }));
+  const machine = addedView(
+    "Machine",
+    async (_, id) => ({ op: "done", message: `Ran ${id}` }),
+    showView,
+  );
   tree.element.append(machine.element);
   machine.update(ADDED);
   frame.standing(standing(SESSIONS));

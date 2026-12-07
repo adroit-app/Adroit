@@ -55,7 +55,11 @@ export const ADDED: Added[] = [
           as: "tree",
           items: [
             { label: "Caches", text: "14.2 GB", items: [{ label: "Xcode", text: "9.8 GB" }] },
-            { label: "Builds", text: "8.1 GB" },
+            {
+              label: "Builds",
+              text: "8.1 GB",
+              command: { id: "show", argument: { folder: "target" } },
+            },
           ],
         },
       },

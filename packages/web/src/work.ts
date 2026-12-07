@@ -36,7 +36,15 @@ export type View =
 export interface TreeItem {
   label: string;
   text?: string;
+  /** What choosing it runs. */
+  command?: ItemCommand;
   items?: TreeItem[];
+}
+
+/** A command an extension declares, run with `argument` when an item is chosen. */
+export interface ItemCommand {
+  id: string;
+  argument?: unknown;
 }
 
 /** A meter, a section of a subject's details, or a command the window may run. */
@@ -46,18 +54,24 @@ export type Contribution =
   | { kind: "command"; id: string; title?: string };
 
 /** How a command went (crates/protocol/src/extension.rs). */
-export type CommandReply = { op: "done"; message?: string } | { op: "refused"; reason: string };
+export type CommandReply =
+  | { op: "done"; message?: string; view?: View }
+  | { op: "refused"; reason: string };
 
-/** Has `extension` run its command `id` about `subject`, asked on the `command` stream `stream`. */
+/**
+ * Has `extension` run its command `id` about `subject`, with what the item
+ * that offers it gave, asked on the `command` stream `stream`.
+ */
 export async function runCommand(
   stream: JsonChannel,
   extension: string,
   id: string,
   subject: Subject,
+  argument?: unknown,
 ): Promise<CommandReply> {
   return askOnce<CommandReply>(
     stream,
-    { extension, id, subject },
+    argument === undefined ? { extension, id, subject } : { extension, id, subject, argument },
     { op: "refused", reason: "the machine did not answer" },
   );
 }

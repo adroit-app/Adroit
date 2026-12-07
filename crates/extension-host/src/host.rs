@@ -292,15 +292,16 @@ impl Host {
         ask(running, request).await
     }
 
-    /// Has `extension` run its command `id` about `subject`, and gives what
-    /// to tell the user, if anything. Only a command its manifest declares
-    /// for that kind of subject is run.
+    /// Has `extension` run its command `id` about `subject` with `argument`,
+    /// and gives what to tell and show the user. Only a command its manifest
+    /// declares for that kind of subject is run.
     pub async fn command(
         &self,
         extension: &str,
         id: &str,
         subject: &Subject,
-    ) -> Result<Option<String>, AskError> {
+        argument: Value,
+    ) -> Result<Commanded, AskError> {
         let offered = Contribution::Command {
             id: id.into(),
             title: None,
@@ -320,16 +321,15 @@ impl Host {
         let request = HostRequest::Command {
             id: id.into(),
             subject: subject.clone(),
+            argument,
         };
         let answer = tokio::time::timeout(COMMAND_PATIENCE, ask(running, request))
             .await
             .map_err(|_| AskError::TimedOut(extension.into()))??;
-        let commanded: Commanded =
-            serde_json::from_value(answer).map_err(|e| AskError::Unreadable {
-                extension: extension.into(),
-                reason: e.to_string(),
-            })?;
-        Ok(commanded.message)
+        serde_json::from_value(answer).map_err(|e| AskError::Unreadable {
+            extension: extension.into(),
+            reason: e.to_string(),
+        })
     }
 
     /// Each extension it runs, with the settings it was last run with.

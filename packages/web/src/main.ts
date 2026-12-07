@@ -31,6 +31,7 @@ import { standing } from "./tree-rows.ts";
 import { addedAbout, runCommand, type WorkWatch, watchWork } from "./work.ts";
 import { addedView } from "./added-view.ts";
 import { askSettings } from "./settings.ts";
+import { showView } from "./view-dialog.ts";
 import { editSettings } from "./settings-dialog.ts";
 
 const app = document.getElementById("app") as HTMLElement;
@@ -71,10 +72,14 @@ async function main(): Promise<void> {
     ),
   );
   frame.sidebar.append(tree.element);
-  const machineMeters = addedView("Machine", async (extension, id) => {
-    if (!link) return { op: "refused", reason: "The machine is not linked" };
-    return runCommand(link.open("command"), extension, id, { kind: "machine" });
-  });
+  const machineMeters = addedView(
+    "Machine",
+    async (extension, id, argument) => {
+      if (!link) return { op: "refused", reason: "The machine is not linked" };
+      return runCommand(link.open("command"), extension, id, { kind: "machine" }, argument);
+    },
+    showView,
+  );
   tree.element.append(machineMeters.element);
   // Put away on the click rather than on the move: a link to what is
   // already shown moves nowhere, yet the user asked to see it.

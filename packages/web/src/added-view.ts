@@ -5,8 +5,15 @@ import { element } from "./dom.ts";
 import { drawnMarkdown } from "./markdown-view.ts";
 import type { Added, CommandReply, Contribution, TreeItem, View } from "./work.ts";
 
-/** Runs the command `id` of `extension` about the subject drawn. */
-export type RunCommand = (extension: string, id: string) => Promise<CommandReply>;
+/** Runs the command `id` of `extension` about the subject drawn, with what the item that offers it gave. */
+export type RunCommand = (
+  extension: string,
+  id: string,
+  argument?: unknown,
+) => Promise<CommandReply>;
+
+/** Shows the user `drawn`, the view a command answered with, under `title`. */
+export type ShowView = (title: string, drawn: HTMLElement) => void;
 
 export interface AddedView {
   element: HTMLElement;
@@ -16,7 +23,7 @@ export interface AddedView {
 
 type Of<K extends Contribution["kind"]> = Extract<Contribution, { kind: K }>;
 
-export function addedView(label: string, run: RunCommand): AddedView {
+export function addedView(label: string, run: RunCommand, show: ShowView): AddedView {
   const meters = element("div", { className: "meters" });
   const commands = element("div", { className: "contributed-commands" });
   const note = element("p", { className: "contributed-note", role: "status" });
@@ -41,21 +48,55 @@ export function addedView(label: string, run: RunCommand): AddedView {
       title: `${extension}: ${it.id}`,
       textContent: it.title ?? it.id,
     });
-    button.addEventListener("click", async () => {
-      button.disabled = true;
-      note.textContent = `${button.textContent}…`;
-      try {
-        const reply = await run(extension, it.id);
-        note.textContent = reply.op === "done" ? (reply.message ?? "") : reply.reason;
-      } catch (error) {
-        note.textContent = error instanceof Error ? error.message : String(error);
-      } finally {
-        button.disabled = false;
-      }
-    });
+    button.addEventListener("click", () =>
+      running(button, () => run(extension, it.id), button.textContent ?? it.id, extension, note),
+    );
     buttons.set(key, button);
     return button;
   };
+  /**
+   * Runs what `act` asks while `button` waits, tells in `said` what it
+   * answered, and shows the view it answered with, with a line of its own.
+   */
+  const running = async (
+    button: HTMLButtonElement,
+    act: () => Promise<CommandReply>,
+    title: string,
+    extension: string,
+    said: HTMLElement,
+  ) => {
+    button.disabled = true;
+    said.textContent = `${title}…`;
+    try {
+      const reply = await act();
+      if (reply.op === "done") {
+        said.textContent = reply.message ?? "";
+        if (reply.view !== undefined) {
+          const own = element("p", { className: "contributed-note", role: "status" });
+          show(title, element("div", {}, own, viewed(reply.view, extension, chooser(own))));
+        }
+      } else said.textContent = reply.reason;
+    } catch (error) {
+      said.textContent = error instanceof Error ? error.message : String(error);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  /** Runs what an item offers, telling in `said` what it answered. */
+  const chooser =
+    (said: HTMLElement): Choose =>
+    (extension, item, button) => {
+      const command = item.command;
+      if (command !== undefined)
+        void running(
+          button,
+          () => run(extension, command.id, command.argument),
+          item.label,
+          extension,
+          said,
+        );
+    };
+  const choose = chooser(note);
   const section = (extension: string, it: Of<"details">) => {
     const key = `${extension}/${it.id}`;
     const kept = shownSections.get(key);
@@ -64,7 +105,8 @@ export function addedView(label: string, run: RunCommand): AddedView {
       if (summary) summary.textContent = it.title;
       if (JSON.stringify(kept.view) !== JSON.stringify(it.view)) {
         kept.view = it.view;
-        if (kept.element.open && summary) kept.element.replaceChildren(summary, viewed(it.view));
+        if (kept.element.open && summary)
+          kept.element.replaceChildren(summary, viewed(it.view, extension, choose));
         else if (summary) kept.element.replaceChildren(summary);
       }
       return kept.element;
@@ -76,7 +118,8 @@ export function addedView(label: string, run: RunCommand): AddedView {
     );
     const entry = { element: shown, view: it.view };
     shown.addEventListener("toggle", () => {
-      if (shown.open && shown.childElementCount === 1) shown.append(viewed(entry.view));
+      if (shown.open && shown.childElementCount === 1)
+        shown.append(viewed(entry.view, extension, choose));
     });
     shownSections.set(key, entry);
     return shown;
@@ -100,8 +143,8 @@ export function addedView(label: string, run: RunCommand): AddedView {
       meters.hidden = statuses.length === 0;
       commands.hidden = offered.length === 0;
       sections.hidden = details.length === 0;
-      if (offered.length === 0) note.textContent = "";
       panel.hidden = statuses.length + offered.length + details.length === 0;
+      if (panel.hidden) note.textContent = "";
     },
   };
 }
@@ -122,33 +165,48 @@ function holding(container: HTMLElement, children: readonly HTMLElement[]): void
   container.replaceChildren(...children);
 }
 
-function viewed(view: View): HTMLElement {
+/** Runs what `item` of `extension`'s tree offers, while `button` waits. */
+type Choose = (extension: string, item: TreeItem, button: HTMLButtonElement) => void;
+
+/** `view` drawn; the items of a tree of `extension` run what they offer through `choose`. */
+export function viewed(view: View, extension?: string, choose?: Choose): HTMLElement {
   switch (view.as) {
     case "markdown":
       return element("div", { className: "contributed-markdown" }, drawnMarkdown(view.markdown));
     case "text":
       return element("pre", { className: "contributed-text" }, view.text);
     case "tree":
-      return branch(view.items);
+      return branch(view.items, extension, choose);
   }
 }
 
-function branch(items: readonly TreeItem[]): HTMLElement {
+function branch(items: readonly TreeItem[], extension?: string, choose?: Choose): HTMLElement {
   return element(
     "ul",
     { className: "contributed-tree" },
     ...items.map((item) => {
-      const row = element(
-        "li",
-        {},
-        element("span", { className: "contributed-label" }, item.label),
-      );
+      const label =
+        item.command !== undefined && extension !== undefined && choose !== undefined
+          ? chosen(item, extension, choose)
+          : element("span", { className: "contributed-label" }, item.label);
+      const row = element("li", {}, label);
       if (item.text !== undefined)
         row.append(element("span", { className: "contributed-quiet" }, item.text));
-      if (item.items !== undefined && item.items.length > 0) row.append(branch(item.items));
+      if (item.items !== undefined && item.items.length > 0)
+        row.append(branch(item.items, extension, choose));
       return row;
     }),
   );
+}
+
+function chosen(item: TreeItem, extension: string, choose: Choose): HTMLButtonElement {
+  const button = element("button", {
+    className: "contributed-label contributed-item",
+    type: "button",
+    textContent: item.label,
+  });
+  button.addEventListener("click", () => choose(extension, item, button));
+  return button;
 }
 
 function meter(extension: string, status: Of<"status">): HTMLElement {
