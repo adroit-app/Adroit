@@ -17,6 +17,7 @@ import file from "@tabler/icons/outline/file.svg?raw";
 import fileText from "@tabler/icons/outline/file-text.svg?raw";
 import files from "@tabler/icons/outline/files.svg?raw";
 import gauge from "@tabler/icons/outline/gauge.svg?raw";
+import layoutDashboard from "@tabler/icons/outline/layout-dashboard.svg?raw";
 import filter from "@tabler/icons/outline/filter.svg?raw";
 import folder from "@tabler/icons/outline/folder.svg?raw";
 import folderOpen from "@tabler/icons/outline/folder-open.svg?raw";
@@ -62,6 +63,7 @@ const SVGS = {
   "file-text": fileText,
   files,
   gauge,
+  "layout-dashboard": layoutDashboard,
   filter,
   folder,
   "folder-open": folderOpen,

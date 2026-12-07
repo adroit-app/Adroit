@@ -105,6 +105,11 @@ export class Keys {
     return this.#typed[0]?.startsWith("Ctrl+") ?? false;
   }
 
+  /** The keys typed so far, while they begin a binding. */
+  get pending(): string | undefined {
+    return this.#typed.length > 0 ? this.#typed.join(" ") : undefined;
+  }
+
   press(key: string, area: Area): Pressing {
     const begun = this.#typed.length > 0;
     const read =

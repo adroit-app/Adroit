@@ -1,5 +1,5 @@
 // A session as the page shows it: its tab, and a file opened beside it, in
-// the content; its files, its changes and what extensions add about its
+// the content; an overview of it, its files, its changes and what extensions add about its
 // worktree in the details.
 
 import { changesView } from "./changes-view.ts";
@@ -11,6 +11,7 @@ import type { FileReply } from "./folders.ts";
 import type { ShowView } from "./added-view.ts";
 import type { CommandReply, Subject } from "./work.ts";
 import { worktreeAdded } from "./worktree-added.ts";
+import { type OverviewView, overviewView } from "./overview.ts";
 import { icon } from "./icons.ts";
 import type { Session } from "./sessions.ts";
 import { glyph, type Shell } from "./shell.ts";
@@ -110,8 +111,18 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     element("div", { className: "tabs" }, element("div", { className: "tabs-scroll" }, tabsRow)),
     content,
   );
+  let overview: OverviewView | undefined;
   frame.details.replaceChildren(
     details([
+      {
+        name: "overview",
+        label: "Overview",
+        icon: "layout-dashboard",
+        make: () => {
+          overview = overviewView(session);
+          return overview;
+        },
+      },
       {
         name: "files",
         label: "Files",
@@ -137,6 +148,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     update(next) {
       session = next;
       draw();
+      overview?.update(next);
     },
     close() {
       work?.close();

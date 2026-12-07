@@ -61,8 +61,10 @@ describe("Keys", () => {
 
     keys.press("Ctrl+q", "tree");
     expect(keys.prefixed).toBe(true);
+    expect(keys.pending).toBe("Ctrl+q");
     expect(keys.press("Ctrl+l", "tree")).toEqual({ run: "window.right" });
     expect(keys.prefixed).toBe(false);
+    expect(keys.pending).toBeUndefined();
   });
 
   it("drops a sequence that ends in nothing, and takes the key that broke it afresh", () => {

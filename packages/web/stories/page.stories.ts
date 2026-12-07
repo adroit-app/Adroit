@@ -61,7 +61,7 @@ export const Start: StoryObj = {
 
 /** A session shown, with `tab` chosen in the details. */
 function session(
-  tab: "files" | "changes" | "added",
+  tab: "overview" | "files" | "changes" | "added",
   context: StoryContext,
   open?: string,
   narrow = false,
@@ -91,7 +91,7 @@ function session(
   });
   frame.details
     .querySelectorAll<HTMLButtonElement>(".panel-tab")
-    [["files", "changes", "added"].indexOf(tab)]?.click();
+    [["overview", "files", "changes", "added"].indexOf(tab)]?.click();
   if (open !== undefined)
     queueMicrotask(() =>
       setTimeout(() => {
@@ -104,6 +104,9 @@ function session(
   return frame.element;
 }
 
+export const SessionWithOverview: StoryObj = {
+  render: (_, context) => session("overview", context),
+};
 export const SessionWithFiles: StoryObj = { render: (_, context) => session("files", context) };
 export const SessionWithChanges: StoryObj = { render: (_, context) => session("changes", context) };
 export const SessionWithExtensions: StoryObj = {

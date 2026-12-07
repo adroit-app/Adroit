@@ -67,9 +67,14 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
     }
     frame.keysAt(where());
   });
+  // The tree draws its rows afresh and gives the focus back to the same
+  // row, which keeps the keys typed so far; any other move forgets them.
+  let focused: string | undefined;
   document.addEventListener("focusin", () => {
-    keys.reset();
-    frame.keysAt(where());
+    const key = deepActive()?.dataset.key;
+    if (key === undefined || key !== focused) keys.reset();
+    focused = key;
+    frame.keysAt(where(), keys.pending);
   });
   frame.keysAt(where());
 }
@@ -164,7 +169,12 @@ function moveRow(frame: Shell, step: number): void {
   const all = rows(frame);
   const active = deepActive()?.closest<HTMLElement>("[data-key]");
   const at = active ? all.indexOf(active) : -1;
-  const to = Math.min(all.length - 1, Math.max(0, at < 0 ? 0 : at + step));
+  const to =
+    step === Infinity
+      ? all.length - 1
+      : step === -Infinity
+        ? 0
+        : Math.min(all.length - 1, Math.max(0, at < 0 ? 0 : at + step));
   const row = all[to];
   row?.focus();
   row?.scrollIntoView({ block: "nearest" });

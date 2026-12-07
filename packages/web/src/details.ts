@@ -31,9 +31,15 @@ export function details(tabs: readonly DetailTab[], chosen = tabs[0]?.name): Det
   for (const tab of tabs) {
     const button = element(
       "button",
-      { type: "button", className: "panel-tab", role: "tab" },
+      {
+        type: "button",
+        className: "panel-tab",
+        role: "tab",
+        title: tab.label,
+        ariaLabel: tab.label,
+      },
       icon(tab.icon, 13),
-      tab.label,
+      element("span", { className: "panel-tab-label" }, tab.label),
     );
     button.addEventListener("click", () => choose(tab.name));
     buttons.set(tab.name, button);

@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { overviewFacts } from "./overview.ts";
+import type { Session } from "./sessions.ts";
+
+const session = (over: Partial<Session> = {}): Session => ({
+  id: "s1",
+  cwd: "/src/app",
+  workspace: "/src/app",
+  worktree: "/src/app",
+  agent: "claude",
+  started: new Date(2026, 11, 7, 14, 5).getTime(),
+  running: true,
+  waiting: false,
+  ...over,
+});
+
+describe("overviewFacts", () => {
+  it("says how the session stands, its agent, when it started and where it works", () => {
+    expect(overviewFacts(session())).toEqual([
+      { key: "State", value: "Working", state: "run" },
+      { key: "Agent", value: "Claude Code" },
+      { key: "Started", value: "2026-12-07 14:05" },
+      { key: "Folder", value: "/src/app", mono: true },
+    ]);
+  });
+
+  it("names the worktree and the workspace apart when the session works in another worktree", () => {
+    const facts = overviewFacts(
+      session({
+        cwd: "/src/app/.claude/worktrees/fix/crates",
+        worktree: "/src/app/.claude/worktrees/fix",
+        waiting: true,
+      }),
+    );
+
+    expect(facts[0]).toEqual({ key: "State", value: "Waiting on you", state: "wait" });
+    expect(facts.slice(3)).toEqual([
+      { key: "Folder", value: "/src/app/.claude/worktrees/fix/crates", mono: true },
+      { key: "Worktree", value: "/src/app/.claude/worktrees/fix", mono: true },
+      { key: "Workspace", value: "/src/app", mono: true },
+    ]);
+  });
+
+  it("says a session that ended stands idle, and one released moved elsewhere", () => {
+    expect(overviewFacts(session({ running: false }))[0]?.value).toBe("Idle");
+    expect(overviewFacts(session({ running: false, released: true }))[0]?.value).toBe(
+      "Moved elsewhere",
+    );
+  });
+});
