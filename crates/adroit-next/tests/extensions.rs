@@ -295,6 +295,7 @@ async fn a_worktree_made_for_a_session_that_cannot_start_is_taken_back() {
             agent: "nobody".into(),
             resume: None,
             worktree: Some("fix".into()),
+            from: None,
         },
     )
     .await;
@@ -326,6 +327,7 @@ async fn a_folder_in_no_repository_cannot_have_a_worktree_made() {
             agent: "nobody".into(),
             resume: None,
             worktree: Some("fix".into()),
+            from: None,
         },
     )
     .await;
@@ -357,6 +359,7 @@ async fn a_worktree_is_made_of_the_repository_a_linked_folder_leads_to() {
             agent: "nobody".into(),
             resume: None,
             worktree: Some("fix".into()),
+            from: None,
         },
     )
     .await;

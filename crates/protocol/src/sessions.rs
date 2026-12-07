@@ -22,6 +22,9 @@ pub enum SessionsRequest {
         /// than in `cwd` itself.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         worktree: Option<String>,
+        /// What the new worktree is made on, when not what `cwd` works on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<Fetched>,
     },
     /// The sessions `agent` kept that worked in `cwd`, to continue one.
     Kept { agent: String, cwd: String },
@@ -33,6 +36,18 @@ pub enum SessionsRequest {
     /// Ends the running session `id` so another client can continue it: its
     /// agent stops, and the record stays, marked as released.
     Release { id: String },
+}
+
+/// What a new worktree is made on, fetched from a remote of the repository
+/// first.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Fetched {
+    /// The remote's branch `branch`: the worktree is on that branch.
+    Branch { remote: String, branch: String },
+    /// What the remote names `reference`, such as a pull request's head on
+    /// GitHub, `refs/pull/12/head`: the worktree starts there.
+    Reference { remote: String, reference: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,6 +177,7 @@ mod tests {
                 agent: "claude".into(),
                 resume: None,
                 worktree: None,
+                from: None,
             },
             json!({"op": "start", "cwd": "/src/adroit", "agent": "claude"}),
         );
@@ -175,8 +191,41 @@ mod tests {
                 agent: "claude".into(),
                 resume: None,
                 worktree: Some("fix login".into()),
+                from: None,
             },
             json!({"op": "start", "cwd": "/src/adroit", "agent": "claude", "worktree": "fix login"}),
+        );
+    }
+
+    #[test]
+    fn a_new_worktree_may_be_made_on_what_a_remote_has() {
+        round_trip_request(
+            SessionsRequest::Start {
+                cwd: "/src/adroit".into(),
+                agent: "claude".into(),
+                resume: None,
+                worktree: Some("pr-12".into()),
+                from: Some(Fetched::Reference {
+                    remote: "origin".into(),
+                    reference: "refs/pull/12/head".into(),
+                }),
+            },
+            json!({"op": "start", "cwd": "/src/adroit", "agent": "claude", "worktree": "pr-12",
+                "from": {"kind": "reference", "remote": "origin", "reference": "refs/pull/12/head"}}),
+        );
+        round_trip_request(
+            SessionsRequest::Start {
+                cwd: "/src/adroit".into(),
+                agent: "claude".into(),
+                resume: None,
+                worktree: Some("fix".into()),
+                from: Some(Fetched::Branch {
+                    remote: "origin".into(),
+                    branch: "fix".into(),
+                }),
+            },
+            json!({"op": "start", "cwd": "/src/adroit", "agent": "claude", "worktree": "fix",
+                "from": {"kind": "branch", "remote": "origin", "branch": "fix"}}),
         );
     }
 
@@ -208,6 +257,7 @@ mod tests {
                 agent: "claude".into(),
                 resume: Some("kept-1".into()),
                 worktree: None,
+                from: None,
             },
             json!({"op": "start", "cwd": "/src/adroit", "agent": "claude", "resume": "kept-1"}),
         );

@@ -220,15 +220,20 @@ name their `call`:
 | `read` | `root`, `look` | `{"revision": …, "shown": …}`, as a work stream's repository has them |
 | `files` | `root` | `{"paths": […], "truncated": false}` |
 | `remotes` | `root` | `[{"name": "origin", "url": "…"}]`, each remote once |
-| `create_worktree` | `path`, `name` | `{"path": "…", "worktree": …}` |
+| `create_worktree` | `path`, `name`, and `from` when the worktree is made on what a remote has | `{"path": "…", "worktree": …}` |
 | `remove_worktree` | `worktree` | `null` |
 
 - Paths are absolute; the paths of `files` are relative to the root.
 - The core asks every provider of version control for a folder's root and
   takes the nearest; of two that keep the same folder, the higher rank.
 - `create_worktree` makes a worktree of the repository `path` lies in once
-  its links are followed. What it says of the worktree, `worktree`, is kept by
-  the core and handed back as it was to `remove_worktree`.
+  its links are followed. `from` names what to fetch first and make it on:
+  `{"kind": "branch", "remote": "origin", "branch": "fix"}`, a branch the
+  worktree is then on, or `{"kind": "reference", "remote": "origin",
+  "reference": "refs/pull/12/head"}`, where it starts; with none it is made
+  from what is being worked on there. What it says of the worktree,
+  `worktree`, is kept by the core and handed back as it was to
+  `remove_worktree`.
 - A provider answers each request on its own; a slow one holds no other up.
 
 Adroit's own are `adroit.git` and `adroit.jj`; jj ranks above git, as a

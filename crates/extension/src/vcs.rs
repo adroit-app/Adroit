@@ -1,6 +1,7 @@
 //! What a provider of version control is asked, and answers: the requests
 //! and answers of `provide` for the kind [`KIND`].
 
+use adroit_protocol::sessions::Fetched;
 use adroit_protocol::work::{Look, Revision, Shown};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -24,9 +25,14 @@ pub enum Request {
     /// answered with a list of [`Remote`].
     Remotes { root: String },
     /// Makes a worktree named `name` of the repository the folder `path`
-    /// belongs to, once links in it are followed, from what is being worked
-    /// on there; answered with [`Made`].
-    CreateWorktree { path: String, name: String },
+    /// belongs to, once links in it are followed, on what `from` fetched, or
+    /// else from what is being worked on there; answered with [`Made`].
+    CreateWorktree {
+        path: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<Fetched>,
+    },
     /// Takes back the worktree a [`Made`] named, handed `worktree` as it
     /// was; answered with `null`.
     RemoveWorktree { worktree: Value },
@@ -110,6 +116,7 @@ mod tests {
             Request::CreateWorktree {
                 path: "/w".into(),
                 name: "fix".into(),
+                from: None,
             }
         );
     }

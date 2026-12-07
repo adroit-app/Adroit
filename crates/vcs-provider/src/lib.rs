@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use adroit_extension::vcs::{Files, KIND, Made, Remote, Request, Rooted};
 use adroit_extension::{Event, Link, RpcError};
+use adroit_protocol::sessions::Fetched;
 use adroit_vcs::worktree::{self, Worktree};
 use adroit_vcs::{Backend, Repo};
 use serde_json::Value;
@@ -180,11 +181,26 @@ impl Provider {
                     .collect();
                 serde_json::to_value(remotes)
             }
-            Request::CreateWorktree { path, name } => {
-                let made =
-                    worktree::create_as(self.vcs.backend(), absolute(&path)?, &name, None, &name)
+            Request::CreateWorktree { path, name, from } => {
+                let (backend, path) = (self.vcs.backend(), absolute(&path)?);
+                let made = match from {
+                    None => worktree::create_as(backend, path, &name, None, &name).await,
+                    Some(Fetched::Branch { remote, branch }) => {
+                        worktree::create_on_branch(Some(backend), path, branch, remote, &name).await
+                    }
+                    Some(Fetched::Reference { remote, reference }) => {
+                        worktree::create_fetched(
+                            Some(backend),
+                            path,
+                            &name,
+                            remote,
+                            reference,
+                            &name,
+                        )
                         .await
-                        .map_err(failed)?;
+                    }
+                }
+                .map_err(failed)?;
                 serde_json::to_value(Made {
                     path: made.path.display().to_string(),
                     worktree: serde_json::to_value(&made).expect("a worktree serializes"),
@@ -393,6 +409,7 @@ mod tests {
             Request::CreateWorktree {
                 path: dir.path().display().to_string(),
                 name: "fix".into(),
+                from: None,
             },
         )
         .await
@@ -420,6 +437,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_worktree_is_made_on_what_the_remote_names_once_fetched() {
+        let dir = tempfile::tempdir().unwrap();
+        let (hub, clone) = (dir.path().join("hub"), dir.path().join("clone"));
+        std::fs::create_dir(&hub).unwrap();
+        repository(&hub);
+        git(dir.path(), &["clone", "-q", "hub", "clone"]);
+        std::fs::write(hub.join("b.txt"), "two\n").unwrap();
+        git(&hub, &["add", "."]);
+        git(&hub, &["commit", "-q", "-m", "second"]);
+        git(&hub, &["update-ref", "refs/pull/12/head", "HEAD"]);
+
+        let made = ask(
+            Provider { vcs: Vcs::Git },
+            Request::CreateWorktree {
+                path: clone.display().to_string(),
+                name: "pr-12".into(),
+                from: Some(Fetched::Reference {
+                    remote: "origin".into(),
+                    reference: "refs/pull/12/head".into(),
+                }),
+            },
+        )
+        .await
+        .unwrap();
+
+        let path = made["path"].as_str().unwrap();
+        assert!(Path::new(path).join("b.txt").exists());
+    }
+
+    #[tokio::test]
     async fn git_makes_a_git_worktree_though_jj_keeps_the_repository_too() {
         let dir = tempfile::tempdir().unwrap();
         repository(dir.path());
@@ -430,6 +477,7 @@ mod tests {
             Request::CreateWorktree {
                 path: dir.path().display().to_string(),
                 name: "fix".into(),
+                from: None,
             },
         )
         .await
@@ -459,6 +507,7 @@ mod tests {
             Request::CreateWorktree {
                 path: outer.join("link").display().to_string(),
                 name: "fix".into(),
+                from: None,
             },
         )
         .await

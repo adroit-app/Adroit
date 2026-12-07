@@ -4,12 +4,19 @@
 use std::future::Future;
 use std::pin::Pin;
 
+use adroit_protocol::sessions::Fetched;
+
 pub type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 pub trait Worktrees: Send + Sync {
     /// Makes a worktree named `name` of the repository holding the absolute
-    /// `cwd`, and gives its root.
-    fn create<'a>(&'a self, cwd: &'a str, name: &'a str) -> Boxed<'a, Result<String, String>>;
+    /// `cwd`, on what `from` fetched when it is given, and gives its root.
+    fn create<'a>(
+        &'a self,
+        cwd: &'a str,
+        name: &'a str,
+        from: Option<&'a Fetched>,
+    ) -> Boxed<'a, Result<String, String>>;
 
     /// Takes back the worktree at `path` it made.
     fn remove<'a>(&'a self, path: &'a str) -> Boxed<'a, Result<(), String>>;

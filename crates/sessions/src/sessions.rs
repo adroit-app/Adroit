@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use adroit_protocol::session::{SessionReply, SessionRequest};
-use adroit_protocol::sessions::{KeptSession, Session, SessionsReply, SessionsRequest};
+use adroit_protocol::sessions::{Fetched, KeptSession, Session, SessionsReply, SessionsRequest};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -182,10 +182,12 @@ impl Sessions {
                 agent,
                 resume,
                 worktree,
+                from,
             } => {
                 let started = match worktree {
                     Some(name) => {
-                        self.start_in_worktree(&cwd, &name, &agent, resume.as_deref())
+                        let from = from.as_ref();
+                        self.start_in_worktree(&cwd, &name, from, &agent, resume.as_deref())
                             .await
                     }
                     None => self.start(&cwd, &agent, resume.as_deref()).await,
@@ -288,20 +290,22 @@ impl Sessions {
         Ok(session(record, status))
     }
 
-    /// Starts a session in a new worktree named `name` of the repository
-    /// holding `cwd`; the worktree is taken back when the session does not
-    /// start, so a refusal leaves nothing behind.
+    /// Starts a session in a new worktree of the repository holding `cwd`,
+    /// named `name` and made on what `from` fetched when it is given; the
+    /// worktree is taken back when the session does not start, so a refusal
+    /// leaves nothing behind.
     pub async fn start_in_worktree(
         &self,
         cwd: &str,
         name: &str,
+        from: Option<&Fetched>,
         agent: &str,
         resume: Option<&str>,
     ) -> Result<Session, String> {
         if !Path::new(cwd).is_absolute() {
             return Err(format!("{cwd} is not an absolute path"));
         }
-        let worktree = self.worktrees.create(cwd, name).await?;
+        let worktree = self.worktrees.create(cwd, name, from).await?;
         let started = self.start(&worktree, agent, resume).await;
         if started.is_err() {
             // The refusal is what the client is told; a worktree that cannot
@@ -1055,6 +1059,7 @@ mod tests {
                 agent: "claude".into(),
                 resume: None,
                 worktree: None,
+                from: None,
             })
             .await;
         let SessionsReply::Started { session } = started else {
@@ -1072,6 +1077,7 @@ mod tests {
                 agent: "claude".into(),
                 resume: None,
                 worktree: None,
+                from: None,
             })
             .await;
         assert!(matches!(refused, SessionsReply::Refused { .. }));
@@ -1089,9 +1095,15 @@ mod tests {
             &'a self,
             cwd: &'a str,
             name: &'a str,
+            from: Option<&'a Fetched>,
         ) -> crate::worktrees::Boxed<'a, Result<String, String>> {
             Box::pin(async move {
-                let made = format!("{cwd}-{}", name.replace(' ', "-"));
+                let on = match from {
+                    Some(Fetched::Reference { reference, .. }) => format!("@{reference}"),
+                    Some(Fetched::Branch { branch, .. }) => format!("@{branch}"),
+                    None => String::new(),
+                };
+                let made = format!("{cwd}-{}{}", name.replace(' ', "-"), on.replace('/', "-"));
                 std::fs::create_dir(&made).map_err(|e| e.to_string())?;
                 Ok(made)
             })
@@ -1116,6 +1128,7 @@ mod tests {
                 agent: "claude".into(),
                 resume: None,
                 worktree: Some("fix login".into()),
+                from: None,
             })
             .await;
 
@@ -1123,6 +1136,30 @@ mod tests {
             panic!("expected started, got {started:?}");
         };
         assert_eq!(session.cwd, format!("{cwd}-fix-login"));
+    }
+
+    #[tokio::test]
+    async fn a_session_s_new_worktree_is_made_on_what_it_asked_to_be_fetched() {
+        let (sessions, dir) = sessions(fake_host());
+        let cwd = workspace(&dir);
+
+        let started = sessions
+            .answer(SessionsRequest::Start {
+                cwd: cwd.clone(),
+                agent: "claude".into(),
+                resume: None,
+                worktree: Some("pr-12".into()),
+                from: Some(Fetched::Reference {
+                    remote: "origin".into(),
+                    reference: "refs/pull/12/head".into(),
+                }),
+            })
+            .await;
+
+        let SessionsReply::Started { session } = started else {
+            panic!("expected started, got {started:?}");
+        };
+        assert_eq!(session.cwd, format!("{cwd}-pr-12@refs-pull-12-head"));
     }
 
     #[tokio::test]
@@ -1138,6 +1175,7 @@ mod tests {
                 agent: "nobody".into(),
                 resume: None,
                 worktree: Some("fix login".into()),
+                from: None,
             })
             .await;
 

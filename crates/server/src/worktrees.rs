@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use adroit_extension::vcs::{Made, Request};
 use adroit_extension_host::Host;
+use adroit_protocol::sessions::Fetched;
 use adroit_sessions::worktrees::{Boxed, Worktrees};
 use serde_json::Value;
 use tokio::sync::Mutex;
@@ -26,7 +27,12 @@ impl Provided {
 }
 
 impl Worktrees for Provided {
-    fn create<'a>(&'a self, cwd: &'a str, name: &'a str) -> Boxed<'a, Result<String, String>> {
+    fn create<'a>(
+        &'a self,
+        cwd: &'a str,
+        name: &'a str,
+        from: Option<&'a Fetched>,
+    ) -> Boxed<'a, Result<String, String>> {
         Box::pin(async move {
             // The repository is the one the folder is, its links followed,
             // as a link can lead out of one repository or into one.
@@ -41,6 +47,7 @@ impl Worktrees for Provided {
             let asked = Request::CreateWorktree {
                 path: folder,
                 name: name.into(),
+                from: from.cloned(),
             };
             let made: Made = self
                 .extensions

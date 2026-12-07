@@ -202,6 +202,7 @@ async fn a_client_starts_a_session_then_finds_it_in_the_list() {
             agent: "claude".into(),
             resume: None,
             worktree: None,
+            from: None,
         },
     )
     .await;
@@ -280,6 +281,7 @@ async fn a_watching_client_is_sent_the_list_then_each_change_to_it() {
             agent: "claude".into(),
             resume: None,
             worktree: None,
+            from: None,
         },
     )
     .await
@@ -341,6 +343,7 @@ async fn a_host_that_does_not_start_in_time_is_stopped_with_what_it_started() {
                 agent: "claude".into(),
                 resume: None,
                 worktree: None,
+                from: None,
             })
             .unwrap(),
         )
