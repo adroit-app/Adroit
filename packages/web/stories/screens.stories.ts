@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { chooseFolder } from "../src/folder-dialog.ts";
 import { pairScreen } from "../src/pair-screen.ts";
-import { editSettings } from "../src/settings-dialog.ts";
 import { showView } from "../src/view-dialog.ts";
 import { viewed } from "../src/added-view.ts";
 import { ROOT, SESSIONS } from "./machine.ts";
@@ -30,34 +29,6 @@ export const ChoosingAFolder: StoryObj = {
         repositories: async () => ["/Users/me/src/adroit-chat", "/Users/me/src/acp-adapter", ROOT],
       },
       ROOT,
-    );
-    return document.createElement("div");
-  },
-};
-
-export const ExtensionSettings: StoryObj = {
-  render: () => {
-    editSettings(async (request) =>
-      request.op === "list"
-        ? {
-            op: "listed",
-            extensions: [
-              {
-                id: "adroit.resources",
-                settings: [
-                  { key: "every", title: "Seconds between readings", type: "number", value: 5 },
-                  { key: "unit", title: "Unit", type: "choice", of: ["GB", "GiB"], value: "GB" },
-                ],
-              },
-              {
-                id: "example.disk",
-                settings: [
-                  { key: "hidden", title: "Count hidden folders", type: "boolean", value: true },
-                ],
-              },
-            ],
-          }
-        : { op: "set" },
     );
     return document.createElement("div");
   },

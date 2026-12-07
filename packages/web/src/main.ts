@@ -32,7 +32,8 @@ import { machineView } from "./machine-view.ts";
 import { askSettings } from "./settings.ts";
 import { showView } from "./view-dialog.ts";
 import type { ShowView } from "./added-view.ts";
-import { editSettings } from "./settings-dialog.ts";
+import { settingsPlace, settingsScreen } from "./settings-page.ts";
+import { applyTheme, chatTheme, keptTheme } from "./theme.ts";
 
 const app = document.getElementById("app") as HTMLElement;
 
@@ -87,18 +88,10 @@ async function main(): Promise<void> {
   const given = pairingCode(location.hash);
   if (given !== undefined) history.replaceState(null, "", location.pathname + location.search);
   const device = loadDevice(localStorage) ?? (await pairDevice(given));
+  applyTheme(keptTheme());
   const frame = shell(localStorage);
   let link: Link | undefined;
-  const tree = sidebar(
-    Date.now,
-    () =>
-      editSettings(async (request) =>
-        link
-          ? askSettings(link.open("settings"), request)
-          : { op: "refused", reason: "The machine is not linked" },
-      ),
-    machine,
-  );
+  const tree = sidebar(Date.now, machine);
   frame.sidebar.append(tree.element);
   const runOnMachine: RunCommand = async (extension, id, argument) => {
     if (!link) return { op: "refused", reason: "The machine is not linked" };
@@ -132,8 +125,15 @@ async function main(): Promise<void> {
     }
     if (!link) return;
     try {
+      const settings = settingsPlace(location.hash);
       if (id) await showSession(frame, link, id, current);
-      else await showDraft(frame, link, current);
+      else if (settings !== undefined) {
+        const linked = link;
+        settingsScreen(frame, settings, {
+          machine,
+          ask: (request) => askSettings(linked.open("settings"), request),
+        });
+      } else await showDraft(frame, link, current);
     } catch (error) {
       if (current()) failed(frame, error);
     }
@@ -298,6 +298,8 @@ async function showSession(
   session = sessions.find((one) => one.id === id) ?? session;
   const chat = document.createElement("adroit-chat");
   chat.connection = connection;
+  const theme = chatTheme();
+  if (theme !== undefined) chat.theme = theme;
   const cwd = session.cwd;
   const screen = sessionScreen(frame, machine, {
     session,

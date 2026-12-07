@@ -53,9 +53,10 @@ export function addedView(
   const buttons = new Map<string, HTMLButtonElement>();
   const shownSections = new Map<string, { element: HTMLDetailsElement; view: View }>();
   const command = (extension: string, it: Of<"command">) => {
-    const key = `${extension}/${it.id}`;
     const title = it.title ?? it.id;
     const drawn = it.icon === undefined ? undefined : viewIcon(it.icon);
+    // Drawn as an icon or as words, a command is a different button.
+    const key = `${extension}/${it.id}/${drawn ?? ""}`;
     const kept = buttons.get(key);
     if (kept) {
       if (drawn === undefined) kept.textContent = title;
@@ -160,6 +161,8 @@ export function addedView(
   return {
     element: panel,
     update(added) {
+      // A command moves into a new meter head, or out of one, which drops the focus.
+      const focused = document.activeElement;
       const statuses: HTMLElement[] = [];
       const offered: HTMLElement[] = [];
       const placed: HTMLElement[] = [];
@@ -180,9 +183,11 @@ export function addedView(
         placed.push(...(head ? quiet : []));
         statuses.push(...own);
       }
-      forgetOthers(buttons, [...offered, ...placed], (button) => button);
+      const buttonsShown = [...offered, ...placed];
+      forgetOthers(buttons, buttonsShown, (button) => button);
       forgetOthers(shownSections, details, (kept) => kept.element);
       meters.replaceChildren(...statuses);
+      if (focused instanceof HTMLButtonElement && buttonsShown.includes(focused)) focused.focus();
       holding(commands, offered);
       holding(sections, details);
       meters.hidden = statuses.length === 0;

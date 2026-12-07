@@ -17,6 +17,7 @@ import file from "@tabler/icons/outline/file.svg?raw";
 import fileText from "@tabler/icons/outline/file-text.svg?raw";
 import files from "@tabler/icons/outline/files.svg?raw";
 import gauge from "@tabler/icons/outline/gauge.svg?raw";
+import keyboard from "@tabler/icons/outline/keyboard.svg?raw";
 import layoutDashboard from "@tabler/icons/outline/layout-dashboard.svg?raw";
 import filter from "@tabler/icons/outline/filter.svg?raw";
 import folder from "@tabler/icons/outline/folder.svg?raw";
@@ -27,6 +28,7 @@ import layoutSidebar from "@tabler/icons/outline/layout-sidebar.svg?raw";
 import layoutSidebarRight from "@tabler/icons/outline/layout-sidebar-right.svg?raw";
 import loader from "@tabler/icons/outline/loader-2.svg?raw";
 import plus from "@tabler/icons/outline/plus.svg?raw";
+import palette from "@tabler/icons/outline/palette.svg?raw";
 import puzzle from "@tabler/icons/outline/puzzle.svg?raw";
 import refresh from "@tabler/icons/outline/refresh.svg?raw";
 import search from "@tabler/icons/outline/search.svg?raw";
@@ -63,6 +65,7 @@ const SVGS = {
   "file-text": fileText,
   files,
   gauge,
+  keyboard,
   "layout-dashboard": layoutDashboard,
   filter,
   folder,
@@ -79,6 +82,7 @@ const SVGS = {
   "message-plus": messagePlus,
   "player-skip-forward": playerSkipForward,
   plus,
+  palette,
   puzzle,
   refresh,
   search,

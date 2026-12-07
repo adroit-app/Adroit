@@ -22,11 +22,7 @@ export function newSessionHref(cwd?: string): string {
   return cwd === undefined ? "#/new" : `#/new/${encodeURIComponent(cwd)}`;
 }
 
-export function sidebar(
-  now: () => number = Date.now,
-  openSettings?: () => void,
-  machine = "This computer",
-): Sidebar {
+export function sidebar(now: () => number = Date.now, machine = "This computer"): Sidebar {
   const input = element("input", {
     type: "search",
     className: "filter-field-input",
@@ -51,15 +47,6 @@ export function sidebar(
       icon("plus", 15),
     ),
   );
-  if (openSettings) {
-    const gear = element(
-      "button",
-      { className: "sidebar-tool", type: "button", title: "Extension settings" },
-      icon("settings", 15),
-    );
-    gear.addEventListener("click", openSettings);
-    tools.append(gear);
-  }
   const bar = element("div", { className: "sidebar-bar" }, field, tools);
   const rows = element("nav", { className: "list-rows", ariaLabel: "Sessions" });
   const inbox = element("div", { className: "sidebar-waiting" });

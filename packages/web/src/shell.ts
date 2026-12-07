@@ -60,6 +60,11 @@ export function shell(keep?: Keep): Shell {
     crumbs,
     element("span", { className: "flex-spacer" }),
     chips,
+    element(
+      "a",
+      { className: "pane-toggle", href: "#/settings", title: "Settings", ariaLabel: "Settings" },
+      icon("settings", 16),
+    ),
     toggles.details,
   );
   const sidebar = element("aside", { className: "app-panel sidebar" });
@@ -234,6 +239,6 @@ const GLYPHS: Record<"wait" | "run" | "idle" | "moved", [IconName, string]> = {
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 /** A key as this computer's keyboard writes it: `Mod` is Command on macOS. */
-function shownKey(key: string): string {
+export function shownKey(key: string): string {
   return key.replace(/^Mod\+/, MAC ? "Cmd+" : "Ctrl+Shift+");
 }

@@ -2,6 +2,8 @@ import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vit
 import { fileView } from "../src/file-view.ts";
 import { machineView } from "../src/machine-view.ts";
 import { sessionScreen } from "../src/session-screen.ts";
+import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
+import type { AskSettings } from "../src/settings-fields.ts";
 import { shell } from "../src/shell.ts";
 import { sidebar } from "../src/sidebar.ts";
 import { draftScreen } from "../src/draft.ts";
@@ -24,7 +26,7 @@ export default meta;
 /** The frame with the machine's sessions in its tree, `shown` marked. */
 function framed(shown: string | undefined) {
   const frame = shell();
-  const tree = sidebar(() => NOW, undefined, "mac-studio");
+  const tree = sidebar(() => NOW, "mac-studio");
   frame.sidebar.append(tree.element);
   tree.update(SESSIONS, shown);
   machineView(
@@ -128,4 +130,39 @@ export const NarrowTree: StoryObj = {
     frame.querySelector<HTMLButtonElement>(".pane-toggle")?.click();
     return frame;
   },
+};
+
+/** The machine answering for its extensions' settings. */
+const ASK_SETTINGS: AskSettings = async (request) =>
+  request.op === "list"
+    ? {
+        op: "listed",
+        extensions: [
+          {
+            id: "adroit.resources",
+            settings: [
+              { key: "every", title: "Seconds between readings", type: "number", value: 5 },
+              { key: "unit", title: "Unit", type: "choice", of: ["GB", "GiB"], value: "GB" },
+            ],
+          },
+          {
+            id: "example.disk",
+            settings: [
+              { key: "hidden", title: "Count hidden folders", type: "boolean", value: true },
+            ],
+          },
+        ],
+      }
+    : { op: "set" };
+
+function settings(place: SettingsPlace) {
+  const frame = framed(undefined);
+  settingsScreen(frame, place, { machine: "mac-studio", ask: ASK_SETTINGS });
+  return frame.element;
+}
+
+export const SettingsAppearance: StoryObj = { render: () => settings("appearance") };
+export const SettingsKeys: StoryObj = { render: () => settings("keys") };
+export const SettingsOfAnExtension: StoryObj = {
+  render: () => settings("extension:adroit.resources"),
 };

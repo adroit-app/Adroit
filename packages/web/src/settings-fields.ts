@@ -1,5 +1,5 @@
-// The extensions' settings, drawn by the page from what each declares: a
-// dialog that lists them and keeps each change as soon as it is made.
+// An extension's settings, drawn by the page from what it declares, each
+// change kept as soon as it is made.
 
 import { element } from "./dom.ts";
 import {
@@ -13,43 +13,9 @@ import {
 /** Asks the machine about its extensions' settings. */
 export type AskSettings = (request: SettingsRequest) => Promise<SettingsReply>;
 
-/** Shows the machine's extensions' settings until the user closes them. */
-export function editSettings(ask: AskSettings): void {
-  const dialog = element("dialog", { className: "settings", ariaLabel: "Extension settings" });
-  const body = element("div", { className: "settings-body" }, "Reading the settings…");
-  const close = element("button", { type: "button", className: "settings-close" }, "Close");
-  close.addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => dialog.remove());
-  dialog.append(element("h2", {}, "Extension settings"), body, close);
-  document.body.append(dialog);
-  dialog.showModal();
-  void ask({ op: "list" })
-    .catch(
-      (error: unknown): SettingsReply => ({
-        op: "refused",
-        reason: error instanceof Error ? error.message : String(error),
-      }),
-    )
-    .then((reply) => {
-      if (reply.op !== "listed") {
-        body.textContent = reply.op === "refused" ? reply.reason : "The settings cannot be read";
-        return;
-      }
-      if (reply.extensions.length === 0) {
-        body.textContent = "No extension running here has settings";
-        return;
-      }
-      body.replaceChildren(...reply.extensions.map((one) => extension(one, ask)));
-    });
-}
-
-function extension(configured: Configured, ask: AskSettings): HTMLElement {
-  return element(
-    "fieldset",
-    { className: "settings-extension" },
-    element("legend", {}, configured.id),
-    ...configured.settings.map((setting) => row(configured.id, setting, ask)),
-  );
+/** The fields of `configured`'s settings. */
+export function extensionFields(configured: Configured, ask: AskSettings): HTMLElement[] {
+  return configured.settings.map((setting) => row(configured.id, setting, ask));
 }
 
 function row(extension: string, setting: SettingShown, ask: AskSettings): HTMLElement {

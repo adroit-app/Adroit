@@ -57,6 +57,8 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
   prompt: { Escape: "prompt.leave" },
 };
 
+const AREA_NAMES: readonly Area[] = ["tree", "content", "details", "prompt"];
+
 const MODIFIERS = new Set(["Control", "Meta", "Alt", "Shift", "AltGraph", "CapsLock", "OS"]);
 
 export interface Pressed {
@@ -172,4 +174,38 @@ export function hints(area: Area, mac = true): Hint[] {
     { keys: "Ctrl+q h l", does: "move between panes" },
     { keys: "Mod+j", does: "next waiting" },
   ];
+}
+
+const DOES: Readonly<Record<Action, string>> = {
+  "window.left": "Move to the pane to the left",
+  "window.right": "Move to the pane to the right",
+  "window.next": "Move to the next pane, going round",
+  "window.prev": "Move to the previous pane, going round",
+  "window.top": "Move to the first pane",
+  "window.bottom": "Move to the last pane",
+  "waiting.next": "Show the next session waiting on you",
+  "waiting.prev": "Show the previous session waiting on you",
+  "session.new": "Draft a new session",
+  "cursor.down": "Move to the next row",
+  "cursor.up": "Move to the previous row",
+  "cursor.first": "Move to the first row",
+  "cursor.last": "Move to the last row",
+  "cursor.go": "Open the row, or fold or unfold it",
+  "cursor.fold": "Fold the row, or go to the row it sits under",
+  "prompt.write": "Write in the prompt",
+  "prompt.leave": "Leave the prompt",
+};
+
+export interface Bound {
+  /** Where it holds: everywhere, or an area. */
+  area: "global" | Area;
+  keys: string;
+  does: string;
+}
+
+/** Every binding the page takes, where it holds and what it does. */
+export function boundKeys(): Bound[] {
+  const listed = (area: Bound["area"], bindings: Bindings) =>
+    Object.entries(bindings).map(([keys, action]) => ({ area, keys, does: DOES[action] }));
+  return [...listed("global", GLOBAL), ...AREA_NAMES.flatMap((area) => listed(area, AREAS[area]))];
 }
