@@ -427,8 +427,13 @@ impl Sessions {
             let session = stop(&socket).await?;
             // What the agent started may outlive the host, an adapter's agent
             // among them; it belongs to the session that has just ended.
-            end_group(pid);
-            while group_runs(pid) {
+            // Killed again each round: a process forking as the group is
+            // killed can leave a child the kill did not reach.
+            loop {
+                end_group(pid);
+                if !group_runs(pid) {
+                    break;
+                }
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
             Ok::<_, String>(session)
