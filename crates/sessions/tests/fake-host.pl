@@ -17,6 +17,8 @@ close $out;
 $id =~ s/\.sock$//;
 my ($resume) = map { $ARGV[$_ + 1] } grep { $ARGV[$_] eq '--resume' } 0 .. $#ARGV;
 my $session = $resume // "agent-session-$id";
+# The real host reclaims a socket pathname its previous process left behind.
+unlink $socket or die "unlink $socket: $!" if -S $socket;
 my $listener;
 if (grep { $_ eq '--bind-before-ready' } @ARGV) {
     $SIG{PIPE} = 'IGNORE';

@@ -2041,6 +2041,10 @@ mod tests {
         let before: Record = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         let record = parked(&sessions, &old).await;
         let native = sleeping::native(&sessions.dir, &old.id).unwrap();
+        let socket = sessions.socket(&old.id);
+        assert!(gone(&socket));
+        let _ = std::fs::remove_file(&socket);
+        drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
         let mut interrupted = record.clone();
         interrupted.host_instance = Some("interrupted-wake".into());
         interrupted.pid = None;
@@ -2063,11 +2067,10 @@ mod tests {
         );
         assert!(sessions.sweep(Duration::ZERO).await.unwrap().is_empty());
         sessions.host.push("--bind-before-ready".into());
+        let waking = tokio::time::timeout(Duration::from_millis(250), sessions.wake(&old.id)).await;
         assert!(
-            tokio::time::timeout(Duration::from_millis(250), sessions.wake(&old.id))
-                .await
-                .is_err(),
-            "the caller leaves while restoration is still starting"
+            waking.is_err(),
+            "the caller leaves while restoration is still starting: {waking:?}"
         );
         std::fs::write(sessions.dir.join(format!("{}.sock.ready", old.id)), "").unwrap();
         let woke = sessions.wake(&old.id).await.unwrap();
