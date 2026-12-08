@@ -47,23 +47,10 @@ pub async fn answer(line: &str, adroit: &impl Adroit, caller: &str) -> Option<Va
     };
     let id = message.get("id")?.clone();
     let params = &message["params"];
+    if let Some(answer) = discovery(&message) {
+        return Some(answer);
+    }
     let result = match message["method"].as_str() {
-        Some("initialize") => {
-            let asked = params["protocolVersion"].as_str();
-            let revision = REVISIONS
-                .iter()
-                .find(|revision| Some(**revision) == asked)
-                .or(REVISIONS.last())
-                .copied();
-            json!({
-                "protocolVersion": revision,
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "adroit", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": INSTRUCTIONS,
-            })
-        }
-        Some("ping") => json!({}),
-        Some("tools/list") => json!({"tools": tools()}),
         Some("tools/call") => {
             let Some(name) = params["name"].as_str() else {
                 return Some(error(id, -32602, "tools/call names no tool"));
@@ -89,6 +76,33 @@ pub async fn answer(line: &str, adroit: &impl Adroit, caller: &str) -> Option<Va
 
 fn error(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+/// Discovery requires no session operations, so an agent may initialize
+/// its MCP client while its own ACP session is still opening.
+pub fn discovery(message: &Value) -> Option<Value> {
+    let id = message.get("id")?;
+    let params = &message["params"];
+    let result = match message["method"].as_str() {
+        Some("initialize") => {
+            let asked = params["protocolVersion"].as_str();
+            let revision = REVISIONS
+                .iter()
+                .find(|revision| Some(**revision) == asked)
+                .or(REVISIONS.last())
+                .copied();
+            json!({
+                "protocolVersion": revision,
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "adroit", "version": env!("CARGO_PKG_VERSION")},
+                "instructions": INSTRUCTIONS,
+            })
+        }
+        Some("ping") => json!({}),
+        Some("tools/list") => json!({"tools": tools()}),
+        _ => return None,
+    };
+    Some(json!({"jsonrpc":"2.0", "id":id, "result":result}))
 }
 
 #[cfg(test)]

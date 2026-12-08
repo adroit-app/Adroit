@@ -20,7 +20,15 @@ pub async fn serve(state: PathBuf) -> Result<(), String> {
         if request.trim().is_empty() {
             continue;
         }
-        let answer = match forward(&state, &identity, &request).await {
+        let local = serde_json::from_str::<Value>(&request)
+            .ok()
+            .as_ref()
+            .and_then(adroit_mcp::discovery);
+        let answer = match local.map(|answer| format!("{answer}\n").into_bytes()) {
+            Some(answer) => Ok(answer),
+            None => forward(&state, &identity, &request).await,
+        };
+        let answer = match answer {
             Ok(answer) => answer,
             Err(reason) => {
                 let parsed: Value = serde_json::from_str(&request).unwrap_or(Value::Null);

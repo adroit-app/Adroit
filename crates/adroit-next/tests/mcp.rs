@@ -200,7 +200,11 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     );
     _server.0.kill().unwrap();
     _server.0.wait().unwrap();
-    assert_eq!(mcp.ask("ping", json!({})).await, Value::Null);
+    assert_eq!(
+        mcp.ask("tools/call", json!({"name":"sessions", "arguments":{}}))
+            .await,
+        Value::Null
+    );
     _server = Running(
         Command::new(env!("CARGO_BIN_EXE_adroit-next"))
             .args([
@@ -218,7 +222,11 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     // The socket pathname can survive a stopped server; wait for the new
     // process to accept connections rather than only for its pathname.
     for _ in 0..250 {
-        if mcp.ask("ping", json!({})).await == json!({}) {
+        if mcp
+            .ask("tools/call", json!({"name":"sessions", "arguments":{}}))
+            .await["isError"]
+            == false
+        {
             return;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -319,4 +327,31 @@ async fn an_agent_reads_a_conversation_larger_than_one_link_message() {
     assert_eq!(messages[1]["text"].as_str().unwrap().len(), 18 << 20);
     let (_, failed) = mcp.call("stop_session", json!({"id":id})).await;
     assert!(!failed);
+}
+
+#[tokio::test]
+async fn an_agent_discovers_tools_before_its_session_host_is_ready() {
+    let dir = tempfile::tempdir().unwrap();
+    let secret: String = adroit_link::Identity::generate()
+        .secret()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let mut mcp = Mcp::run(dir.path(), &secret);
+    let initialized = mcp
+        .ask("initialize", json!({"protocolVersion":"2025-06-18"}))
+        .await;
+    assert_eq!(initialized["serverInfo"]["name"], "adroit");
+    let listed = mcp.ask("tools/list", json!({})).await;
+    assert!(
+        listed["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "sessions")
+    );
+    let unavailable = mcp
+        .ask("tools/call", json!({"name":"sessions", "arguments":{}}))
+        .await;
+    assert_eq!(unavailable, Value::Null);
 }
