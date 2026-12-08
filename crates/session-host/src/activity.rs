@@ -6,16 +6,24 @@ use serde_json::Value;
 pub(crate) struct Activity {
     session: String,
     status: SessionActivity,
+    quiescent: bool,
 }
 impl Activity {
     pub(crate) fn new(session: String) -> Self {
         Self {
             session,
+            quiescent: false,
             status: SessionActivity {
                 state: SessionState::Idle,
                 completed: 0,
             },
         }
+    }
+    pub(crate) fn checkpoint_candidate(&self) -> bool {
+        self.quiescent
+    }
+    pub(crate) fn sent(&mut self) {
+        self.quiescent = false;
     }
     pub(crate) fn status(&self) -> SessionActivity {
         self.status.clone()
@@ -28,6 +36,10 @@ impl Activity {
         if update["sessionUpdate"] != "state_update" {
             return;
         }
+        self.quiescent = update["state"] == "idle"
+            && update["background"].as_array().is_some_and(Vec::is_empty)
+            && update["stopReason"] != "error"
+            && update.get("error").is_none();
         match update["state"].as_str() {
             Some("running") => self.status.state = SessionState::Working,
             Some("requires_action") => self.status.state = SessionState::Waiting,
@@ -78,5 +90,30 @@ mod tests {
         activity.received(&json!({"method":"session/update","params":{"sessionId":"root","update":{"sessionUpdate":"state_update","state":"idle","stopReason":"error"}}}), 3);
         assert_eq!(activity.status().state, SessionState::Failed);
         assert_eq!(activity.status().completed, 3);
+    }
+    #[test]
+    fn only_an_explicit_root_idle_with_no_background_work_can_be_checkpointed() {
+        let mut activity = Activity::new("root".into());
+        assert!(!activity.checkpoint_candidate());
+        for (session, state, background, ready) in [
+            ("child", "idle", json!([]), false),
+            ("root", "idle", Value::Null, false),
+            ("root", "running", json!([]), false),
+            ("root", "requires_action", json!([]), false),
+            ("root", "idle", json!([{"type":"_vendor/work"}]), false),
+            ("root", "idle", json!([]), true),
+            ("child", "running", json!([]), true),
+            ("root", "idle", Value::Null, false),
+            ("root", "idle", json!([]), true),
+        ] {
+            activity.received(&json!({"method":"session/update","params":{"sessionId":session,"update":{"sessionUpdate":"state_update","state":state,"background":background}}}), 1);
+            assert_eq!(
+                activity.checkpoint_candidate(),
+                ready,
+                "{session} {state} {background}"
+            );
+        }
+        activity.received(&json!({"method":"session/update","params":{"sessionId":"root","update":{"sessionUpdate":"state_update","state":"idle","background":[],"stopReason":"error"}}}), 2);
+        assert!(!activity.checkpoint_candidate());
     }
 }

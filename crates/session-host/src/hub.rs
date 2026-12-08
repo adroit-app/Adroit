@@ -133,6 +133,7 @@ impl Hub {
             }
             SessionRequest::Acp { acp } => match self.router.from_client(client, acp) {
                 Route::ToAgent { acp, log } => {
+                    self.activity.sent();
                     // Logged before it is sent, so nothing reaches the agent
                     // that the log, and so every other client, never saw.
                     let mut out = if log {
@@ -177,6 +178,17 @@ impl Hub {
             activity.state = adroit_protocol::sessions::SessionState::Waiting;
         }
         activity
+    }
+
+    /// A hint to request an adapter checkpoint, not permission to stop the host.
+    /// ACP can acknowledge a later prompt before an earlier cancelled turn's
+    /// idle report. Fence input and require a successful adapter checkpoint
+    /// before suspension; that RPC owns pending and accepted prompt state.
+    pub fn checkpoint_candidate(&self) -> bool {
+        self.acp.protocol == 2
+            && self.activity.checkpoint_candidate()
+            && !self.router.is_waiting()
+            && !self.router.has_pending()
     }
 
     /// Whether the agent waits on an answer from the user.
@@ -624,5 +636,69 @@ mod tests {
             .unwrap(),
             vec![]
         );
+    }
+    #[test]
+    fn checkpointing_waits_for_submitted_requests_and_user_answers() {
+        let (mut hub, _dir) = hub(u64::MAX);
+        let client = hub.connect();
+        let idle = || json!({"method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"state_update","state":"idle","background":[]}}});
+        assert!(!hub.checkpoint_candidate());
+        hub.from_agent(idle(), 1).unwrap();
+        assert!(hub.checkpoint_candidate());
+        let sent = acp(
+            &mut hub,
+            client,
+            json!({"id":7,"method":"session/prompt","params":{"sessionId":"s1"}}),
+        );
+        let id = sent
+            .iter()
+            .find_map(|out| match out {
+                Out::Agent(acp) => acp.get("id").cloned(),
+                _ => None,
+            })
+            .unwrap();
+        assert!(!hub.checkpoint_candidate());
+        hub.from_agent(idle(), 2).unwrap();
+        assert!(
+            !hub.checkpoint_candidate(),
+            "an idle report cannot answer an in-flight request"
+        );
+        hub.from_agent(json!({"id":id,"result":{}}), 3).unwrap();
+        assert!(hub.checkpoint_candidate());
+        hub.from_agent(ask("permission"), 4).unwrap();
+        assert!(!hub.checkpoint_candidate());
+        acp(&mut hub, client, answer("permission"));
+        assert!(
+            !hub.checkpoint_candidate(),
+            "the answer still has to reach the agent"
+        );
+        hub.from_agent(idle(), 5).unwrap();
+        assert!(hub.checkpoint_candidate());
+    }
+    #[test]
+    fn a_client_leaving_does_not_make_its_outstanding_agent_request_quiescent() {
+        let (mut hub, _dir) = hub(u64::MAX);
+        let client = hub.connect();
+        let sent = acp(
+            &mut hub,
+            client,
+            json!({"id":7,"method":"session/set_config_option","params":{"sessionId":"s1"}}),
+        );
+        let id = sent
+            .iter()
+            .find_map(|out| match out {
+                Out::Agent(acp) => acp.get("id").cloned(),
+                _ => None,
+            })
+            .unwrap();
+        hub.disconnect(client);
+        hub.from_agent(json!({"method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"state_update","state":"idle","background":[]}}}), 1).unwrap();
+        assert!(!hub.checkpoint_candidate());
+        assert!(
+            hub.from_agent(json!({"id":id,"result":{}}), 2)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(hub.checkpoint_candidate());
     }
 }

@@ -32,7 +32,7 @@ pub enum Route {
 pub struct Router {
     next: u64,
     /// The agent-facing id of each request a client is waiting on.
-    pending: HashMap<u64, (ClientId, Value)>,
+    pending: HashMap<u64, (Option<ClientId>, Value)>,
     /// The ids of the agent's requests no client has answered yet, as JSON.
     open: HashSet<String>,
 }
@@ -45,7 +45,7 @@ impl Router {
         match (id, is_request) {
             (Some(id), true) => {
                 self.next += 1;
-                self.pending.insert(self.next, (client, id));
+                self.pending.insert(self.next, (Some(client), id));
                 acp["id"] = self.next.into();
                 Route::ToAgent { acp, log: true }
             }
@@ -72,7 +72,8 @@ impl Router {
             }
             (None, true) => Route::ToEveryone { acp },
             (Some(id), false) => {
-                let Some((client, theirs)) = id.as_u64().and_then(|n| self.pending.remove(&n))
+                let Some((Some(client), theirs)) =
+                    id.as_u64().and_then(|n| self.pending.remove(&n))
                 else {
                     return Route::Dropped;
                 };
@@ -83,9 +84,18 @@ impl Router {
         }
     }
 
-    /// Forgets what `client` was waiting on, once it has gone.
+    /// Stops routing replies to a client that left, keeping outstanding work.
     pub fn left(&mut self, client: ClientId) {
-        self.pending.retain(|_, (waiting, _)| *waiting != client);
+        for (waiting, _) in self.pending.values_mut() {
+            if *waiting == Some(client) {
+                *waiting = None;
+            }
+        }
+    }
+
+    /// Whether the agent still owes a reply, including to a client that left.
+    pub fn has_pending(&self) -> bool {
+        !self.pending.is_empty()
     }
 
     /// Whether the agent waits on an answer from the user.
