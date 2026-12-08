@@ -96,6 +96,8 @@
             packages = [
               rust
               pkgs.just
+              pkgs.git
+              pkgs.jujutsu
               pkgs.nixfmt
               # The TypeScript packages: installed, and every tool of theirs run,
               # with Bun.
@@ -110,6 +112,12 @@
             # `just playwright-pin` fails when the two drift apart.
             PLAYWRIGHT_BROWSERS_PATH = browsers;
             PLAYWRIGHT_DRIVER_VERSION = pkgs.playwright-driver.version;
+            FONTCONFIG_FILE = pkgs.makeFontsConf {
+              fontDirectories = [
+                pkgs.noto-fonts
+                pkgs.noto-fonts-cjk-sans
+              ];
+            };
             PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
             PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "1";
           };
