@@ -7,7 +7,11 @@ to old permission requests.
 
 A stopped conversation can be continued from the agent's own record, in a
 new running session with the same agent and working folder. The cached
-conversation of the stopped session stays available.
+conversation of the stopped session stays available. Continuing a cached
+conversation uses the agent program and launch settings it started with,
+even if the machine's named agent configuration has since changed or been
+removed. Older cached sessions without saved launch settings use the
+machine's current agent configuration.
 
 Continuing an agent record that is already running opens that running session;
 it never starts another agent on the same record.

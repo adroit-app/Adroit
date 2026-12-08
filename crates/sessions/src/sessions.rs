@@ -40,7 +40,7 @@ const STATUS: Duration = Duration::from_secs(1);
 const LIST: Duration = Duration::from_secs(30);
 
 /// An agent the machine's settings name.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Agent {
     /// One acp-adapter serves, run inside the session host.
@@ -70,7 +70,7 @@ impl Agent {
 }
 
 /// An agent acp-adapter serves, and how it is run.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdapterAgent {
     pub adapter: Adapter,
@@ -120,7 +120,7 @@ impl AdapterAgent {
 }
 
 /// The agents acp-adapter serves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Adapter {
     Claude,
@@ -157,6 +157,8 @@ struct Record {
     id: String,
     cwd: String,
     agent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    launch: Option<Agent>,
     started: u64,
     /// The program its host runs from.
     #[serde(default)]
@@ -417,7 +419,7 @@ impl Sessions {
         agent: &str,
         resume: Option<&str>,
     ) -> Result<Session, String> {
-        self.start_named(cwd, agent, resume, None).await
+        self.start_named(cwd, agent, resume, None, None).await
     }
 
     async fn resume(&self, id: &str) -> Result<Session, String> {
@@ -443,8 +445,14 @@ impl Sessions {
                 .await
                 .map_err(|error| format!("the session cannot be continued: {error}"))?,
         };
-        self.start_named(&record.cwd, &record.agent, Some(&resume), Some(id))
-            .await
+        self.start_named(
+            &record.cwd,
+            &record.agent,
+            Some(&resume),
+            Some(id),
+            record.launch.as_ref(),
+        )
+        .await
     }
 
     async fn start_named(
@@ -453,8 +461,15 @@ impl Sessions {
         agent: &str,
         resume: Option<&str>,
         name_source: Option<&str>,
+        launch: Option<&Agent>,
     ) -> Result<Session, String> {
-        let found = self.agent_in(agent, cwd)?;
+        let found = match launch {
+            Some(saved) => {
+                directory(cwd)?;
+                saved
+            }
+            None => self.agent_in(agent, cwd)?,
+        };
         let _resuming = match resume {
             Some(resume) => {
                 let guard = self
@@ -476,6 +491,7 @@ impl Sessions {
             id: uuid::Uuid::now_v7().simple().to_string(),
             cwd: cwd.to_string(),
             agent: agent.to_string(),
+            launch: Some(found.clone()),
             started: now(),
             host: self.host.first().cloned().unwrap_or_default(),
             released: false,
@@ -821,13 +837,7 @@ impl Sessions {
         let Some(found) = self.agents.get(agent) else {
             return Err(format!("no agent named {agent} is set up on this machine"));
         };
-        let path = Path::new(cwd);
-        if !path.is_absolute() {
-            return Err(format!("{cwd} is not an absolute path"));
-        }
-        if !path.is_dir() {
-            return Err(format!("{cwd} is not a directory on this machine"));
-        }
+        directory(cwd)?;
         Ok(found)
     }
 
@@ -1140,6 +1150,17 @@ fn listens(socket: &Path) -> bool {
     std::os::unix::net::UnixStream::connect(socket).is_ok()
 }
 
+fn directory(cwd: &str) -> Result<(), String> {
+    let path = Path::new(cwd);
+    if !path.is_absolute() {
+        return Err(format!("{cwd} is not an absolute path"));
+    }
+    if !path.is_dir() {
+        return Err(format!("{cwd} is not a directory on this machine"));
+    }
+    Ok(())
+}
+
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1189,6 +1210,7 @@ mod tests {
             id: id.into(),
             cwd: "/w".into(),
             agent: "claude".into(),
+            launch: None,
             started: 0,
             host: String::new(),
             released: false,
@@ -1707,6 +1729,54 @@ mod tests {
             "{refused:?}"
         );
         assert_eq!(*made.removed.lock().unwrap(), [format!("{cwd}-fix-login")]);
+    }
+
+    #[tokio::test]
+    async fn continuing_a_conversation_keeps_its_launch_when_the_named_agent_changes() {
+        let (mut sessions, dir) = sessions(fake_host());
+        let cwd = workspace(&dir);
+        let old = sessions.start(&cwd, "claude", None).await.unwrap();
+        sessions.end(&old.id, false).await.unwrap();
+        sessions.agents.clear();
+
+        let continued = sessions.resume(&old.id).await.unwrap();
+        let args: Vec<String> = serde_json::from_slice(
+            &std::fs::read(sessions.dir.join(format!("{}.sock.args", continued.id))).unwrap(),
+        )
+        .unwrap();
+        sessions.end(&continued.id, false).await.unwrap();
+        assert_eq!(
+            &args[args.len() - 4..],
+            ["5.6.1", "--", "claude-acp", "--flag"]
+        );
+        assert_eq!(continued.agent, "claude");
+    }
+
+    #[tokio::test]
+    async fn an_older_conversation_without_launch_settings_uses_the_named_agent() {
+        let (mut sessions, dir) = sessions(fake_host());
+        let cwd = workspace(&dir);
+        let old = sessions.start(&cwd, "claude", None).await.unwrap();
+        sessions.end(&old.id, false).await.unwrap();
+        let path = sessions.dir.join(format!("{}.json", old.id));
+        let mut record: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        record.as_object_mut().unwrap().remove("launch");
+        std::fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+        sessions.agents.insert(
+            "claude".into(),
+            Agent::Command {
+                command: vec!["replacement-acp".into()],
+                acp_sdk: "5.6.1".into(),
+            },
+        );
+        let continued = sessions.resume(&old.id).await.unwrap();
+        let args: Vec<String> = serde_json::from_slice(
+            &std::fs::read(sessions.dir.join(format!("{}.sock.args", continued.id))).unwrap(),
+        )
+        .unwrap();
+        sessions.end(&continued.id, false).await.unwrap();
+        assert_eq!(args.last().unwrap(), "replacement-acp");
     }
 
     #[tokio::test]
