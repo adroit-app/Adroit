@@ -79,6 +79,7 @@ fn config(dir: &Path) -> Config {
             sdk: "test".into(),
         },
         mcp_servers: Vec::new(),
+        keep_awake: false,
     }
 }
 

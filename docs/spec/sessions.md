@@ -37,3 +37,17 @@ A completed turn is marked unread in each window until that window shows
 its conversation in the foreground. Opening another window or leaving a
 window in the background does not mark its results read. A late read
 acknowledgment cannot clear a later turn's unread result.
+
+Running sessions prevent idle system sleep on macOS, and ask logind and the
+GNOME session to prevent it on Linux where they are available. The display
+and screen lock keep their normal policy. macOS and logind inhibit idle
+sleep only. GNOME's suspend inhibitor can also make the operating system
+ask for confirmation or authorization when the user requests suspension.
+
+The session host holds the inhibitor, so closing a client or restarting the
+server does not release it while the session goes on.
+
+The machine settings accept the top-level boolean `keep_awake`, which is
+`true` by default. Starting the server with `keep_awake = false` lets the
+session hosts it starts follow the machine's normal idle-sleep policy.
+Hosts already running keep the policy they started with.

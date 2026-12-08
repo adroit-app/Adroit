@@ -1,6 +1,7 @@
 //! One running session: its agent, its log, and every client that watches it.
 
 mod activity;
+mod awake;
 pub mod handshake;
 pub mod hub;
 pub mod line;

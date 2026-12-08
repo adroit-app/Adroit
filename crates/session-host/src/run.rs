@@ -27,6 +27,8 @@ use crate::log::Log;
 use crate::router::ClientId;
 
 pub struct Config {
+    /// Hold the platform's idle-sleep inhibitors for this host's lifetime.
+    pub keep_awake: bool,
     /// Where clients connect.
     pub socket: PathBuf,
     /// The session's log.
@@ -172,6 +174,7 @@ pub async fn kept(agent: Agent, cwd: &Path) -> io::Result<Vec<serde_json::Value>
 /// Runs the session until its agent ends or a client stops it; the agent is
 /// stopped with it.
 pub async fn run(config: Config) -> io::Result<()> {
+    let _awake = config.keep_awake.then(crate::awake::Awake::take);
     let metadata = config.log.with_extension("host.json");
     let log = Log::open(config.log, config.cap)?;
 

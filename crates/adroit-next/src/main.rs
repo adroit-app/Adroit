@@ -192,6 +192,9 @@ enum Command {
     },
     /// Run one session: its agent, its log, and every client that watches it.
     SessionHost {
+        /// Inhibit idle system sleep while the session runs.
+        #[arg(long)]
+        keep_awake: bool,
         /// Where clients connect.
         #[arg(long, required_unless_present = "list")]
         socket: Option<PathBuf>,
@@ -371,10 +374,14 @@ fn run(command: Command) -> Result<(), String> {
             let program =
                 adroit_sessions::hosts::install(&exe, &adroit_server::serve::hosts_in(&state))
                     .map_err(|e| format!("cannot copy {} for session hosts: {e}", exe.display()))?;
+            let mut host = vec![program.display().to_string(), "session-host".into()];
+            if settings.keep_awake {
+                host.push("--keep-awake".into());
+            }
             runtime
                 .block_on(adroit_server::serve::serve(adroit_server::serve::Config {
                     state,
-                    host: vec![program.display().to_string(), "session-host".into()],
+                    host,
                     terminal_host: vec![program.display().to_string(), "terminal-host".into()],
                     agents: settings.agents,
                     max_entry: settings.sessions.max_entry,
@@ -421,6 +428,7 @@ fn run(command: Command) -> Result<(), String> {
             runtime.block_on(operator::forget(&state, client))
         }
         Command::SessionHost {
+            keep_awake,
             socket,
             log,
             cap,
@@ -468,6 +476,7 @@ fn run(command: Command) -> Result<(), String> {
             runtime
                 .block_on(adroit_session_host::run::run(
                     adroit_session_host::run::Config {
+                        keep_awake,
                         socket,
                         log,
                         cap,

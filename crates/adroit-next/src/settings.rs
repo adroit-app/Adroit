@@ -48,6 +48,9 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
 pub struct Settings {
+    /// Inhibit idle system sleep while new session hosts run.
+    #[serde(default = "keep_awake")]
+    pub keep_awake: bool,
     /// The agents sessions can be started with, by name.
     #[serde(default = "agents")]
     pub agents: BTreeMap<String, Agent>,
@@ -64,12 +67,17 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            keep_awake: keep_awake(),
             agents: agents(),
             sessions: SessionSettings::default(),
             link: LinkSettings::default(),
             extensions: BTreeMap::new(),
         }
     }
+}
+
+fn keep_awake() -> bool {
+    true
 }
 
 /// The agents a machine whose settings name none has: those acp-adapter
@@ -184,6 +192,13 @@ mod tests {
     use adroit_sessions::sessions::{Adapter, AdapterAgent, Agent};
 
     use super::*;
+
+    #[test]
+    fn idle_sleep_is_inhibited_by_default_and_can_be_allowed_explicitly() {
+        assert!(Settings::default().keep_awake);
+        let settings: Settings = toml::from_str("keep_awake = false").unwrap();
+        assert!(!settings.keep_awake);
+    }
 
     #[test]
     fn each_agent_names_its_command_and_the_acp_sdk_it_is_built_with() {

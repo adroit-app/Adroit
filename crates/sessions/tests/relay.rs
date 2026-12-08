@@ -39,6 +39,7 @@ fn host(dir: &Path) -> PathBuf {
             sdk: "test".into(),
         },
         mcp_servers: Vec::new(),
+        keep_awake: false,
     }));
     socket
 }
