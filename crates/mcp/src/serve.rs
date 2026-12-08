@@ -41,7 +41,7 @@ pub async fn serve(
 }
 
 /// The answer to the message `line`; none to a notification.
-async fn answer(line: &str, adroit: &impl Adroit, caller: &str) -> Option<Value> {
+pub async fn answer(line: &str, adroit: &impl Adroit, caller: &str) -> Option<Value> {
     let Ok(message) = serde_json::from_str::<Value>(line) else {
         return Some(error(Value::Null, -32700, "the message is not JSON"));
     };

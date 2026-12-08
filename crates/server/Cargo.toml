@@ -8,6 +8,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+adroit-mcp.workspace = true
 adroit-extension.workspace = true
 adroit-extension-host.workspace = true
 adroit-files.workspace = true

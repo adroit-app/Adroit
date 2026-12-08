@@ -237,9 +237,6 @@ enum Command {
     Mcp {
         #[command(flatten)]
         state: State,
-        /// The session whose agent it serves.
-        #[arg(long, env = mcp::SESSION_VARIABLE)]
-        session: String,
     },
     /// Serve Claude Code the tool it asks permission through; Claude Code
     /// starts this itself, for a session acp-adapter runs.
@@ -462,9 +459,11 @@ fn run(command: Command) -> Result<(), String> {
                 return Err("a session host needs --socket and --log".into());
             };
             let mcp_servers = match served(&socket) {
-                Some((state, id)) => {
+                Some((state, _id)) => {
                     let program = std::env::current_exe().map_err(|e| e.to_string())?;
-                    vec![mcp::server_for(&program, state, id)]
+                    let secret = std::env::var(mcp::SECRET_VARIABLE)
+                        .map_err(|_| "the session host has no private credential".to_string())?;
+                    vec![mcp::server_for(&program, state, &secret)]
                 }
                 None => Vec::new(),
             };
@@ -484,7 +483,7 @@ fn run(command: Command) -> Result<(), String> {
                 ))
                 .map_err(|e| e.to_string())
         }
-        Command::Mcp { state, session } => runtime.block_on(mcp::serve(state.resolve()?, session)),
+        Command::Mcp { state } => runtime.block_on(mcp::serve(state.resolve()?)),
         Command::Extension { which } => runtime
             .block_on(async {
                 match which {

@@ -33,13 +33,8 @@ struct Mcp {
 impl Mcp {
     fn run(state: &Path, session: &str) -> Self {
         let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_adroit-next"))
-            .args([
-                "mcp",
-                "--state",
-                state.to_str().unwrap(),
-                "--session",
-                session,
-            ])
+            .args(["mcp", "--state", state.to_str().unwrap()])
+            .env("ADROIT_SESSION_SECRET", session)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .kill_on_drop(true)
@@ -115,7 +110,7 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
         ),
     )
     .unwrap();
-    let _server = Running(
+    let mut _server = Running(
         Command::new(env!("CARGO_BIN_EXE_adroit-next"))
             .args([
                 "serve",
@@ -134,7 +129,28 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
         "the server listening",
     )
     .await;
-    let mut mcp = Mcp::run(&state, "calling");
+    let calling = tokio::net::UnixListener::bind(state.join("sessions/calling.sock")).unwrap();
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = calling.accept().await {
+            drop(socket);
+        }
+    });
+    let caller = adroit_link::Identity::generate();
+    let secret: String = caller
+        .secret()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    std::fs::write(
+        state.join("sessions/calling.json"),
+        json!({
+            "id": "calling", "agent": "fake", "cwd": dir.path(),
+            "started": u64::MAX, "pid": std::process::id(), "mcp_secret": secret,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut mcp = Mcp::run(&state, &secret);
     let initialized = mcp
         .ask(
             "initialize",
@@ -167,10 +183,13 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     )
     .await;
     let (listed, _) = mcp.call("sessions", json!({})).await;
+    let listed: Value = serde_json::from_str(&listed).unwrap();
     assert_eq!(
-        serde_json::from_str::<Value>(&listed).unwrap(),
-        json!([{"id": id, "cwd": dir.path(), "agent": "fake", "state": "waiting on the user", "yours": false}])
+        listed[0],
+        json!({"id": id, "cwd": dir.path(), "agent": "fake", "state": "waiting on the user", "yours": false})
     );
+    assert_eq!(listed[1]["id"], "calling");
+    assert_eq!(listed[1]["yours"], true);
 
     let (stopped, failed) = mcp.call("stop_session", json!({"id": id})).await;
     assert!(!failed, "{stopped}");
@@ -179,4 +198,125 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
         serde_json::from_str::<Value>(&listed).unwrap()[0]["state"],
         "released"
     );
+    _server.0.kill().unwrap();
+    _server.0.wait().unwrap();
+    assert_eq!(mcp.ask("ping", json!({})).await, Value::Null);
+    _server = Running(
+        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+            .args([
+                "serve",
+                "--no-listen",
+                "--no-listen-web",
+                "--state",
+                state.to_str().unwrap(),
+                "--settings",
+                settings.to_str().unwrap(),
+            ])
+            .spawn()
+            .unwrap(),
+    );
+    // The socket pathname can survive a stopped server; wait for the new
+    // process to accept connections rather than only for its pathname.
+    for _ in 0..250 {
+        if mcp.ask("ping", json!({})).await == json!({}) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the same MCP process did not reconnect after the server restarted");
+}
+
+#[test]
+fn a_session_id_without_its_private_credential_cannot_run_the_mcp_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        .args(["mcp", "--state", dir.path().to_str().unwrap()])
+        .env("ADROIT_SESSION", "someone-else")
+        .env_remove("ADROIT_SESSION_SECRET")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("credential is missing"));
+}
+
+#[tokio::test]
+async fn an_agent_reads_a_conversation_larger_than_one_link_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../session-host/tests/fake-agent.pl");
+    let settings = dir.path().join("settings.toml");
+    std::fs::write(
+        &settings,
+        format!(
+            "[agents.fake]\ncommand = [\"perl\", {:?}, \"words=18\"]\nacp_sdk = \"test\"\n",
+            agent.display().to_string()
+        ),
+    )
+    .unwrap();
+    let _server = Running(
+        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+            .args([
+                "serve",
+                "--no-listen",
+                "--no-listen-web",
+                "--state",
+                state.to_str().unwrap(),
+                "--settings",
+                settings.to_str().unwrap(),
+            ])
+            .spawn()
+            .unwrap(),
+    );
+    wait_for(
+        || state.join(local::SOCKET_FILE).exists(),
+        "the server listening",
+    )
+    .await;
+    let calling = tokio::net::UnixListener::bind(state.join("sessions/calling.sock")).unwrap();
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = calling.accept().await {
+            drop(socket);
+        }
+    });
+    let secret: String = adroit_link::Identity::generate()
+        .secret()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    std::fs::write(
+        state.join("sessions/calling.json"),
+        json!({
+            "id": "calling", "agent": "fake", "cwd": dir.path(), "started": u64::MAX,
+            "pid": std::process::id(), "mcp_secret": secret,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut mcp = Mcp::run(&state, &secret);
+    let (started, failed) = mcp
+        .call(
+            "start_session",
+            json!({"prompt":"hello", "cwd":dir.path(), "agent":"fake"}),
+        )
+        .await;
+    assert!(!failed, "{started}");
+    let id = serde_json::from_str::<Value>(&started).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let log = state.join("sessions").join(format!("{id}.jsonl"));
+    wait_for(
+        || {
+            std::fs::read_to_string(&log)
+                .is_ok_and(|logged| logged.contains("session/request_permission"))
+        },
+        "the large answer finishing",
+    )
+    .await;
+    let (read, failed) = mcp.call("read_session", json!({"id":id})).await;
+    assert!(!failed, "{read}");
+    let messages: Value = serde_json::from_str(&read).unwrap();
+    assert_eq!(messages[1]["text"].as_str().unwrap().len(), 18 << 20);
+    let (_, failed) = mcp.call("stop_session", json!({"id":id})).await;
+    assert!(!failed);
 }

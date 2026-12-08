@@ -43,6 +43,12 @@ while (my $line = <STDIN>) {
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => $msg->{params}{sessionId}, said => 'before'}}), "\n";
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {}}), "\n";
     } elsif ($method eq 'session/prompt') {
+        if ($mode{words}) {
+            for (1..$mode{words}) {
+                print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => {sessionUpdate => 'agent_message_chunk', content => {type => 'text', text => 'x' x (1024 * 1024)}}}}), "\n";
+            }
+        }
+
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {pad => 'x' x $mode{big}}}), "\n" if $mode{big};
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {text => "thinking", cwd => getcwd(), mcp => [@mcp]}}), "\n";
         my $ask = 'p' . ++$asked;

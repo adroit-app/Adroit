@@ -102,10 +102,10 @@ pub struct Config {
 }
 
 /// What every link is served with.
-struct Shared {
-    server: Server,
+pub(super) struct Shared {
+    pub(super) server: Server,
     peers: Arc<PeerFile>,
-    sessions: Sessions,
+    pub(super) sessions: Sessions,
     terminals: Terminals,
     blobs: Blobs,
     files: Arc<Files>,
@@ -138,6 +138,9 @@ pub async fn serve(config: Config) -> io::Result<()> {
     // A socket left behind by a server that is gone would refuse the bind.
     let _ = std::fs::remove_file(&socket);
     let unix = UnixListener::bind(&socket)?;
+    let agent_socket = state.join("agent.sock");
+    let _ = std::fs::remove_file(&agent_socket);
+    let agent = UnixListener::bind(agent_socket)?;
     let tcp = config.tcp.map(listener).transpose()?;
     let web = config.web.map(listener).transpose()?;
     let extensions = Arc::new(adroit_extension_host::Host::start(config.extensions));
@@ -209,6 +212,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
             }
         }
     };
+    let agents = crate::mcp::serve(agent, shared.clone());
     let page = Arc::new(config.page);
     let browser = async move {
         let Some(web) = web else {
@@ -252,6 +256,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
         result = local => result,
         result = remote => result,
         result = browser => result,
+        result = agents => result,
     }
 }
 

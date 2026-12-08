@@ -165,9 +165,44 @@ struct Record {
     /// Its host's process, which leads the process group its agent runs in.
     #[serde(default)]
     pid: Option<u32>,
+    /// The private Link key of this launch, never included in session lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mcp_secret: Option<String>,
 }
 
 impl Sessions {
+    /// The session that owns this authenticated Link key, while its launch
+    /// is alive. Old records without a credential cannot identify callers.
+    pub fn caller(&self, client: &adroit_link::Fingerprint) -> Option<String> {
+        for entry in std::fs::read_dir(&self.dir).ok()?.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|extension| extension != "json") {
+                continue;
+            }
+            let Some(record) = std::fs::read(path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Record>(&bytes).ok())
+            else {
+                continue;
+            };
+            if record.released {
+                continue;
+            }
+            if !listens(&self.socket(&record.id)) {
+                continue;
+            }
+            if record
+                .mcp_secret
+                .as_deref()
+                .and_then(mcp_identity)
+                .is_some_and(|identity| identity.fingerprint() == *client)
+            {
+                return Some(record.id);
+            }
+        }
+        None
+    }
+
     pub async fn answer(&self, request: SessionsRequest) -> SessionsReply {
         match request {
             // A watch is answered first with the list; serve sends the rest.
@@ -280,6 +315,7 @@ impl Sessions {
             host: self.host.first().cloned().unwrap_or_default(),
             released: false,
             pid: None,
+            mcp_secret: None,
         };
         let result = self.launch(&mut record, found, resume).await;
         if let Err(reason) = result {
@@ -323,11 +359,9 @@ impl Sessions {
     ) -> Result<(), String> {
         let file = |ext: &str| self.dir.join(format!("{}.{ext}", record.id));
         let failed = |e: io::Error| format!("the session could not be started: {e}");
-        std::fs::write(
-            file("json"),
-            serde_json::to_vec(record).map_err(|e| failed(e.into()))?,
-        )
-        .map_err(failed)?;
+        let identity = adroit_link::Identity::generate();
+        record.mcp_secret = Some(hex::encode(identity.secret()));
+        write_record(&file("json"), record).map_err(failed)?;
         let err = File::create(file("err")).map_err(failed)?;
         let Some((program, args)) = self.host.split_first() else {
             return Err("no program to run a session host with".into());
@@ -336,6 +370,10 @@ impl Sessions {
         let mut command = Command::new(program);
         command
             .args(args)
+            .env(
+                "ADROIT_SESSION_SECRET",
+                record.mcp_secret.as_deref().unwrap_or_default(),
+            )
             .arg("--socket")
             .arg(&socket)
             .arg("--log")
@@ -355,9 +393,7 @@ impl Sessions {
         command.process_group(0);
         let mut child = command.spawn().map_err(failed)?;
         record.pid = child.id();
-        let recorded = serde_json::to_vec(&*record)
-            .map_err(io::Error::from)
-            .and_then(|json| std::fs::write(file("json"), json));
+        let recorded = write_record(&file("json"), record);
         if let Err(e) = recorded {
             // A host its record does not name could be neither listed nor
             // released, so it does not run on.
@@ -442,11 +478,9 @@ impl Sessions {
             .await
             .map_err(|_| "the session did not stop in time".to_string())??;
         record.released = true;
-        std::fs::write(
-            &path,
-            serde_json::to_vec(&record).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| format!("the session stopped but could not be marked released: {e}"))?;
+        record.mcp_secret = None;
+        write_record(&path, &record)
+            .map_err(|e| format!("the session stopped but could not be marked released: {e}"))?;
         Ok(SessionsReply::Released {
             agent: record.agent,
             cwd: record.cwd,
@@ -728,6 +762,7 @@ mod tests {
             host: String::new(),
             released: false,
             pid: None,
+            mcp_secret: None,
         };
         let json = sessions.dir.join(format!("{id}.json"));
         let log = sessions.dir.join(format!("{id}.jsonl"));
@@ -1205,5 +1240,50 @@ mod tests {
                 agents: vec!["claude".into(), "codex".into()]
             }
         );
+    }
+}
+
+/// A launch credential as a Link identity; malformed input is never a key.
+pub fn mcp_identity(secret: &str) -> Option<adroit_link::Identity> {
+    let mut bytes = [0; 32];
+    hex::decode_to_slice(secret, &mut bytes).ok()?;
+    Some(adroit_link::Identity::from_secret(bytes))
+}
+
+/// Replaces a complete record atomically, readable only by its owner.
+fn write_record(path: &Path, record: &Record) -> io::Result<()> {
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
+    serde_json::to_writer(&mut file, record)?;
+    file.as_file().sync_all()?;
+    file.persist(path).map_err(|error| error.error)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod credential_tests {
+    use super::*;
+
+    #[test]
+    fn a_private_record_is_replaced_whole_and_stays_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s1.json");
+        std::fs::write(&path, "old").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let mut record: Record = serde_json::from_value(serde_json::json!({
+            "id": "s1", "agent": "claude", "cwd": "/w", "started": 0,
+        }))
+        .unwrap();
+        record.mcp_secret = Some(hex::encode(adroit_link::Identity::generate().secret()));
+        write_record(&path, &record).unwrap();
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let read: Record = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(read.mcp_secret, record.mcp_secret);
+        assert!(mcp_identity(read.mcp_secret.as_deref().unwrap()).is_some());
+        assert!(mcp_identity("").is_none());
+        assert!(mcp_identity("s1").is_none());
     }
 }

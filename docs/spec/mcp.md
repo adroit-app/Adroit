@@ -22,6 +22,14 @@ The agent can:
 A session cannot prompt itself. What a tool cannot do is told to the agent as
 the tool's error, and changes nothing.
 
-The server acts through the machine's server, as a client of its user; it
-works while the machine's server runs. A session host run on its own, outside
-a server, gives its agent no such server.
+Each launch has a private credential, passed to the MCP process through its
+environment and kept in its session record, readable only by the owner.
+The machine authenticates the credential through Adroit Link and determines
+the calling session itself; a session id alone grants no authority. Stopping
+or releasing a session invalidates its credential. Session connections accept
+only MCP tools, never pairing, settings, arbitrary ACP messages or file access.
+
+The MCP process survives a machine server restart. An operation that loses
+its connection is reported as failed and is never retried automatically;
+later calls connect to the restarted server. A session host run on its own,
+outside a server, gives its agent no such server.

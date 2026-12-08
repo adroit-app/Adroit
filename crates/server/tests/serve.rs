@@ -689,3 +689,83 @@ async fn a_session_stopped_long_ago_is_gone_once_the_server_starts() {
     assert!(!record.exists());
     assert!(!sessions.join("old.blobs").exists());
 }
+
+async fn agent_link(state: &Path, identity: &Identity) -> Result<Connection, Error> {
+    let socket = state.join("agent.sock");
+    wait_for(&socket).await;
+    let transport = UnixStream::connect(socket).await.unwrap();
+    let (read, write) = byte_stream(transport);
+    connect(read, write, identity, local::server_in(state).unwrap()).await
+}
+
+#[tokio::test]
+async fn an_agent_proves_its_session_and_cannot_open_window_streams() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let _operator = link(&state).await;
+    start_host(&state.join("sessions"), "calling");
+    wait_for(&state.join("sessions/calling.sock")).await;
+    let identity = Identity::generate();
+    let secret: String = identity
+        .secret()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let record = state.join("sessions/calling.json");
+    std::fs::write(
+        &record,
+        serde_json::json!({
+            "id": "calling", "cwd": "/w", "agent": "claude", "started": 0,
+            "mcp_secret": secret, "pid": std::process::id(),
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    assert!(agent_link(&state, &Identity::generate()).await.is_err());
+    let connection = agent_link(&state, &identity).await.unwrap();
+    for name in [
+        "pairing",
+        "settings",
+        "command",
+        "file",
+        "sessions",
+        "session/calling",
+        "terminal/t1",
+    ] {
+        let mut stream = connection.open(name).unwrap();
+        assert!(
+            matches!(recv(&mut stream).await, Err(Error::Reset(_))),
+            "{name}"
+        );
+    }
+    let mut stream = connection.open("mcp").unwrap();
+    stream
+        .send(
+            serde_json::json!({"jsonrpc":"2.0", "id":1, "method":"tools/call", "params":{
+                "name":"sessions", "arguments":{"caller":"someone-else"}
+            }})
+            .to_string(),
+        )
+        .await
+        .unwrap();
+    let answer: serde_json::Value =
+        serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+    assert_eq!(answer["result"]["isError"], false, "{answer}");
+    let listed: serde_json::Value =
+        serde_json::from_str(answer["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(listed[0]["yours"], true);
+
+    std::fs::remove_file(state.join("sessions/calling.sock")).unwrap();
+    // Even if another process holds the old PID, the dead host cannot
+    // authenticate again with its old credential.
+    assert!(agent_link(&state, &identity).await.is_err());
+    std::fs::remove_file(record).unwrap();
+    assert!(agent_link(&state, &identity).await.is_err());
+    stream
+        .send(serde_json::json!({"jsonrpc":"2.0", "id":2, "method":"ping"}).to_string())
+        .await
+        .unwrap();
+    assert!(matches!(recv(&mut stream).await, Err(Error::Reset(_))));
+}

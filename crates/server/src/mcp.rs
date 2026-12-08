@@ -1,0 +1,256 @@
+//! Session-authenticated MCP: only its tools cross this entrance.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use adroit_link::{Accepted, Fingerprint, Origin, Peers, Server, Stream, byte_stream};
+use adroit_mcp::Adroit;
+use adroit_protocol::session::{SessionReply, SessionRequest, line};
+use adroit_protocol::sessions::{Session, SessionsReply, SessionsRequest};
+use adroit_sessions::relay::socket_for;
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{UnixListener, UnixStream};
+
+use super::serve::Shared;
+
+const STOPPING_ONESELF: Duration = Duration::from_secs(2);
+
+struct SessionPeers(Arc<Shared>);
+
+impl Peers for SessionPeers {
+    fn knows(&self, client: &Fingerprint) -> bool {
+        self.0.sessions.caller(client).is_some()
+    }
+
+    fn enroll(&self, _: Fingerprint, _: &str) -> std::io::Result<()> {
+        Err(std::io::Error::other("sessions cannot pair devices"))
+    }
+}
+
+pub(super) async fn serve(listener: UnixListener, shared: Arc<Shared>) -> std::io::Result<()> {
+    let server = Arc::new(Server::new(
+        shared.server.identity().clone(),
+        Arc::new(SessionPeers(shared.clone())),
+    ));
+    loop {
+        let (socket, _) = listener.accept().await?;
+        let shared = shared.clone();
+        let server = server.clone();
+        tokio::spawn(async move {
+            let (read, write) = byte_stream(socket);
+            let Ok(Accepted::Link(mut connection)) =
+                server.accept(read, write, Origin::Elsewhere).await
+            else {
+                return;
+            };
+            let client = connection.remote();
+            while let Some(stream) = connection.accept().await {
+                let shared = shared.clone();
+                tokio::spawn(async move { answer(stream, shared, client).await });
+            }
+        });
+    }
+}
+
+async fn answer(mut stream: Stream, shared: Arc<Shared>, client: Fingerprint) {
+    if stream.name() != "mcp" {
+        stream.reset("a session may only use its MCP tools");
+        return;
+    }
+    while let Ok(Some(message)) = stream.recv().await {
+        let Some(own) = shared.sessions.caller(&client) else {
+            stream.reset("the session's credential is no longer valid");
+            return;
+        };
+        let Ok(message) = std::str::from_utf8(&message) else {
+            stream.reset("the MCP message is not UTF-8");
+            return;
+        };
+        let machine = Machine {
+            shared: shared.clone(),
+            own: own.clone(),
+        };
+        if let Some(answer) = adroit_mcp::answer(message, &machine, &own).await {
+            let Ok(bytes) = line(&answer) else { return };
+            for piece in bytes.chunks(adroit_link::MAX_MESSAGE) {
+                if stream.send(piece.to_vec()).await.is_err() {
+                    return;
+                }
+            }
+        }
+    }
+    stream.finish();
+}
+
+struct Machine {
+    shared: Arc<Shared>,
+    own: String,
+}
+
+impl Machine {
+    /// The session `id`'s stream, subscribed from `from`, once its host has
+    /// named the agent's session; and that name.
+    async fn subscribe(&self, id: &str, back: u64) -> Result<(Replies, String), String> {
+        let socket = socket_for(&self.shared.sessions.dir, &format!("session/{id}"))
+            .ok_or("invalid session id")?;
+        let stream = UnixStream::connect(socket)
+            .await
+            .map_err(|e| e.to_string())?;
+        let (read, write) = stream.into_split();
+        let mut replies = Replies {
+            write,
+            read: BufReader::new(read).lines(),
+        };
+        replies.send(&SessionRequest::Status).await?;
+        let last = loop {
+            if let SessionReply::Status { last, .. } = replies.next().await? {
+                break last;
+            }
+        };
+        let from = last.saturating_sub(back) + 1;
+        replies.send(&SessionRequest::Subscribe { from }).await?;
+        loop {
+            if let SessionReply::Hello { session, .. } = replies.next().await? {
+                return Ok((replies, session));
+            }
+        }
+    }
+}
+
+impl Adroit for Machine {
+    async fn sessions(&self) -> Result<Vec<Session>, String> {
+        match ask_sessions(&self.shared, SessionsRequest::List).await? {
+            SessionsReply::Sessions { sessions } => Ok(sessions),
+            _ => Err("the server answered something other than the sessions".into()),
+        }
+    }
+
+    async fn start(
+        &self,
+        cwd: &str,
+        agent: &str,
+        worktree: Option<&str>,
+    ) -> Result<String, String> {
+        let request = SessionsRequest::Start {
+            cwd: cwd.into(),
+            agent: agent.into(),
+            resume: None,
+            worktree: worktree.map(str::to_string),
+            from: None,
+        };
+        match ask_sessions(&self.shared, request).await? {
+            SessionsReply::Started { session } => Ok(session.id),
+            _ => Err("the server answered something other than the session started".into()),
+        }
+    }
+
+    async fn prompt(&self, id: &str, text: &str) -> Result<(), String> {
+        let (mut replies, session) = self.subscribe(id, 0).await?;
+        let sent = json!(format!("adroit-mcp-{}", unique()));
+        let prompt = json!({
+            "jsonrpc": "2.0",
+            "id": sent,
+            "method": "session/prompt",
+            "params": {"sessionId": session, "prompt": [{"type": "text", "text": text}]},
+        });
+        replies
+            .send(&SessionRequest::Acp {
+                acp: prompt.clone(),
+            })
+            .await?;
+        // Logged is taken: the turn goes on without this client, and its
+        // answer is read from the log, so it is not waited for. The host
+        // logs it under an id of its own, so it is known by what it asks.
+        loop {
+            match replies.next().await? {
+                SessionReply::Entry(entry)
+                    if entry.acp["method"] == "session/prompt"
+                        && entry.acp["params"] == prompt["params"] =>
+                {
+                    return Ok(());
+                }
+                SessionReply::Acp { acp } if acp["id"] == sent => {
+                    return match acp.get("error") {
+                        Some(error) => Err(format!("the agent refused the prompt: {error}")),
+                        None => Ok(()),
+                    };
+                }
+                _ => {}
+            }
+        }
+    }
+
+    async fn logged(&self, id: &str, count: u64) -> Result<Vec<Value>, String> {
+        let (mut replies, _) = self.subscribe(id, count).await?;
+        let mut logged = Vec::new();
+        loop {
+            match replies.next().await? {
+                SessionReply::Entry(entry) => logged.push(entry.acp),
+                SessionReply::CaughtUp { .. } => return Ok(logged),
+                _ => {}
+            }
+        }
+    }
+
+    async fn release(&self, id: &str) -> Result<(), String> {
+        if id == self.own {
+            // Releasing stops this session's agent, and this server with it:
+            // the answer has to be sent first.
+            let shared = self.shared.clone();
+            let id = id.to_string();
+            tokio::spawn(async move {
+                tokio::time::sleep(STOPPING_ONESELF).await;
+                let _ = release(&shared, &id).await;
+            });
+            return Ok(());
+        }
+        release(&self.shared, id).await
+    }
+}
+
+async fn release(shared: &Shared, id: &str) -> Result<(), String> {
+    match ask_sessions(shared, SessionsRequest::Release { id: id.into() }).await? {
+        SessionsReply::Released { .. } => Ok(()),
+        _ => Err("the server answered something other than the session released".into()),
+    }
+}
+
+async fn ask_sessions(shared: &Shared, request: SessionsRequest) -> Result<SessionsReply, String> {
+    match shared.sessions.answer(request).await {
+        SessionsReply::Refused { reason } => Err(reason),
+        reply => Ok(reply),
+    }
+}
+
+/// What a session's host says, a reply at a time.
+struct Replies {
+    write: tokio::net::unix::OwnedWriteHalf,
+    read: tokio::io::Lines<BufReader<tokio::net::unix::OwnedReadHalf>>,
+}
+
+impl Replies {
+    async fn send(&mut self, request: &SessionRequest) -> Result<(), String> {
+        self.write
+            .write_all(&line(request).map_err(|e| e.to_string())?)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    async fn next(&mut self) -> Result<SessionReply, String> {
+        let line = self
+            .read
+            .next_line()
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or("the session's host ended the stream")?;
+        serde_json::from_str(&line).map_err(|e| e.to_string())
+    }
+}
+/// An id no other client of the session uses.
+fn unique() -> String {
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    format!("{}-{}", at.as_nanos(), std::process::id())
+}

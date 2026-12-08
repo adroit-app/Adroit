@@ -182,6 +182,7 @@ dependencies = [
  "adroit-extension-host",
  "adroit-files",
  "adroit-link",
+ "adroit-mcp",
  "adroit-protocol",
  "adroit-session-host",
  "adroit-sessions",
