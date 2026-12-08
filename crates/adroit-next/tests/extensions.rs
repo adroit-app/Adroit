@@ -73,7 +73,13 @@ async fn changes(stream: &mut adroit_link::Stream) -> Vec<WorkChange> {
 async fn a_window_looking_at_the_machine_is_shown_its_processor_and_memory() {
     let dir = tempfile::tempdir().unwrap();
     let state = common::seeded(dir.path());
-    let _server = serve(&state, &dir.path().join("no-settings.toml"));
+    let settings = dir.path().join("settings.toml");
+    std::fs::write(
+        &settings,
+        "[extensions.\"adroit.usage-limits\"]\nenabled = false\n",
+    )
+    .unwrap();
+    let _server = serve(&state, &settings);
     let connection = link(&state).await;
     let mut work = connection.open("work").unwrap();
 
@@ -117,7 +123,7 @@ async fn an_extension_the_settings_turn_off_shows_nothing() {
     let settings = dir.path().join("settings.toml");
     std::fs::write(
         &settings,
-        "[extensions.\"adroit.resources\"]\nenabled = false\n",
+        "[extensions.\"adroit.resources\"]\nenabled = false\n[extensions.\"adroit.usage-limits\"]\nenabled = false\n",
     )
     .unwrap();
     let _server = serve(&state, &settings);
