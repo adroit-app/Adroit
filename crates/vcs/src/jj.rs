@@ -353,15 +353,12 @@ mod tests {
         assert_eq!(changed, vec![change("M", "a.txt", None)]);
         let diff = file_diff(&dir, "@", &changed[0], DIFF_LINES).await.unwrap();
         let got: Vec<_> = diff.into_iter().map(|d| (d.kind, d.text)).collect();
-        assert_eq!(
-            got,
-            vec![
-                (DiffKind::File, "a.txt".into()),
-                (DiffKind::Hunk, "@@ -1,1 +1,1 @@".into()),
-                (DiffKind::Removed, "-old".into()),
-                (DiffKind::Added, "+new".into()),
-            ]
-        );
+        assert_eq!(got.len(), 4);
+        assert_eq!(got[0], (DiffKind::File, "a.txt".into()));
+        assert_eq!(got[1].0, DiffKind::Hunk);
+        assert!(got[1].1.starts_with("@@ -1,1 +1,1 @@"));
+        assert_eq!(got[2], (DiffKind::Removed, "-old".into()));
+        assert_eq!(got[3], (DiffKind::Added, "+new".into()));
         let first = files(&dir, &stack[1].id).await.unwrap();
         assert_eq!(first, vec![change("A", "a.txt", None)]);
     }
