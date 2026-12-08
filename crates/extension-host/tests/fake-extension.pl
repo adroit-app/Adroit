@@ -89,7 +89,7 @@ while (my $line = <STDIN>) {
             send_line({id => $msg->{id}, error => {code => -32000, message => 'not now'}});
         } else {
             my %result = (message => "ran $msg->{params}{id}");
-            $result{view} = {as => 'text', text => $json->encode($msg->{params}{argument})}
+            $result{view} = {as => 'text', text => '' . $json->encode($msg->{params}{argument})}
                 if exists $msg->{params}{argument};
             send_line({id => $msg->{id}, result => \%result});
         }
