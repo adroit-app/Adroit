@@ -1,9 +1,11 @@
 //! Felis owns the screen; Adroit only turns its shadow into presentation.
 
 mod font;
+mod input;
 mod surface;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
+pub use input::input_frame;
 pub use surface::{Surface, Update};
 
 use felis_protocol::frame::{self, FrameError, HEADER_LEN};

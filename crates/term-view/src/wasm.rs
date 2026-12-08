@@ -3,6 +3,11 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn input(json: &str) -> Result<Vec<u8>, JsValue> {
+    crate::input_frame(json).map_err(|error| JsValue::from_str(&error))
+}
+
+#[wasm_bindgen]
 pub struct Terminal {
     screen: crate::Surface,
 }
