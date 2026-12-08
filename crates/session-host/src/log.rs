@@ -145,6 +145,10 @@ impl Log {
     }
 
     /// The last entry logged, 0 for none.
+    pub(crate) fn sync(&self) -> io::Result<()> {
+        self.file.sync_all()
+    }
+
     pub fn last(&self) -> u64 {
         self.last
             + self

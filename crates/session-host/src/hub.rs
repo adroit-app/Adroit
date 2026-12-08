@@ -222,6 +222,18 @@ impl Hub {
             && !self.router.has_pending()
     }
 
+    pub(crate) fn position(&self) -> u64 {
+        self.log.last()
+    }
+
+    pub(crate) fn native_session(&self) -> &str {
+        &self.session
+    }
+
+    pub(crate) fn sync(&self) -> io::Result<()> {
+        self.log.sync()
+    }
+
     /// Whether the agent waits on an answer from the user.
     pub fn is_waiting(&self) -> bool {
         self.router.is_waiting()

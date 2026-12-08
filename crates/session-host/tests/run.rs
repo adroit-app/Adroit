@@ -80,6 +80,7 @@ fn config(dir: &Path) -> Config {
         },
         mcp_servers: Vec::new(),
         keep_awake: false,
+        checkpoint_after: None,
         checkpoint: None,
     }
 }
@@ -950,5 +951,113 @@ async fn queued_requests_from_a_rejected_connection_do_not_reach_the_hub() {
     client.send(SessionRequest::Status).await;
     assert!(matches!(client.next().await, SessionReply::Status { .. }));
     client.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn an_idle_host_checkpoints_only_after_every_managed_input_reaches_its_fence() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "checkpoint");
+    args(&mut config).push("idle".into());
+    config.checkpoint_after = Some(Duration::from_millis(300));
+    let socket = config.socket.clone();
+    let saved = config.log.with_extension("checkpoint.json");
+    let host = tokio::spawn(run(config));
+    let mut client = Client::connect(&socket).await;
+    client
+        .write
+        .write_all(b"{\"op\":\"host_attach\",\"version\":1,\"fence\":true}\n")
+        .await
+        .unwrap();
+    let attached = client.lines.next_line().await.unwrap().unwrap();
+    assert!(attached.starts_with('\u{1e}'));
+    let paused = tokio::time::timeout(Duration::from_secs(5), client.lines.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let paused: Value = serde_json::from_str(paused.strip_prefix('\u{1e}').unwrap()).unwrap();
+    assert_eq!(paused["op"], "host_pause");
+    assert!(
+        !saved.exists(),
+        "input must be fenced before taking a checkpoint"
+    );
+    let epoch = paused["epoch"].as_u64().unwrap();
+    client
+        .write
+        .write_all(
+            &adroit_protocol::session::line(&json!({"op":"host_fence","epoch":epoch})).unwrap(),
+        )
+        .await
+        .unwrap();
+    let resumed = tokio::time::timeout(Duration::from_secs(5), client.lines.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let resumed: Value = serde_json::from_str(resumed.strip_prefix('\u{1e}').unwrap()).unwrap();
+    assert_eq!(resumed, json!({"op":"host_resume","epoch":epoch}));
+    let saved = adroit_session_host::checkpoint::Checkpoint::read(&saved).unwrap();
+    assert_eq!(saved.token(), "opaque");
+    // No private checkpoint response becomes a conversation entry.
+    assert!(
+        !std::fs::read_to_string(dir.path().join("log.jsonl"))
+            .unwrap()
+            .contains("opaque")
+    );
+    client
+        .write
+        .write_all(b"{\"op\":\"host_forward\",\"delivery\":1,\"request\":{\"op\":\"stop\"}}\n")
+        .await
+        .unwrap();
+    host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_fence_in_flight_when_new_input_cancels_preparation_keeps_its_client_connected() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "checkpoint");
+    args(&mut config).push("idle".into());
+    config.checkpoint_after = Some(Duration::from_millis(500));
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut client = Client::connect(&socket).await;
+    client
+        .write
+        .write_all(b"{\"op\":\"host_attach\",\"version\":1,\"fence\":true}\n")
+        .await
+        .unwrap();
+    client.lines.next_line().await.unwrap().unwrap();
+    let paused = tokio::time::timeout(Duration::from_secs(5), client.lines.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let paused: Value = serde_json::from_str(paused.strip_prefix('\u{1e}').unwrap()).unwrap();
+    let epoch = paused["epoch"].as_u64().unwrap();
+    let frames = [
+        json!({"op":"host_forward","delivery":1,"request":{"op":"acp","acp":{"id":"client-init","method":"initialize","params":{}}}}),
+        json!({"op":"host_fence","epoch":epoch}),
+        json!({"op":"host_forward","delivery":2,"request":{"op":"status"}}),
+    ];
+    let bytes: Vec<u8> = frames
+        .iter()
+        .flat_map(|frame| adroit_protocol::session::line(frame).unwrap())
+        .collect();
+    client.write.write_all(&bytes).await.unwrap();
+    let resumed = client.lines.next_line().await.unwrap().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(resumed.strip_prefix('\u{1e}').unwrap()).unwrap(),
+        json!({"op":"host_resume","epoch":epoch})
+    );
+    assert!(matches!(client.next().await, SessionReply::Acp { .. }));
+    client.lines.next_line().await.unwrap().unwrap(); // Input acceptance.
+    assert!(matches!(client.next().await, SessionReply::Status { .. }));
+    client.lines.next_line().await.unwrap().unwrap();
+    client
+        .write
+        .write_all(b"{\"op\":\"host_forward\",\"delivery\":3,\"request\":{\"op\":\"stop\"}}\n")
+        .await
+        .unwrap();
     host.await.unwrap().unwrap();
 }

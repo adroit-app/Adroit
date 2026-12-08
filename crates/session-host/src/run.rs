@@ -6,7 +6,7 @@
 //! and handles every event in the order it arrives, so what every client
 //! sees is in one order.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -29,6 +29,8 @@ use crate::router::ClientId;
 pub struct Config {
     /// Hold the platform's idle-sleep inhibitors for this host's lifetime.
     pub keep_awake: bool,
+    /// Retain a private checkpoint after continuous quiescence; disabled without one.
+    pub checkpoint_after: Option<std::time::Duration>,
     /// Where clients connect.
     pub socket: PathBuf,
     /// The session's log.
@@ -163,6 +165,7 @@ enum Event {
     AgentEnded,
     AgentUnwritable(io::Error),
     AgentTooLarge,
+    Tick,
 }
 
 /// The sessions `agent` kept that worked in `cwd`, as ACP's `session/list`
@@ -179,6 +182,7 @@ pub async fn kept(agent: Agent, cwd: &Path) -> io::Result<Vec<serde_json::Value>
 pub async fn run(config: Config) -> io::Result<()> {
     let _awake = config.keep_awake.then(crate::awake::Awake::take);
     let metadata = config.log.with_extension("host.json");
+    let checkpoint_path = config.log.with_extension("checkpoint.json");
     let mut log = Log::open(config.log, config.cap)?;
     let checkpoint = config
         .checkpoint
@@ -265,6 +269,8 @@ pub async fn run(config: Config) -> io::Result<()> {
         .as_ref()
         .map_or(log.last(), |checkpoint| checkpoint.position());
     log.begin_opening(anchor, completed)?;
+    let checkpoints =
+        opened.initialized["_meta"]["acpAdapter"]["checkpoint"] == 1 && config.acp.protocol == 2;
     let mut hub =
         Hub::new(log, config.acp, opened.session, opened.initialized).with_completed(completed);
     for acp in opened.early {
@@ -299,8 +305,17 @@ pub async fn run(config: Config) -> io::Result<()> {
         tokio::spawn(accept(listener, events, limit, max_entry));
 
         let mut clients: HashMap<ClientId, Outbox> = HashMap::new();
-        let mut managed = HashSet::new();
-        while let Some(event) = inbox.recv().await {
+        let mut managed = HashMap::<ClientId, bool>::new();
+        let mut idle = crate::idle::Idle::new(config.checkpoint_after.unwrap_or(std::time::Duration::MAX));
+        let mut preparing: Option<crate::idle::Preparing> = None;
+        let mut epoch = 0u64;
+        let mut retained = None;
+        let mut ticks = tokio::time::interval(std::time::Duration::from_millis(100));
+        loop {
+            let event = tokio::select! {
+                event = inbox.recv() => match event { Some(event) => event, None => break },
+                _ = ticks.tick(), if config.checkpoint_after.is_some() && checkpoints => Event::Tick,
+            };
             let client = match &event {
                 Event::Request(client, _) | Event::Control(client, _) => Some(*client),
                 _ => None,
@@ -313,30 +328,41 @@ pub async fn run(config: Config) -> io::Result<()> {
                 Event::Connected(sender, id) => {
                     let client = hub.connect();
                     clients.insert(client, sender);
+                    if let Some(preparing) = &mut preparing {
+                        preparing.fences.join(client);
+                    }
                     let _ = id.send(client);
                     continue;
                 }
                 Event::Gone(client) => {
                     clients.remove(&client);
                     managed.remove(&client);
+                    if let Some(preparing) = &mut preparing {
+                        preparing.fences.left(client);
+                        preparing.paused.remove(&client);
+                    }
                     hub.disconnect(client);
                     continue;
                 }
                 Event::Request(client, request) => {
-                    if managed.contains(&client) {
+                    if managed.contains_key(&client) {
                         clients.remove(&client);
                         hub.disconnect(client);
                         continue;
+                    }
+                    if !matches!(request, SessionRequest::Status) {
+                        idle.input();
+                        resume_input(&mut preparing, &mut clients)?;
                     }
                     hub.from_client(client, request, now())?
                 }
-                Event::Control(client, host::Request::Attach { version, .. }) => {
-                    if version != host::VERSION || managed.contains(&client) {
+                Event::Control(client, host::Request::Attach { version, fence }) => {
+                    if version != host::VERSION || managed.contains_key(&client) {
                         clients.remove(&client);
                         hub.disconnect(client);
                         continue;
                     }
-                    managed.insert(client);
+                    managed.insert(client, fence);
                     if let Some(outbox) = clients.get_mut(&client) {
                         let line = host::reply_line(&host::Reply::Attached {
                             version: host::VERSION,
@@ -345,27 +371,105 @@ pub async fn run(config: Config) -> io::Result<()> {
                         outbox.sent_at_once(line.len() as u64);
                         outbox.push(line);
                     }
+                    if let Some(preparation) = &mut preparing {
+                        if fence {
+                            preparation.paused.insert(client);
+                            private(&mut clients, client, host::Reply::Pause { epoch: preparation.fences.epoch })?;
+                        } else {
+                            idle.input();
+                            resume_input(&mut preparing, &mut clients)?;
+                        }
+                    }
                     continue;
                 }
                 Event::Control(client, host::Request::Forward { delivery, request }) => {
-                    if !managed.contains(&client) {
+                    if !managed.contains_key(&client) {
                         clients.remove(&client);
                         hub.disconnect(client);
                         continue;
                     }
+                    if !matches!(request, SessionRequest::Status) {
+                        idle.input();
+                        resume_input(&mut preparing, &mut clients)?;
+                    }
                     accepted = Some((client, delivery));
                     hub.from_client(client, request, now())?
                 }
-                Event::Control(client, host::Request::Fence { .. }) => {
-                    // No input boundary was requested by this host.
-                    clients.remove(&client);
-                    managed.remove(&client);
-                    hub.disconnect(client);
+                Event::Control(client, host::Request::Fence { epoch: boundary }) => {
+                    if managed.get(&client) == Some(&true) && boundary <= epoch {
+                        // Pause and in-flight input can cross; the eventual fence
+                        // still belongs to this connection after cancellation.
+                        if let Some(preparing) = &mut preparing {
+                            preparing.fences.reached(client, boundary);
+                        }
+                    } else {
+                        clients.remove(&client);
+                        managed.remove(&client);
+                        hub.disconnect(client);
+                    }
                     continue;
                 }
                 Event::Agent(acp) => {
+                    if acp.get("method").is_none() && acp["id"].as_str().is_some_and(|id| id.starts_with("adroit-host-checkpoint-")) {
+                        if let Some(preparation) = &mut preparing
+                            && preparation.requested.as_ref().is_some_and(|(id, _)| acp["id"] == *id)
+                        {
+                            preparation.token = acp["result"]["checkpoint"].as_str().map(str::to_owned);
+                            if preparation.token.is_none() {
+                                idle.input();
+                                resume_input(&mut preparing, &mut clients)?;
+                            }
+                        }
+                        continue;
+                    }
                     let _ = crate::metadata::remember_title(&metadata, &acp);
-                    hub.from_agent(acp, now())?
+                    agent_update(&mut hub, &mut idle, &mut preparing, &mut clients, acp, now(), std::time::Instant::now())?
+                }
+                Event::Tick => {
+                    let instant = std::time::Instant::now();
+                    let candidate = hub.checkpoint_candidate() && backlog.load(Ordering::Acquire) == 0;
+                    let mut due = idle.observe(candidate, instant);
+                    if preparing.as_ref().is_some_and(|preparation| preparation.fences.expired(instant)
+                        || !candidate
+                        || preparation.requested.as_ref().is_some_and(|(_, through)| *through != hub.position())) {
+                        idle.input();
+                        due = false;
+                        resume_input(&mut preparing, &mut clients)?;
+                    }
+                    if preparing.is_none() && due && retained != Some(hub.position())
+                        && clients.keys().all(|client| managed.get(client) == Some(&true)) {
+                        epoch = epoch.checked_add(1).ok_or_else(|| io::Error::other("too many input boundaries"))?;
+                        let mut preparation = crate::idle::Preparing::new(epoch, instant + std::time::Duration::from_secs(15));
+                        for &client in clients.keys() {
+                            preparation.fences.join(client);
+                            preparation.paused.insert(client);
+                        }
+                        for &client in &preparation.paused {
+                            private(&mut clients, client, host::Reply::Pause { epoch })?;
+                        }
+                        preparing = Some(preparation);
+                    }
+                    if let Some(preparation) = &mut preparing
+                        && preparation.fences.ready(instant)
+                    {
+                        if preparation.requested.is_none() {
+                            let id = format!("adroit-host-checkpoint-{}", preparation.fences.epoch);
+                            let request = serde_json::json!({"jsonrpc":"2.0","id":id,"method":"_acp-adapter/session/checkpoint","params":{"sessionId":hub.native_session()}});
+                            let line = adroit_protocol::session::line(&request)?;
+                            backlog.fetch_add(line.len() as u64, Ordering::AcqRel);
+                            let _ = to_agent.send(line);
+                            preparation.requested = Some((id, hub.position()));
+                        } else if let Some(token) = preparation.token.take() {
+                            let saved = crate::checkpoint::Checkpoint::new(hub.native_session().to_owned(), hub.position(), token);
+                            if let Ok(saved) = saved
+                                && hub.sync().and_then(|()| saved.write(&checkpoint_path)).is_ok() {
+                                retained = Some(hub.position());
+                            }
+                            idle.input();
+                            resume_input(&mut preparing, &mut clients)?;
+                        }
+                    }
+                    continue;
                 }
                 Event::AgentEnded => return Ok(()),
                 Event::AgentUnwritable(e) => return Err(e),
@@ -423,6 +527,57 @@ pub async fn run(config: Config) -> io::Result<()> {
     // it gone may continue the agent's session elsewhere at once.
     running.stop().await;
     served
+}
+
+fn agent_update(
+    hub: &mut Hub,
+    idle: &mut crate::idle::Idle,
+    preparing: &mut Option<crate::idle::Preparing>,
+    clients: &mut HashMap<ClientId, Outbox>,
+    acp: Value,
+    at: u64,
+    instant: std::time::Instant,
+) -> io::Result<Vec<Out>> {
+    let out = hub.from_agent(acp, at)?;
+    let eligible = hub.checkpoint_candidate();
+    idle.observe(eligible, instant);
+    if !eligible {
+        resume_input(preparing, clients)?;
+    }
+    Ok(out)
+}
+
+fn private(
+    clients: &mut HashMap<ClientId, Outbox>,
+    client: ClientId,
+    reply: host::Reply,
+) -> io::Result<()> {
+    let mut sent = HashMap::new();
+    queue(clients, &mut sent, client, host::reply_line(&reply)?);
+    for (client, bytes) in sent {
+        if let Some(outbox) = clients.get_mut(&client) {
+            outbox.sent_at_once(bytes);
+        }
+    }
+    Ok(())
+}
+
+fn resume_input(
+    preparing: &mut Option<crate::idle::Preparing>,
+    clients: &mut HashMap<ClientId, Outbox>,
+) -> io::Result<()> {
+    if let Some(preparation) = preparing.take() {
+        for client in preparation.paused {
+            private(
+                clients,
+                client,
+                host::Reply::Resume {
+                    epoch: preparation.fences.epoch,
+                },
+            )?;
+        }
+    }
+    Ok(())
 }
 
 async fn write_agent(
@@ -629,6 +784,73 @@ fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_activity_between_ticks_starts_a_fresh_idle_period() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = Log::open(dir.path().join("log"), u64::MAX).unwrap();
+        let mut hub = Hub::new(
+            log,
+            adroit_protocol::session::AcpRevision {
+                protocol: 2,
+                sdk: "test".into(),
+            },
+            "s1".into(),
+            serde_json::json!({}),
+        );
+        let mut idle = crate::idle::Idle::new(std::time::Duration::from_secs(30));
+        let start = std::time::Instant::now();
+        let mut preparing = None;
+        let mut clients = HashMap::new();
+        let report = |state| serde_json::json!({"method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"state_update","state":state,"background":[]}}});
+        agent_update(
+            &mut hub,
+            &mut idle,
+            &mut preparing,
+            &mut clients,
+            report("idle"),
+            0,
+            start,
+        )
+        .unwrap();
+        idle.observe(hub.checkpoint_candidate(), start);
+        preparing = Some(crate::idle::Preparing::new(
+            17,
+            start + std::time::Duration::from_secs(100),
+        ));
+        agent_update(
+            &mut hub,
+            &mut idle,
+            &mut preparing,
+            &mut clients,
+            report("running"),
+            1,
+            start + std::time::Duration::from_secs(20),
+        )
+        .unwrap();
+        assert!(
+            preparing.is_none(),
+            "activity cancels an outstanding input fence immediately"
+        );
+        agent_update(
+            &mut hub,
+            &mut idle,
+            &mut preparing,
+            &mut clients,
+            report("idle"),
+            2,
+            start + std::time::Duration::from_secs(21),
+        )
+        .unwrap();
+        assert!(!idle.observe(
+            hub.checkpoint_candidate(),
+            start + std::time::Duration::from_secs(30)
+        ));
+        assert!(idle.observe(
+            hub.checkpoint_candidate(),
+            start + std::time::Duration::from_secs(51)
+        ));
+    }
 
     #[test]
     fn an_outbox_is_behind_once_more_than_its_limit_waits_and_no_longer_once_written() {

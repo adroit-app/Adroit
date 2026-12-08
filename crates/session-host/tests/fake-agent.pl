@@ -38,12 +38,15 @@ while (my $line = <STDIN>) {
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => 'commands'}}), "\n" if $mode{notify};
         @mcp = map { $_->{name} } @{ $msg->{params}{mcpServers} // [] };
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {sessionId => 'fake-1', cwd => $msg->{params}{cwd}}}), "\n";
+        print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => {sessionUpdate => 'state_update', state => 'idle', background => []}}}), "\n" if $mode{idle};
         sleep 30 if $mode{deaf};
     } elsif ($method eq 'session/list') {
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {sessions => [{sessionId => 'kept-1', cwd => $msg->{params}{cwd}, title => 'earlier'}]}}), "\n";
     } elsif ($method eq 'session/resume') {
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => $msg->{params}{sessionId}, said => 'before'}}), "\n" if exists $msg->{params}{replayFrom};
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {}}), "\n";
+    } elsif ($method eq '_acp-adapter/session/checkpoint') {
+        print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {checkpoint => 'opaque'}}), "\n";
     } elsif ($method eq '_acp-adapter/session/restore') {
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => {sessionUpdate => 'state_update', state => 'idle', background => []}}}), "\n" if $mode{'restore-notify'};
         die "invalid checkpoint" unless $msg->{params}{checkpoint} eq 'opaque' && $msg->{params}{sessionId} eq 'fake-1';

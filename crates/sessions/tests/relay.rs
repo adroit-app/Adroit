@@ -39,6 +39,7 @@ fn host_config(dir: &Path) -> Config {
         },
         mcp_servers: Vec::new(),
         keep_awake: false,
+        checkpoint_after: None,
         checkpoint: None,
     }
 }

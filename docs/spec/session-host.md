@@ -70,6 +70,22 @@ and cannot participate in a host handoff. An input half-close is the final bound
 bytes, while remaining host replies still reach the client. These controls
 do not themselves checkpoint or stop the host.
 
+## Retaining an idle checkpoint
+
+A host started with `--checkpoint-after-seconds` can retain private adapter
+state after continuous idle time. It requires the adapter's checkpoint
+support, a root idle report with no background work, and no pending request
+or user answer. Every connected relay must support input fences. New input
+cancels preparation; an unsupported client or an expired boundary leaves the
+host running. Status polling does not restart the idle period.
+
+The host obtains an authoritative adapter checkpoint only after all input
+boundaries are reached. It durably retains the corresponding log and private
+checkpoint before resuming relay input. A refused or failed snapshot also
+releases the boundaries. Checkpoint replies never enter the conversation
+log. Retaining a checkpoint does not stop the host; later activity can make
+that saved log position unsuitable for restoration.
+
 ## Checkpoint restoration
 
 A host started with `--resume` and `--checkpoint` restores private adapter

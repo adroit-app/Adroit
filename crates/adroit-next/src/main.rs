@@ -195,6 +195,9 @@ enum Command {
         /// Inhibit idle system sleep while the session runs.
         #[arg(long)]
         keep_awake: bool,
+        /// Retain private adapter state after this many seconds of idle time.
+        #[arg(long)]
+        checkpoint_after_seconds: Option<u64>,
         /// Where clients connect.
         #[arg(long, required_unless_present = "list")]
         socket: Option<PathBuf>,
@@ -432,6 +435,7 @@ fn run(command: Command) -> Result<(), String> {
         }
         Command::SessionHost {
             keep_awake,
+            checkpoint_after_seconds,
             checkpoint,
             socket,
             log,
@@ -481,6 +485,8 @@ fn run(command: Command) -> Result<(), String> {
                 .block_on(adroit_session_host::run::run(
                     adroit_session_host::run::Config {
                         keep_awake,
+                        checkpoint_after: checkpoint_after_seconds
+                            .map(std::time::Duration::from_secs),
                         checkpoint,
                         socket,
                         log,
