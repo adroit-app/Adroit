@@ -24,18 +24,23 @@ const meta: Meta = { title: "Page" };
 export default meta;
 
 /** The frame with the machine's sessions in its tree, `shown` marked. */
-function framed(shown: string | undefined) {
+function framed(shown: string | undefined, stopped = false) {
   const frame = shell();
   const tree = sidebar(() => NOW, "mac-studio");
   frame.sidebar.append(tree.element);
-  tree.update(SESSIONS, shown);
+  const sessions = stopped
+    ? SESSIONS.map((session) =>
+        session.id === shown ? { ...session, running: false, waiting: false } : session,
+      )
+    : SESSIONS;
+  tree.update(sessions, shown);
   machineView(
     frame,
     "mac-studio",
     async (_, id) => ({ op: "done", message: `Ran ${id}` }),
     (title, drawn) => showView(title, drawn),
   ).update(ADDED);
-  frame.standing(standing(SESSIONS));
+  frame.standing(standing(sessions));
   return frame;
 }
 
@@ -69,7 +74,7 @@ function session(
   narrow = false,
   stopped = false,
 ) {
-  const frame = framed("s-wait");
+  const frame = framed("s-wait", stopped);
   if (narrow) {
     frame.toggle("sidebar", false, false);
     frame.toggle("details", false, false);

@@ -406,10 +406,14 @@ impl Sessions {
             let metadata = std::fs::read(path)
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
-            if metadata
+            let hosted = match metadata
                 .as_ref()
-                .is_some_and(|metadata| metadata["hello"]["session"] == resume)
+                .and_then(|metadata| metadata["hello"]["session"].as_str())
             {
+                Some(id) => id.to_string(),
+                None => agent_session(&self.socket(&record.id)).await?,
+            };
+            if hosted == resume {
                 return Ok(Some(session(record, status.or(Some(false)))));
             }
         }
@@ -684,6 +688,36 @@ fn session(record: Record, status: Option<bool>) -> Session {
         waiting: status.unwrap_or(false),
         released: record.released,
     }
+}
+
+/// Reads a live host's identity, including hosts that predate the saved
+/// handshake. An unknown live identity must not allow a second writer.
+async fn agent_session(socket: &Path) -> io::Result<String> {
+    let asked = async {
+        let stream = UnixStream::connect(socket).await?;
+        let (read, mut write) = stream.into_split();
+        write
+            .write_all(&adroit_protocol::session::line(
+                &SessionRequest::Subscribe { from: u64::MAX },
+            )?)
+            .await?;
+        let line = BufReader::new(read)
+            .lines()
+            .next_line()
+            .await?
+            .ok_or_else(|| {
+                io::Error::other("the running session ended before identifying itself")
+            })?;
+        match serde_json::from_str::<SessionReply>(&line)? {
+            SessionReply::Hello { session, .. } => Ok(session),
+            _ => Err(io::Error::other(
+                "the running session did not identify itself",
+            )),
+        }
+    };
+    tokio::time::timeout(STATUS, asked)
+        .await
+        .map_err(|_| io::Error::other("the running session did not identify itself in time"))?
 }
 
 /// Asks the host listening on `socket` whether its agent waits on the user;

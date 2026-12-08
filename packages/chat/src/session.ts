@@ -139,7 +139,7 @@ class Session {
       readOnly: this.#readOnly,
       abilities: { steer: extensions },
       promptCapabilities: { image: capabilities?.prompt?.image != null },
-      ...(capabilities?.title != null
+      ...(!this.#readOnly && capabilities?.title != null
         ? {
             setTitle: async (title: string) => {
               await this.#request("session/set_title", { sessionId: this.#sessionId, title });
@@ -176,6 +176,7 @@ class Session {
       if (message.method === "session/update") this.#update(message);
     }
     if (this.#caughtUp) this.#askOpen();
+    this.#finishReplay();
     if (this.#ended !== undefined) client.closed?.(this.#ended);
     return () => {
       if (this.#client === client) this.#client = null;
@@ -219,6 +220,7 @@ class Session {
       case "caught_up":
         this.#caughtUp = true;
         this.#askOpen();
+        this.#finishReplay();
         return;
       case "acp":
         if (reply.acp.id !== undefined) {
@@ -324,6 +326,14 @@ class Session {
    */
   #askOpen(): void {
     this.#telling = this.#telling.then(() => this.#askNow());
+  }
+
+  #finishReplay(): void {
+    const client = this.#client;
+    if (!this.#readOnly || !this.#caughtUp || !client) return;
+    this.#telling = this.#telling.then(() => {
+      if (this.#client === client) client.closed?.(null);
+    });
   }
 
   #askNow(): void {

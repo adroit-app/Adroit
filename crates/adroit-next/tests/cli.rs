@@ -295,6 +295,13 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
     assert!(
         matches!(replayed, SessionReply::Entry(entry) if entry.acp["params"]["said"] == "before")
     );
+    // A host started by the previous version has no handshake sidecar.
+    std::fs::remove_file(
+        state
+            .join("sessions")
+            .join(format!("{}.host.json", resumed.id)),
+    )
+    .unwrap();
     let mut again = connection.open("sessions").unwrap();
     again
         .send(

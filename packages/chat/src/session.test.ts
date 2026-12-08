@@ -1,3 +1,4 @@
+import { ChatController } from "@adroit-app/chat-core";
 import type {
   ChatClient,
   RequestPermissionRequest,
@@ -535,5 +536,35 @@ it("replays a stopped conversation without asking stale permissions or accepting
     chat.prompt({ prompt: [{ type: "text", text: "hello" }], idempotencyKey: "x" }),
   ).rejects.toThrow("stopped");
   expect(stream.acp().filter((message) => message.method === "session/prompt")).toEqual([]);
+  chat.close();
+});
+
+it("finishes the activity of a stopped replay after its saved running update", async () => {
+  const stream = new FakeStream();
+  const opening = sessionChat(stream);
+  stream.reply(
+    { ...hello, read_only: true },
+    {
+      op: "entry",
+      seq: 1,
+      at: 0,
+      acp: {
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: "s1",
+          update: { sessionUpdate: "state_update", state: "running" },
+        },
+      },
+    },
+    { op: "caught_up", last: 1 },
+  );
+  while (!stream.acp().some((message) => message.method === "initialize")) await settle();
+  stream.reply(initialized());
+  const chat = await opening;
+  const controller = new ChatController(chat);
+  await settle();
+  expect(controller.state.activity).not.toBe("running");
+  controller.dispose();
   chat.close();
 });
