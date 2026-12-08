@@ -175,8 +175,6 @@ pub async fn run(config: Config) -> io::Result<()> {
     let metadata = config.log.with_extension("host.json");
     let log = Log::open(config.log, config.cap)?;
 
-    // acp-adapter runs the MCP servers a session names though it does not say so.
-    let unannounced = !matches!(config.agent, Agent::Program(_));
     let (mut agent_in, agent_out, running) = start(config.agent, config.cwd.as_deref())?;
     let max_entry = usize::try_from(config.max_entry).unwrap_or(usize::MAX);
     let mut agent_out = crate::line::Lines::new(BufReader::new(agent_out), max_entry);
@@ -192,10 +190,7 @@ pub async fn run(config: Config) -> io::Result<()> {
         &mut agent_out,
         &cwd,
         config.resume.as_deref(),
-        crate::handshake::McpServers {
-            servers: &config.mcp_servers,
-            unannounced,
-        },
+        &config.mcp_servers,
     )
     .await?;
     let mut kept = tempfile::NamedTempFile::new_in(metadata.parent().unwrap_or(Path::new(".")))?;

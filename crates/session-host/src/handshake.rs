@@ -27,14 +27,6 @@ pub struct Opened {
     pub early: Vec<Value>,
 }
 
-/// The MCP servers a session is opened with, as ACP's `McpServer`s.
-pub struct McpServers<'a> {
-    pub servers: &'a [Value],
-    /// Whether the agent takes them though it does not say it runs MCP
-    /// servers over standard I/O, as acp-adapter does.
-    pub unannounced: bool,
-}
-
 /// Initializes the agent over ACP v2 and opens a session working in `cwd`,
 /// with `mcp`'s servers for its tools when the agent takes them: the one the
 /// agent kept as `resume`, whose conversation it replays, or else a new one.
@@ -43,17 +35,13 @@ pub async fn open(
     from: &mut Lines<impl AsyncBufRead + Unpin>,
     cwd: &Path,
     resume: Option<&str>,
-    mcp: McpServers<'_>,
+    mcp: &[Value],
 ) -> io::Result<Opened> {
     let mut early = Vec::new();
     let initialized = initialize(to, from, &mut early).await?;
     // An agent refuses a session with servers of a kind it does not run.
-    let runs_stdio = initialized["agentCapabilities"]["session"]["mcp"]["stdio"].is_object();
-    let mcp_servers = if runs_stdio || mcp.unannounced {
-        mcp.servers
-    } else {
-        &[]
-    };
+    let runs_stdio = initialized["capabilities"]["session"]["mcp"]["stdio"].is_object();
+    let mcp_servers = if runs_stdio { mcp } else { &[] };
     let session = match resume {
         Some(resume) => {
             ask(
@@ -221,10 +209,7 @@ mod tests {
             &mut lines,
             Path::new("/work"),
             None,
-            McpServers {
-                servers: std::slice::from_ref(&*SERVER),
-                unannounced: false,
-            },
+            std::slice::from_ref(&*SERVER),
         )
         .await
     }
@@ -249,7 +234,7 @@ mod tests {
                 assert_eq!(request["params"]["protocolVersion"], 2);
                 vec![result(
                     request,
-                    json!({"protocolVersion": 2, "agentCapabilities": STDIO.clone()}),
+                    json!({"protocolVersion": 2, "capabilities": STDIO.clone()}),
                 )]
             }
             Some("session/new") => {
@@ -265,7 +250,7 @@ mod tests {
         assert_eq!(
             opened,
             Opened {
-                initialized: json!({"protocolVersion": 2, "agentCapabilities": *STDIO}),
+                initialized: json!({"protocolVersion": 2, "capabilities": *STDIO}),
                 session: "s1".into(),
                 early: vec![],
             }
@@ -298,7 +283,9 @@ mod tests {
             while let Ok(Some(line)) = requests.next_line().await {
                 let request: Value = serde_json::from_str(&line).unwrap();
                 let replies = match request["method"].as_str() {
-                    Some("initialize") => vec![result(&request, json!({}))],
+                    Some("initialize") => {
+                        vec![result(&request, json!({"capabilities": *STDIO}))]
+                    }
                     Some("session/resume") => {
                         assert_eq!(request["params"]["sessionId"], "kept");
                         assert_eq!(request["params"]["replayFrom"], json!({"type": "start"}));
@@ -325,10 +312,7 @@ mod tests {
             &mut lines,
             Path::new("/work"),
             Some("kept"),
-            McpServers {
-                servers: std::slice::from_ref(&*SERVER),
-                unannounced: true,
-            },
+            std::slice::from_ref(&*SERVER),
         )
         .await
         .unwrap();

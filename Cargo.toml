@@ -12,7 +12,7 @@ repository = "https://github.com/adroit-app/next-Adroit"
 
 [workspace.dependencies]
 # It moves with the ACP SDK release it pins.
-acp-adapter = { version = "0.4.0", features = ["v2", "session-title"] }
+acp-adapter = { git = "https://github.com/adroit-app/acp-adapter", rev = "84c8d9ecc9ba474537e174c7820de96aac94da3d", features = ["v2", "session-title"] }
 base64 = "0.23.1"
 serde = { version = "1.0.229", features = ["derive"] }
 adroit-protocol = { path = "crates/protocol", version = "0.0.0" }

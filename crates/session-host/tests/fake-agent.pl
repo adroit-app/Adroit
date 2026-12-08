@@ -27,7 +27,7 @@ while (my $line = <STDIN>) {
     my $msg = $json->decode($line);
     my $method = $msg->{method} // '';
     if ($method eq 'initialize') {
-        print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {protocolVersion => 2, agentInfo => {name => 'fake', version => '0'}, agentCapabilities => {session => {mcp => {stdio => {}}}}}}), "\n";
+        print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {protocolVersion => 2, agentInfo => {name => 'fake', version => '0'}, capabilities => {session => {mcp => {stdio => {}}}}}}), "\n";
     } elsif ($method eq 'session/new') {
         if ($mode{refuse}) {
             print $json->encode({jsonrpc => '2.0', id => $msg->{id}, error => {code => -32000, message => 'no session for you'}}), "\n";
