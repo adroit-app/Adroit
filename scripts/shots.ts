@@ -34,6 +34,8 @@ for (const id of ids) {
     const url = `${pathToFileURL(`${build}/iframe.html`)}?id=${id}&viewMode=story&globals=theme:${theme}`;
     await page.goto(url);
     await page.waitForSelector("#storybook-root > *", { state: "attached" });
+    // Async workers can declare when their first view is complete.
+    await page.waitForSelector('[data-shot-ready="false"]', { state: "detached" });
     // Lets the fakes answer and the Markdown be drawn.
     await page.waitForTimeout(1500);
     const file = `${out}/${id}-${theme}.png`;

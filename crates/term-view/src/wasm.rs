@@ -1,0 +1,38 @@
+//! The worker calls the same shadow as the native tests.
+
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub struct Terminal {
+    screen: crate::Surface,
+}
+
+#[wasm_bindgen]
+impl Terminal {
+    #[wasm_bindgen(constructor)]
+    pub fn new(rows: u16, cols: u16) -> Result<Terminal, JsValue> {
+        Ok(Self {
+            screen: crate::Surface::new(rows, cols).map_err(|error| JsValue::from_str(&error))?,
+        })
+    }
+
+    pub fn feed(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
+        self.screen
+            .push(bytes)
+            .map_err(|error| JsValue::from_str(&error))
+    }
+
+    pub fn update(&mut self) -> Result<String, JsValue> {
+        let update = self
+            .screen
+            .take_update()
+            .map_err(|error| JsValue::from_str(&error))?;
+        serde_json::to_string(&update).map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn finish(&self) -> Result<(), JsValue> {
+        self.screen
+            .finish()
+            .map_err(|error| JsValue::from_str(&error))
+    }
+}

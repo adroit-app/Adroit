@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { apply, copied, type Line, type Update } from "./model.ts";
+
+const line = (row: number, text: string, continued = false, padding = 0): Line => ({
+  padding,
+  row,
+  continued,
+  runs: [
+    {
+      text,
+      width: text.length,
+      wide: false,
+      apart: false,
+      style: {
+        fg: "#fff",
+        bg: "#000",
+        bold: false,
+        italic: false,
+        underline: null,
+        underlineColor: "#fff",
+        strike: false,
+        overline: false,
+        blink: false,
+      },
+    },
+  ],
+});
+const update = (lines: Line[], extra: Partial<Update> = {}): Update => ({
+  ready: true,
+  rows: 2,
+  cols: 8,
+  lines,
+  cursor: null,
+  title: null,
+  cwd: null,
+  background: "#000",
+  ...extra,
+});
+
+describe("terminal presentation", () => {
+  it("replaces only damaged rows and keeps an uncommitted rehydrate invisible", () => {
+    const first = apply(undefined, update([line(0, "before"), line(1, "kept")]));
+    expect(first).toBeDefined();
+    expect(apply(first, update([], { ready: false }))).toBe(first);
+    const next = apply(first, update([line(0, "after")]));
+    expect(next?.lines[0]?.runs[0]?.text).toBe("after");
+    expect(next?.lines[1]).toBe(first?.lines[1]);
+    expect(first?.lines[0]?.runs[0]?.text).toBe("before");
+  });
+
+  it("drops rows outside new geometry rather than keeping stale terminal text", () => {
+    const first = apply(undefined, update([line(0, "first"), line(1, "last")]));
+    const next = apply(first, update([line(0, "small")], { rows: 1, cols: 5 }));
+    expect(next?.lines).toHaveLength(1);
+    expect(next?.cols).toBe(5);
+  });
+});
+
+describe("copying native text selections", () => {
+  it("joins soft-wrapped rows and trims spaces only at a selected hard line end", () => {
+    const rows = [line(0, "alpha   "), line(1, "beta    ", true), line(2, "next    ")];
+    expect(copied(rows, { start: { row: 0, offset: 0 }, end: { row: 2, offset: 8 } })).toBe(
+      "alpha   beta\nnext",
+    );
+  });
+
+  it("omits only unused end cells when a wide character moved to the next row", () => {
+    const rows = [line(0, "Japanese  ", false, 1), line(1, "日本語   ", true, 3)];
+    expect(copied(rows, { start: { row: 0, offset: 0 }, end: { row: 1, offset: 6 } })).toBe(
+      "Japanese 日本語",
+    );
+  });
+
+  it("retains a real space when selection ends before the continuation row", () => {
+    const rows = [line(0, "Japanese  ", false, 1), line(1, "日本語   ", true, 3)];
+    expect(copied(rows, { start: { row: 0, offset: 0 }, end: { row: 0, offset: 9 } })).toBe(
+      "Japanese ",
+    );
+  });
+
+  it("preserves an explicitly selected interior space and accepts reverse selection", () => {
+    const rows = [line(0, "one two ")];
+    expect(copied(rows, { start: { row: 0, offset: 4 }, end: { row: 0, offset: 0 } })).toBe("one ");
+  });
+
+  it("uses DOM UTF-16 offsets without treating wide cells or combining marks as bytes", () => {
+    const rows = [line(0, "日本🐈e\u0301   ")];
+    expect(copied(rows, { start: { row: 0, offset: 1 }, end: { row: 0, offset: 6 } })).toBe(
+      "本🐈e\u0301",
+    );
+  });
+
+  it("retains selected blank lines and never adds an unselected final newline", () => {
+    const rows = [line(0, "one "), line(1, "    "), line(2, "two ")];
+    expect(copied(rows, { start: { row: 0, offset: 0 }, end: { row: 2, offset: 3 } })).toBe(
+      "one\n\ntwo",
+    );
+  });
+});

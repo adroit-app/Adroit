@@ -6,3 +6,5 @@ result
 node_modules/
 dist/
 /packages/link/wasm/
+
+/packages/term/wasm/

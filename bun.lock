@@ -25,6 +25,9 @@
     "packages/link": {
       "name": "@next-adroit/link",
     },
+    "packages/term": {
+      "name": "@next-adroit/term",
+    },
     "packages/web": {
       "name": "@next-adroit/web",
       "dependencies": {
@@ -140,6 +143,8 @@
     "@next-adroit/chat": ["@next-adroit/chat@workspace:packages/chat"],
 
     "@next-adroit/link": ["@next-adroit/link@workspace:packages/link"],
+
+    "@next-adroit/term": ["@next-adroit/term@workspace:packages/term"],
 
     "@next-adroit/web": ["@next-adroit/web@workspace:packages/web"],
 

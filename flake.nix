@@ -116,6 +116,7 @@
               fontDirectories = [
                 pkgs.noto-fonts
                 pkgs.noto-fonts-cjk-sans
+                pkgs.noto-fonts-color-emoji
               ];
             };
             PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";

@@ -8,7 +8,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-felis-client-core.workspace = true
+felis-client-core = { workspace = true, features = ["native"] }
 felis-daemon.workspace = true
 felis-protocol.workspace = true
 felis-transport.workspace = true

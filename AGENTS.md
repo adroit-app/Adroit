@@ -57,6 +57,7 @@ Run `just ci` before reporting a change as done. CI runs the same recipe.
 | --- | --- |
 | `crates/protocol/` | the envelope and the streams Adroit types itself |
 | `crates/session-host/` | one running session: its agent, its log, and every client that watches it |
+| `crates/term-view/`, `packages/term/` | felis's shadow in a browser worker and the terminal renderers |
 | `crates/term/` | the terminal host: the felis daemon that keeps a machine's terminals, and attaching to one |
 | `crates/vcs/` | what Adroit reads of and makes in git and jj repositories, and the repositories ghq keeps |
 | `crates/github/` | adroit.github: the pull requests and issues open on GitHub of a worktree's repository, read with `gh`, and one read whole with its images, as an extension |
@@ -110,6 +111,7 @@ Scoped Commits:
 | `protocol` | `crates/protocol/` |
 | `session-host` | `crates/session-host/` |
 | `term` | `crates/term/` |
+| `term-view` | `crates/term-view/`, `packages/term/` |
 | `vcs` | `crates/vcs/` |
 | `github` | `crates/github/` |
 | `extension` | `crates/extension/` |

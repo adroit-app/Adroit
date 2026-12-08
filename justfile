@@ -25,15 +25,17 @@ fmt-check:
 # Lint with every warning as an error.
 lint:
     cargo clippy --workspace --all-targets -- -D warnings
-    cargo clippy -p adroit-link-web -p adroit-link --no-default-features --target wasm32-unknown-unknown -- -D warnings
+    cargo clippy -p adroit-link-web -p adroit-link -p adroit-term-view --no-default-features --target wasm32-unknown-unknown -- -D warnings
     cargo clippy -p adroit-link --no-default-features --all-targets -- -D warnings
     bunx --bun biome lint --error-on-warnings .
 
 # Build Adroit Link for the browser into packages/link/wasm.
 wasm:
-    cargo build -p adroit-link-web --target wasm32-unknown-unknown --release
+    cargo build -p adroit-link-web -p adroit-term-view --target wasm32-unknown-unknown --release
     wasm-bindgen --target web --out-dir packages/link/wasm \
         target/wasm32-unknown-unknown/release/adroit_link_web.wasm
+    wasm-bindgen --target web --out-dir packages/term/wasm \
+        target/wasm32-unknown-unknown/release/adroit_term_view.wasm
 
 # Build the browser page `adroit-next serve --page packages/web/dist` serves.
 page: wasm
@@ -52,6 +54,10 @@ test: wasm
 # shell carries, which it drives instead of one it downloads.
 playwright-pin:
     test "$(bun -p 'require("playwright/package.json").version')" = "$PLAYWRIGHT_DRIVER_VERSION"
+
+# Build the DOM/SVG comparison for browser and native-webview measurements.
+terminal-comparison: wasm
+    bunx --bun vite build --config packages/term/vite.config.ts --logLevel warn
 
 # Start Storybook to look at the page's views (opens a local port).
 storybook:

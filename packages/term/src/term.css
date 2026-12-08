@@ -1,0 +1,87 @@
+@font-face {
+  font-family: "Adroit Terminal";
+  src: url("../fonts/JetBrainsMonoNerdFontMono-Regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+}
+@font-face {
+  font-family: "Adroit Terminal";
+  src: url("../fonts/JetBrainsMonoNerdFontMono-Bold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 600 900;
+  font-display: block;
+}
+@font-face {
+  font-family: "Adroit Terminal";
+  src: url("../fonts/JetBrainsMonoNerdFontMono-Italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 400;
+  font-display: block;
+}
+@font-face {
+  font-family: "Adroit Terminal";
+  src: url("../fonts/JetBrainsMonoNerdFontMono-BoldItalic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 600 900;
+  font-display: block;
+}
+.term-screen {
+  position: relative;
+  display: block;
+  flex: none;
+  color: #cdcecf;
+  font-family:
+    "Adroit Terminal", "Apple Color Emoji", "Noto Color Emoji", "Hiragino Kaku Gothic ProN",
+    "Noto Sans Mono CJK JP", monospace;
+  font-variant-ligatures: none;
+  font-kerning: none;
+  white-space: pre;
+  user-select: text;
+  -webkit-user-select: text;
+  outline: none;
+}
+.term-screen:focus-visible {
+  outline: 1px solid var(--run, #719cd6);
+  outline-offset: 4px;
+}
+.term-row {
+  white-space: pre;
+  overflow: hidden;
+}
+.term-run {
+  display: inline-block;
+  vertical-align: top;
+  overflow: hidden;
+  white-space: pre;
+}
+.term-cursor {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+  background: #cdcecf;
+  fill: #cdcecf;
+  mix-blend-mode: difference;
+  opacity: 0.7;
+}
+.term-screen ::selection {
+  background: #3d5578;
+  color: #ffffff;
+}
+.term-svg text {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.term-blink {
+  animation: term-blink 1s steps(2, jump-none) infinite;
+}
+@keyframes term-blink {
+  to {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .term-blink {
+    animation: none;
+  }
+}

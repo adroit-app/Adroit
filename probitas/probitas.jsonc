@@ -1,0 +1,31 @@
+// Documentation:
+// - For humans: https://probitas-test.github.io/docs/configuration
+// - For AI: https://probitas-test.github.io/docs/configuration/index.md
+{
+  // Glob patterns for scenario file discovery
+  "includes": ["**/*.probitas.ts"],
+  // Glob patterns to exclude from discovery
+  "excludes": ["**/.git/**", "**/node_modules/**"],
+  // Output reporter (list, json)
+  "reporter": "list",
+  // Maximum parallel scenario execution (0 = unlimited)
+  "maxConcurrency": 1,
+  // Maximum allowed failures before aborting execution (0 = unlimited)
+  "maxFailures": 0,
+  // Default timeout for each scenario
+  "timeout": "120s",
+  // Default step execution options (applied to all steps unless overridden)
+  "stepOptions": {
+    // Step timeout in milliseconds (default: 30000)
+    "timeout": 100000,
+    // Retry configuration for transient failures
+    "retry": {
+      // Maximum retry attempts (1 = no retry, 2 = one retry, etc.)
+      "maxAttempts": 1,
+      // Backoff strategy: "linear" (fixed delay) or "exponential" (increasing delay)
+      "backoff": "linear"
+    }
+  },
+  // Default selectors for filtering scenarios
+  "selectors": ["!tag:failure"]
+}

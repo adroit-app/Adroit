@@ -32,5 +32,5 @@ tokio.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 adroit-term.workspace = true
-felis-client-core.workspace = true
+felis-client-core = { workspace = true, features = ["native"] }
 felis-protocol.workspace = true

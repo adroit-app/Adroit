@@ -1,0 +1,49 @@
+// Decode the borrowed terminal wire away from the page's event loop.
+import init, { Terminal } from "../wasm/adroit_term_view.js";
+import wasm from "../wasm/adroit_term_view_bg.wasm?url&inline";
+import type { Update } from "./model.ts";
+
+export type Job =
+  | { op: "start"; rows: number; cols: number }
+  | { op: "feed"; bytes: ArrayBuffer }
+  | { op: "finish" };
+export type Request = Job & { id: number };
+export interface Reply {
+  id: number;
+  update?: Update;
+  ms: number;
+  error?: string;
+}
+
+const worker = globalThis as unknown as {
+  onmessage: ((event: MessageEvent<Request>) => void) | null;
+  postMessage(reply: Reply): void;
+};
+const ready = init({ module_or_path: wasm });
+let screen: Terminal | undefined;
+worker.onmessage = async ({ data }) => {
+  try {
+    await ready;
+    const start = performance.now();
+    switch (data.op) {
+      case "start":
+        screen?.free();
+        screen = new Terminal(data.rows, data.cols);
+        worker.postMessage({ id: data.id, ms: performance.now() - start });
+        break;
+      case "feed": {
+        if (!screen) throw new Error("the terminal shadow has not been started");
+        screen.feed(new Uint8Array(data.bytes));
+        const update = JSON.parse(screen.update()) as Update;
+        worker.postMessage({ id: data.id, update, ms: performance.now() - start });
+        break;
+      }
+      case "finish":
+        screen?.finish();
+        worker.postMessage({ id: data.id, ms: performance.now() - start });
+        break;
+    }
+  } catch (error) {
+    worker.postMessage({ id: data.id, ms: 0, error: String(error) });
+  }
+};
