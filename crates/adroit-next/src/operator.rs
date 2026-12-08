@@ -395,6 +395,7 @@ mod tests {
 
     fn session(running: bool, waiting: bool) -> Session {
         Session {
+            title: None,
             id: "s1".into(),
             cwd: "/work".into(),
             workspace: "/work".into(),

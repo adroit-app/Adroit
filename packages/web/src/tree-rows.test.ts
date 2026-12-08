@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { Session } from "./sessions.ts";
-import { machineName, sessionCrumbs, standing, type TreeRow, treeRows, when } from "./tree-rows.ts";
+import {
+  machineName,
+  sessionCrumbs,
+  sessionName,
+  standing,
+  type TreeRow,
+  treeRows,
+  when,
+} from "./tree-rows.ts";
 
 function session(overrides: Partial<Session>): Session {
   return {
@@ -227,4 +235,11 @@ describe("machineName", () => {
     expect(machineName("")).toBe("This computer");
     expect(machineName("mac-studio.tail1234.ts.net")).toBe("mac-studio");
   });
+});
+
+it("uses the session title in the tree and tab and finds it by name", () => {
+  const named = { ...session({}), title: "Fix the login" };
+  expect(sessionName(named)).toBe("Fix the login");
+  const rows = treeRows([named], { machine: "test", filter: "login" });
+  expect(rows.filter((row) => row.kind === "session")).toMatchObject([{ name: "Fix the login" }]);
 });

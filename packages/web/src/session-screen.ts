@@ -37,11 +37,13 @@ export interface SessionParts {
   stop?(): Promise<void>;
   /** Continues the agent's record in a running session. */
   resume?(): Promise<void>;
+  rename?(title: string): Promise<void>;
 }
 
 export interface SessionScreen {
   /** Draws how the session stands now. */
   update(session: Session): void;
+  rename(): void;
   /** Gives up the streams the screen opened. */
   close(): void;
 }
@@ -74,7 +76,47 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         draw();
       });
   });
-  const tabsRow = element("div", { className: "tabs-row" }, sessionTab, action, problem);
+  const editor = element("input", {
+    type: "text",
+    className: "tab",
+    ariaLabel: "Session name",
+    hidden: true,
+  });
+  let editing = false;
+  const cancelName = () => {
+    editing = false;
+    editor.hidden = true;
+    sessionTab.hidden = false;
+  };
+  const rename = () => {
+    if (parts.rename === undefined) return;
+    editing = true;
+    editor.value = session.title ?? "";
+    editor.hidden = false;
+    sessionTab.hidden = true;
+    editor.focus();
+    editor.select();
+  };
+  sessionTab.addEventListener("dblclick", rename);
+  editor.addEventListener("blur", cancelName);
+  editor.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      cancelName();
+      sessionTab.focus();
+    }
+    if (event.key !== "Enter" || !editing) return;
+    event.preventDefault();
+    const asked = editor.value;
+    cancelName();
+    if (asked === session.title) return;
+    void parts.rename?.(asked).catch((error: unknown) => {
+      problem.textContent = String(error);
+    });
+    sessionTab.focus();
+  });
+  const tabsRow = element("div", { className: "tabs-row" }, sessionTab, editor, action, problem);
   const content = element("div", { className: "center-content" }, parts.chat);
   // A file opened from the details is shown in a tab of its own beside the
   // session's, until it is closed; opening another closes the one shown.
@@ -177,6 +219,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   );
   frame.describes(true);
   return {
+    rename,
     update(next) {
       session = next;
       draw();

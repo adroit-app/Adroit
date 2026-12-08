@@ -101,3 +101,10 @@ describe("hints", () => {
     expect(hints("content")).toContainEqual({ keys: "i", does: "write" });
   });
 });
+
+it("renames the selected session with R outside text input", () => {
+  const keys = new Keys();
+  expect(keys.press("R", "tree").run).toBe("session.rename");
+  expect(keys.press("R", "content").run).toBe("session.rename");
+  expect(keys.press("R", "prompt").run).toBeUndefined();
+});

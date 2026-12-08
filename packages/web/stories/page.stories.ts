@@ -24,7 +24,7 @@ const meta: Meta = { title: "Page" };
 export default meta;
 
 /** The frame with the machine's sessions in its tree, `shown` marked. */
-function framed(shown: string | undefined, stopped = false) {
+function framed(shown: string | undefined, stopped = false, title?: string) {
   const frame = shell();
   const tree = sidebar(() => NOW, "mac-studio");
   frame.sidebar.append(tree.element);
@@ -33,7 +33,12 @@ function framed(shown: string | undefined, stopped = false) {
         session.id === shown ? { ...session, running: false, waiting: false } : session,
       )
     : SESSIONS;
-  tree.update(sessions, shown);
+  tree.update(
+    sessions.map((session) =>
+      session.id === shown && title !== undefined ? { ...session, title } : session,
+    ),
+    shown,
+  );
   machineView(
     frame,
     "mac-studio",
@@ -73,8 +78,9 @@ function session(
   open?: string,
   narrow = false,
   stopped = false,
+  title?: string,
 ) {
-  const frame = framed("s-wait", stopped);
+  const frame = framed("s-wait", stopped, title);
   if (narrow) {
     frame.toggle("sidebar", false, false);
     frame.toggle("details", false, false);
@@ -84,7 +90,11 @@ function session(
   chat.connection = fakeConversation();
   const shown = SESSIONS[0];
   if (shown === undefined) throw new Error("no session to show");
-  const displayed = stopped ? { ...shown, running: false, waiting: false } : shown;
+  const displayed = {
+    ...shown,
+    ...(stopped ? { running: false, waiting: false } : {}),
+    ...(title === undefined ? {} : { title }),
+  };
   const screen = sessionScreen(frame, "mac-studio", {
     session: displayed,
     chat,
@@ -97,6 +107,9 @@ function session(
     }),
     show: (title, drawn, start) =>
       showView(title, drawn, start && { label: "Start a session on it", act() {} }),
+    rename: async (title) => {
+      screen.update({ ...displayed, title });
+    },
     stop: async () => {
       screen.update({ ...displayed, running: false, waiting: false });
     },
@@ -121,6 +134,10 @@ function session(
 
 export const SessionWithOverview: StoryObj = {
   render: (_, context) => session("overview", context),
+};
+export const NamedSession: StoryObj = {
+  render: (_, context) =>
+    session("overview", context, undefined, false, false, "Fix the expired login token"),
 };
 export const StoppedSession: StoryObj = {
   render: (_, context) => session("overview", context, undefined, false, true),

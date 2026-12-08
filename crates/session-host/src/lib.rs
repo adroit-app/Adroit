@@ -4,5 +4,6 @@ pub mod handshake;
 pub mod hub;
 pub mod line;
 pub mod log;
+mod metadata;
 pub mod router;
 pub mod run;

@@ -5,6 +5,7 @@ import type { DraftAgent, DraftKept } from "./draft.ts";
 
 export interface Session {
   id: string;
+  title?: string;
   cwd: string;
   /** The git repository the session works in, by its main worktree, or else its directory. */
   workspace: string;
@@ -29,6 +30,7 @@ export type SessionsReply =
   | { op: "sessions"; sessions: Session[] }
   | { op: "started"; session: Session }
   | { op: "stopped"; id: string }
+  | { op: "renamed"; session: Session }
   | { op: "agents"; agents: string[] }
   | { op: "kept"; sessions: KeptSession[] }
   | { op: "refused"; reason: string };
@@ -134,4 +136,17 @@ export function sessionTree(sessions: readonly Session[]): WorkspaceSessions[] {
 export function worktreeName(workspace: string, worktree: string): string {
   if (worktree === workspace) return "";
   return worktree.startsWith(`${workspace}/`) ? worktree.slice(workspace.length + 1) : worktree;
+}
+
+/** An explicit name on the first line of the text the user sends. */
+export function firstLineName(
+  blocks: readonly { type: string; text?: unknown }[],
+): string | undefined {
+  const text = blocks
+    .filter((block) => block.type === "text")
+    .map((block) => (typeof block.text === "string" ? block.text : ""))
+    .join("");
+  const first = text.split(/\r?\n/, 1)[0] ?? "";
+  if (!first.startsWith("name:")) return undefined;
+  return first.slice("name:".length).trim() || undefined;
 }

@@ -193,9 +193,8 @@ pub async fn run(config: Config) -> io::Result<()> {
         &config.mcp_servers,
     )
     .await?;
-    let mut kept = tempfile::NamedTempFile::new_in(metadata.parent().unwrap_or(Path::new(".")))?;
-    serde_json::to_writer(
-        &mut kept,
+    crate::metadata::write(
+        &metadata,
         &serde_json::json!({
             "hello": adroit_protocol::session::SessionReply::Hello {
                 acp: config.acp.clone(), session: opened.session.clone(), read_only: false,
@@ -203,10 +202,9 @@ pub async fn run(config: Config) -> io::Result<()> {
             "initialized": opened.initialized,
         }),
     )?;
-    kept.as_file().sync_all()?;
-    kept.persist(metadata).map_err(|error| error.error)?;
     let mut hub = Hub::new(log, config.acp, opened.session, opened.initialized);
     for acp in opened.early {
+        let _ = crate::metadata::remember_title(&metadata, &acp);
         hub.from_agent(acp, now())?;
     }
 
@@ -255,7 +253,10 @@ pub async fn run(config: Config) -> io::Result<()> {
                     continue;
                 }
                 Event::Request(client, request) => hub.from_client(client, request, now())?,
-                Event::Agent(acp) => hub.from_agent(acp, now())?,
+                Event::Agent(acp) => {
+                    let _ = crate::metadata::remember_title(&metadata, &acp);
+                    hub.from_agent(acp, now())?
+                }
                 Event::AgentEnded => return Ok(()),
                 Event::AgentUnwritable(e) => return Err(e),
                 Event::AgentTooLarge => return Err(crate::handshake::too_large()),

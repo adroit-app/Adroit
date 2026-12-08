@@ -11,3 +11,13 @@ conversation of the stopped session stays available.
 
 Continuing an agent record that is already running opens that running session;
 it never starts another agent on the same record.
+
+Sessions have names. A title the agent reports through ACP appears in the
+tree and tab and remains available after the host stops. A name the user
+gives is kept through later agent titles. Clearing that name keeps it until
+the agent supplies another title, and lets the agent name the session again.
+
+A name can be edited by double-clicking the session tab or pressing `R` in
+the tree or content. Enter accepts it; Escape or leaving the field cancels.
+A first prompt line beginning `name:` supplies a user name as well. A
+continued conversation keeps the name the user gave it.

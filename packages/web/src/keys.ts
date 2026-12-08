@@ -14,6 +14,7 @@ export type Action =
   | "waiting.next"
   | "waiting.prev"
   | "session.new"
+  | "session.rename"
   | "cursor.down"
   | "cursor.up"
   | "cursor.first"
@@ -41,6 +42,7 @@ const GLOBAL: Bindings = {
 
 const AREAS: Readonly<Record<Area, Bindings>> = {
   tree: {
+    R: "session.rename",
     j: "cursor.down",
     ArrowDown: "cursor.down",
     k: "cursor.up",
@@ -52,7 +54,7 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
     l: "cursor.go",
     h: "cursor.fold",
   },
-  content: { i: "prompt.write", a: "prompt.write" },
+  content: { i: "prompt.write", a: "prompt.write", R: "session.rename" },
   details: {},
   prompt: { Escape: "prompt.leave" },
 };
@@ -186,6 +188,7 @@ const DOES: Readonly<Record<Action, string>> = {
   "waiting.next": "Show the next session waiting on you",
   "waiting.prev": "Show the previous session waiting on you",
   "session.new": "Draft a new session",
+  "session.rename": "rename",
   "cursor.down": "Move to the next row",
   "cursor.up": "Move to the previous row",
   "cursor.first": "Move to the first row",

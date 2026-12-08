@@ -229,6 +229,21 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
         dir.path().canonicalize().unwrap()
     );
 
+    let mut rename = connection.open("sessions").unwrap();
+    rename
+        .send(
+            serde_json::to_vec(&SessionsRequest::Rename {
+                id: session.id.clone(),
+                title: "Fix the login".into(),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let renamed: SessionsReply = serde_json::from_slice(&next(&mut rename).await).unwrap();
+    assert!(
+        matches!(renamed, SessionsReply::Renamed {session} if session.title.as_deref() == Some("Fix the login"))
+    );
     let mut stop = connection.open("sessions").unwrap();
     stop.send(
         serde_json::to_vec(&SessionsRequest::Stop {
@@ -287,6 +302,7 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
     let SessionsReply::Started { session: resumed } = resumed else {
         panic!("session was not continued")
     };
+    assert_eq!(resumed.title.as_deref(), Some("Fix the login"));
     let mut continued = Session::open(&connection, &resumed.id);
     continued.send(SessionRequest::Subscribe { from: 1 }).await;
     let hello: SessionReply = serde_json::from_slice(&continued.next().await).unwrap();
@@ -295,6 +311,12 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
     assert!(
         matches!(replayed, SessionReply::Entry(entry) if entry.acp["params"]["said"] == "before")
     );
+    let saved_handshake = std::fs::read(
+        state
+            .join("sessions")
+            .join(format!("{}.host.json", resumed.id)),
+    )
+    .unwrap();
     // A host started by the previous version has no handshake sidecar.
     std::fs::remove_file(
         state
@@ -319,11 +341,58 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
     let reused: SessionsReply = serde_json::from_slice(&next(&mut again).await).unwrap();
     assert!(matches!(reused, SessionsReply::Started {session} if session.id == resumed.id));
     let mut stop = connection.open("sessions").unwrap();
-    stop.send(serde_json::to_vec(&SessionsRequest::Stop { id: resumed.id }).unwrap())
-        .await
-        .unwrap();
+    stop.send(
+        serde_json::to_vec(&SessionsRequest::Stop {
+            id: resumed.id.clone(),
+        })
+        .unwrap(),
+    )
+    .await
+    .unwrap();
     let stopped: SessionsReply = serde_json::from_slice(&next(&mut stop).await).unwrap();
     assert!(matches!(stopped, SessionsReply::Stopped { .. }));
+    std::fs::write(
+        state
+            .join("sessions")
+            .join(format!("{}.host.json", resumed.id)),
+        saved_handshake,
+    )
+    .unwrap();
+    // Continuing an older row inherits that row's current name, not the newest row's.
+    let mut rename = connection.open("sessions").unwrap();
+    rename
+        .send(
+            serde_json::to_vec(&SessionsRequest::Rename {
+                id: session.id.clone(),
+                title: "New name on the original".into(),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        serde_json::from_slice::<SessionsReply>(&next(&mut rename).await).unwrap(),
+        SessionsReply::Renamed { .. }
+    ));
+    let mut resume = connection.open("sessions").unwrap();
+    resume
+        .send(serde_json::to_vec(&SessionsRequest::Resume { id: session.id }).unwrap())
+        .await
+        .unwrap();
+    let SessionsReply::Started { session } =
+        serde_json::from_slice::<SessionsReply>(&next(&mut resume).await).unwrap()
+    else {
+        panic!("original session was not continued")
+    };
+    assert_eq!(session.title.as_deref(), Some("New name on the original"));
+    let mut stop = connection.open("sessions").unwrap();
+    stop.send(serde_json::to_vec(&SessionsRequest::Stop { id: session.id }).unwrap())
+        .await
+        .unwrap();
+    assert!(matches!(
+        serde_json::from_slice::<SessionsReply>(&next(&mut stop).await).unwrap(),
+        SessionsReply::Stopped { .. }
+    ));
 }
 
 #[tokio::test]

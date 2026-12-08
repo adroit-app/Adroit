@@ -232,11 +232,19 @@ impl Sessions {
                     Err(reason) => SessionsReply::Refused { reason },
                 }
             }
+            SessionsRequest::Resume { id } => match self.resume(&id).await {
+                Ok(session) => SessionsReply::Started { session },
+                Err(reason) => SessionsReply::Refused { reason },
+            },
             SessionsRequest::Agents => SessionsReply::Agents {
                 agents: self.agents.keys().cloned().collect(),
             },
             SessionsRequest::Kept { agent, cwd } => match self.kept(&agent, &cwd).await {
                 Ok(sessions) => SessionsReply::Kept { sessions },
+                Err(reason) => SessionsReply::Refused { reason },
+            },
+            SessionsRequest::Rename { id, title } => match self.rename(&id, &title).await {
+                Ok(session) => SessionsReply::Renamed { session },
                 Err(reason) => SessionsReply::Refused { reason },
             },
             SessionsRequest::Stop { id } => match self.end(&id, false).await {
@@ -250,13 +258,26 @@ impl Sessions {
         }
     }
 
+    async fn rename(&self, id: &str, title: &str) -> Result<Session, String> {
+        if crate::relay::socket_for(&self.dir, &format!("session/{id}")).is_none() {
+            return Err("invalid session id".into());
+        }
+        let record: Record = std::fs::read(self.dir.join(format!("{id}.json")))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .filter(|record: &Record| record.id == id)
+            .ok_or_else(|| format!("there is no session {id}"))?;
+        crate::labels::rename(&self.dir, id, title)?;
+        Ok(session(record, status(&self.socket(id)).await, &self.dir))
+    }
+
     /// Every session recorded, in the order they started.
     pub async fn list(&self) -> io::Result<Vec<Session>> {
         let mut sessions: Vec<Session> = self
             .statuses()
             .await?
             .into_iter()
-            .map(|(record, status)| session(record, status))
+            .map(|(record, status)| session(record, status, &self.dir))
             .collect();
         sessions.sort_by(|a, b| (a.started, &a.id).cmp(&(b.started, &b.id)));
         Ok(sessions)
@@ -309,6 +330,41 @@ impl Sessions {
         agent: &str,
         resume: Option<&str>,
     ) -> Result<Session, String> {
+        self.start_named(cwd, agent, resume, None).await
+    }
+
+    async fn resume(&self, id: &str) -> Result<Session, String> {
+        if crate::relay::socket_for(&self.dir, &format!("session/{id}")).is_none() {
+            return Err("invalid session id".into());
+        }
+        let record: Record = std::fs::read(self.dir.join(format!("{id}.json")))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .filter(|record: &Record| record.id == id)
+            .ok_or_else(|| format!("there is no session {id}"))?;
+        let metadata = std::fs::read(self.dir.join(format!("{id}.host.json")))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+        let resume = match metadata
+            .as_ref()
+            .and_then(|metadata| metadata["hello"]["session"].as_str())
+        {
+            Some(resume) => resume.to_string(),
+            None => agent_session(&self.socket(id))
+                .await
+                .map_err(|error| format!("the session cannot be continued: {error}"))?,
+        };
+        self.start_named(&record.cwd, &record.agent, Some(&resume), Some(id))
+            .await
+    }
+
+    async fn start_named(
+        &self,
+        cwd: &str,
+        agent: &str,
+        resume: Option<&str>,
+        name_source: Option<&str>,
+    ) -> Result<Session, String> {
         let found = self.agent_in(agent, cwd)?;
         let _resuming = match resume {
             Some(resume) => {
@@ -337,13 +393,40 @@ impl Sessions {
             pid: None,
             mcp_secret: None,
         };
+        if let Some(source) = name_source {
+            crate::labels::inherit(&self.dir, source, &record.id)
+                .map_err(|error| error.to_string())?;
+        } else if let Some(resume) = resume {
+            let mut previous = None;
+            for (source, _) in self.statuses().await.map_err(|error| error.to_string())? {
+                if source.agent != agent {
+                    continue;
+                }
+                let metadata = std::fs::read(self.dir.join(format!("{}.host.json", source.id)))
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+                if metadata
+                    .as_ref()
+                    .is_some_and(|metadata| metadata["hello"]["session"] == resume)
+                    && previous
+                        .as_ref()
+                        .is_none_or(|(started, _)| source.started > *started)
+                {
+                    previous = Some((source.started, source.id));
+                }
+            }
+            if let Some((_, source)) = previous {
+                crate::labels::inherit(&self.dir, &source, &record.id)
+                    .map_err(|error| error.to_string())?;
+            }
+        }
         let result = self.launch(&mut record, found, resume).await;
         if let Err(reason) = result {
             self.forget(&record.id);
             return Err(reason);
         }
         let status = status(&self.socket(&record.id)).await;
-        Ok(session(record, status))
+        Ok(session(record, status, &self.dir))
     }
 
     /// Starts a session in a new worktree of the repository holding `cwd`,
@@ -414,7 +497,7 @@ impl Sessions {
                 None => agent_session(&self.socket(&record.id)).await?,
             };
             if hosted == resume {
-                return Ok(Some(session(record, status.or(Some(false)))));
+                return Ok(Some(session(record, status.or(Some(false)), &self.dir)));
             }
         }
         Ok(None)
@@ -646,7 +729,7 @@ impl Sessions {
     /// folder, which an upload under way writes in, were last written longer
     /// than `idle` ago.
     fn idle_for(&self, id: &str, idle: Duration) -> bool {
-        ["json", "jsonl", "host.json", "err", "blobs"]
+        ["json", "jsonl", "host.json", "name.json", "err", "blobs"]
             .iter()
             .all(
                 |ext| match std::fs::metadata(self.dir.join(format!("{id}.{ext}"))) {
@@ -662,7 +745,7 @@ impl Sessions {
 
     /// Removes every file of the session `id`, its images too.
     fn forget(&self, id: &str) {
-        for ext in ["json", "sock", "jsonl", "host.json", "err"] {
+        for ext in ["json", "sock", "jsonl", "host.json", "name.json", "err"] {
             let _ = std::fs::remove_file(self.dir.join(format!("{id}.{ext}")));
         }
         let _ = std::fs::remove_dir_all(self.dir.join(format!("{id}.blobs")));
@@ -675,9 +758,10 @@ impl Sessions {
 
 /// What a host told of itself: `None` when none listens, and whether its
 /// agent waits when one does.
-fn session(record: Record, status: Option<bool>) -> Session {
+fn session(record: Record, status: Option<bool>, dir: &Path) -> Session {
     let place = crate::workspace::place(Path::new(&record.cwd));
     Session {
+        title: crate::labels::title(dir, &record.id),
         id: record.id,
         workspace: place.workspace.display().to_string(),
         worktree: place.worktree.display().to_string(),

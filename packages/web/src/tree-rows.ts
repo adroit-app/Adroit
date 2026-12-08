@@ -53,6 +53,7 @@ export function baseName(path: string): string {
 
 /** What a session is called: its agent, and the folder below its worktree it works in. */
 export function sessionName(session: Session): string {
+  if (session.title) return session.title;
   const within = withinWorktree(session);
   const agent = agentLabel(session.agent);
   return within === "" ? agent : `${agent} · ${within}`;
@@ -67,6 +68,7 @@ function withinWorktree(session: Session): string {
 function finds(session: Session, words: string): boolean {
   if (words === "") return true;
   return [
+    session.title ?? "",
     session.workspace,
     session.worktree,
     session.cwd,
@@ -99,7 +101,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         kind: "session",
         depth,
         id: session.id,
-        name: withinWorktree(session) || "Session",
+        name: session.title || withinWorktree(session) || "Session",
         agent: agentLabel(session.agent),
         state: sessionState(session),
         started: session.started,

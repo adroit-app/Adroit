@@ -8,6 +8,7 @@ export interface KeyParts {
   waiting(step: 1 | -1): void;
   /** Starts drafting a new session. */
   draft(): void;
+  rename?(id?: string): void;
 }
 
 export function bindKeys(frame: Shell, parts: KeyParts): void {
@@ -29,6 +30,12 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
         return parts.waiting(-1);
       case "session.new":
         return parts.draft();
+      case "session.rename": {
+        const key = deepActive()?.dataset.key;
+        return parts.rename?.(
+          key?.startsWith("session:") ? key.slice("session:".length) : undefined,
+        );
+      }
       case "cursor.down":
         return moveRow(frame, 1);
       case "cursor.up":

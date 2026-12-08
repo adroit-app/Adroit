@@ -26,6 +26,8 @@ pub enum SessionsRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<Fetched>,
     },
+    /// Continues this Adroit session, keeping its name.
+    Resume { id: String },
     /// The sessions `agent` kept that worked in `cwd`, to continue one.
     Kept { agent: String, cwd: String },
     /// The list, then the list again each time it changes, until the client
@@ -38,6 +40,8 @@ pub enum SessionsRequest {
     Release { id: String },
     /// Stops the agent and keeps the conversation available in Adroit.
     Stop { id: String },
+    /// Sets a user name, or lets the agent name it again when empty.
+    Rename { id: String, title: String },
 }
 
 /// What a new worktree is made on, fetched from a remote of the repository
@@ -79,6 +83,9 @@ pub enum SessionsReply {
     Stopped {
         id: String,
     },
+    Renamed {
+        session: Session,
+    },
     /// The request was not carried out, and why, in words for the user.
     Refused {
         reason: String,
@@ -102,6 +109,8 @@ pub struct KeptSession {
 pub struct Session {
     /// What its `session/<id>` stream is named by.
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     /// The directory it works in.
     pub cwd: String,
     /// The workspace the tree lists it under: the git repository its
@@ -151,6 +160,7 @@ mod tests {
         (
             Session {
                 id: "s1".into(),
+                title: None,
                 cwd: "/src/adroit".into(),
                 workspace: "/src/adroit".into(),
                 worktree: "/src/adroit".into(),

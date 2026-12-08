@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  firstLineName,
   keptChoices,
   type Session,
   sessionTree,
@@ -170,4 +171,14 @@ describe("the sessions an agent kept", () => {
     ]);
     expect(keptChoices({ op: "refused", reason: "no" })).toEqual([]);
   });
+});
+
+it("takes an explicit name only from the first line of prompt text", () => {
+  expect(firstLineName([{ type: "text", text: "name: Fix the login\nPlease investigate" }])).toBe(
+    "Fix the login",
+  );
+  expect(
+    firstLineName([{ type: "text", text: "Investigate\nname: Not the first line" }]),
+  ).toBeUndefined();
+  expect(firstLineName([{ type: "text", text: "name:   " }])).toBeUndefined();
 });

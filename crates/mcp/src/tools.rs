@@ -108,13 +108,17 @@ pub async fn call(
             let listed: Vec<Value> = sessions
                 .iter()
                 .map(|session| {
-                    json!({
+                    let mut listed = json!({
                         "id": session.id,
                         "cwd": session.cwd,
                         "agent": session.agent,
                         "state": state(session),
                         "yours": session.id == caller,
-                    })
+                    });
+                    if let Some(title) = &session.title {
+                        listed["title"] = json!(title);
+                    }
+                    listed
                 })
                 .collect();
             Ok(Value::Array(listed).to_string())
@@ -265,6 +269,7 @@ pub(crate) mod tests {
 
     pub(crate) fn session(id: &str, running: bool, waiting: bool) -> Session {
         Session {
+            title: None,
             id: id.into(),
             cwd: format!("/src/{id}"),
             workspace: format!("/src/{id}"),

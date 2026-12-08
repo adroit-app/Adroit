@@ -32,6 +32,7 @@ import { machineView } from "./machine-view.ts";
 import { askSettings } from "./settings.ts";
 import { showView } from "./view-dialog.ts";
 import type { ShowView } from "./added-view.ts";
+import { namePrompts } from "./session-names.ts";
 import { settingsPlace, settingsScreen } from "./settings-page.ts";
 import { applyTheme, chatTheme, keptTheme } from "./theme.ts";
 
@@ -52,6 +53,7 @@ let moves = 0;
 let showing: { close(): void } | undefined;
 /** The session the content shows, told of each change to it. */
 let shownSession: SessionScreen | undefined;
+let pendingRename: string | undefined;
 /** The machine's sessions, as last told. */
 let sessions: Session[] = [];
 /** A session an extension offered, for the start screen to fill its form with once. */
@@ -155,6 +157,15 @@ async function main(): Promise<void> {
     },
     draft() {
       location.hash = NEW;
+    },
+    rename(id) {
+      const target = id ?? shownId();
+      if (target === undefined) return;
+      if (target !== shownId()) {
+        pendingRename = target;
+        location.hash = `#/session/${encodeURIComponent(target)}`;
+      } else if (shownSession !== undefined) shownSession.rename();
+      else pendingRename = target;
     },
   });
   await keepLinked({
@@ -297,11 +308,19 @@ async function showSession(
   // The sessions watch may have told more of it while the chat connected.
   session = sessions.find((one) => one.id === id) ?? session;
   const chat = document.createElement("adroit-chat");
-  chat.connection = connection;
+  const renameSession = async (title: string) => {
+    const reply = await link.ask<SessionsReply>("sessions", { op: "rename", id, title });
+    if (reply.op === "refused") throw new Error(reply.reason);
+  };
+  chat.connection = {
+    ...connection,
+    prompt: namePrompts(connection.prompt, renameSession, (error) => {
+      if (current()) show("Could not save the session name", element("p", {}, String(error)));
+    }),
+  };
   const theme = chatTheme();
   if (theme !== undefined) chat.theme = theme;
   const cwd = session.cwd;
-  const agent = session.agent;
   const screen = sessionScreen(frame, machine, {
     session,
     chat,
@@ -311,16 +330,15 @@ async function showSession(
     run: (subject, extension, id, argument) =>
       runCommand(link.open("command"), extension, id, subject, argument),
     show,
+    rename: renameSession,
     stop: async () => {
       const reply = await link.ask<SessionsReply>("sessions", { op: "stop", id });
       if (reply.op === "refused") throw new Error(reply.reason);
     },
     resume: async () => {
       const reply = await link.ask<SessionsReply>("sessions", {
-        op: "start",
-        agent,
-        cwd,
-        resume: connection.sessionId,
+        op: "resume",
+        id,
       });
       if (reply.op === "refused") throw new Error(reply.reason);
       if (reply.op === "started" && current())
@@ -336,12 +354,16 @@ async function showSession(
     },
   };
   await chat.updateComplete;
+  if (!current()) return;
   const first = firstPrompts.get(id);
   if (first !== undefined) {
     firstPrompts.delete(id);
     chat.send(first);
   }
-  if (!connection.readOnly) chat.focusInput();
+  if (pendingRename === id) {
+    pendingRename = undefined;
+    screen.rename();
+  } else if (!connection.readOnly) chat.focusInput();
 }
 
 function failed(frame: Shell, error: unknown): void {

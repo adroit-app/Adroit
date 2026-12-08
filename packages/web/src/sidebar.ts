@@ -68,12 +68,13 @@ export function sidebar(now: () => number = Date.now, machine = "This computer")
       );
     // Every row is drawn afresh, so the one with the focus is found again by its key.
     const active = document.activeElement;
+    const focusedIn = active instanceof HTMLElement && inbox.contains(active) ? inbox : rows;
     const focused =
-      active instanceof HTMLElement && rows.contains(active) ? active.dataset.key : undefined;
+      active instanceof HTMLElement && panel.contains(active) ? active.dataset.key : undefined;
     rows.replaceChildren(...made);
-    if (focused !== undefined)
-      rows.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
     inbox.replaceChildren(...waiting(sessions, shown));
+    if (focused !== undefined)
+      focusedIn.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
   };
   const turn = (key: string) => {
     if (!turned.delete(key)) turned.add(key);
@@ -207,8 +208,8 @@ function waiting(sessions: readonly Session[], shown: string | undefined): HTMLE
     element(
       "nav",
       { className: "list-rows sidebar-inbox", ariaLabel: "Waiting on you" },
-      ...waits.map((session) =>
-        element(
+      ...waits.map((session) => {
+        const link = element(
           "a",
           {
             className: `list-row session${session.id === shown ? " shown" : ""}`,
@@ -221,8 +222,10 @@ function waiting(sessions: readonly Session[], shown: string | undefined): HTMLE
             element("span", { className: "list-row-name" }, baseName(session.workspace)),
             element("span", { className: "sidebar-inbox-sub" }, session.cwd),
           ),
-        ),
-      ),
+        );
+        link.dataset.key = `session:${session.id}`;
+        return link;
+      }),
     ),
   ];
 }
