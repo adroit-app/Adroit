@@ -1,0 +1,190 @@
+import { describe, expect, it } from "vitest";
+import { attachTerminal, type TerminalChannel, type TerminalWorker } from "./attach.ts";
+import type { Update } from "./model.ts";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+const update: Update = {
+  ready: true,
+  rows: 24,
+  cols: 80,
+  lines: [],
+  cursor: null,
+  title: null,
+  cwd: null,
+  background: "#000000",
+};
+
+function fixture() {
+  const incoming: ReturnType<typeof deferred<Uint8Array | undefined>>[] = [];
+  const fed: number[][] = [];
+  const encoded: string[] = [];
+  const sent: number[][] = [];
+  let closed = 0;
+  let finished = 0;
+  const channel: TerminalChannel = {
+    recv() {
+      const next = deferred<Uint8Array | undefined>();
+      incoming.push(next);
+      return next.promise;
+    },
+    async send(bytes) {
+      sent.push([...bytes]);
+    },
+    close() {
+      closed++;
+      for (const next of incoming) next.resolve(undefined);
+    },
+  };
+  const worker: TerminalWorker = {
+    async start() {},
+    async feed(bytes) {
+      fed.push([...bytes]);
+      return { update, ms: 0 };
+    },
+    async input(json) {
+      encoded.push(json);
+      return new Uint8Array([encoded.length]);
+    },
+    async finish() {
+      finished++;
+    },
+    close() {},
+  };
+  return {
+    channel,
+    worker,
+    incoming,
+    fed,
+    encoded,
+    sent,
+    get closed() {
+      return closed;
+    },
+    get finished() {
+      return finished;
+    },
+  };
+}
+const tick = async () => {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
+
+describe("a live terminal byte stream", () => {
+  it("applies fragments in order and waits for drawing before reading more wire", async () => {
+    const f = fixture();
+    const paint = deferred<void>();
+    const drawn: Update[] = [];
+    const view = attachTerminal(f.channel, f.worker, {
+      rows: 24,
+      cols: 80,
+      async draw(next) {
+        drawn.push(next);
+        await paint.promise;
+      },
+    });
+    await tick();
+    f.incoming[0]?.resolve(new Uint8Array([1, 2]));
+    await tick();
+    expect(f.fed).toEqual([[1, 2]]);
+    expect(drawn).toEqual([update]);
+    expect(f.incoming).toHaveLength(1);
+    expect(f.sent).toEqual([]);
+    paint.resolve();
+    await tick();
+    expect(f.encoded).toEqual([]);
+    expect(f.incoming).toHaveLength(2);
+    f.incoming[1]?.resolve(new Uint8Array([3]));
+    await tick();
+    expect(f.fed).toEqual([[1, 2], [3]]);
+    view.close();
+    await view.done;
+    expect(f.closed).toBe(1);
+  });
+  it("keeps key input ordered while an earlier send is blocked", async () => {
+    const f = fixture();
+    const blocked = deferred<void>();
+    let sends = 0;
+    f.channel.send = async (bytes) => {
+      f.sent.push([...bytes]);
+      if (++sends === 1) await blocked.promise;
+    };
+    const view = attachTerminal(f.channel, f.worker, { rows: 24, cols: 80, async draw() {} });
+    const first = view.input({ type: "key_bytes", bytes: "YQ==" });
+    const second = view.input({ type: "key_bytes", bytes: "Yg==" });
+    await tick();
+    expect(f.sent).toEqual([[1]]);
+    blocked.resolve();
+    await Promise.all([first, second]);
+    expect(f.sent).toEqual([[1], [2]]);
+    expect(f.encoded.map((json) => JSON.parse(json).bytes)).toEqual(["YQ==", "Yg=="]);
+    view.close();
+    await view.done;
+  });
+  it("aborts a pending paint on detach without asking to stop the terminal", async () => {
+    const f = fixture();
+    let aborted = false;
+    const view = attachTerminal(f.channel, f.worker, {
+      rows: 24,
+      cols: 80,
+      draw(_update, signal) {
+        return new Promise<void>((resolve) =>
+          signal.addEventListener(
+            "abort",
+            () => {
+              aborted = true;
+              resolve();
+            },
+            { once: true },
+          ),
+        );
+      },
+    });
+    await tick();
+    f.incoming[0]?.resolve(new Uint8Array([1]));
+    await tick();
+    view.close();
+    expect(await view.done).toBeUndefined();
+    expect(aborted).toBe(true);
+    expect(f.sent).toEqual([]);
+    expect(f.closed).toBe(1);
+  });
+  it("checks the final frame boundary and reports a truncated attachment", async () => {
+    const f = fixture();
+    f.worker.finish = async () => {
+      throw new Error("partial felis frame");
+    };
+    const view = attachTerminal(f.channel, f.worker, { rows: 24, cols: 80, async draw() {} });
+    await tick();
+    f.incoming[0]?.resolve(undefined);
+    expect(await view.done).toBe("partial felis frame");
+    expect(f.closed).toBe(1);
+  });
+  it("refuses a full input queue visibly rather than dropping a key", async () => {
+    const f = fixture();
+    const blocked = deferred<void>();
+    f.channel.send = () => blocked.promise;
+    const view = attachTerminal(f.channel, f.worker, {
+      rows: 24,
+      cols: 80,
+      maxPending: 80,
+      async draw() {},
+    });
+    const first = view.input({ type: "key_bytes", bytes: "x".repeat(40) });
+    const rejected = expect(
+      view.input({ type: "key_bytes", bytes: "y".repeat(40) }),
+    ).rejects.toThrow("queue");
+    await rejected;
+    blocked.resolve();
+    await first.catch(() => {});
+    expect(await view.done).toContain("queue");
+    expect(f.closed).toBe(1);
+  });
+});

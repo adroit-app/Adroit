@@ -13,6 +13,15 @@ export interface BrowserKey {
   getModifierState?(name: string): boolean;
 }
 
+export function clipboardShortcut(event: BrowserKey, selection: boolean): boolean {
+  return (
+    event.metaKey ||
+    (event.ctrlKey &&
+      !event.altKey &&
+      (/^v$/i.test(event.key) || (/^c$/i.test(event.key) && (event.shiftKey || selection))))
+  );
+}
+
 const NAMED: Record<string, string> = {
   Enter: "enter",
   Tab: "tab",

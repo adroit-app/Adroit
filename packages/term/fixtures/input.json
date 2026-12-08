@@ -1,0 +1,15 @@
+{
+  "backspace": "DAAAAAEAUggKAggFIAEoAQ==",
+  "control_c": "EQAAAAEAUg0KAxoBYxgBIAEoAThj",
+  "delete": "DAAAAAEAUggKAggHIAEoAQ==",
+  "focus_false": "BAAAAAEAKgA=",
+  "focus_true": "BgAAAAEAKgIIAQ==",
+  "ime": "DQAAAAEACgnml6XmnKzoqp4=",
+  "key_a": "EgAAAAEAUg4KAxoBYRIBYSABKAE4YQ==",
+  "next_frame": "BAAAAAEASgA=",
+  "paste": "GQAAAAEAEhVwYXN0ZSDml6XmnKzoqp4KbGluZTI=",
+  "release_a": "DwAAAAEAUgsKAxoBYSADKAE4YQ==",
+  "release_backspace": "DAAAAAEAUggKAggFIAMoAQ==",
+  "release_control_c": "EQAAAAEAUg0KAxoBYxgBIAMoAThj",
+  "release_delete": "DAAAAAEAUggKAggHIAMoAQ=="
+}

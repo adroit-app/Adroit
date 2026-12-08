@@ -33,6 +33,11 @@ export class Shadow {
   finish(): Promise<Reply> {
     return this.#call({ op: "finish" });
   }
+  async input(json: string): Promise<Uint8Array> {
+    const reply = await this.#call({ op: "input", json });
+    if (!reply.bytes) throw new Error("the terminal worker returned no input frame");
+    return new Uint8Array(reply.bytes);
+  }
   close(error = new Error("the terminal view closed")): void {
     this.#closed = true;
     this.#worker.terminate();

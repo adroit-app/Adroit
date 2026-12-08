@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyInput, textInput } from "./input.ts";
+import { clipboardShortcut, keyInput, textInput } from "./input.ts";
 
 const key = (key: string, extra = {}) => ({
   key,
@@ -15,6 +15,16 @@ const key = (key: string, extra = {}) => ({
 });
 
 describe("browser facts sent to the felis input encoder", () => {
+  it("reserves copy and paste without consuming control keys or AltGr", () => {
+    expect(clipboardShortcut(key("c", { ctrlKey: true }), false)).toBe(false);
+    expect(clipboardShortcut(key("c", { ctrlKey: true }), true)).toBe(true);
+    expect(clipboardShortcut(key("C", { ctrlKey: true, shiftKey: true }), false)).toBe(true);
+    expect(clipboardShortcut(key("V", { ctrlKey: true, shiftKey: true }), false)).toBe(true);
+    expect(clipboardShortcut(key("Backspace", { ctrlKey: true, shiftKey: true }), false)).toBe(
+      false,
+    );
+    expect(clipboardShortcut(key("v", { ctrlKey: true, altKey: true }), true)).toBe(false);
+  });
   it("preserves AltGr text without treating its synthetic Ctrl+Alt bits as shortcuts", () => {
     expect(
       keyInput(

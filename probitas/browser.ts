@@ -15,7 +15,11 @@ export class BrowserCase {
     readonly name: string,
   ) {}
 
-  static async open(name: string, narrow = false): Promise<BrowserCase> {
+  static async open(
+    name: string,
+    narrow = false,
+    options: { target?: string; readySelector?: string } = {},
+  ): Promise<BrowserCase> {
     expect(process.platform).toBe("linux");
     expect(process.env.ADROIT_BROWSER_TEST_VM).toBe("next-adroit-plan");
     const browser = await chromium.launch({ args: ["--allow-file-access-from-files"] });
@@ -28,6 +32,7 @@ export class BrowserCase {
       if (message.type() === "error") test.errors.push(message.text());
     });
     const target =
+      options.target ??
       process.env.ADROIT_TERMINAL_URL ??
       new URL("../dist/terminal-comparison/comparison.html", import.meta.url).href;
     test.evidence.environment = {
@@ -38,7 +43,7 @@ export class BrowserCase {
     };
     await page
       .goto(target)
-      .then(() => page.locator(ready).waitFor({ timeout: 45000 }))
+      .then(() => page.locator(options.readySelector ?? ready).waitFor({ timeout: 45000 }))
       .catch(async (error: unknown) => {
         await test[Symbol.asyncDispose]();
         return Promise.reject(error);

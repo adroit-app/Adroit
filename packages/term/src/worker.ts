@@ -1,11 +1,12 @@
 // Decode the borrowed terminal wire away from the page's event loop.
-import init, { Terminal } from "../wasm/adroit_term_view.js";
+import init, { input, Terminal } from "../wasm/adroit_term_view.js";
 import wasm from "../wasm/adroit_term_view_bg.wasm?url&inline";
 import type { Update } from "./model.ts";
 
 export type Job =
   | { op: "start"; rows: number; cols: number }
   | { op: "feed"; bytes: ArrayBuffer }
+  | { op: "input"; json: string }
   | { op: "finish" };
 export type Request = Job & { id: number };
 export interface Reply {
@@ -13,11 +14,12 @@ export interface Reply {
   update?: Update;
   ms: number;
   error?: string;
+  bytes?: ArrayBuffer;
 }
 
 const worker = globalThis as unknown as {
   onmessage: ((event: MessageEvent<Request>) => void) | null;
-  postMessage(reply: Reply): void;
+  postMessage(reply: Reply, transfer?: Transferable[]): void;
 };
 const ready = init({ module_or_path: wasm });
 let screen: Terminal | undefined;
@@ -42,6 +44,14 @@ worker.onmessage = async ({ data }) => {
         screen?.finish();
         worker.postMessage({ id: data.id, ms: performance.now() - start });
         break;
+      case "input": {
+        const bytes = input(data.json);
+        const owned = new Uint8Array(bytes);
+        worker.postMessage({ id: data.id, bytes: owned.buffer, ms: performance.now() - start }, [
+          owned.buffer,
+        ]);
+        break;
+      }
     }
   } catch (error) {
     worker.postMessage({ id: data.id, ms: 0, error: String(error) });
