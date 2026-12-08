@@ -13,6 +13,14 @@ my ($socket) = map { $ARGV[$_ + 1] } grep { $ARGV[$_] eq '--socket' } 0 .. $#ARG
 open my $out, '>', "$socket.args" or die "$socket.args: $!";
 print $out encode_json([@ARGV]);
 close $out;
+(my $id = $socket) =~ s{.*/}{};
+$id =~ s/\.sock$//;
+my ($resume) = map { $ARGV[$_ + 1] } grep { $ARGV[$_] eq '--resume' } 0 .. $#ARGV;
+my $session = $resume // "agent-session-$id";
+(my $metadata = $socket) =~ s/\.sock$/.host.json/;
+open my $saved, '>', $metadata or die "$metadata: $!";
+print $saved encode_json({hello => {op => 'hello', acp => {protocol => 2, sdk => '5.6.1'}, session => $session}, initialized => {protocolVersion => 2}});
+close $saved;
 my $listener = IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => $socket, Listen => 8)
     or die "listen on $socket: $!";
 # Answers the status request a listing sends, as a host with nothing
@@ -22,7 +30,7 @@ while (my $client = $listener->accept) {
     $client->autoflush(1);
     my $line = <$client>;
     if (defined $line && $line =~ /"op":"subscribe"/) {
-        print $client qq({"op":"hello","acp":{"protocol":2,"sdk":"5.6.1"},"session":"agent-session-1"}\n);
+        print $client qq({"op":"hello","acp":{"protocol":2,"sdk":"5.6.1"},"session":"$session"}\n);
         my $next = <$client>;
         if (defined $next && $next =~ /"op":"stop"/) {
             close $listener;

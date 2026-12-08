@@ -4,6 +4,7 @@
 
 mod archive;
 pub mod blobs;
+mod codes;
 pub mod hosts;
 mod labels;
 pub mod relay;

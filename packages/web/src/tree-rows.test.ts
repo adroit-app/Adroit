@@ -37,6 +37,17 @@ function outline(rows: readonly TreeRow[]): string[] {
 const FIX = "/src/app/.claude/worktrees/fix";
 
 describe("treeRows", () => {
+  it("keeps a conversation code visible and searchable beside its changing name", () => {
+    const rows = treeRows([session({ id: "long-id", title: "A useful name", code: "k7f3" })], {
+      machine: "mac",
+      filter: "k7f3",
+    });
+    expect(rows.find((row) => row.kind === "session")).toMatchObject({
+      id: "long-id",
+      name: "A useful name",
+      code: "k7f3",
+    });
+  });
   it("lists the machine, then each workspace with its sessions under a heading", () => {
     const rows = treeRows([session({ id: "a" })], { machine: "mac", filter: "" });
 

@@ -25,6 +25,7 @@ export type TreeRow =
       kind: "session";
       depth: number;
       id: string;
+      code?: string;
       name: string;
       agent: string;
       state: SessionState;
@@ -69,6 +70,7 @@ function finds(session: Session, words: string): boolean {
   if (words === "") return true;
   return [
     session.title ?? "",
+    session.code ?? "",
     session.workspace,
     session.worktree,
     session.cwd,
@@ -101,6 +103,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         kind: "session",
         depth,
         id: session.id,
+        code: session.code,
         name: session.title || withinWorktree(session) || "Session",
         agent: agentLabel(session.agent),
         state: sessionState(session),

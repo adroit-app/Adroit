@@ -41,7 +41,7 @@ const MOST_LOGGED: u64 = 1 << 16;
 
 /// The tools, as `tools/list` answers them.
 pub fn tools() -> Value {
-    let id = json!({"type": "string", "description": "The session's id, as `sessions` lists it."});
+    let id = json!({"type": "string", "description": "The session's id or short code, as `sessions` lists it."});
     json!([
         {
             "name": "sessions",
@@ -115,6 +115,9 @@ pub async fn call(
                         "state": state(session),
                         "yours": session.id == caller,
                     });
+                    if let Some(code) = &session.code {
+                        listed["code"] = json!(code);
+                    }
                     if let Some(title) = &session.title {
                         listed["title"] = json!(title);
                     }
@@ -270,6 +273,7 @@ pub(crate) mod tests {
     pub(crate) fn session(id: &str, running: bool, waiting: bool) -> Session {
         Session {
             title: None,
+            code: None,
             id: id.into(),
             cwd: format!("/src/{id}"),
             workspace: format!("/src/{id}"),

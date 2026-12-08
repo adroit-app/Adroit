@@ -184,14 +184,18 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     .await;
     let (listed, _) = mcp.call("sessions", json!({})).await;
     let listed: Value = serde_json::from_str(&listed).unwrap();
+    let code = listed[0]["code"]
+        .as_str()
+        .expect("sessions have a short code");
+    assert_eq!(code.len(), 4);
     assert_eq!(
         listed[0],
-        json!({"id": id, "cwd": dir.path(), "agent": "fake", "state": "waiting on the user", "yours": false})
+        json!({"id": id, "code": code, "cwd": dir.path(), "agent": "fake", "state": "waiting on the user", "yours": false})
     );
     assert_eq!(listed[1]["id"], "calling");
     assert_eq!(listed[1]["yours"], true);
 
-    let (stopped, failed) = mcp.call("stop_session", json!({"id": id})).await;
+    let (stopped, failed) = mcp.call("stop_session", json!({"id": code})).await;
     assert!(!failed, "{stopped}");
     let (listed, _) = mcp.call("sessions", json!({})).await;
     assert_eq!(

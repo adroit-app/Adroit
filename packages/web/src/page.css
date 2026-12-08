@@ -2177,3 +2177,10 @@ kbd {
 .settings-keys-keys {
   white-space: nowrap;
 }
+
+.session-code {
+  font-family: var(--mono);
+  font-size: 0.8em;
+  color: var(--text-3);
+  flex-shrink: 0;
+}

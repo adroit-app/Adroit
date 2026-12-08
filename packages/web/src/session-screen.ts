@@ -172,7 +172,11 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   const draw = () => {
     if (!session.running) parts.chat.append(stoppedPrompt);
     else stoppedPrompt.remove();
-    sessionTab.replaceChildren(glyph(sessionState(session)), sessionName(session));
+    sessionTab.replaceChildren(
+      glyph(sessionState(session)),
+      ...(session.code ? [element("span", { className: "session-code" }, session.code)] : []),
+      sessionName(session),
+    );
     sessionTab.title = session.cwd;
     action.textContent = session.running ? "Stop" : "Continue";
     action.hidden = session.running ? parts.stop === undefined : parts.resume === undefined;

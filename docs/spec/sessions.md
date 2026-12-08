@@ -21,3 +21,10 @@ A name can be edited by double-clicking the session tab or pressing `R` in
 the tree or content. Enter accepts it; Escape or leaving the field cancels.
 A first prompt line beginning `name:` supplies a user name as well. A
 continued conversation keeps the name the user gave it.
+
+Each conversation has a short code beside its name in the tree and tab. The
+code stays through renaming, restarting and continuing the conversation. A
+code is never reassigned to another conversation. Session operations and
+streams accept the code wherever they accept an Adroit session id; a code
+names the conversation's latest session, while an older session's full id
+still opens that older record.

@@ -19,6 +19,8 @@ const PIECE: usize = 256 << 10;
 /// an id that could name a path outside `dir`.
 pub fn socket_for(dir: &Path, name: &str) -> Option<PathBuf> {
     let id = name.strip_prefix("session/")?;
+    let resolved = crate::codes::resolve(dir, id).ok()?;
+    let id = resolved.as_deref().unwrap_or(id);
     let plain = !id.is_empty() && id != "." && id != ".." && !id.contains(['/', '\\', '\0']);
     plain.then(|| dir.join(format!("{id}.sock")))
 }

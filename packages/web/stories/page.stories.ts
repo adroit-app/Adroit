@@ -35,7 +35,7 @@ function framed(shown: string | undefined, stopped = false, title?: string) {
     : SESSIONS;
   tree.update(
     sessions.map((session) =>
-      session.id === shown && title !== undefined ? { ...session, title } : session,
+      session.id === shown && title !== undefined ? { ...session, title, code: "k7f3" } : session,
     ),
     shown,
   );
@@ -93,7 +93,7 @@ function session(
   const displayed = {
     ...shown,
     ...(stopped ? { running: false, waiting: false } : {}),
-    ...(title === undefined ? {} : { title }),
+    ...(title === undefined ? {} : { title, code: "k7f3" }),
   };
   const screen = sessionScreen(frame, "mac-studio", {
     session: displayed,

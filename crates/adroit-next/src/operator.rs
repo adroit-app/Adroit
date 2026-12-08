@@ -369,8 +369,18 @@ fn line(session: &Session) -> String {
         (false, _, true) => "released",
         (false, _, false) => "stopped",
     };
+    let code = session
+        .code
+        .as_ref()
+        .map(|code| format!(" [{code}]"))
+        .unwrap_or_default();
+    let title = session
+        .title
+        .as_ref()
+        .map(|title| format!("  {title}"))
+        .unwrap_or_default();
     format!(
-        "{}  {state}  {}  {}",
+        "{}{code}  {state}  {}  {}{title}",
         session.id, session.agent, session.cwd
     )
 }
@@ -396,6 +406,7 @@ mod tests {
     fn session(running: bool, waiting: bool) -> Session {
         Session {
             title: None,
+            code: None,
             id: "s1".into(),
             cwd: "/work".into(),
             workspace: "/work".into(),
@@ -406,6 +417,16 @@ mod tests {
             waiting,
             released: false,
         }
+    }
+
+    #[test]
+    fn a_session_shows_its_stable_code_and_name_beside_its_full_id() {
+        let named = Session {
+            code: Some("k7f3".into()),
+            title: Some("Fix login".into()),
+            ..session(true, false)
+        };
+        assert_eq!(line(&named), "s1 [k7f3]  running  claude  /work  Fix login");
     }
 
     #[test]

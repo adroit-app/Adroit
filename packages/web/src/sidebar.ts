@@ -113,6 +113,7 @@ function drawRow(
         title: row.id,
       },
       glyph(row.state, 13),
+      ...(row.code ? [element("span", { className: "session-code" }, row.code)] : []),
       element("span", { className: "list-row-name" }, row.name),
       element("span", { className: "list-row-meta" }, when(row.started, now)),
       element("span", { className: "agent-badge" }, row.agent),

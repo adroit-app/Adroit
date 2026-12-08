@@ -303,6 +303,8 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
         panic!("session was not continued")
     };
     assert_eq!(resumed.title.as_deref(), Some("Fix the login"));
+    assert!(session.code.is_some());
+    assert_eq!(resumed.code, session.code);
     let mut continued = Session::open(&connection, &resumed.id);
     continued.send(SessionRequest::Subscribe { from: 1 }).await;
     let hello: SessionReply = serde_json::from_slice(&continued.next().await).unwrap();
@@ -330,7 +332,7 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
             serde_json::to_vec(&SessionsRequest::Start {
                 cwd: resumed.cwd.clone(),
                 agent: resumed.agent.clone(),
-                resume: Some(kept),
+                resume: Some(kept.clone()),
                 worktree: None,
                 from: None,
             })
@@ -385,8 +387,60 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
         panic!("original session was not continued")
     };
     assert_eq!(session.title.as_deref(), Some("New name on the original"));
+    assert_eq!(session.code, resumed.code);
+    let code = session.code.clone().unwrap();
+    let mut by_code = Session::open(&connection, &code);
+    by_code
+        .send(SessionRequest::Subscribe { from: u64::MAX })
+        .await;
+    assert!(matches!(
+        serde_json::from_slice::<SessionReply>(&by_code.next().await).unwrap(),
+        SessionReply::Hello {
+            read_only: false,
+            ..
+        }
+    ));
     let mut stop = connection.open("sessions").unwrap();
-    stop.send(serde_json::to_vec(&SessionsRequest::Stop { id: session.id }).unwrap())
+    stop.send(serde_json::to_vec(&SessionsRequest::Stop { id: code }).unwrap())
+        .await
+        .unwrap();
+    assert!(matches!(
+        serde_json::from_slice::<SessionsReply>(&next(&mut stop).await).unwrap(),
+        SessionsReply::Stopped { .. }
+    ));
+    // The agent's own history outlives the cached Adroit records.
+    for entry in std::fs::read_dir(state.join("sessions")).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "json")
+            && !path.file_name().unwrap().to_string_lossy().starts_with('.')
+        {
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+    let mut resume = connection.open("sessions").unwrap();
+    resume
+        .send(
+            serde_json::to_vec(&SessionsRequest::Start {
+                cwd: session.cwd,
+                agent: session.agent,
+                resume: Some(kept),
+                worktree: None,
+                from: None,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let SessionsReply::Started { session: restored } =
+        serde_json::from_slice::<SessionsReply>(&next(&mut resume).await).unwrap()
+    else {
+        panic!("agent history was not continued")
+    };
+    assert_eq!(restored.code, session.code);
+    let mut stop = connection.open("sessions").unwrap();
+    stop.send(serde_json::to_vec(&SessionsRequest::Stop { id: restored.id }).unwrap())
         .await
         .unwrap();
     assert!(matches!(
@@ -772,7 +826,12 @@ async fn the_sessions_command_lists_each_session_with_its_state() {
     let listed = String::from_utf8(output.stdout).unwrap();
     assert_eq!(
         listed,
-        format!("{}  running  fake  {}\n", session.id, dir.path().display())
+        format!(
+            "{} [{}]  running  fake  {}\n",
+            session.id,
+            session.code.as_deref().unwrap(),
+            dir.path().display()
+        )
     );
 }
 
@@ -849,7 +908,12 @@ async fn the_release_command_stops_a_session_and_names_it_to_continue_elsewhere(
         .unwrap();
     assert_eq!(
         String::from_utf8(listed.stdout).unwrap(),
-        format!("{}  released  fake  {}\n", session.id, dir.path().display())
+        format!(
+            "{} [{}]  released  fake  {}\n",
+            session.id,
+            session.code.as_deref().unwrap(),
+            dir.path().display()
+        )
     );
 }
 

@@ -83,6 +83,9 @@ impl Blobs {
 
     /// The folder `session`'s images lie in, once it is known to be recorded.
     fn folder(&self, session: &str) -> Result<PathBuf, String> {
+        let resolved =
+            crate::codes::resolve(&self.dir, session).map_err(|error| error.to_string())?;
+        let session = resolved.as_deref().unwrap_or(session);
         // A session id is a UUID's hex; anything else could step outside the
         // sessions folder.
         let recorded = !session.is_empty()
@@ -170,6 +173,17 @@ mod tests {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).unwrap();
         bytes
+    }
+
+    #[test]
+    fn images_can_be_written_by_code_and_read_by_the_full_session_id() {
+        let (blobs, _dir) = blobs();
+        let code = crate::codes::assign(&blobs.dir, "s1", None).unwrap();
+        let mut upload = blobs.put(&code, "image/png", 3).unwrap();
+        upload.write(b"png").unwrap();
+        let stored = upload.finish().unwrap();
+        assert_eq!(read_all(blobs.get("s1", &stored.name).unwrap().2), b"png");
+        assert_eq!(read_all(blobs.get(&code, &stored.name).unwrap().2), b"png");
     }
 
     fn blobs() -> (Blobs, TempDir) {

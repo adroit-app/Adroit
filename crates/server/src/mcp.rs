@@ -146,6 +146,11 @@ impl Adroit for Machine {
     }
 
     async fn prompt(&self, id: &str, text: &str) -> Result<(), String> {
+        let id = self.shared.sessions.resolve(id)?;
+        if id == self.own {
+            return Err("a session cannot prompt itself".into());
+        }
+        let id = id.as_str();
         let (mut replies, session) = self.subscribe(id, 0).await?;
         let sent = json!(format!("adroit-mcp-{}", unique()));
         let prompt = json!({
@@ -194,6 +199,8 @@ impl Adroit for Machine {
     }
 
     async fn release(&self, id: &str) -> Result<(), String> {
+        let id = self.shared.sessions.resolve(id)?;
+        let id = id.as_str();
         if id == self.own {
             // Releasing stops this session's agent, and this server with it:
             // the answer has to be sent first.

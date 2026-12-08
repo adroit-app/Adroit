@@ -171,6 +171,13 @@ struct Record {
 }
 
 impl Sessions {
+    /// Resolves a stable conversation code, or keeps a full session id.
+    pub fn resolve(&self, id: &str) -> Result<String, String> {
+        crate::codes::resolve(&self.dir, id)
+            .map(|found| found.unwrap_or_else(|| id.to_string()))
+            .map_err(|error| error.to_string())
+    }
+
     /// The session that owns this authenticated Link key, while its launch
     /// is alive. Old records without a credential cannot identify callers.
     pub fn caller(&self, client: &adroit_link::Fingerprint) -> Option<String> {
@@ -259,6 +266,8 @@ impl Sessions {
     }
 
     async fn rename(&self, id: &str, title: &str) -> Result<Session, String> {
+        let resolved = self.resolve(id)?;
+        let id = resolved.as_str();
         if crate::relay::socket_for(&self.dir, &format!("session/{id}")).is_none() {
             return Err("invalid session id".into());
         }
@@ -268,16 +277,25 @@ impl Sessions {
             .filter(|record: &Record| record.id == id)
             .ok_or_else(|| format!("there is no session {id}"))?;
         crate::labels::rename(&self.dir, id, title)?;
-        Ok(session(record, status(&self.socket(id)).await, &self.dir))
+        let code = crate::codes::lookup(&self.dir, id).map_err(|error| error.to_string())?;
+        Ok(session(
+            record,
+            status(&self.socket(id)).await,
+            &self.dir,
+            code,
+        ))
     }
 
     /// Every session recorded, in the order they started.
     pub async fn list(&self) -> io::Result<Vec<Session>> {
-        let mut sessions: Vec<Session> = self
-            .statuses()
-            .await?
+        let statuses = self.statuses().await?;
+        let mut codes = crate::codes::by_session(&self.dir)?;
+        let mut sessions: Vec<Session> = statuses
             .into_iter()
-            .map(|(record, status)| session(record, status, &self.dir))
+            .map(|(record, status)| {
+                let code = codes.remove(&record.id);
+                session(record, status, &self.dir, code)
+            })
             .collect();
         sessions.sort_by(|a, b| (a.started, &a.id).cmp(&(b.started, &b.id)));
         Ok(sessions)
@@ -309,6 +327,27 @@ impl Sessions {
             };
             records.push(record);
         }
+        records.sort_by(|a, b| (a.started, &a.id).cmp(&(b.started, &b.id)));
+        let hosted: Vec<_> = records
+            .iter()
+            .map(|record| {
+                std::fs::read(self.dir.join(format!("{}.host.json", record.id)))
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+                    .and_then(|metadata| metadata["hello"]["session"].as_str().map(str::to_string))
+            })
+            .collect();
+        crate::codes::register(
+            &self.dir,
+            records.iter().zip(&hosted).map(|(record, hosted)| {
+                (
+                    record.id.as_str(),
+                    hosted
+                        .as_deref()
+                        .map(|hosted| (record.agent.as_str(), hosted)),
+                )
+            }),
+        )?;
         // Asked of every host at once, so one that is slow to answer holds
         // the list up by its own time, not by the sum of all of theirs.
         let mut asking = tokio::task::JoinSet::new();
@@ -334,6 +373,8 @@ impl Sessions {
     }
 
     async fn resume(&self, id: &str) -> Result<Session, String> {
+        let resolved = self.resolve(id)?;
+        let id = resolved.as_str();
         if crate::relay::socket_for(&self.dir, &format!("session/{id}")).is_none() {
             return Err("invalid session id".into());
         }
@@ -393,6 +434,7 @@ impl Sessions {
             pid: None,
             mcp_secret: None,
         };
+        let mut continued_from = name_source.map(str::to_string);
         if let Some(source) = name_source {
             crate::labels::inherit(&self.dir, source, &record.id)
                 .map_err(|error| error.to_string())?;
@@ -416,17 +458,45 @@ impl Sessions {
                 }
             }
             if let Some((_, source)) = previous {
+                continued_from = Some(source.clone());
                 crate::labels::inherit(&self.dir, &source, &record.id)
                     .map_err(|error| error.to_string())?;
             }
         }
+        if let Some(source) = &continued_from {
+            crate::codes::assign(&self.dir, source, None).map_err(|error| error.to_string())?;
+        }
+        crate::codes::assign_record(
+            &self.dir,
+            &record.id,
+            continued_from.as_deref(),
+            resume.map(|resume| (agent, resume)),
+        )
+        .map_err(|error| error.to_string())?;
         let result = self.launch(&mut record, found, resume).await;
         if let Err(reason) = result {
+            let _ = crate::codes::failed(&self.dir, &record.id);
             self.forget(&record.id);
             return Err(reason);
         }
+        let hosted = std::fs::read(self.dir.join(format!("{}.host.json", record.id)))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .and_then(|metadata| metadata["hello"]["session"].as_str().map(str::to_string));
+        let Some(hosted) = hosted else {
+            let _ = self.end(&record.id, false).await;
+            return Err("the session did not save its agent identity".into());
+        };
+        if let Err(error) =
+            crate::codes::assign_record(&self.dir, &record.id, None, Some((agent, &hosted)))
+        {
+            let _ = self.end(&record.id, false).await;
+            return Err(format!("the session code could not be kept: {error}"));
+        }
         let status = status(&self.socket(&record.id)).await;
-        Ok(session(record, status, &self.dir))
+        let code =
+            crate::codes::lookup(&self.dir, &record.id).map_err(|error| error.to_string())?;
+        Ok(session(record, status, &self.dir, code))
     }
 
     /// Starts a session in a new worktree of the repository holding `cwd`,
@@ -497,7 +567,13 @@ impl Sessions {
                 None => agent_session(&self.socket(&record.id)).await?,
             };
             if hosted == resume {
-                return Ok(Some(session(record, status.or(Some(false)), &self.dir)));
+                let code = crate::codes::lookup(&self.dir, &record.id)?;
+                return Ok(Some(session(
+                    record,
+                    status.or(Some(false)),
+                    &self.dir,
+                    code,
+                )));
             }
         }
         Ok(None)
@@ -597,6 +673,8 @@ impl Sessions {
     }
 
     async fn end(&self, id: &str, released: bool) -> Result<SessionsReply, String> {
+        let resolved = self.resolve(id)?;
+        let id = resolved.as_str();
         let missing = || format!("there is no session {id}");
         // A session id is a UUID's hex; anything else could step outside the
         // sessions folder.
@@ -758,10 +836,11 @@ impl Sessions {
 
 /// What a host told of itself: `None` when none listens, and whether its
 /// agent waits when one does.
-fn session(record: Record, status: Option<bool>, dir: &Path) -> Session {
+fn session(record: Record, status: Option<bool>, dir: &Path, code: Option<String>) -> Session {
     let place = crate::workspace::place(Path::new(&record.cwd));
     Session {
         title: crate::labels::title(dir, &record.id),
+        code,
         id: record.id,
         workspace: place.workspace.display().to_string(),
         worktree: place.worktree.display().to_string(),
@@ -1161,7 +1240,7 @@ mod tests {
             SessionsReply::Released {
                 agent: "claude".into(),
                 cwd,
-                session: "agent-session-1".into(),
+                session: format!("agent-session-{}", session.id),
             }
         );
         let record: Record = serde_json::from_slice(

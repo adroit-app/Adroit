@@ -6,6 +6,7 @@ import type { DraftAgent, DraftKept } from "./draft.ts";
 export interface Session {
   id: string;
   title?: string;
+  code?: string;
   cwd: string;
   /** The git repository the session works in, by its main worktree, or else its directory. */
   workspace: string;

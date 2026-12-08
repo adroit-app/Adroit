@@ -111,6 +111,8 @@ pub struct Session {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
     /// The directory it works in.
     pub cwd: String,
     /// The workspace the tree lists it under: the git repository its
@@ -161,6 +163,7 @@ mod tests {
             Session {
                 id: "s1".into(),
                 title: None,
+                code: None,
                 cwd: "/src/adroit".into(),
                 workspace: "/src/adroit".into(),
                 worktree: "/src/adroit".into(),

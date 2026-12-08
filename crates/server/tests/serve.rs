@@ -756,6 +756,28 @@ async fn an_agent_proves_its_session_and_cannot_open_window_streams() {
     let listed: serde_json::Value =
         serde_json::from_str(answer["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(listed[0]["yours"], true);
+    let code = listed[0]["code"]
+        .as_str()
+        .expect("sessions have short codes");
+    let mut self_prompt = connection.open("mcp").unwrap();
+    self_prompt
+        .send(
+            serde_json::json!({"jsonrpc":"2.0", "id":3,"method":"tools/call","params":{
+                "name":"send","arguments":{"to":code,"body":"Must not reach myself"}
+            }})
+            .to_string(),
+        )
+        .await
+        .unwrap();
+    let answer: serde_json::Value =
+        serde_json::from_slice(&recv(&mut self_prompt).await.unwrap().unwrap()).unwrap();
+    assert_eq!(answer["result"]["isError"], true);
+    assert!(
+        answer["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("cannot prompt itself")
+    );
 
     std::fs::remove_file(state.join("sessions/calling.sock")).unwrap();
     // Even if another process holds the old PID, the dead host cannot
