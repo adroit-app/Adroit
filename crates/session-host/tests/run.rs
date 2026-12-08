@@ -634,3 +634,91 @@ async fn v2_turn_state_is_saved_after_acceptance_and_when_no_prompt_client_remai
         .unwrap()
         .unwrap();
 }
+
+#[tokio::test]
+async fn a_managed_connection_acknowledges_input_without_logging_its_private_controls() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(dir.path());
+    config.max_entry = 1024;
+    let socket = config.socket.clone();
+    let log = config.log.clone();
+    let host = tokio::spawn(run(config));
+    let mut client = Client::connect(&socket).await;
+    let send = |value: &Value| {
+        let mut bytes = serde_json::to_vec(value).unwrap();
+        bytes.push(b'\n');
+        bytes
+    };
+    client
+        .write
+        .write_all(&send(&json!({"op":"host_attach","version":1})))
+        .await
+        .unwrap();
+    let attached = client
+        .lines
+        .next_line()
+        .await
+        .unwrap()
+        .expect("the host accepts managed forwarding");
+    assert_eq!(
+        serde_json::from_str::<Value>(attached.strip_prefix('\u{1e}').unwrap()).unwrap(),
+        json!({"op":"host_attached","version":1,"max_entry":1024})
+    );
+    client
+        .write
+        .write_all(&send(
+            &json!({"op":"host_forward","delivery":7,"request":{"op":"subscribe","from":1}}),
+        ))
+        .await
+        .unwrap();
+    assert!(matches!(client.next().await, SessionReply::Hello { .. }));
+    assert!(matches!(client.next().await, SessionReply::CaughtUp { .. }));
+    let accepted = client.lines.next_line().await.unwrap().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(accepted.strip_prefix('\u{1e}').unwrap()).unwrap(),
+        json!({"op":"host_accepted","delivery":7})
+    );
+    let mut request = json!({"op":"acp","acp":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{},"pad":""}});
+    let padding = 1024 - serde_json::to_vec(&request).unwrap().len();
+    request["acp"]["pad"] = json!("x".repeat(padding));
+    assert_eq!(serde_json::to_vec(&request).unwrap().len(), 1024);
+    client
+        .write
+        .write_all(&send(
+            &json!({"op":"host_forward","delivery":8,"request":request}),
+        ))
+        .await
+        .unwrap();
+    assert!(matches!(client.next().await,SessionReply::Acp {acp} if acp["id"]==1));
+    let accepted = client.lines.next_line().await.unwrap().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(accepted.strip_prefix('\u{1e}').unwrap()).unwrap(),
+        json!({"op":"host_accepted","delivery":8})
+    );
+    client
+        .write
+        .write_all(&send(
+            &json!({"op":"host_forward","delivery":9,"request":{"op":"stop"}}),
+        ))
+        .await
+        .unwrap();
+    host.await.unwrap().unwrap();
+    assert!(std::fs::read(log).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_managed_connection_cannot_flood_the_outbox_with_attachment_replies() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = config(dir.path());
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut client = Client::connect(&socket).await;
+    let attach = b"{\"op\":\"host_attach\",\"version\":1}\n";
+    client.write.write_all(attach).await.unwrap();
+    assert!(client.lines.next_line().await.unwrap().is_some());
+    client.write.write_all(attach).await.unwrap();
+    assert!(client.lines.next_line().await.unwrap().is_none());
+    let mut operator = Client::connect(&socket).await;
+    operator.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
+}

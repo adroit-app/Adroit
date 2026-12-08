@@ -14,6 +14,8 @@
 //! that sends one ends the session, as what waits on that message would
 //! wait for good, and a client that sends one is cut off.
 
+pub mod host;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

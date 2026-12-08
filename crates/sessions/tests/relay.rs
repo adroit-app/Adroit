@@ -12,7 +12,7 @@ use adroit_session_host::run::{Config, run};
 use adroit_sessions::relay::{relay, socket_for};
 use serde_json::json;
 
-fn host(dir: &Path) -> PathBuf {
+fn host_config(dir: &Path) -> Config {
     let agent: PathBuf = [
         env!("CARGO_MANIFEST_DIR"),
         "..",
@@ -22,9 +22,8 @@ fn host(dir: &Path) -> PathBuf {
     ]
     .iter()
     .collect();
-    let socket = dir.join("s1.sock");
-    tokio::spawn(run(Config {
-        socket: socket.clone(),
+    Config {
+        socket: dir.join("s1.sock"),
         log: dir.join("s1.jsonl"),
         cap: u64::MAX,
         max_entry: adroit_session_host::run::MAX_ENTRY,
@@ -40,7 +39,13 @@ fn host(dir: &Path) -> PathBuf {
         },
         mcp_servers: Vec::new(),
         keep_awake: false,
-    }));
+    }
+}
+
+fn host(dir: &Path) -> PathBuf {
+    let config = host_config(dir);
+    let socket = config.socket.clone();
+    tokio::spawn(run(config));
     socket
 }
 
@@ -80,6 +85,16 @@ async fn linked(
     tokio::task::JoinHandle<std::io::Result<()>>,
 ) {
     host(dir);
+    linked_to_host(dir).await
+}
+
+async fn linked_to_host(
+    dir: &Path,
+) -> (
+    adroit_link::Connection,
+    Client,
+    tokio::task::JoinHandle<std::io::Result<()>>,
+) {
     let peers = Arc::new(PeerFile::open(dir.join("peers.json")).unwrap());
     let server = Server::new(Identity::generate(), peers);
     let known = server.identity().fingerprint();
@@ -195,4 +210,177 @@ fn a_stream_that_names_no_session_or_climbs_out_names_no_socket() {
     ] {
         assert_eq!(socket_for(dir, name), None, "{name}");
     }
+}
+
+#[tokio::test]
+async fn the_relay_uses_private_delivery_acknowledgments_without_sending_them_to_the_client() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let dir = tempfile::tempdir().unwrap();
+    let listener = tokio::net::UnixListener::bind(dir.path().join("s1.sock")).unwrap();
+    let host = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let (read, mut write) = stream.into_split();
+        let mut lines = BufReader::new(read).lines();
+        let attached: serde_json::Value =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(attached, json!({"op":"host_attach","version":1}));
+        write
+            .write_all(b"\x1e{\"op\":\"host_attached\",\"version\":1,\"max_entry\":1024}\n")
+            .await
+            .unwrap();
+        let subscription: serde_json::Value =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            subscription,
+            json!({"op":"host_forward","delivery":1,"request":{"op":"subscribe","from":1}})
+        );
+        write.write_all(b"{\"op\":\"hello\",\"acp\":{\"protocol\":2,\"sdk\":\"test\"},\"session\":\"kept\"}\n{\"op\":\"caught_up\",\"last\":0}\n\x1e{\"op\":\"host_accepted\",\"delivery\":1}\n").await.unwrap();
+        let status: serde_json::Value =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            status,
+            json!({"op":"host_forward","delivery":2,"request":{"op":"status"}})
+        );
+        write.write_all(b"{\"op\":\"status\",\"waiting\":false,\"last\":0}\n\x1e{\"op\":\"host_accepted\",\"delivery\":2}\n").await.unwrap();
+    });
+    let (_connection, mut client, relayed) = linked_to_host(dir.path()).await;
+    client.send(SessionRequest::Subscribe { from: 1 }).await;
+    assert!(matches!(client.reply().await, SessionReply::Hello { .. }));
+    assert!(matches!(
+        client.reply().await,
+        SessionReply::CaughtUp { .. }
+    ));
+    client.send(SessionRequest::Status).await;
+    assert!(matches!(client.reply().await, SessionReply::Status { .. }));
+    host.await.unwrap();
+    relayed.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_host_without_forwarding_support_keeps_the_original_session_stream() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let dir = tempfile::tempdir().unwrap();
+    let listener = tokio::net::UnixListener::bind(dir.path().join("s1.sock")).unwrap();
+    let host = tokio::spawn(async move {
+        let (probe, _) = listener.accept().await.unwrap();
+        let mut probe = BufReader::new(probe);
+        let mut line = String::new();
+        probe.read_line(&mut line).await.unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&line).unwrap()["op"],
+            "host_attach"
+        );
+        drop(probe);
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut stream = BufReader::new(stream);
+        line.clear();
+        stream.read_line(&mut line).await.unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&line).unwrap(),
+            json!({"op":"status"})
+        );
+        stream
+            .get_mut()
+            .write_all(b"{\"op\":\"status\",\"waiting\":false,\"last\":0}\n")
+            .await
+            .unwrap();
+    });
+    let (_connection, mut client, relayed) = linked_to_host(dir.path()).await;
+    client.send(SessionRequest::Status).await;
+    assert!(matches!(client.reply().await, SessionReply::Status { .. }));
+    host.await.unwrap();
+    relayed.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_managed_relay_keeps_a_last_request_without_a_newline_when_the_client_finishes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_connection, mut client, _) = linked(dir.path()).await;
+    client.stream.send(b"{\"op\":\"status\"}").await.unwrap();
+    client.stream.finish();
+    assert!(matches!(client.reply().await, SessionReply::Status { .. }));
+}
+
+#[tokio::test]
+async fn a_reply_keeps_the_clients_large_id_when_both_inputs_fit_the_hosts_message_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = host_config(dir.path());
+    config.max_entry = 1024;
+    if let adroit_session_host::run::Agent::Program(command) = &mut config.agent {
+        command.push("reply-bytes=900".into());
+    }
+    let host = tokio::spawn(run(config));
+    let (_connection, mut client, relayed) = linked_to_host(dir.path()).await;
+    client.send(SessionRequest::Subscribe { from: 1 }).await;
+    assert!(matches!(client.reply().await, SessionReply::Hello { .. }));
+    assert!(matches!(
+        client.reply().await,
+        SessionReply::CaughtUp { .. }
+    ));
+    let id = "i".repeat(600);
+    client.send(SessionRequest::Acp {acp:json!({"jsonrpc":"2.0","id":id,"method":"session/prompt","params":{"sessionId":"fake-1","prompt":[]}})}).await;
+    loop {
+        match client.reply().await {
+            SessionReply::Entry(entry) if entry.acp["method"] == "session/request_permission" => {
+                client
+                    .send(SessionRequest::Acp {
+                        acp: json!({"jsonrpc":"2.0","id":entry.acp["id"],"result":{}}),
+                    })
+                    .await;
+            }
+            SessionReply::Acp { acp } => {
+                assert_eq!(acp["id"], id);
+                assert_eq!(acp["result"]["pad"].as_str().unwrap().len(), 900);
+                break;
+            }
+            _ => {}
+        }
+    }
+    client.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
+    relayed.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn ordinary_host_replies_stream_before_the_line_ends_and_can_exceed_the_input_limit() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let dir = tempfile::tempdir().unwrap();
+    let listener = tokio::net::UnixListener::bind(dir.path().join("s1.sock")).unwrap();
+    let release = Arc::new(tokio::sync::Notify::new());
+    let released = release.clone();
+    let host = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let (read, mut write) = stream.into_split();
+        let mut lines = BufReader::new(read).lines();
+        lines.next_line().await.unwrap().unwrap();
+        write
+            .write_all(b"\x1e{\"op\":\"host_attached\",\"version\":1,\"max_entry\":1024}\n")
+            .await
+            .unwrap();
+        lines.next_line().await.unwrap().unwrap();
+        let prefix = format!(
+            "{{\"op\":\"hello\",\"acp\":{{\"protocol\":2,\"sdk\":\"{}",
+            "x".repeat(8192)
+        );
+        write.write_all(prefix.as_bytes()).await.unwrap();
+        released.notified().await;
+        write.write_all(b"\"},\"session\":\"kept\"}\n{\"op\":\"caught_up\",\"last\":0}\n\x1e{\"op\":\"host_accepted\",\"delivery\":1}\n").await.unwrap();
+    });
+    let (_connection, mut client, relayed) = linked_to_host(dir.path()).await;
+    client.send(SessionRequest::Subscribe { from: 1 }).await;
+    let prefix = tokio::time::timeout(Duration::from_secs(2), client.stream.recv())
+        .await
+        .expect("the unfinished reply must stream")
+        .unwrap()
+        .unwrap();
+    assert!(!prefix.contains(&b'\n'));
+    client.read.extend(client.lines.push(&prefix));
+    release.notify_one();
+    assert!(matches!(client.reply().await,SessionReply::Hello {acp,..} if acp.sdk.len()==8192));
+    assert!(matches!(
+        client.reply().await,
+        SessionReply::CaughtUp { .. }
+    ));
+    host.await.unwrap();
+    relayed.await.unwrap().unwrap();
 }

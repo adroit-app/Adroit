@@ -1,8 +1,10 @@
 //! A client's session stream, carried to the session's host.
 //!
-//! Both carry the session's lines as one run of bytes, so the relay passes
-//! the bytes on as they come and reads no line. What a client may ask of a
-//! session is the session host's to decide, so the relay stays a pipe.
+//! A host that acknowledges deliveries gets private forwarding envelopes.
+//! Its control replies stay in the relay; the client keeps its ordinary
+//! session stream. Older hosts keep their original byte relay.
+
+mod managed;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -29,6 +31,14 @@ pub fn socket_for(dir: &Path, name: &str) -> Option<PathBuf> {
 /// until the host ends it or the client resets it. A client that ends its
 /// side is still sent what the host answers. A session with no host listening resets the stream.
 pub async fn relay(stream: Stream, socket: &Path) -> io::Result<()> {
+    let mut host = match UnixStream::connect(socket).await {
+        Ok(host) => host,
+        Err(_) => return crate::archive::replay(stream, socket).await,
+    };
+    if let Ok(max) = managed::attach(&mut host).await {
+        return managed::relay(stream, host, max).await;
+    }
+    drop(host);
     let host = match UnixStream::connect(socket).await {
         Ok(host) => host,
         Err(_) => return crate::archive::replay(stream, socket).await,

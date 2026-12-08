@@ -63,7 +63,9 @@ while (my $line = <STDIN>) {
         if ($mode{states}) {
             print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => {sessionUpdate => 'state_update', state => 'idle', stopReason => 'end_turn'}}}), "\n";
         } else {
-        print $json->encode({jsonrpc => '2.0', id => $prompt, result => {stopReason => 'end_turn'}}), "\n";
+        my $result = {stopReason => 'end_turn'};
+        $result->{pad} = 'x' x $mode{'reply-bytes'} if $mode{'reply-bytes'};
+        print $json->encode({jsonrpc => '2.0', id => $prompt, result => $result}), "\n";
         }
     }
 }

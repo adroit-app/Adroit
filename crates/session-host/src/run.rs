@@ -6,7 +6,7 @@
 //! and handles every event in the order it arrives, so what every client
 //! sees is in one order.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use adroit_protocol::session::{AcpRevision, SessionReply, SessionRequest};
+use adroit_protocol::session::{AcpRevision, SessionRequest, host};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -155,6 +155,7 @@ pub const MAX_ENTRY: u64 = 32 << 20;
 enum Event {
     Connected(Outbox, oneshot::Sender<ClientId>),
     Request(ClientId, SessionRequest),
+    Control(ClientId, host::Request),
     Gone(ClientId),
     Agent(Value),
     AgentEnded,
@@ -243,7 +244,9 @@ pub async fn run(config: Config) -> io::Result<()> {
         tokio::spawn(accept(listener, events, limit, max_entry));
 
         let mut clients: HashMap<ClientId, Outbox> = HashMap::new();
+        let mut managed = HashSet::new();
         while let Some(event) = inbox.recv().await {
+            let mut accepted = None;
             let out = match event {
                 Event::Connected(sender, id) => {
                     let client = hub.connect();
@@ -253,10 +256,44 @@ pub async fn run(config: Config) -> io::Result<()> {
                 }
                 Event::Gone(client) => {
                     clients.remove(&client);
+                    managed.remove(&client);
                     hub.disconnect(client);
                     continue;
                 }
-                Event::Request(client, request) => hub.from_client(client, request, now())?,
+                Event::Request(client, request) => {
+                    if managed.contains(&client) {
+                        clients.remove(&client);
+                        hub.disconnect(client);
+                        continue;
+                    }
+                    hub.from_client(client, request, now())?
+                }
+                Event::Control(client, host::Request::Attach { version }) => {
+                    if version != host::VERSION || managed.contains(&client) {
+                        clients.remove(&client);
+                        hub.disconnect(client);
+                        continue;
+                    }
+                    managed.insert(client);
+                    if let Some(outbox) = clients.get_mut(&client) {
+                        let line = host::reply_line(&host::Reply::Attached {
+                            version: host::VERSION,
+                            max_entry: config.max_entry,
+                        })?;
+                        outbox.sent_at_once(line.len() as u64);
+                        outbox.push(line);
+                    }
+                    continue;
+                }
+                Event::Control(client, host::Request::Forward { delivery, request }) => {
+                    if !managed.contains(&client) {
+                        clients.remove(&client);
+                        hub.disconnect(client);
+                        continue;
+                    }
+                    accepted = Some((client, delivery));
+                    hub.from_client(client, request, now())?
+                }
                 Event::Agent(acp) => {
                     let _ = crate::metadata::remember_title(&metadata, &acp);
                     hub.from_agent(acp, now())?
@@ -273,18 +310,9 @@ pub async fn run(config: Config) -> io::Result<()> {
             for out in out {
                 match out {
                     Out::Client(client, reply) => {
-                        if !sent.contains_key(&client)
-                            && clients.get(&client).is_some_and(Outbox::behind)
-                        {
-                            // Dropping its outbox cuts the client off.
-                            clients.remove(&client);
+                        if let Ok(line) = adroit_protocol::session::line(&reply) {
+                            queue(&mut clients, &mut sent, client, line);
                         }
-                        let (Some(outbox), Ok(line)) = (clients.get(&client), line_of(&reply))
-                        else {
-                            continue;
-                        };
-                        *sent.entry(client).or_default() += line.len() as u64;
-                        outbox.push(line);
                     }
                     Out::Agent(acp) => {
                         let mut line = serde_json::to_vec(&acp)?;
@@ -304,6 +332,14 @@ pub async fn run(config: Config) -> io::Result<()> {
                         return Ok(());
                     }
                 }
+            }
+            if let Some((client, delivery)) = accepted {
+                queue(
+                    &mut clients,
+                    &mut sent,
+                    client,
+                    host::reply_line(&host::Reply::Accepted { delivery })?,
+                );
             }
             for (client, bytes) in sent {
                 if let Some(outbox) = clients.get_mut(&client) {
@@ -400,10 +436,21 @@ impl Outbox {
     }
 }
 
-fn line_of(reply: &SessionReply) -> serde_json::Result<Vec<u8>> {
-    let mut line = serde_json::to_vec(reply)?;
-    line.push(b'\n');
-    Ok(line)
+/// Judge the queue once per event, so a whole replay and its acknowledgment
+/// stay together even when that one event is larger than the normal allowance.
+fn queue(
+    clients: &mut HashMap<ClientId, Outbox>,
+    sent: &mut HashMap<ClientId, u64>,
+    client: ClientId,
+    line: Vec<u8>,
+) {
+    if !sent.contains_key(&client) && clients.get(&client).is_some_and(Outbox::behind) {
+        clients.remove(&client);
+    }
+    if let Some(outbox) = clients.get(&client) {
+        *sent.entry(client).or_default() += line.len() as u64;
+        outbox.push(line);
+    }
 }
 
 async fn serve(
@@ -438,17 +485,34 @@ async fn serve(
             queued.fetch_sub(line.len() as u64, Ordering::AcqRel);
         }
     });
-    let mut lines = crate::line::Lines::new(BufReader::new(read), max_entry);
+    let mut lines = crate::line::Lines::new(
+        BufReader::new(read),
+        max_entry.saturating_add(host::OVERHEAD),
+    );
     let read = async {
         loop {
             match lines.next().await {
                 Ok(Some(Line::Whole(line))) => {
                     // A line that is not a request ends the connection rather
                     // than being guessed at.
-                    let Ok(request) = serde_json::from_slice(&line) else {
+                    let event = if let Ok(control) = serde_json::from_slice::<host::Request>(&line)
+                    {
+                        if let host::Request::Forward { request, .. } = &control
+                            && serde_json::to_vec(request)
+                                .map_or(true, |line| line.len() > max_entry)
+                        {
+                            break false;
+                        }
+                        Event::Control(client, control)
+                    } else if line.len() <= max_entry {
+                        let Ok(request) = serde_json::from_slice(&line) else {
+                            break false;
+                        };
+                        Event::Request(client, request)
+                    } else {
                         break false;
                     };
-                    if events.send(Event::Request(client, request)).is_err() {
+                    if events.send(event).is_err() {
                         break false;
                     }
                 }
@@ -540,5 +604,55 @@ mod tests {
         assert!(!outbox.behind());
         outbox.push(vec![0; 1]);
         assert!(outbox.behind());
+    }
+    #[test]
+    fn delivery_acknowledgments_cut_off_a_client_that_is_already_behind() {
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let (cut, _cut_off) = oneshot::channel();
+        let mut clients = HashMap::from([(
+            1,
+            Outbox {
+                sender,
+                queued: Arc::new(AtomicU64::new(11)),
+                allowance: 10,
+                limit: 10,
+                _cut: cut,
+            },
+        )]);
+        let mut sent = HashMap::new();
+        queue(
+            &mut clients,
+            &mut sent,
+            1,
+            host::reply_line(&host::Reply::Accepted { delivery: 1 }).unwrap(),
+        );
+        assert!(clients.is_empty());
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected)
+        ));
+    }
+
+    #[test]
+    fn an_acknowledgment_does_not_cut_off_a_client_halfway_through_one_large_replay() {
+        let (sender, _receiver) = mpsc::unbounded_channel();
+        let (cut, _cut_off) = oneshot::channel();
+        let mut clients = HashMap::from([(
+            1,
+            Outbox {
+                sender,
+                queued: Arc::new(AtomicU64::new(0)),
+                allowance: 10,
+                limit: 10,
+                _cut: cut,
+            },
+        )]);
+        let mut sent = HashMap::new();
+        queue(&mut clients, &mut sent, 1, vec![b'x'; 100]);
+        let ack = host::reply_line(&host::Reply::Accepted { delivery: 1 }).unwrap();
+        let total = 100 + ack.len() as u64;
+        queue(&mut clients, &mut sent, 1, ack);
+        assert!(clients.contains_key(&1));
+        assert_eq!(sent[&1], total);
     }
 }
