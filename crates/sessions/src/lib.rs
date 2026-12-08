@@ -7,6 +7,7 @@ pub mod blobs;
 mod codes;
 pub mod hosts;
 mod labels;
+mod process;
 pub mod relay;
 pub mod sessions;
 mod views;

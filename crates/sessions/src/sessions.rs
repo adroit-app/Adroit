@@ -171,6 +171,8 @@ struct Record {
     /// Its host's process, which leads the process group its agent runs in.
     #[serde(default)]
     pid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pid_identity: Option<String>,
     /// The private Link key of this launch, never included in session lists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mcp_secret: Option<String>,
@@ -500,6 +502,7 @@ impl Sessions {
             host: self.host.first().cloned().unwrap_or_default(),
             released: false,
             pid: None,
+            pid_identity: None,
             mcp_secret: None,
             stopped: false,
         };
@@ -691,6 +694,9 @@ impl Sessions {
         command.process_group(0);
         let mut child = command.spawn().map_err(failed)?;
         record.pid = child.id();
+        record.pid_identity = record
+            .pid
+            .and_then(|pid| crate::process::identity(pid).ok());
         let recorded = write_record(&file("json"), record);
         if let Err(e) = recorded {
             // A host its record does not name could be neither listed nor
@@ -1260,6 +1266,7 @@ mod tests {
             host: String::new(),
             released: false,
             pid: None,
+            pid_identity: None,
             mcp_secret: None,
             stopped: false,
         };
