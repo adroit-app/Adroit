@@ -353,13 +353,26 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
     .unwrap();
     let stopped: SessionsReply = serde_json::from_slice(&next(&mut stop).await).unwrap();
     assert!(matches!(stopped, SessionsReply::Stopped { .. }));
-    std::fs::write(
-        state
-            .join("sessions")
-            .join(format!("{}.host.json", resumed.id)),
-        saved_handshake,
+    let migrated: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            state
+                .join("sessions")
+                .join(format!("{}.host.json", resumed.id)),
+        )
+        .unwrap(),
     )
     .unwrap();
+    let before: serde_json::Value = serde_json::from_slice(&saved_handshake).unwrap();
+    assert_eq!(migrated["initialized"], before["initialized"]);
+    let mut archived = Session::open(&connection, &resumed.id);
+    archived.send(SessionRequest::Subscribe { from: 1 }).await;
+    assert!(matches!(
+        serde_json::from_slice::<SessionReply>(&archived.next().await).unwrap(),
+        SessionReply::Hello {
+            read_only: true,
+            ..
+        }
+    ));
     // Continuing an older row inherits that row's current name, not the newest row's.
     let mut rename = connection.open("sessions").unwrap();
     rename

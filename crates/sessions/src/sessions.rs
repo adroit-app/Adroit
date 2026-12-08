@@ -1043,15 +1043,61 @@ async fn stop(socket: &Path) -> Result<String, String> {
         .write_all(&send(SessionRequest::Subscribe { from: u64::MAX }))
         .await
         .map_err(failed)?;
-    let line = BufReader::new(read)
-        .lines()
+    let mut lines = BufReader::new(read).lines();
+    let line = lines
         .next_line()
         .await
         .map_err(failed)?
         .ok_or("the session ended before it named itself")?;
-    let Ok(SessionReply::Hello { session, .. }) = serde_json::from_str(&line) else {
+    let hello = serde_json::from_str::<SessionReply>(&line)
+        .map_err(|_| "the session did not name itself")?;
+    let SessionReply::Hello { session, .. } = &hello else {
         return Err("the session did not name itself".into());
     };
+    let session = session.clone();
+    let metadata = socket.with_extension("host.json");
+    if !metadata.exists() {
+        let id = "adroit-save-initialize";
+        write
+            .write_all(&send(SessionRequest::Acp {
+                acp: serde_json::json!({
+                    "jsonrpc":"2.0", "id":id, "method":"initialize", "params":{}
+                }),
+            }))
+            .await
+            .map_err(failed)?;
+        let initialized = loop {
+            let line = lines
+                .next_line()
+                .await
+                .map_err(failed)?
+                .ok_or("the session ended before its initialization could be kept")?;
+            if let Ok(SessionReply::Acp { acp }) = serde_json::from_str(&line)
+                && acp["id"] == id
+            {
+                break acp
+                    .get("result")
+                    .cloned()
+                    .ok_or("the session could not recall its initialization")?;
+            }
+        };
+        let mut file = tempfile::NamedTempFile::new_in(socket.parent().unwrap_or(Path::new(".")))
+            .map_err(failed)?;
+        serde_json::to_writer(
+            &mut file,
+            &serde_json::json!({"hello":hello,"initialized":initialized}),
+        )
+        .map_err(|error| format!("the session handshake could not be kept: {error}"))?;
+        file.as_file().sync_all().map_err(failed)?;
+        if let Err(error) = file.persist_noclobber(&metadata)
+            && error.error.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(format!(
+                "the session handshake could not be kept: {}",
+                error.error
+            ));
+        }
+    }
     write
         .write_all(&send(SessionRequest::Stop))
         .await
