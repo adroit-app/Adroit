@@ -716,6 +716,9 @@ impl Sessions {
                 return Ok(());
             }
             if let Ok(Some(status)) = child.try_wait() {
+                if let Some(pid) = record.pid {
+                    end_group(pid);
+                }
                 let said = std::fs::read_to_string(file("err")).unwrap_or_default();
                 let said = said.trim();
                 return Err(if said.is_empty() {
@@ -1898,6 +1901,46 @@ mod tests {
                 .await
                 .expect("the readiness query must time out even before connecting")
         );
+    }
+
+    #[tokio::test]
+    async fn a_host_that_fails_during_startup_does_not_leave_its_child_running() {
+        struct Child(u32);
+        impl Drop for Child {
+            fn drop(&mut self) {
+                unsafe {
+                    libc::kill(self.0 as libc::pid_t, libc::SIGKILL);
+                }
+            }
+        }
+        let files = tempfile::tempdir().unwrap();
+        let pid_file = files.path().join("child.pid");
+        let failing = vec![
+            "perl".into(), "-e".into(),
+            r#"my $path = shift; my $child = fork; die "fork" unless defined $child; if (!$child) { sleep 30; exit 0; } open my $out, '>', $path or die $!; print {$out} $child; close $out; print STDERR "restore failed\n"; exit 1;"#.into(),
+            "--".into(), pid_file.display().to_string(),
+        ];
+        let (sessions, dir) = sessions(failing);
+        assert!(
+            sessions
+                .start(&workspace(&dir), "claude", None)
+                .await
+                .unwrap_err()
+                .contains("restore failed")
+        );
+        let child = Child(std::fs::read_to_string(pid_file).unwrap().parse().unwrap());
+        for _ in 0..100 {
+            if unsafe { libc::kill(child.0 as libc::pid_t, 0) } != 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_ne!(
+            unsafe { libc::kill(child.0 as libc::pid_t, 0) },
+            0,
+            "the failed host's child is still running"
+        );
+        assert!(sessions.list().await.unwrap().is_empty());
     }
 }
 
