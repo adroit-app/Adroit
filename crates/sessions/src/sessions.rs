@@ -239,6 +239,10 @@ impl Sessions {
                 Ok(sessions) => SessionsReply::Kept { sessions },
                 Err(reason) => SessionsReply::Refused { reason },
             },
+            SessionsRequest::Stop { id } => match self.end(&id, false).await {
+                Ok(_) => SessionsReply::Stopped { id },
+                Err(reason) => SessionsReply::Refused { reason },
+            },
             SessionsRequest::Release { id } => match self.release(&id).await {
                 Ok(reply) => reply,
                 Err(reason) => SessionsReply::Refused { reason },
@@ -306,6 +310,22 @@ impl Sessions {
         resume: Option<&str>,
     ) -> Result<Session, String> {
         let found = self.agent_in(agent, cwd)?;
+        let _resuming = match resume {
+            Some(resume) => {
+                let guard = self
+                    .resume_lock(agent, resume)
+                    .map_err(|error| error.to_string())?;
+                if let Some(session) = self
+                    .running_resume(agent, resume)
+                    .await
+                    .map_err(|error| error.to_string())?
+                {
+                    return Ok(session);
+                }
+                Some(guard)
+            }
+            None => None,
+        };
         let mut record = Record {
             // Time-ordered, so ids sort as sessions started.
             id: uuid::Uuid::now_v7().simple().to_string(),
@@ -343,12 +363,57 @@ impl Sessions {
         }
         let worktree = self.worktrees.create(cwd, name, from).await?;
         let started = self.start(&worktree, agent, resume).await;
-        if started.is_err() {
+        if started.is_err()
+            || started
+                .as_ref()
+                .is_ok_and(|session| session.cwd != worktree)
+        {
             // The refusal is what the client is told; a worktree that cannot
             // be taken back is left for the user to see in the repository.
             let _ = self.worktrees.remove(&worktree).await;
         }
         started
+    }
+
+    /// Serializes attempts to continue the same agent record, including
+    /// attempts from different windows and different working folders.
+    fn resume_lock(&self, agent: &str, resume: &str) -> io::Result<File> {
+        use sha2::Digest;
+        use std::os::unix::fs::OpenOptionsExt;
+        let key = hex::encode(sha2::Sha256::digest(format!("{agent}\0{resume}")));
+        let dir = self.dir.join(".resume-locks");
+        std::fs::create_dir_all(&dir)?;
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(dir.join(key))?;
+        file.try_lock().map_err(|error| {
+            io::Error::other(format!("the session is already being continued: {error}"))
+        })?;
+        Ok(file)
+    }
+
+    /// An already running host is reused rather than opening the same
+    /// agent record for writing a second time.
+    async fn running_resume(&self, agent: &str, resume: &str) -> io::Result<Option<Session>> {
+        for (record, status) in self.statuses().await? {
+            if record.agent != agent || record.released || !listens(&self.socket(&record.id)) {
+                continue;
+            }
+            let path = self.dir.join(format!("{}.host.json", record.id));
+            let metadata = std::fs::read(path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+            if metadata
+                .as_ref()
+                .is_some_and(|metadata| metadata["hello"]["session"] == resume)
+            {
+                return Ok(Some(session(record, status.or(Some(false)))));
+            }
+        }
+        Ok(None)
     }
 
     async fn launch(
@@ -441,6 +506,10 @@ impl Sessions {
     /// and marks its record released; answers with the agent's own id of
     /// it, and why not, in words for the user, when it cannot.
     pub async fn release(&self, id: &str) -> Result<SessionsReply, String> {
+        self.end(id, true).await
+    }
+
+    async fn end(&self, id: &str, released: bool) -> Result<SessionsReply, String> {
         let missing = || format!("there is no session {id}");
         // A session id is a UUID's hex; anything else could step outside the
         // sessions folder.
@@ -477,7 +546,7 @@ impl Sessions {
         let session = tokio::time::timeout(RELEASE, stopped)
             .await
             .map_err(|_| "the session did not stop in time".to_string())??;
-        record.released = true;
+        record.released = released;
         record.mcp_secret = None;
         write_record(&path, &record)
             .map_err(|e| format!("the session stopped but could not be marked released: {e}"))?;
@@ -573,21 +642,23 @@ impl Sessions {
     /// folder, which an upload under way writes in, were last written longer
     /// than `idle` ago.
     fn idle_for(&self, id: &str, idle: Duration) -> bool {
-        ["json", "jsonl", "err", "blobs"].iter().all(|ext| {
-            match std::fs::metadata(self.dir.join(format!("{id}.{ext}"))) {
-                Ok(meta) => meta
-                    .modified()
-                    .ok()
-                    .and_then(|at| at.elapsed().ok())
-                    .is_some_and(|age| age > idle),
-                Err(e) => e.kind() == io::ErrorKind::NotFound,
-            }
-        })
+        ["json", "jsonl", "host.json", "err", "blobs"]
+            .iter()
+            .all(
+                |ext| match std::fs::metadata(self.dir.join(format!("{id}.{ext}"))) {
+                    Ok(meta) => meta
+                        .modified()
+                        .ok()
+                        .and_then(|at| at.elapsed().ok())
+                        .is_some_and(|age| age > idle),
+                    Err(e) => e.kind() == io::ErrorKind::NotFound,
+                },
+            )
     }
 
     /// Removes every file of the session `id`, its images too.
     fn forget(&self, id: &str) {
-        for ext in ["json", "sock", "jsonl", "err"] {
+        for ext in ["json", "sock", "jsonl", "host.json", "err"] {
             let _ = std::fs::remove_file(self.dir.join(format!("{id}.{ext}")));
         }
         let _ = std::fs::remove_dir_all(self.dir.join(format!("{id}.blobs")));

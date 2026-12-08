@@ -28,6 +28,7 @@ export interface KeptSession {
 export type SessionsReply =
   | { op: "sessions"; sessions: Session[] }
   | { op: "started"; session: Session }
+  | { op: "stopped"; id: string }
   | { op: "agents"; agents: string[] }
   | { op: "kept"; sessions: KeptSession[] }
   | { op: "refused"; reason: string };

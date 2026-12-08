@@ -301,6 +301,7 @@ async function showSession(
   const theme = chatTheme();
   if (theme !== undefined) chat.theme = theme;
   const cwd = session.cwd;
+  const agent = session.agent;
   const screen = sessionScreen(frame, machine, {
     session,
     chat,
@@ -310,6 +311,21 @@ async function showSession(
     run: (subject, extension, id, argument) =>
       runCommand(link.open("command"), extension, id, subject, argument),
     show,
+    stop: async () => {
+      const reply = await link.ask<SessionsReply>("sessions", { op: "stop", id });
+      if (reply.op === "refused") throw new Error(reply.reason);
+    },
+    resume: async () => {
+      const reply = await link.ask<SessionsReply>("sessions", {
+        op: "start",
+        agent,
+        cwd,
+        resume: connection.sessionId,
+      });
+      if (reply.op === "refused") throw new Error(reply.reason);
+      if (reply.op === "started" && current())
+        location.hash = `#/session/${encodeURIComponent(reply.session.id)}`;
+    },
   });
   if (narrow.matches) frame.toggle("details", false, false);
   shownSession = screen;
@@ -325,7 +341,7 @@ async function showSession(
     firstPrompts.delete(id);
     chat.send(first);
   }
-  chat.focusInput();
+  if (!connection.readOnly) chat.focusInput();
 }
 
 function failed(frame: Shell, error: unknown): void {

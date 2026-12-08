@@ -36,6 +36,8 @@ pub enum SessionsRequest {
     /// Ends the running session `id` so another client can continue it: its
     /// agent stops, and the record stays, marked as released.
     Release { id: String },
+    /// Stops the agent and keeps the conversation available in Adroit.
+    Stop { id: String },
 }
 
 /// What a new worktree is made on, fetched from a remote of the repository
@@ -73,6 +75,9 @@ pub enum SessionsReply {
         agent: String,
         cwd: String,
         session: String,
+    },
+    Stopped {
+        id: String,
     },
     /// The request was not carried out, and why, in words for the user.
     Refused {
@@ -296,6 +301,18 @@ mod tests {
                 agents: vec!["claude".into(), "codex".into()],
             },
             json!({"op": "agents", "agents": ["claude", "codex"]}),
+        );
+    }
+
+    #[test]
+    fn stopping_keeps_the_session_by_its_id() {
+        round_trip_request(
+            SessionsRequest::Stop { id: "s1".into() },
+            json!({"op":"stop", "id":"s1"}),
+        );
+        round_trip_reply(
+            SessionsReply::Stopped { id: "s1".into() },
+            json!({"op":"stopped", "id":"s1"}),
         );
     }
 

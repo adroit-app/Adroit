@@ -177,6 +177,7 @@ impl Hub {
             SessionReply::Hello {
                 acp: self.acp.clone(),
                 session: self.session.clone(),
+                read_only: false,
             },
         )];
         if let Some(first) = replay.truncated {
@@ -273,7 +274,8 @@ mod tests {
                     client,
                     SessionReply::Hello {
                         acp: revision(),
-                        session: "s1".into()
+                        session: "s1".into(),
+                        read_only: false
                     }
                 ),
                 Out::Client(client, SessionReply::CaughtUp { last: 0 }),
@@ -297,7 +299,8 @@ mod tests {
                     client,
                     SessionReply::Hello {
                         acp: revision(),
-                        session: "s1".into()
+                        session: "s1".into(),
+                        read_only: false
                     }
                 ),
                 Out::Client(client, entry(2, update(2))),

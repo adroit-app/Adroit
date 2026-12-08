@@ -67,6 +67,7 @@ function session(
   context: StoryContext,
   open?: string,
   narrow = false,
+  stopped = false,
 ) {
   const frame = framed("s-wait");
   if (narrow) {
@@ -78,8 +79,9 @@ function session(
   chat.connection = fakeConversation();
   const shown = SESSIONS[0];
   if (shown === undefined) throw new Error("no session to show");
-  sessionScreen(frame, "mac-studio", {
-    session: shown,
+  const displayed = stopped ? { ...shown, running: false, waiting: false } : shown;
+  const screen = sessionScreen(frame, "mac-studio", {
+    session: displayed,
     chat,
     work: fakeWork,
     find: fakeFind,
@@ -90,6 +92,12 @@ function session(
     }),
     show: (title, drawn, start) =>
       showView(title, drawn, start && { label: "Start a session on it", act() {} }),
+    stop: async () => {
+      screen.update({ ...displayed, running: false, waiting: false });
+    },
+    resume: async () => {
+      screen.update({ ...displayed, running: true });
+    },
   });
   frame.details
     .querySelectorAll<HTMLButtonElement>(".panel-tab")
@@ -108,6 +116,9 @@ function session(
 
 export const SessionWithOverview: StoryObj = {
   render: (_, context) => session("overview", context),
+};
+export const StoppedSession: StoryObj = {
+  render: (_, context) => session("overview", context, undefined, false, true),
 };
 export const SessionWithFiles: StoryObj = { render: (_, context) => session("files", context) };
 export const SessionWithChanges: StoryObj = { render: (_, context) => session("changes", context) };

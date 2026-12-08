@@ -29,10 +29,7 @@ pub fn socket_for(dir: &Path, name: &str) -> Option<PathBuf> {
 pub async fn relay(stream: Stream, socket: &Path) -> io::Result<()> {
     let host = match UnixStream::connect(socket).await {
         Ok(host) => host,
-        Err(e) => {
-            stream.reset("the session is not running");
-            return Err(e);
-        }
+        Err(_) => return crate::archive::replay(stream, socket).await,
     };
     let (from_host, mut to_host) = host.into_split();
     let (to_client, mut from_client) = stream.split();

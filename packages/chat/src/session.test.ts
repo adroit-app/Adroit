@@ -514,3 +514,26 @@ describe("the order the chat is told things in", () => {
     expect(told).toEqual(["update", "ask"]);
   });
 });
+
+it("replays a stopped conversation without asking stale permissions or accepting prompts", async () => {
+  const stream = new FakeStream();
+  const opening = sessionChat(stream);
+  stream.reply({ ...hello, read_only: true }, update(1, "remembered"), ask(2, "old"), {
+    op: "caught_up",
+    last: 2,
+  });
+  while (!stream.acp().some((message) => message.method === "initialize")) await settle();
+  stream.reply(initialized());
+  const chat = await opening;
+  const recorded = recorder();
+  chat.connect(recorded.client);
+  await settle();
+  expect(recorded.said).toEqual(["remembered"]);
+  expect(recorded.asked).toEqual([]);
+  expect(chat.readOnly).toBe(true);
+  await expect(
+    chat.prompt({ prompt: [{ type: "text", text: "hello" }], idempotencyKey: "x" }),
+  ).rejects.toThrow("stopped");
+  expect(stream.acp().filter((message) => message.method === "session/prompt")).toEqual([]);
+  chat.close();
+});

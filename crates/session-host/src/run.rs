@@ -172,6 +172,7 @@ pub async fn kept(agent: Agent, cwd: &Path) -> io::Result<Vec<serde_json::Value>
 /// Runs the session until its agent ends or a client stops it; the agent is
 /// stopped with it.
 pub async fn run(config: Config) -> io::Result<()> {
+    let metadata = config.log.with_extension("host.json");
     let log = Log::open(config.log, config.cap)?;
 
     // acp-adapter runs the MCP servers a session names though it does not say so.
@@ -197,6 +198,18 @@ pub async fn run(config: Config) -> io::Result<()> {
         },
     )
     .await?;
+    let mut kept = tempfile::NamedTempFile::new_in(metadata.parent().unwrap_or(Path::new(".")))?;
+    serde_json::to_writer(
+        &mut kept,
+        &serde_json::json!({
+            "hello": adroit_protocol::session::SessionReply::Hello {
+                acp: config.acp.clone(), session: opened.session.clone(), read_only: false,
+            },
+            "initialized": opened.initialized,
+        }),
+    )?;
+    kept.as_file().sync_all()?;
+    kept.persist(metadata).map_err(|error| error.error)?;
     let mut hub = Hub::new(log, config.acp, opened.session, opened.initialized);
     for acp in opened.early {
         hub.from_agent(acp, now())?;

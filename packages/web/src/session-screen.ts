@@ -33,6 +33,10 @@ export interface SessionParts {
   run(subject: Subject, extension: string, id: string, argument?: unknown): Promise<CommandReply>;
   /** Shows what a command answered. */
   show: ShowView;
+  /** Stops the agent while retaining its conversation. */
+  stop?(): Promise<void>;
+  /** Continues the agent's record in a running session. */
+  resume?(): Promise<void>;
 }
 
 export interface SessionScreen {
@@ -52,7 +56,25 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   };
 
   const sessionTab = element("button", { type: "button", className: "tab session-tab" });
-  const tabsRow = element("div", { className: "tabs-row" }, sessionTab);
+  const action = element("button", { type: "button", className: "tab", title: "Session actions" });
+  const problem = element("span", { className: "problem", role: "status" });
+  let acting = false;
+  action.addEventListener("click", () => {
+    const run = session.running ? parts.stop : parts.resume;
+    if (run === undefined || acting) return;
+    acting = true;
+    action.disabled = true;
+    problem.textContent = "";
+    void run()
+      .catch((error: unknown) => {
+        problem.textContent = String(error);
+      })
+      .finally(() => {
+        acting = false;
+        draw();
+      });
+  });
+  const tabsRow = element("div", { className: "tabs-row" }, sessionTab, action, problem);
   const content = element("div", { className: "center-content" }, parts.chat);
   // A file opened from the details is shown in a tab of its own beside the
   // session's, until it is closed; opening another closes the one shown.
@@ -100,9 +122,19 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   };
   sessionTab.addEventListener("click", () => choose(false));
 
+  const stoppedPrompt = element(
+    "p",
+    { slot: "composer", className: "note" },
+    "This session is stopped. Continue it to send another prompt.",
+  );
   const draw = () => {
+    if (!session.running) parts.chat.append(stoppedPrompt);
+    else stoppedPrompt.remove();
     sessionTab.replaceChildren(glyph(sessionState(session)), sessionName(session));
     sessionTab.title = session.cwd;
+    action.textContent = session.running ? "Stop" : "Continue";
+    action.hidden = session.running ? parts.stop === undefined : parts.resume === undefined;
+    action.disabled = acting;
     frame.crumbs(sessionCrumbs(machine, session));
   };
   draw();

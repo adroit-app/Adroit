@@ -228,6 +228,95 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
         PathBuf::from(update.acp["params"]["cwd"].as_str().unwrap()),
         dir.path().canonicalize().unwrap()
     );
+
+    let mut stop = connection.open("sessions").unwrap();
+    stop.send(
+        serde_json::to_vec(&SessionsRequest::Stop {
+            id: session.id.clone(),
+        })
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let stopped: SessionsReply = serde_json::from_slice(&next(&mut stop).await).unwrap();
+    assert_eq!(
+        stopped,
+        SessionsReply::Stopped {
+            id: session.id.clone()
+        }
+    );
+    let mut archived = Session::open(&connection, &session.id);
+    archived.send(SessionRequest::Subscribe { from: 1 }).await;
+    let hello: SessionReply = serde_json::from_slice(&archived.next().await).unwrap();
+    let SessionReply::Hello {
+        session: kept,
+        read_only,
+        ..
+    } = hello
+    else {
+        panic!("no archived hello")
+    };
+    assert!(read_only);
+    let mut remembered = false;
+    loop {
+        let reply: SessionReply = serde_json::from_slice(&archived.next().await).unwrap();
+        match reply {
+            SessionReply::Entry(entry) if entry.acp["params"]["text"] == "thinking" => {
+                remembered = true
+            }
+            SessionReply::CaughtUp { .. } => break,
+            _ => {}
+        }
+    }
+    assert!(remembered);
+    let mut resume = connection.open("sessions").unwrap();
+    resume
+        .send(
+            serde_json::to_vec(&SessionsRequest::Start {
+                cwd: session.cwd,
+                agent: session.agent,
+                resume: Some(kept.clone()),
+                worktree: None,
+                from: None,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let resumed: SessionsReply = serde_json::from_slice(&next(&mut resume).await).unwrap();
+    let SessionsReply::Started { session: resumed } = resumed else {
+        panic!("session was not continued")
+    };
+    let mut continued = Session::open(&connection, &resumed.id);
+    continued.send(SessionRequest::Subscribe { from: 1 }).await;
+    let hello: SessionReply = serde_json::from_slice(&continued.next().await).unwrap();
+    assert!(matches!(hello, SessionReply::Hello {session, read_only:false, ..} if session == kept));
+    let replayed: SessionReply = serde_json::from_slice(&continued.next().await).unwrap();
+    assert!(
+        matches!(replayed, SessionReply::Entry(entry) if entry.acp["params"]["said"] == "before")
+    );
+    let mut again = connection.open("sessions").unwrap();
+    again
+        .send(
+            serde_json::to_vec(&SessionsRequest::Start {
+                cwd: resumed.cwd.clone(),
+                agent: resumed.agent.clone(),
+                resume: Some(kept),
+                worktree: None,
+                from: None,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let reused: SessionsReply = serde_json::from_slice(&next(&mut again).await).unwrap();
+    assert!(matches!(reused, SessionsReply::Started {session} if session.id == resumed.id));
+    let mut stop = connection.open("sessions").unwrap();
+    stop.send(serde_json::to_vec(&SessionsRequest::Stop { id: resumed.id }).unwrap())
+        .await
+        .unwrap();
+    let stopped: SessionsReply = serde_json::from_slice(&next(&mut stop).await).unwrap();
+    assert!(matches!(stopped, SessionsReply::Stopped { .. }));
 }
 
 #[tokio::test]
@@ -281,7 +370,7 @@ async fn with_no_agent_set_up_claude_code_runs_through_acp_adapter_inside_the_se
     let mut stream = Session::open(&connection, &session.id);
     stream.send(SessionRequest::Subscribe { from: 1 }).await;
     let hello: SessionReply = serde_json::from_slice(&stream.next().await).unwrap();
-    let SessionReply::Hello { acp, session } = hello else {
+    let SessionReply::Hello { acp, session, .. } = hello else {
         panic!("expected hello, got {hello:?}");
     };
     assert_eq!((acp.protocol, acp.sdk.as_str()), (2, "5.6.1"));

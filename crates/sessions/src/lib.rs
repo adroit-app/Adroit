@@ -2,6 +2,7 @@
 //! keeping its record, the images its prompts hold and the copies of the
 //! program its hosts run from, and reaching a running one through its host.
 
+mod archive;
 pub mod blobs;
 pub mod hosts;
 pub mod relay;

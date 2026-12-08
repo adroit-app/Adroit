@@ -33,7 +33,7 @@ interface Message {
 
 /** What the session host says on the stream. */
 type Reply =
-  | { op: "hello"; acp: { protocol: number; sdk: string }; session: string }
+  | { op: "hello"; acp: { protocol: number; sdk: string }; session: string; read_only?: boolean }
   | { op: "entry"; seq: number; at: number; acp: Message }
   | { op: "truncated"; first: number }
   | { op: "caught_up"; last: number }
@@ -68,6 +68,7 @@ export interface Blobs {
 
 /** A session's chat connection, held until the page gives it up. */
 export interface SessionChat extends ChatConnection {
+  readonly readOnly: boolean;
   /** Gives the stream up; the chat is told nothing more. */
   close(): void;
 }
@@ -89,6 +90,7 @@ class Session {
   /** The updates being told, so they reach the chat in the order the log has them. */
   #telling: Promise<void> = Promise.resolve();
   #sessionId = "";
+  #readOnly = false;
   /** Every entry so far, so a chat that connects later is told all of it. */
   readonly #log: Message[] = [];
   /** The agent's questions no one has answered, by id. */
@@ -134,6 +136,7 @@ class Session {
     const extensions = initialized._meta?.acpAdapter !== undefined;
     return {
       sessionId: this.#sessionId,
+      readOnly: this.#readOnly,
       abilities: { steer: extensions },
       promptCapabilities: { image: capabilities?.prompt?.image != null },
       ...(capabilities?.title != null
@@ -144,6 +147,7 @@ class Session {
           }
         : {}),
       prompt: ({ prompt, idempotencyKey, steer }) => {
+        if (this.#readOnly) return Promise.reject(new Error("the session is stopped"));
         const send = (content: ContentBlock[]) =>
           this.#request("session/prompt", {
             sessionId: this.#sessionId,
@@ -206,6 +210,7 @@ class Session {
   #receive(reply: Reply): void {
     switch (reply.op) {
       case "hello":
+        this.#readOnly = reply.read_only === true;
         this.#hello(reply.session);
         return;
       case "entry":
@@ -323,7 +328,7 @@ class Session {
 
   #askNow(): void {
     const client = this.#client;
-    if (!client) return;
+    if (!client || this.#readOnly) return;
     for (const [id, question] of this.#open) {
       if (this.#asked.has(id)) continue;
       const withdrawn = new AbortController();

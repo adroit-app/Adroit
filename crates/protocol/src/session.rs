@@ -65,6 +65,9 @@ pub enum SessionReply {
     Hello {
         acp: AcpRevision,
         session: String,
+        /// The host has ended; this stream only replays its saved conversation.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        read_only: bool,
     },
     Entry(Entry),
     /// The log no longer holds entries before `first`: the client starts
@@ -211,6 +214,7 @@ mod tests {
                     sdk: "5.6.1".into(),
                 },
                 session: "sess-1".into(),
+                read_only: false,
             },
             json!({"op": "hello", "acp": {"protocol": 2, "sdk": "5.6.1"}, "session": "sess-1"}),
         );

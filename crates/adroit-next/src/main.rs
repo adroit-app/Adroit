@@ -458,14 +458,12 @@ fn run(command: Command) -> Result<(), String> {
             let (Some(socket), Some(log)) = (socket, log) else {
                 return Err("a session host needs --socket and --log".into());
             };
-            let mcp_servers = match served(&socket) {
-                Some((state, _id)) => {
+            let mcp_servers = match (served(&socket), std::env::var(mcp::SECRET_VARIABLE).ok()) {
+                (Some((state, _id)), Some(secret)) => {
                     let program = std::env::current_exe().map_err(|e| e.to_string())?;
-                    let secret = std::env::var(mcp::SECRET_VARIABLE)
-                        .map_err(|_| "the session host has no private credential".to_string())?;
                     vec![mcp::server_for(&program, state, &secret)]
                 }
-                None => Vec::new(),
+                _ => Vec::new(),
             };
             runtime
                 .block_on(adroit_session_host::run::run(

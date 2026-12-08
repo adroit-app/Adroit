@@ -769,3 +769,86 @@ async fn an_agent_proves_its_session_and_cannot_open_window_streams() {
         .unwrap();
     assert!(matches!(recv(&mut stream).await, Err(Error::Reset(_))));
 }
+
+#[tokio::test]
+async fn a_stopped_sessions_conversation_is_replayed_and_refuses_new_prompts() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+    let sessions = state.join("sessions");
+    std::fs::write(
+        sessions.join("stopped.json"),
+        serde_json::json!({
+            "id":"stopped", "cwd":"/w", "agent":"claude", "started":0
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        sessions.join("stopped.host.json"),
+        serde_json::json!({
+            "hello":{"op":"hello", "acp":{"protocol":2,"sdk":"test"}, "session":"kept"},
+            "initialized":{"protocolVersion":2,"agentInfo":{"name":"fake"}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let entry = serde_json::json!({"seq":3,"at":0,"acp":{
+        "jsonrpc":"2.0","method":"session/update","params":{"sessionId":"kept","update":{
+            "sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Remembered"}
+        }}
+    }});
+    std::fs::write(sessions.join("stopped.jsonl"), format!("{entry}\n{{torn")).unwrap();
+    let before = std::fs::read(sessions.join("stopped.jsonl")).unwrap();
+    let mut stream = connection.open("session/stopped").unwrap();
+    stream
+        .send(line(&SessionRequest::Subscribe { from: 1 }).unwrap())
+        .await
+        .unwrap();
+    let mut lines = Lines::default();
+    let mut replies = Vec::new();
+    while replies.len() < 4 {
+        for line in lines.push(&recv(&mut stream).await.unwrap().unwrap()) {
+            replies.push(serde_json::from_slice::<serde_json::Value>(&line).unwrap());
+        }
+    }
+    assert_eq!(replies[0]["read_only"], true);
+    assert_eq!(replies[1], serde_json::json!({"op":"truncated","first":3}));
+    assert_eq!(replies[2]["acp"], entry["acp"]);
+    assert_eq!(replies[3], serde_json::json!({"op":"caught_up","last":3}));
+    stream
+        .send(
+            line(&SessionRequest::Acp {
+                acp: serde_json::json!({
+                    "jsonrpc":"2.0","id":1,"method":"initialize"
+                }),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let response = recv(&mut stream).await.unwrap().unwrap();
+    let response: serde_json::Value = serde_json::from_slice(&response).unwrap();
+    assert_eq!(response["acp"]["result"]["agentInfo"]["name"], "fake");
+    stream
+        .send(
+            line(&SessionRequest::Acp {
+                acp: serde_json::json!({
+                    "jsonrpc":"2.0","id":2,"method":"session/prompt"
+                }),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let response = recv(&mut stream).await.unwrap().unwrap();
+    let response: serde_json::Value = serde_json::from_slice(&response).unwrap();
+    assert!(response["acp"]["error"].is_object());
+    assert_eq!(
+        std::fs::read(sessions.join("stopped.jsonl")).unwrap(),
+        before
+    );
+    stream.send(vec![b'x'; 2 << 20]).await.unwrap();
+    assert!(matches!(recv(&mut stream).await, Err(Error::Reset(_))));
+}
