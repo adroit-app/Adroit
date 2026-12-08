@@ -926,3 +926,29 @@ async fn a_checkpoint_cannot_be_applied_to_another_conversations_log_at_the_same
     assert!(error.to_string().contains("identity"), "{error}");
     assert_eq!(std::fs::read_to_string(metadata).unwrap(), original);
 }
+
+#[tokio::test]
+async fn queued_requests_from_a_rejected_connection_do_not_reach_the_hub() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = config(dir.path());
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut rejected = Client::connect(&socket).await;
+    rejected
+        .write
+        .write_all(b"{\"op\":\"host_fence\",\"epoch\":1}\n{\"op\":\"stop\"}\n")
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), rejected.lines.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+            .is_none()
+    );
+    let mut client = Client::connect(&socket).await;
+    client.send(SessionRequest::Status).await;
+    assert!(matches!(client.next().await, SessionReply::Status { .. }));
+    client.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
+}

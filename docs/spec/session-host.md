@@ -38,6 +38,38 @@ finished its operation. A stop ends the host and may close the connection
 without an acknowledgment. Private replies share the output queue's bounds
 with ordinary replies and never enter the conversation log or client stream.
 
+## Relay input boundaries
+
+A relay that supports input fences includes `"fence":true` in its attachment.
+A host can send it a private pause control:
+
+```json
+{"op":"host_pause","epoch":17}
+```
+
+The relay stops forwarding new input and replies on the same socket, after
+all previously forwarded envelopes:
+
+```json
+{"op":"host_fence","epoch":17}
+```
+
+The boundary covers complete forwarded requests; a partial client envelope
+remains with the relay. Input received while paused is retained within the
+relay's normal delivery budget, with backpressure beyond it. The host
+releases that boundary with:
+
+```json
+{"op":"host_resume","epoch":17}
+```
+
+Epochs increase on each connection. Pause and resume controls never reach the
+client. A repeated or nested pause or a resume
+for a different boundary ends the relay. Older relays do not advertise fences
+and cannot participate in a host handoff. An input half-close is the final boundary: the relay sends no later fence
+bytes, while remaining host replies still reach the client. These controls
+do not themselves checkpoint or stop the host.
+
 ## Checkpoint restoration
 
 A host started with `--resume` and `--checkpoint` restores private adapter

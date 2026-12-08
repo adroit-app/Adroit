@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ use adroit_protocol::session::{SessionRequest, host, line};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::net::unix::OwnedWriteHalf;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{Mutex as AsyncMutex, OwnedSemaphorePermit, Semaphore, mpsc, watch};
 
 use super::PIECE;
 
@@ -20,6 +21,7 @@ pub(super) async fn attach(host: &mut UnixStream) -> io::Result<usize> {
     tokio::time::timeout(Duration::from_secs(1), async {
         host.write_all(&line(&host::Request::Attach {
             version: host::VERSION,
+            fence: true,
         })?)
         .await?;
         if host.read_u8().await? != host::CONTROL {
@@ -54,6 +56,11 @@ struct Pending {
     messages: VecDeque<(u64, Arc<Vec<u8>>, OwnedSemaphorePermit)>,
 }
 
+enum Boundary {
+    Fence(u64),
+    Resume(u64),
+}
+
 struct Lines {
     partial: Vec<u8>,
     max: usize,
@@ -76,7 +83,8 @@ impl Lines {
 
 async fn forward(
     bytes: &[u8],
-    to_host: &mut OwnedWriteHalf,
+    to_host: &AsyncMutex<OwnedWriteHalf>,
+    paused: &watch::Sender<Option<u64>>,
     pending: &Mutex<Pending>,
     capacity: &Arc<Semaphore>,
     budget: usize,
@@ -109,12 +117,35 @@ async fn forward(
         .map_err(|_| io::Error::other("the session delivery state is poisoned"))?
         .messages
         .push_back((delivery, bytes.clone(), permit));
-    to_host.write_all(&bytes).await
+    writable(to_host, paused).await?.write_all(&bytes).await
+}
+
+async fn writable<'a>(
+    writer: &'a AsyncMutex<OwnedWriteHalf>,
+    paused: &watch::Sender<Option<u64>>,
+) -> io::Result<tokio::sync::MutexGuard<'a, OwnedWriteHalf>> {
+    let mut state = paused.subscribe();
+    loop {
+        state
+            .wait_for(Option::is_none)
+            .await
+            .map_err(io::Error::other)?;
+        let writer = writer.lock().await;
+        // Pause takes this same lock before publishing its input boundary.
+        if paused.borrow().is_none() {
+            return Ok(writer);
+        }
+    }
 }
 
 pub(super) async fn relay(stream: Stream, socket: UnixStream, max: usize) -> io::Result<()> {
-    let (from_host, mut to_host) = socket.into_split();
+    let (from_host, to_host) = socket.into_split();
+    let to_host = AsyncMutex::new(to_host);
+    let input_ended = AtomicBool::new(false);
+    let (paused, _) = watch::channel(None);
+    let (fence, mut boundaries) = mpsc::channel::<Boundary>(4);
     let (to_client, mut from_client) = stream.split();
+    let closing = to_client.closing();
     let pending = Mutex::new(Pending::default());
     let limit = max.saturating_add(host::OVERHEAD).saturating_add(1);
     let budget = limit
@@ -130,16 +161,28 @@ pub(super) async fn relay(stream: Stream, socket: UnixStream, max: usize) -> io:
         while let Some(message) = from_client.recv().await.map_err(io::Error::other)? {
             for part in message.split_inclusive(|byte| *byte == b'\n') {
                 if let Some(bytes) = lines.push_part(part)? {
-                    forward(&bytes, &mut to_host, &pending, &capacity, budget).await?;
+                    forward(&bytes, &to_host, &paused, &pending, &capacity, budget).await?;
                 }
             }
         }
         if !lines.partial.is_empty() {
-            forward(&lines.partial, &mut to_host, &pending, &capacity, budget).await?;
+            forward(
+                &lines.partial,
+                &to_host,
+                &paused,
+                &pending,
+                &capacity,
+                budget,
+            )
+            .await?;
         }
-        to_host.shutdown().await
+        let mut writer = writable(&to_host, &paused).await?;
+        input_ended.store(true, Ordering::Release);
+        writer.shutdown().await
     };
     let down = async {
+        let mut active = None;
+        let mut last_boundary = None;
         let mut from_host = BufReader::with_capacity(PIECE, from_host);
         loop {
             let available = from_host.fill_buf().await?;
@@ -159,6 +202,30 @@ pub(super) async fn relay(stream: Stream, socket: UnixStream, max: usize) -> io:
                     ));
                 }
                 match serde_json::from_slice::<host::Reply>(&bytes)? {
+                    host::Reply::Pause { epoch } => {
+                        if active.is_some() || last_boundary.is_some_and(|last| epoch <= last) {
+                            return Err(io::Error::other(
+                                "the host paused an already fenced relay",
+                            ));
+                        }
+                        active = Some(epoch);
+                        last_boundary = Some(epoch);
+                        paused.send_replace(Some(epoch));
+                        fence
+                            .try_send(Boundary::Fence(epoch))
+                            .map_err(io::Error::other)?;
+                    }
+                    host::Reply::Resume { epoch } => {
+                        if active != Some(epoch) {
+                            return Err(io::Error::other(
+                                "the host resumed a different input boundary",
+                            ));
+                        }
+                        active = None;
+                        fence
+                            .try_send(Boundary::Resume(epoch))
+                            .map_err(io::Error::other)?;
+                    }
                     host::Reply::Accepted { delivery } => {
                         let accepted = pending
                             .lock()
@@ -199,10 +266,39 @@ pub(super) async fn relay(stream: Stream, socket: UnixStream, max: usize) -> io:
         to_client.finish();
         Ok::<_, io::Error>(())
     };
-    tokio::pin!(up, down);
+    let fences = async {
+        while let Some(boundary) = boundaries.recv().await {
+            let mut writer = to_host.lock().await;
+            // EOF is the final input boundary; replies may still be draining.
+            if input_ended.load(Ordering::Acquire) {
+                continue;
+            }
+            match boundary {
+                Boundary::Fence(epoch) => {
+                    writer
+                        .write_all(&line(&host::Request::Fence { epoch })?)
+                        .await?
+                }
+                Boundary::Resume(epoch) => {
+                    if *paused.borrow() == Some(epoch) {
+                        paused.send_replace(None);
+                    }
+                }
+            }
+        }
+        Ok::<_, io::Error>(())
+    };
+    tokio::pin!(up, down, fences, closing);
+    let transfer = async {
+        tokio::select! {
+            result = &mut up => match result {Ok(()) => down.await, Err(error) => Err(error)},
+            result = &mut down => result,
+        }
+    };
     let result = tokio::select! {
-        result = &mut up => match result {Ok(()) => down.await, Err(error) => Err(error)},
-        result = &mut down => result,
+        result = transfer => result,
+        result = fences => result,
+        _ = closing => Err(io::Error::other("the client reset the session stream")),
     };
     if let Err(error) = &result {
         to_client.reset(error.to_string());

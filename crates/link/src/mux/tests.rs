@@ -414,3 +414,27 @@ async fn a_connection_dropped_off_the_runtime_still_sends_what_was_queued() {
     assert_eq!(soon(theirs.recv()).await.unwrap().unwrap(), b"last words");
     assert_eq!(soon(theirs.recv()).await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn a_sender_observes_reset_without_consuming_queued_client_input() {
+    let (client, mut server) = linked().await;
+    let ours = client.open("session/s1").unwrap();
+    let theirs = soon(server.accept()).await.unwrap();
+    let (sender, _receiver) = theirs.split();
+    let closing = sender.closing();
+    tokio::pin!(closing);
+    ours.send(b"queued prompt").await.unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), &mut closing)
+            .await
+            .is_err()
+    );
+    ours.finish();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), &mut closing)
+            .await
+            .is_err()
+    );
+    ours.reset("cancelled");
+    soon(closing).await;
+}

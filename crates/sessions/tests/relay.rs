@@ -224,7 +224,10 @@ async fn the_relay_uses_private_delivery_acknowledgments_without_sending_them_to
         let mut lines = BufReader::new(read).lines();
         let attached: serde_json::Value =
             serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-        assert_eq!(attached, json!({"op":"host_attach","version":1}));
+        assert_eq!(
+            attached,
+            json!({"op":"host_attach","version":1,"fence":true})
+        );
         write
             .write_all(b"\x1e{\"op\":\"host_attached\",\"version\":1,\"max_entry\":1024}\n")
             .await
@@ -440,4 +443,226 @@ async fn archived_readers_hide_an_uncommitted_opening_without_rewriting_its_log(
         relayed.await.unwrap().unwrap();
         assert_eq!(std::fs::read(dir.path().join("s1.jsonl")).unwrap(), bytes);
     }
+}
+
+#[tokio::test]
+async fn a_relay_fences_prior_input_and_keeps_new_input_until_the_host_resumes() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let dir = tempfile::tempdir().unwrap();
+    let listener = tokio::net::UnixListener::bind(dir.path().join("s1.sock")).unwrap();
+    let (fenced, boundary) = tokio::sync::oneshot::channel();
+    let (resume, resumed) = tokio::sync::oneshot::channel();
+    let host = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let (read, mut write) = stream.into_split();
+        let mut lines = BufReader::new(read).lines();
+        let attachment: serde_json::Value =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(attachment["fence"], true);
+        write
+            .write_all(b"\x1e{\"op\":\"host_attached\",\"version\":1,\"max_entry\":1024}\n")
+            .await
+            .unwrap();
+        let first: serde_json::Value =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(first["delivery"], 1);
+        write.write_all(b"\x1e{\"op\":\"host_accepted\",\"delivery\":1}\n\x1e{\"op\":\"host_pause\",\"epoch\":17}\n").await.unwrap();
+        let fence: serde_json::Value =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(fence, json!({"op":"host_fence","epoch":17}));
+        fenced.send(()).unwrap();
+        resumed.await.unwrap();
+        // The input was submitted while paused. It cannot pass its fence.
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), lines.next_line())
+                .await
+                .is_err()
+        );
+        write
+            .write_all(b"\x1e{\"op\":\"host_resume\",\"epoch\":17}\n")
+            .await
+            .unwrap();
+        let second: serde_json::Value =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            second,
+            json!({"op":"host_forward","delivery":2,"request":{"op":"status"}})
+        );
+        write.write_all(b"{\"op\":\"status\",\"waiting\":false,\"last\":0}\n\x1e{\"op\":\"host_accepted\",\"delivery\":2}\n").await.unwrap();
+    });
+    let (_connection, mut client, relayed) = linked_to_host(dir.path()).await;
+    client
+        .stream
+        .send(b"{\"op\":\"status\"}\n{\"op\":")
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), boundary)
+        .await
+        .unwrap()
+        .unwrap();
+    client.stream.send(b"\"status\"}\n").await.unwrap();
+    resume.send(()).unwrap();
+    assert!(matches!(client.reply().await, SessionReply::Status { .. }));
+    host.await.unwrap();
+    relayed.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_relay_refuses_nested_pauses_and_unmatched_resumes() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    for controls in [
+        "\x1e{\"op\":\"host_pause\",\"epoch\":1}\n\x1e{\"op\":\"host_pause\",\"epoch\":2}\n",
+        "\x1e{\"op\":\"host_pause\",\"epoch\":1}\n\x1e{\"op\":\"host_resume\",\"epoch\":2}\n",
+        "\x1e{\"op\":\"host_resume\",\"epoch\":1}\n",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = tokio::net::UnixListener::bind(dir.path().join("s1.sock")).unwrap();
+        let host = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (read, mut write) = stream.into_split();
+            let mut lines = BufReader::new(read).lines();
+            lines.next_line().await.unwrap().unwrap();
+            write
+                .write_all(b"\x1e{\"op\":\"host_attached\",\"version\":1,\"max_entry\":1024}\n")
+                .await
+                .unwrap();
+            write.write_all(controls.as_bytes()).await.unwrap();
+            // Keep the connection alive until the relay refuses the controls.
+            while lines.next_line().await.unwrap().is_some() {}
+        });
+        let (_connection, mut client, relayed) = linked_to_host(dir.path()).await;
+        assert!(
+            tokio::time::timeout(Duration::from_secs(5), client.stream.recv())
+                .await
+                .unwrap()
+                .is_err()
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_secs(5), relayed)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_err()
+        );
+        host.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn resetting_a_paused_client_closes_the_relay_without_a_host_resume() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let dir = tempfile::tempdir().unwrap();
+    let listener = tokio::net::UnixListener::bind(dir.path().join("s1.sock")).unwrap();
+    let (fenced, boundary) = tokio::sync::oneshot::channel();
+    let host = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let (read, mut write) = stream.into_split();
+        let mut lines = BufReader::new(read).lines();
+        lines.next_line().await.unwrap().unwrap();
+        write.write_all(b"\x1e{\"op\":\"host_attached\",\"version\":1,\"max_entry\":1024}\n\x1e{\"op\":\"host_pause\",\"epoch\":1}\n").await.unwrap();
+        let fence: serde_json::Value =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(fence["op"], "host_fence");
+        fenced.send(()).unwrap();
+        assert!(
+            lines.next_line().await.unwrap().is_none(),
+            "no input may follow the reset"
+        );
+    });
+    let (_connection, client, relayed) = linked_to_host(dir.path()).await;
+    boundary.await.unwrap();
+    client.send(SessionRequest::Status).await;
+    client.stream.reset("cancelled");
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), relayed)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_err()
+    );
+    host.await.unwrap();
+}
+
+#[tokio::test]
+async fn fencing_a_blocked_write_does_not_block_host_output() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let dir = tempfile::tempdir().unwrap();
+    let listener = tokio::net::UnixListener::bind(dir.path().join("s1.sock")).unwrap();
+    let host = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let (read, mut write) = stream.into_split();
+        let mut read = BufReader::new(read);
+        let mut line = String::new();
+        read.read_line(&mut line).await.unwrap();
+        write
+            .write_all(b"\x1e{\"op\":\"host_attached\",\"version\":1,\"max_entry\":4194304}\n")
+            .await
+            .unwrap();
+        // A large client write is now in flight, beyond the socket's capacity.
+        assert!(!read.fill_buf().await.unwrap().is_empty());
+        write
+            .write_all(b"\x1e{\"op\":\"host_pause\",\"epoch\":1}\n")
+            .await
+            .unwrap();
+        let reply = json!({"op":"status","waiting":false,"last":0,"pad":"x".repeat(2 << 20)});
+        write
+            .write_all(&adroit_protocol::session::line(&reply).unwrap())
+            .await
+            .unwrap();
+        line.clear();
+        read.read_line(&mut line).await.unwrap();
+        let forwarded: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(forwarded["delivery"], 1);
+        line.clear();
+        read.read_line(&mut line).await.unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&line).unwrap(),
+            json!({"op":"host_fence","epoch":1})
+        );
+        write.write_all(b"\x1e{\"op\":\"host_accepted\",\"delivery\":1}\n\x1e{\"op\":\"host_resume\",\"epoch\":1}\n").await.unwrap();
+    });
+    let (_connection, mut client, relayed) = linked_to_host(dir.path()).await;
+    client
+        .send(SessionRequest::Acp {
+            acp: json!({"method":"note","params":{"pad":"x".repeat(2 << 20)}}),
+        })
+        .await;
+    assert!(matches!(client.reply().await, SessionReply::Status { .. }));
+    tokio::time::timeout(Duration::from_secs(5), host)
+        .await
+        .unwrap()
+        .unwrap();
+    relayed.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_pause_after_client_input_ends_does_not_discard_the_remaining_replies() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let dir = tempfile::tempdir().unwrap();
+    let listener = tokio::net::UnixListener::bind(dir.path().join("s1.sock")).unwrap();
+    let host = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let (read, mut write) = stream.into_split();
+        let mut lines = BufReader::new(read).lines();
+        lines.next_line().await.unwrap().unwrap();
+        write
+            .write_all(b"\x1e{\"op\":\"host_attached\",\"version\":1,\"max_entry\":1024}\n")
+            .await
+            .unwrap();
+        lines.next_line().await.unwrap().unwrap();
+        assert!(lines.next_line().await.unwrap().is_none());
+        write
+            .write_all(b"\x1e{\"op\":\"host_pause\",\"epoch\":1}\n")
+            .await
+            .unwrap();
+        // Give the fence writer a chance to observe the half-close first.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        write.write_all(b"{\"op\":\"status\",\"waiting\":false,\"last\":0}\n\x1e{\"op\":\"host_accepted\",\"delivery\":1}\n").await.unwrap();
+    });
+    let (_connection, mut client, relayed) = linked_to_host(dir.path()).await;
+    client.send(SessionRequest::Status).await;
+    client.stream.finish();
+    assert!(matches!(client.reply().await, SessionReply::Status { .. }));
+    host.await.unwrap();
+    relayed.await.unwrap().unwrap();
 }

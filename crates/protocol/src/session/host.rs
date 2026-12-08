@@ -54,7 +54,13 @@ impl Opening {
 #[serde(tag = "op")]
 pub enum Request {
     #[serde(rename = "host_attach")]
-    Attach { version: u32 },
+    Attach {
+        version: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fence: bool,
+    },
+    #[serde(rename = "host_fence")]
+    Fence { epoch: u64 },
     #[serde(rename = "host_forward")]
     Forward {
         delivery: u64,
@@ -67,6 +73,10 @@ pub enum Request {
 pub enum Reply {
     #[serde(rename = "host_attached")]
     Attached { version: u32, max_entry: u64 },
+    #[serde(rename = "host_pause")]
+    Pause { epoch: u64 },
+    #[serde(rename = "host_resume")]
+    Resume { epoch: u64 },
     #[serde(rename = "host_accepted")]
     Accepted { delivery: u64 },
 }

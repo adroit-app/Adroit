@@ -301,6 +301,13 @@ pub async fn run(config: Config) -> io::Result<()> {
         let mut clients: HashMap<ClientId, Outbox> = HashMap::new();
         let mut managed = HashSet::new();
         while let Some(event) = inbox.recv().await {
+            let client = match &event {
+                Event::Request(client, _) | Event::Control(client, _) => Some(*client),
+                _ => None,
+            };
+            if client.is_some_and(|client| !clients.contains_key(&client)) {
+                continue;
+            }
             let mut accepted = None;
             let out = match event {
                 Event::Connected(sender, id) => {
@@ -323,7 +330,7 @@ pub async fn run(config: Config) -> io::Result<()> {
                     }
                     hub.from_client(client, request, now())?
                 }
-                Event::Control(client, host::Request::Attach { version }) => {
+                Event::Control(client, host::Request::Attach { version, .. }) => {
                     if version != host::VERSION || managed.contains(&client) {
                         clients.remove(&client);
                         hub.disconnect(client);
@@ -348,6 +355,13 @@ pub async fn run(config: Config) -> io::Result<()> {
                     }
                     accepted = Some((client, delivery));
                     hub.from_client(client, request, now())?
+                }
+                Event::Control(client, host::Request::Fence { .. }) => {
+                    // No input boundary was requested by this host.
+                    clients.remove(&client);
+                    managed.remove(&client);
+                    hub.disconnect(client);
+                    continue;
                 }
                 Event::Agent(acp) => {
                     let _ = crate::metadata::remember_title(&metadata, &acp);

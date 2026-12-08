@@ -706,6 +706,24 @@ impl Drop for Halfway<'_> {
 }
 
 impl StreamSender {
+    /// Observes a reset or link closure without consuming inbound messages.
+    /// A peer finishing only its sending half leaves this pending.
+    pub fn closing(&self) -> impl Future<Output = ()> + Send + 'static {
+        let inner = self.inner.clone();
+        async move {
+            loop {
+                let notified = inner.shared.wake.notified();
+                {
+                    let state = inner.shared.state.lock().unwrap();
+                    if state.closed.is_some() || !state.streams.contains_key(&inner.id) {
+                        return;
+                    }
+                }
+                notified.await;
+            }
+        }
+    }
+
     /// Sends `message` whole. A send given up after its first fragment went
     /// resets the stream.
     pub async fn send(&self, message: impl AsRef<[u8]>) -> Result<(), Error> {
