@@ -52,6 +52,17 @@ impl Hub {
         }
     }
 
+    /// Retains the completion already displayed by the previous host.
+    pub fn with_completed(mut self, completed: u64) -> Self {
+        self.activity
+            .retain_completed(completed.min(self.log.last()));
+        self
+    }
+
+    pub(crate) fn commit_opening(&mut self) -> io::Result<()> {
+        self.log.commit_opening()
+    }
+
     /// Numbers a new client.
     pub fn connect(&mut self) -> ClientId {
         self.next += 1;
@@ -99,6 +110,26 @@ impl Hub {
                     activity: Some(self.activity()),
                 },
             )]),
+            // Tokens carry grants and must never enter client replies or the log.
+            SessionRequest::Acp { acp }
+                if matches!(
+                    acp["method"].as_str(),
+                    Some("_acp-adapter/session/checkpoint" | "_acp-adapter/session/restore")
+                ) =>
+            {
+                let Some(id) = acp.get("id") else {
+                    return Ok(Vec::new());
+                };
+                Ok(vec![Out::Client(
+                    client,
+                    SessionReply::Acp {
+                        acp: json!({
+                            "jsonrpc":"2.0", "id":id,
+                            "error":{"code":-32601,"message":"checkpoint methods belong to the session host"}
+                        }),
+                    },
+                )])
+            }
             // The agent was initialized once, by the host; a client asking
             // again is told what it answered then.
             SessionRequest::Acp { acp }
@@ -700,5 +731,25 @@ mod tests {
                 .is_empty()
         );
         assert!(hub.checkpoint_candidate());
+    }
+    #[test]
+    fn checkpoint_tokens_are_never_obtained_or_logged_through_client_requests() {
+        let (mut hub, _dir) = hub(u64::MAX);
+        let client = hub.connect();
+        for method in [
+            "_acp-adapter/session/checkpoint",
+            "_acp-adapter/session/restore",
+        ] {
+            let request =
+                json!({"id":1,"method":method,"params":{"sessionId":"s1","checkpoint":"secret"}});
+            let out = acp(&mut hub, client, request.clone());
+            assert!(
+                matches!(out.as_slice(), [Out::Client(_, SessionReply::Acp { acp })] if acp.get("error").is_some())
+            );
+            let mut notification = request;
+            notification.as_object_mut().unwrap().remove("id");
+            assert!(acp(&mut hub, client, notification).is_empty());
+        }
+        assert_eq!(hub.log.last(), 0);
     }
 }

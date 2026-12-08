@@ -37,3 +37,44 @@ Acknowledgment means the host accepted the envelope, not that the agent
 finished its operation. A stop ends the host and may close the connection
 without an acknowledgment. Private replies share the output queue's bounds
 with ordinary replies and never enter the conversation log or client stream.
+
+## Checkpoint restoration
+
+A host started with `--resume` and `--checkpoint` restores private adapter
+state before listening for clients. It resumes without native conversation
+replay and appends to the existing log. The previous title and unread
+completion remain available. An unsupported or refused restoration ends the
+new host; it never admits clients with partially restored settings.
+
+The checkpoint file is private to its owner. It contains:
+
+```json
+{"version":1,"session":"native-session-id","through":42,"checkpoint":"opaque adapter token"}
+```
+
+`session` names the resumed native session and `through` anchors the saved
+state in the log. The saved host identity must name the same native session.
+A mismatch is refused before starting the agent. A completed
+opening can advance that position across startup snapshots, but cannot skip
+later conversation activity.
+The native session id is at most 1024 bytes; the opaque token is nonempty
+and at most 8 MiB. Readers reject files larger than 64 MiB or an unknown
+version. The token must be preserved unchanged. It contains permission grants and
+never belongs in conversation entries or client replies. Clients cannot
+invoke the adapter checkpoint or restore methods through a session stream. The writer stores
+it atomically with owner-only permissions. This file does not authorize
+suspension; the caller must fence input, obtain a successful adapter
+checkpoint, and durably retain the matching log first.
+
+The host retains its opening boundary privately beside the log:
+
+```json
+{"version":1,"anchor":42,"bytes":4096,"last":42,"completed":40,"committed":null}
+```
+
+`anchor` is the checkpoint position; `bytes` and `last` describe the existing
+committed prefix, and `completed` retains its completion position. Before
+clients are admitted, `committed` becomes the new last sequence. Until then,
+archived readers show only that prefix and completion, and reopening rolls
+back any interrupted batch. A complete startup batch without later activity
+can retry the same checkpoint. An unknown or invalid journal is refused.

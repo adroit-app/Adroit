@@ -214,6 +214,9 @@ enum Command {
         /// The session the agent kept to continue, instead of a new one.
         #[arg(long)]
         resume: Option<String>,
+        /// Restore private adapter state before admitting clients.
+        #[arg(long, requires = "resume", conflicts_with = "list")]
+        checkpoint: Option<PathBuf>,
         /// Print the sessions the agent kept in the directory, as JSON, instead
         /// of running one.
         #[arg(long, conflicts_with_all = ["socket", "log", "resume"])]
@@ -429,6 +432,7 @@ fn run(command: Command) -> Result<(), String> {
         }
         Command::SessionHost {
             keep_awake,
+            checkpoint,
             socket,
             log,
             cap,
@@ -477,6 +481,7 @@ fn run(command: Command) -> Result<(), String> {
                 .block_on(adroit_session_host::run::run(
                     adroit_session_host::run::Config {
                         keep_awake,
+                        checkpoint,
                         socket,
                         log,
                         cap,

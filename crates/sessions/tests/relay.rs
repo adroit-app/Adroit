@@ -39,6 +39,7 @@ fn host_config(dir: &Path) -> Config {
         },
         mcp_servers: Vec::new(),
         keep_awake: false,
+        checkpoint: None,
     }
 }
 
@@ -383,4 +384,60 @@ async fn ordinary_host_replies_stream_before_the_line_ends_and_can_exceed_the_in
     ));
     host.await.unwrap();
     relayed.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn archived_readers_hide_an_uncommitted_opening_without_rewriting_its_log() {
+    use adroit_protocol::session::{Entry, host::Opening};
+    for committed in [None, Some(2)] {
+        let dir = tempfile::tempdir().unwrap();
+        let first = line(&Entry {
+            seq: 1,
+            at: 1,
+            acp: json!({"text":"cached"}),
+        })
+        .unwrap();
+        let second = line(&Entry {
+            seq: 2,
+            at: 2,
+            acp: json!({"text":"startup"}),
+        })
+        .unwrap();
+        let bytes = [first.as_slice(), second.as_slice()].concat();
+        std::fs::write(dir.path().join("s1.jsonl"), &bytes).unwrap();
+        std::fs::write(dir.path().join("s1.sock"), "stale socket").unwrap();
+        std::fs::write(dir.path().join("s1.host.json"), json!({"hello":{"op":"hello","acp":{"protocol":2,"sdk":"test"},"session":"native"},"initialized":{"protocolVersion":2}}).to_string()).unwrap();
+        let opening = Opening {
+            version: 1,
+            anchor: 1,
+            bytes: first.len() as u64,
+            last: 1,
+            completed: 1,
+            committed,
+        };
+        std::fs::write(
+            dir.path().join("s1.opening.json"),
+            serde_json::to_vec(&opening).unwrap(),
+        )
+        .unwrap();
+        let (_connection, mut client, relayed) = linked_to_host(dir.path()).await;
+        client.send(SessionRequest::Subscribe { from: 1 }).await;
+        assert!(matches!(
+            client.reply().await,
+            SessionReply::Hello {
+                read_only: true,
+                ..
+            }
+        ));
+        assert!(matches!(client.reply().await, SessionReply::Entry(entry) if entry.seq == 1));
+        if committed.is_some() {
+            assert!(matches!(client.reply().await, SessionReply::Entry(entry) if entry.seq == 2));
+        }
+        assert!(
+            matches!(client.reply().await, SessionReply::CaughtUp { last } if last == committed.unwrap_or(1))
+        );
+        client.send(SessionRequest::Stop).await;
+        relayed.await.unwrap().unwrap();
+        assert_eq!(std::fs::read(dir.path().join("s1.jsonl")).unwrap(), bytes);
+    }
 }

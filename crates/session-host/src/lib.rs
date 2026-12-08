@@ -2,6 +2,7 @@
 
 mod activity;
 mod awake;
+pub mod checkpoint;
 pub mod handshake;
 pub mod hub;
 pub mod line;

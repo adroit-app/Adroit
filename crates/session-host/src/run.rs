@@ -43,6 +43,8 @@ pub struct Config {
     pub cwd: Option<PathBuf>,
     /// The session the agent kept to continue; a new one when `None`.
     pub resume: Option<String>,
+    /// A private checkpoint of this session at the current log position.
+    pub checkpoint: Option<PathBuf>,
     /// The revision of ACP the agent speaks, named to every client.
     pub acp: AcpRevision,
     /// The MCP servers the agent is given for the session, as ACP's
@@ -177,7 +179,46 @@ pub async fn kept(agent: Agent, cwd: &Path) -> io::Result<Vec<serde_json::Value>
 pub async fn run(config: Config) -> io::Result<()> {
     let _awake = config.keep_awake.then(crate::awake::Awake::take);
     let metadata = config.log.with_extension("host.json");
-    let log = Log::open(config.log, config.cap)?;
+    let mut log = Log::open(config.log, config.cap)?;
+    let checkpoint = config
+        .checkpoint
+        .as_deref()
+        .map(crate::checkpoint::Checkpoint::read)
+        .transpose()?;
+    if let Some(checkpoint) = &checkpoint {
+        checkpoint.validate_log(config.resume.as_deref(), &log)?;
+    }
+
+    let mut saved_metadata = if checkpoint.is_some() {
+        match std::fs::read(&metadata) {
+            Ok(bytes) => serde_json::from_slice::<Value>(&bytes)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => serde_json::json!({}),
+            Err(error) => return Err(error),
+        }
+    } else {
+        serde_json::json!({})
+    };
+    if !saved_metadata.is_object() {
+        return Err(io::Error::other("the saved host metadata is not an object"));
+    }
+    if checkpoint.is_some()
+        && saved_metadata["hello"]["session"].as_str() != config.resume.as_deref()
+    {
+        return Err(io::Error::other(
+            "the saved host identity does not match the checkpoint",
+        ));
+    }
+    let completed = log.retained_completed(
+        saved_metadata["activity"]["completed"]
+            .as_u64()
+            .unwrap_or(0),
+    );
+    // A socket left behind by a host that is gone would refuse the bind.
+    let _ = std::fs::remove_file(&config.socket);
+    let listener = UnixListener::bind(&config.socket)?;
+    // Gone with the host however it ends, so a socket on disk means a host
+    // that listens.
+    let _unlink = Unlink(config.socket.clone());
 
     let (mut agent_in, agent_out, running) = start(config.agent, config.cwd.as_deref())?;
     let max_entry = usize::try_from(config.max_entry).unwrap_or(usize::MAX);
@@ -189,36 +230,50 @@ pub async fn run(config: Config) -> io::Result<()> {
         Some(cwd) => std::path::absolute(cwd)?,
         None => std::env::current_dir()?,
     };
-    let opened = crate::handshake::open(
-        &mut agent_in,
-        &mut agent_out,
-        &cwd,
-        config.resume.as_deref(),
-        &config.mcp_servers,
-    )
-    .await?;
-    crate::metadata::write(
-        &metadata,
-        &serde_json::json!({
-            "hello": adroit_protocol::session::SessionReply::Hello {
-                acp: config.acp.clone(), session: opened.session.clone(), read_only: false,
-            },
-            "initialized": opened.initialized,
-        }),
-    )?;
-    let mut hub = Hub::new(log, config.acp, opened.session, opened.initialized);
+    let opened = if let Some(checkpoint) = &checkpoint {
+        crate::handshake::restore(
+            &mut agent_in,
+            &mut agent_out,
+            &cwd,
+            config
+                .resume
+                .as_deref()
+                .expect("validated checkpoint session"),
+            &config.mcp_servers,
+            checkpoint.token(),
+        )
+        .await?
+    } else {
+        crate::handshake::open(
+            &mut agent_in,
+            &mut agent_out,
+            &cwd,
+            config.resume.as_deref(),
+            &config.mcp_servers,
+        )
+        .await?
+    };
+    saved_metadata["hello"] =
+        serde_json::to_value(adroit_protocol::session::SessionReply::Hello {
+            acp: config.acp.clone(),
+            session: opened.session.clone(),
+            read_only: false,
+        })?;
+    saved_metadata["initialized"] = opened.initialized.clone();
+    crate::metadata::write(&metadata, &saved_metadata)?;
+    let anchor = checkpoint
+        .as_ref()
+        .map_or(log.last(), |checkpoint| checkpoint.position());
+    log.begin_opening(anchor, completed)?;
+    let mut hub =
+        Hub::new(log, config.acp, opened.session, opened.initialized).with_completed(completed);
     for acp in opened.early {
         let _ = crate::metadata::remember_title(&metadata, &acp);
         hub.from_agent(acp, now())?;
     }
 
     crate::metadata::remember_activity(&metadata, &hub.activity())?;
-    // A socket left behind by a host that is gone would refuse the bind.
-    let _ = std::fs::remove_file(&config.socket);
-    let listener = UnixListener::bind(&config.socket)?;
-    // Gone with the host however it ends, so a socket on disk means a host
-    // that listens.
-    let _unlink = Unlink(config.socket.clone());
+    hub.commit_opening()?;
 
     let served: io::Result<()> = async {
         let (events, mut inbox) = mpsc::unbounded_channel();

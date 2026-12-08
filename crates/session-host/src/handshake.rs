@@ -37,20 +37,54 @@ pub async fn open(
     resume: Option<&str>,
     mcp: &[Value],
 ) -> io::Result<Opened> {
+    open_inner(to, from, cwd, resume, mcp, None).await
+}
+
+/// Reopens the same native session without replay and reapplies opaque adapter
+/// state before the caller admits clients. An unsupported or refused restore fails.
+pub async fn restore(
+    to: &mut (impl AsyncWrite + Unpin),
+    from: &mut Lines<impl AsyncBufRead + Unpin>,
+    cwd: &Path,
+    session: &str,
+    mcp: &[Value],
+    checkpoint: &str,
+) -> io::Result<Opened> {
+    open_inner(to, from, cwd, Some(session), mcp, Some(checkpoint)).await
+}
+
+async fn open_inner(
+    to: &mut (impl AsyncWrite + Unpin),
+    from: &mut Lines<impl AsyncBufRead + Unpin>,
+    cwd: &Path,
+    resume: Option<&str>,
+    mcp: &[Value],
+    checkpoint: Option<&str>,
+) -> io::Result<Opened> {
     let mut early = Vec::new();
     let initialized = initialize(to, from, &mut early).await?;
+    if checkpoint.is_some()
+        && (initialized["protocolVersion"] != 2
+            || initialized["_meta"]["acpAdapter"]["checkpoint"] != 1)
+    {
+        return Err(io::Error::other("the agent cannot restore this checkpoint"));
+    }
     // An agent refuses a session with servers of a kind it does not run.
     let runs_stdio = initialized["capabilities"]["session"]["mcp"]["stdio"].is_object();
     let mcp_servers = if runs_stdio { mcp } else { &[] };
     let session = match resume {
         Some(resume) => {
+            let mut params = json!({"sessionId": resume, "cwd": cwd, "mcpServers": mcp_servers});
+            if checkpoint.is_none() {
+                params["replayFrom"] = json!({"type":"start"});
+            }
             ask(
                 to,
                 from,
                 &mut early,
                 RESUME_SESSION,
                 "session/resume",
-                json!({"sessionId": resume, "cwd": cwd, "replayFrom": {"type": "start"}, "mcpServers": mcp_servers}),
+                params,
             )
             .await?;
             resume.to_string()
@@ -73,6 +107,29 @@ pub async fn open(
                 .to_string()
         }
     };
+    if let Some(checkpoint) = checkpoint {
+        let restored = ask(
+            to,
+            from,
+            &mut early,
+            "adroit-host-restore",
+            "_acp-adapter/session/restore",
+            json!({"sessionId":session,"checkpoint":checkpoint}),
+        )
+        .await
+        .map_err(|_| io::Error::other("the agent could not restore the saved session state"))?;
+        let options = restored
+            .get("configOptions")
+            .filter(|options| options.is_array())
+            .ok_or_else(|| {
+                io::Error::other("the restored session has no configuration snapshot")
+            })?;
+        early.push(json!({"jsonrpc":"2.0","method":"session/update","params":{
+            "sessionId":session,
+            "update":{"sessionUpdate":"config_option_update","configOptions":options}
+        }}));
+    }
+
     Ok(Opened {
         initialized,
         session,
@@ -421,5 +478,90 @@ mod tests {
             .unwrap_err();
 
         assert!(error.to_string().contains("sessionId"), "{error}");
+    }
+    #[tokio::test]
+    async fn restoring_a_checkpoint_resumes_without_replay_and_applies_it_before_opening() {
+        for refuses in [false, true] {
+            let (host, agent) = duplex(1 << 16);
+            let (host_read, mut host_write) = tokio::io::split(host);
+            let (agent_read, mut agent_write) = tokio::io::split(agent);
+            let task = tokio::spawn(async move {
+                let mut requests = BufReader::new(agent_read).lines();
+                let mut methods = Vec::new();
+                while let Ok(Some(line)) = requests.next_line().await {
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    let method = request["method"].as_str().unwrap();
+                    methods.push(method.to_string());
+                    let reply = match method {
+                        "initialize" => result(
+                            &request,
+                            json!({"protocolVersion":2,"_meta":{"acpAdapter":{"checkpoint":1}}}),
+                        ),
+                        "session/resume" => {
+                            assert!(request["params"].get("replayFrom").is_none());
+                            assert_eq!(request["params"]["sessionId"], "kept");
+                            agent_write.write_all(&adroit_protocol::session::line(&json!({"method":"session/update","params":{"sessionId":"kept","update":{"sessionUpdate":"config_option_update","configOptions":[{"id":"model","currentValue":"old"}]}}})).unwrap()).await.unwrap();
+                            result(&request, json!({}))
+                        }
+                        "_acp-adapter/session/restore" => {
+                            assert_eq!(
+                                request["params"],
+                                json!({"sessionId":"kept","checkpoint":"opaque"})
+                            );
+                            if refuses {
+                                json!({"id":request["id"],"error":{"code":-32602,"message":"cannot restore opaque","data":{"checkpoint":"opaque"}}})
+                            } else {
+                                result(
+                                    &request,
+                                    json!({"configOptions":[{"id":"model","currentValue":"saved"}]}),
+                                )
+                            }
+                        }
+                        _ => panic!("unexpected request: {request}"),
+                    };
+                    agent_write
+                        .write_all(&adroit_protocol::session::line(&reply).unwrap())
+                        .await
+                        .unwrap();
+                    if method == "_acp-adapter/session/restore" {
+                        break;
+                    }
+                }
+                methods
+            });
+            let mut lines = Lines::new(BufReader::new(host_read), 4096);
+            let restored = restore(
+                &mut host_write,
+                &mut lines,
+                Path::new("/work"),
+                "kept",
+                &[],
+                "opaque",
+            )
+            .await;
+            assert_eq!(restored.is_err(), refuses);
+            if let Err(error) = &restored {
+                assert!(
+                    !error.to_string().contains("opaque"),
+                    "private failure details: {error}"
+                );
+            }
+            if let Ok(opened) = restored {
+                assert_eq!(opened.session, "kept");
+                assert_eq!(opened.early.len(), 2);
+                assert_eq!(
+                    opened.early.last().unwrap()["params"]["update"]["configOptions"][0]["currentValue"],
+                    "saved"
+                );
+            }
+            assert_eq!(
+                task.await.unwrap(),
+                [
+                    "initialize",
+                    "session/resume",
+                    "_acp-adapter/session/restore"
+                ]
+            );
+        }
     }
 }

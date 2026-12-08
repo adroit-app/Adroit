@@ -160,6 +160,8 @@ struct Record {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     launch: Option<Agent>,
     started: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    host_started: Option<u64>,
     /// The program its host runs from.
     #[serde(default)]
     host: String,
@@ -179,6 +181,7 @@ struct Record {
 
 #[derive(Default)]
 struct HostStatus {
+    answered: bool,
     waiting: bool,
     activity: Option<SessionActivity>,
 }
@@ -493,6 +496,7 @@ impl Sessions {
             agent: agent.to_string(),
             launch: Some(found.clone()),
             started: now(),
+            host_started: None,
             host: self.host.first().cloned().unwrap_or_default(),
             released: false,
             pid: None,
@@ -652,6 +656,7 @@ impl Sessions {
     ) -> Result<(), String> {
         let file = |ext: &str| self.dir.join(format!("{}.{ext}", record.id));
         let failed = |e: io::Error| format!("the session could not be started: {e}");
+        record.host_started = Some(now());
         let identity = adroit_link::Identity::generate();
         record.mcp_secret = Some(hex::encode(identity.secret()));
         write_record(&file("json"), record).map_err(failed)?;
@@ -699,7 +704,10 @@ impl Sessions {
 
         let deadline = tokio::time::Instant::now() + START;
         loop {
-            if listens(&socket) {
+            if tokio::time::timeout_at(deadline, ready(&socket))
+                .await
+                .unwrap_or(false)
+            {
                 // Reaped when it ends, so it leaves no zombie behind while
                 // this server runs.
                 tokio::spawn(async move {
@@ -871,6 +879,8 @@ impl Sessions {
             "json",
             "jsonl",
             "host.json",
+            "opening.json",
+            "checkpoint.json",
             "name.json",
             "seen.json",
             "err",
@@ -925,13 +935,27 @@ fn session(
     let saved = metadata.as_ref().and_then(|metadata| {
         serde_json::from_value::<SessionActivity>(metadata["activity"].clone()).ok()
     });
-    let activity = status
+    let mut activity = status
         .as_ref()
         .and_then(|status| status.activity.clone())
         .or(saved);
+    let opening = std::fs::read(dir.join(format!("{}.opening.json", record.id)))
+        .ok()
+        .and_then(|bytes| {
+            serde_json::from_slice::<adroit_protocol::session::host::Opening>(&bytes).ok()
+        })
+        .filter(|opening| opening.validate().is_ok() && opening.committed.is_none());
+    if let (Some(activity), Some(opening)) = (&mut activity, opening) {
+        activity.completed = opening.completed;
+    }
     let waiting = status.as_ref().is_some_and(|status| status.waiting);
     let state = if record.released {
         SessionState::Released
+    } else if status.as_ref().is_some_and(|status| !status.answered)
+        && now().saturating_sub(record.host_started.unwrap_or(record.started))
+            < START.as_millis() as u64
+    {
+        SessionState::Starting
     } else if status.is_some() {
         if waiting {
             SessionState::Waiting
@@ -947,7 +971,8 @@ fn session(
     {
         SessionState::Stopped
     } else if record.pid.is_some_and(group_runs)
-        && now().saturating_sub(record.started) < START.as_millis() as u64
+        && now().saturating_sub(record.host_started.unwrap_or(record.started))
+            < START.as_millis() as u64
     {
         SessionState::Starting
     } else if activity
@@ -1011,23 +1036,39 @@ async fn agent_session(socket: &Path) -> io::Result<String> {
 /// Asks the host listening on `socket` whether its agent waits on the user;
 /// `None` when no host listens there. A host that listens but does not
 /// answer in time is running, and taken for one that does not wait.
+async fn host_status(stream: UnixStream) -> Option<HostStatus> {
+    let (read, mut write) = stream.into_split();
+    let mut line = serde_json::to_vec(&SessionRequest::Status).ok()?;
+    line.push(b'\n');
+    write.write_all(&line).await.ok()?;
+    let line = BufReader::new(read).lines().next_line().await.ok()??;
+    match serde_json::from_str(&line).ok()? {
+        SessionReply::Status {
+            waiting, activity, ..
+        } => Some(HostStatus {
+            answered: true,
+            waiting,
+            activity,
+        }),
+        _ => None,
+    }
+}
+
+async fn ready(socket: &Path) -> bool {
+    tokio::time::timeout(STATUS, async {
+        let stream = UnixStream::connect(socket).await.ok()?;
+        host_status(stream).await
+    })
+    .await
+    .ok()
+    .flatten()
+    .is_some()
+}
+
 async fn status(socket: &Path) -> Option<HostStatus> {
     let stream = UnixStream::connect(socket).await.ok()?;
-    let asked = async {
-        let (read, mut write) = stream.into_split();
-        let mut line = serde_json::to_vec(&SessionRequest::Status).ok()?;
-        line.push(b'\n');
-        write.write_all(&line).await.ok()?;
-        let line = BufReader::new(read).lines().next_line().await.ok()??;
-        match serde_json::from_str(&line).ok()? {
-            SessionReply::Status {
-                waiting, activity, ..
-            } => Some(HostStatus { waiting, activity }),
-            _ => None,
-        }
-    };
     Some(
-        tokio::time::timeout(STATUS, asked)
+        tokio::time::timeout(STATUS, host_status(stream))
             .await
             .ok()
             .flatten()
@@ -1212,6 +1253,7 @@ mod tests {
             agent: "claude".into(),
             launch: None,
             started: 0,
+            host_started: None,
             host: String::new(),
             released: false,
             pid: None,
@@ -1794,6 +1836,69 @@ mod tests {
             }
         );
     }
+    #[tokio::test]
+    async fn a_bound_socket_is_not_ready_until_the_host_answers_and_has_saved_its_identity() {
+        let mut command = fake_host();
+        command.push("--bind-before-ready".into());
+        let (sessions, dir) = sessions(command);
+        let cwd = workspace(&dir);
+        let (started, ()) = tokio::join!(sessions.start(&cwd, "claude", None), async {
+            let socket = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if let Some(socket) = std::fs::read_dir(&sessions.dir)
+                        .unwrap()
+                        .flatten()
+                        .map(|entry| entry.path())
+                        .find(|path| path.extension().is_some_and(|ext| ext == "sock"))
+                    {
+                        break socket;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+            let listed = sessions.list().await.unwrap();
+            std::fs::write(format!("{}.ready", socket.display()), "").unwrap();
+            assert_eq!(listed[0].state, Some(SessionState::Starting));
+        });
+        let started = started.unwrap();
+        assert!(started.running);
+        sessions.end(&started.id, false).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn waiting_to_connect_to_a_full_host_socket_is_bounded_too() {
+        use std::os::fd::AsRawFd;
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("full.sock");
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        assert_eq!(unsafe { libc::listen(listener.as_raw_fd(), 1) }, 0);
+        let mut held = Vec::new();
+        let mut full = false;
+        for _ in 0..100 {
+            match tokio::time::timeout(Duration::from_millis(10), UnixStream::connect(&socket))
+                .await
+            {
+                Ok(Ok(stream)) => held.push(stream),
+                Err(_) => {
+                    full = true;
+                    break;
+                }
+                Ok(Err(error)) if error.kind() == io::ErrorKind::WouldBlock => {
+                    full = true;
+                    break;
+                }
+                Ok(Err(error)) => panic!("connect: {error}"),
+            }
+        }
+        assert!(full);
+        assert!(
+            !tokio::time::timeout(STATUS + Duration::from_secs(1), ready(&socket))
+                .await
+                .expect("the readiness query must time out even before connecting")
+        );
+    }
 }
 
 /// A launch credential as a Link identity; malformed input is never a key.
@@ -1838,5 +1943,35 @@ mod credential_tests {
         assert!(mcp_identity(read.mcp_secret.as_deref().unwrap()).is_some());
         assert!(mcp_identity("").is_none());
         assert!(mcp_identity("s1").is_none());
+    }
+    #[test]
+    fn a_new_host_of_an_old_conversation_is_starting_until_it_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let record: Record = serde_json::from_value(serde_json::json!({
+            "id":"old", "agent":"claude", "cwd":dir.path(), "started":0,
+            "host_started":now(),
+        }))
+        .unwrap();
+        let listed = session(record, Some(HostStatus::default()), dir.path(), None);
+        assert_eq!(listed.state, Some(SessionState::Starting));
+        assert_eq!(
+            listed.started, 0,
+            "the conversation's creation time is retained"
+        );
+    }
+    #[test]
+    fn an_uncommitted_opening_keeps_the_previous_completion_position_in_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let record: Record = serde_json::from_value(
+            serde_json::json!({"id":"s", "agent":"claude", "cwd":dir.path(), "started":0}),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("s.host.json"),
+            serde_json::json!({"activity":{"state":"idle","completed":9}}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("s.opening.json"), serde_json::json!({"version":1,"anchor":7,"last":7,"bytes":100,"completed":4,"committed":null}).to_string()).unwrap();
+        assert_eq!(session(record, None, dir.path(), None).completed, 4);
     }
 }

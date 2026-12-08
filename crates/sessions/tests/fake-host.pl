@@ -17,12 +17,18 @@ close $out;
 $id =~ s/\.sock$//;
 my ($resume) = map { $ARGV[$_ + 1] } grep { $ARGV[$_] eq '--resume' } 0 .. $#ARGV;
 my $session = $resume // "agent-session-$id";
+my $listener;
+if (grep { $_ eq '--bind-before-ready' } @ARGV) {
+    $SIG{PIPE} = 'IGNORE';
+    $listener = IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => $socket, Listen => 8) or die "bind: $!";
+    select undef, undef, undef, 0.01 until -e "$socket.ready";
+}
 (my $metadata = $socket) =~ s/\.sock$/.host.json/;
 open my $saved, '>', $metadata or die "$metadata: $!";
 print $saved encode_json({hello => {op => 'hello', acp => {protocol => 2, sdk => '5.6.1'}, session => $session}, initialized => {protocolVersion => 2}});
 close $saved;
 select undef, undef, undef, 2 if grep { $_ eq '--delay-listen' } @ARGV;
-my $listener = IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => $socket, Listen => 8)
+$listener //= IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => $socket, Listen => 8)
     or die "listen on $socket: $!";
 # Answers the status request a listing sends, as a host with nothing
 # waiting does; names its agent's session to a subscriber, and ends when

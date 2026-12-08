@@ -2,7 +2,8 @@
 //! one JSON line per entry so that it outlives the host.
 //!
 //! The file is only appended to, so a crash can tear no more than its last
-//! line, which opening drops. When the file grows past its cap, the oldest
+//! line, which opening drops. Uncommitted startup batches have a private
+//! boundary and are cut back to it when reopened. When the file grows past its cap, the oldest
 //! entries are dropped by rewriting it, down to three quarters of the cap so
 //! that the appends after it do not each rewrite it again; numbers are never reused, so a client
 //! asking for a dropped number learns where the log now begins.
@@ -11,7 +12,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
-use adroit_protocol::session::Entry;
+use adroit_protocol::session::{Entry, host::Opening};
 use serde_json::Value;
 
 /// What the log holds from a number on.
@@ -33,6 +34,8 @@ pub struct Log {
     entries: Vec<(Entry, u64)>,
     bytes: u64,
     last: u64,
+    opening: Option<Vec<Entry>>,
+    journal: Option<Opening>,
     /// Set while the file may end in a partial line that could not be cut
     /// away; appending then would join the next entry to it.
     broken: bool,
@@ -42,11 +45,27 @@ impl Log {
     /// Opens the log at `path`, creating it when missing, and keeps it to
     /// about `cap` bytes; the newest entry is kept whatever its size.
     pub fn open(path: PathBuf, cap: u64) -> io::Result<Self> {
-        let data = match fs::read(&path) {
+        let journal: Option<Opening> = match fs::read(path.with_extension("opening.json")) {
+            Ok(bytes) => Some(serde_json::from_slice(&bytes)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        if let Some(journal) = &journal {
+            journal.validate().map_err(io::Error::other)?;
+        }
+        let mut data = match fs::read(&path) {
             Ok(data) => data,
             Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(e),
         };
+        let original_len = data.len();
+        if let Some(journal) = &journal {
+            data.truncate(
+                journal
+                    .visible_bytes(data.len())
+                    .map_err(io::Error::other)?,
+            );
+        }
         let mut entries = Vec::new();
         let mut kept = 0u64;
         for line in data.split_inclusive(|&b| b == b'\n') {
@@ -61,12 +80,20 @@ impl Log {
             kept += line.len() as u64;
             entries.push((entry, line.len() as u64));
         }
-        if kept < data.len() as u64 {
+        let last = entries.last().map_or(0, |(e, _)| e.seq);
+        if let Some(journal) = &journal
+            && journal.committed.is_none()
+            && (kept != journal.bytes || last != journal.last)
+        {
+            return Err(io::Error::other(
+                "the host opening boundary is not a complete log prefix",
+            ));
+        }
+        if kept < original_len as u64 {
             // Cut away a torn tail so the next append starts a line of its own.
             OpenOptions::new().write(true).open(&path)?.set_len(kept)?;
         }
         let file = OpenOptions::new().create(true).append(true).open(&path)?;
-        let last = entries.last().map_or(0, |(e, _)| e.seq);
         Ok(Self {
             path,
             cap,
@@ -74,6 +101,8 @@ impl Log {
             entries,
             bytes: kept,
             last,
+            opening: None,
+            journal,
             broken: false,
         })
     }
@@ -81,7 +110,7 @@ impl Log {
     /// Logs `acp` under the next number, at `at` milliseconds since the epoch.
     pub fn append(&mut self, at: u64, acp: Value) -> io::Result<Entry> {
         let entry = Entry {
-            seq: self.last + 1,
+            seq: self.last() + 1,
             at,
             acp,
         };
@@ -89,6 +118,10 @@ impl Log {
             return Err(io::Error::other(
                 "the log ends in a partial entry that could not be cut away",
             ));
+        }
+        if let Some(opening) = &mut self.opening {
+            opening.push(entry.clone());
+            return Ok(entry);
         }
         let line = line(&entry)?;
         if let Err(e) = self.file.write_all(&line) {
@@ -114,22 +147,114 @@ impl Log {
     /// The last entry logged, 0 for none.
     pub fn last(&self) -> u64 {
         self.last
+            + self
+                .opening
+                .as_ref()
+                .map_or(0, |entries| entries.len() as u64)
+    }
+
+    pub(crate) fn accepts_checkpoint(&self, through: u64) -> bool {
+        through == self.last
+            || self.journal.as_ref().is_some_and(|journal| {
+                journal.anchor == through && self.last == journal.committed.unwrap_or(journal.last)
+            })
+    }
+
+    pub(crate) fn retained_completed(&self, completed: u64) -> u64 {
+        self.journal
+            .as_ref()
+            .filter(|journal| journal.committed.is_none())
+            .map_or(completed, |journal| journal.completed)
+            .min(self.last)
+    }
+
+    pub(crate) fn begin_opening(&mut self, anchor: u64, completed: u64) -> io::Result<()> {
+        assert!(self.opening.is_none());
+        let journal = Opening {
+            version: 1,
+            anchor,
+            bytes: self.bytes,
+            last: self.last,
+            completed: completed.min(self.last),
+            committed: None,
+        };
+        self.write_journal(&journal)?;
+        self.journal = Some(journal);
+        self.opening = Some(Vec::new());
+        Ok(())
+    }
+
+    fn write_journal(&self, journal: &Opening) -> io::Result<()> {
+        journal.validate().map_err(io::Error::other)?;
+        crate::metadata::write(&self.path.with_extension("opening.json"), journal)?;
+        let parent = self
+            .path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(std::path::Path::new("."));
+        File::open(parent)?.sync_all()
+    }
+
+    pub(crate) fn commit_opening(&mut self) -> io::Result<()> {
+        self.commit_opening_with(|file, bytes| file.write_all(bytes))
+    }
+
+    fn commit_opening_with(
+        &mut self,
+        mut write: impl FnMut(&mut File, &[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let Some(opening) = self.opening.take() else {
+            return Ok(());
+        };
+        let mut appended = Vec::new();
+        let result = (|| {
+            for entry in opening {
+                let bytes = line(&entry)?;
+                write(&mut self.file, &bytes)?;
+                appended.push((entry, bytes.len() as u64));
+            }
+            self.file.sync_all()
+        })();
+        if let Err(error) = result {
+            self.broken = true;
+            self.file.set_len(self.bytes)?;
+            self.broken = false;
+            return Err(error);
+        }
+        let last = appended.last().map_or(self.last, |(entry, _)| entry.seq);
+        let mut journal = self.journal.clone().expect("an opening has a journal");
+        journal.committed = Some(last);
+        // A failed journal replacement can leave either phase on disk. Keep
+        // the complete batch: reopening follows whichever phase survived.
+        if let Err(error) = self.write_journal(&journal) {
+            self.broken = true;
+            return Err(error);
+        }
+        self.journal = Some(journal);
+        self.last = last;
+        self.bytes += appended.iter().map(|(_, bytes)| *bytes).sum::<u64>();
+        self.entries.extend(appended);
+        if self.bytes > self.cap {
+            let _ = self.trim();
+        }
+        Ok(())
     }
 
     /// Everything logged from `from` on.
     pub fn since(&self, from: u64) -> Replay {
-        let first = self.entries.first().map(|(e, _)| e.seq);
+        let all = || {
+            self.entries
+                .iter()
+                .map(|(entry, _)| entry)
+                .chain(self.opening.iter().flatten())
+        };
+        let first = all().next().map(|entry| entry.seq);
         let truncated = first.filter(|&first| first > 1 && from < first);
-        let entries = self
-            .entries
-            .iter()
-            .filter(|(e, _)| e.seq >= from)
-            .map(|(e, _)| e.clone())
-            .collect();
+        let entries = all().filter(|entry| entry.seq >= from).cloned().collect();
         Replay {
             truncated,
             entries,
-            last: self.last,
+            last: self.last(),
         }
     }
 
@@ -398,5 +523,83 @@ mod tests {
         log.append(1, json!(1)).unwrap();
 
         assert_eq!(log.since(0).truncated, None);
+    }
+    #[test]
+    fn opening_entries_stay_off_disk_until_the_host_can_be_published() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = open(dir.path(), u64::MAX);
+        log.append(1, json!("before")).unwrap();
+        let before = fs::read(&log.path).unwrap();
+        log.begin_opening(1, 0).unwrap();
+        log.append(2, json!("startup")).unwrap();
+        assert_eq!(log.last(), 2);
+        assert_eq!(fs::read(&log.path).unwrap(), before);
+        log.commit_opening().unwrap();
+        assert_eq!(open(dir.path(), u64::MAX).last(), 2);
+    }
+
+    #[test]
+    fn a_partial_opening_append_rolls_back_to_the_original_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = open(dir.path(), u64::MAX);
+        log.append(1, json!("before")).unwrap();
+        let before = fs::read(&log.path).unwrap();
+        log.begin_opening(1, 0).unwrap();
+        log.append(2, json!("first startup event")).unwrap();
+        log.append(3, json!("second startup event")).unwrap();
+        let mut written = 0;
+        let result = log.commit_opening_with(|file, bytes| {
+            written += 1;
+            if written == 2 {
+                file.write_all(&bytes[..bytes.len() / 2])?;
+                Err(io::Error::other("out of space"))
+            } else {
+                file.write_all(bytes)
+            }
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&log.path).unwrap(), before);
+        assert_eq!(log.last(), 1);
+        assert_eq!(open(dir.path(), u64::MAX).last(), 1);
+    }
+    #[test]
+    fn reopening_rolls_back_an_opening_batch_interrupted_without_an_io_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = open(dir.path(), u64::MAX);
+        log.append(1, json!("before")).unwrap();
+        let before = fs::read(&log.path).unwrap();
+        log.begin_opening(1, 0).unwrap();
+        log.append(2, json!("startup one")).unwrap();
+        log.append(3, json!("startup two")).unwrap();
+        let mut writes = 0;
+        let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = log.commit_opening_with(|file, bytes| {
+                writes += 1;
+                if writes == 2 {
+                    panic!("host terminated mid-batch");
+                }
+                file.write_all(bytes)
+            });
+        }));
+        assert!(crashed.is_err());
+        drop(log);
+        let recovered = open(dir.path(), u64::MAX);
+        assert_eq!(recovered.last(), 1);
+        assert_eq!(fs::read(&recovered.path).unwrap(), before);
+    }
+    #[test]
+    fn a_committed_opening_can_retry_its_checkpoint_until_later_activity_is_logged() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = open(dir.path(), u64::MAX);
+        log.append(1, json!("before")).unwrap();
+        log.begin_opening(1, 1).unwrap();
+        log.append(2, json!("configuration snapshot")).unwrap();
+        log.commit_opening().unwrap();
+        drop(log);
+        let mut log = open(dir.path(), u64::MAX);
+        assert!(log.accepts_checkpoint(1));
+        log.append(3, json!({"method":"session/prompt"})).unwrap();
+        drop(log);
+        assert!(!open(dir.path(), u64::MAX).accepts_checkpoint(1));
     }
 }

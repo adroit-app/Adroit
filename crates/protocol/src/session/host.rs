@@ -9,6 +9,47 @@ pub const CONTROL: u8 = 0x1e;
 /// Room around a complete client envelope for its private forwarding fields.
 pub const OVERHEAD: usize = 256;
 
+/// A private pre-acceptance log boundary, persisted beside the host's log.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Opening {
+    pub version: u32,
+    pub anchor: u64,
+    pub bytes: u64,
+    pub last: u64,
+    pub completed: u64,
+    #[serde(default)]
+    pub committed: Option<u64>,
+}
+
+impl Opening {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.version != 1
+            || self.anchor > self.last
+            || self.completed > self.last
+            || self
+                .committed
+                .is_some_and(|committed| committed < self.last)
+        {
+            return Err("the host opening journal does not read");
+        }
+        Ok(())
+    }
+
+    /// Uncommitted entries must not be exposed by an archived reader.
+    pub fn visible_bytes(&self, length: usize) -> Result<usize, &'static str> {
+        self.validate()?;
+        if self.committed.is_some() {
+            return Ok(length);
+        }
+        let bytes =
+            usize::try_from(self.bytes).map_err(|_| "the host opening boundary is too large")?;
+        if bytes > length {
+            return Err("the host opening boundary exceeds its log");
+        }
+        Ok(bytes)
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op")]
 pub enum Request {

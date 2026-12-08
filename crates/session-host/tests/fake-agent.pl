@@ -27,7 +27,9 @@ while (my $line = <STDIN>) {
     my $msg = $json->decode($line);
     my $method = $msg->{method} // '';
     if ($method eq 'initialize') {
-        print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {protocolVersion => 2, agentInfo => {name => 'fake', version => '0'}, capabilities => {session => {mcp => {stdio => {}}}}}}), "\n";
+        my $initialized = {protocolVersion => 2, agentInfo => {name => 'fake', version => '0'}, capabilities => {session => {mcp => {stdio => {}}}}};
+        $initialized->{_meta} = {acpAdapter => {checkpoint => 1}} if $mode{checkpoint};
+        print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => $initialized}), "\n";
     } elsif ($method eq 'session/new') {
         if ($mode{refuse}) {
             print $json->encode({jsonrpc => '2.0', id => $msg->{id}, error => {code => -32000, message => 'no session for you'}}), "\n";
@@ -40,8 +42,12 @@ while (my $line = <STDIN>) {
     } elsif ($method eq 'session/list') {
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {sessions => [{sessionId => 'kept-1', cwd => $msg->{params}{cwd}, title => 'earlier'}]}}), "\n";
     } elsif ($method eq 'session/resume') {
-        print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => $msg->{params}{sessionId}, said => 'before'}}), "\n";
+        print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => $msg->{params}{sessionId}, said => 'before'}}), "\n" if exists $msg->{params}{replayFrom};
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {}}), "\n";
+    } elsif ($method eq '_acp-adapter/session/restore') {
+        print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => {sessionUpdate => 'state_update', state => 'idle', background => []}}}), "\n" if $mode{'restore-notify'};
+        die "invalid checkpoint" unless $msg->{params}{checkpoint} eq 'opaque' && $msg->{params}{sessionId} eq 'fake-1';
+        print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {configOptions => []}}), "\n";
     } elsif ($method eq 'session/prompt') {
         if ($mode{states}) {
             print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {messageId => "m" . $msg->{id}}}), "\n";

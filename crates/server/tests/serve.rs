@@ -43,6 +43,7 @@ fn start_host(sessions: &Path, id: &str) {
         },
         mcp_servers: Vec::new(),
         keep_awake: false,
+        checkpoint: None,
     }));
 }
 

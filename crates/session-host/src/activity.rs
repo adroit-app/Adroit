@@ -19,6 +19,9 @@ impl Activity {
             },
         }
     }
+    pub(crate) fn retain_completed(&mut self, completed: u64) {
+        self.status.completed = completed;
+    }
     pub(crate) fn checkpoint_candidate(&self) -> bool {
         self.quiescent
     }

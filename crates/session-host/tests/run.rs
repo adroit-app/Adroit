@@ -80,6 +80,7 @@ fn config(dir: &Path) -> Config {
         },
         mcp_servers: Vec::new(),
         keep_awake: false,
+        checkpoint: None,
     }
 }
 
@@ -721,4 +722,207 @@ async fn a_managed_connection_cannot_flood_the_outbox_with_attachment_replies() 
     let mut operator = Client::connect(&socket).await;
     operator.send(SessionRequest::Stop).await;
     host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_restored_host_keeps_its_log_title_and_unread_completion_without_native_replay() {
+    use adroit_session_host::checkpoint::Checkpoint;
+    use adroit_session_host::log::Log;
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "checkpoint");
+    config.resume = Some("fake-1".into());
+    let mut log = Log::open(config.log.clone(), u64::MAX).unwrap();
+    log.append(
+        1,
+        json!({"method":"session/update","params":{"text":"already cached"}}),
+    )
+    .unwrap();
+    drop(log);
+    let metadata = config.log.with_extension("host.json");
+    std::fs::write(
+        &metadata,
+        json!({"hello":{"session":"fake-1"},"title":"Kept title","title_revision":7,"activity":{"state":"idle","completed":1}})
+            .to_string(),
+    )
+    .unwrap();
+    let checkpoint = dir.path().join("checkpoint.json");
+    Checkpoint::new("fake-1".into(), 1, "opaque".into())
+        .unwrap()
+        .write(&checkpoint)
+        .unwrap();
+    config.checkpoint = Some(checkpoint);
+    let socket = config.socket.clone();
+    let path = config.log.clone();
+    let host = tokio::spawn(run(config));
+    let mut client = Client::connect(&socket).await;
+    client.send(SessionRequest::Subscribe { from: 1 }).await;
+    assert!(
+        matches!(client.next().await, SessionReply::Hello { session, .. } if session == "fake-1")
+    );
+    assert!(
+        matches!(client.next().await, SessionReply::Entry(entry) if entry.seq == 1 && entry.acp["params"]["text"] == "already cached")
+    );
+    assert!(
+        matches!(client.next().await, SessionReply::Entry(entry) if entry.seq == 2 && entry.acp["params"]["update"]["sessionUpdate"] == "config_option_update")
+    );
+    assert!(matches!(
+        client.next().await,
+        SessionReply::CaughtUp { last: 2 }
+    ));
+    let kept: Value = serde_json::from_slice(&std::fs::read(&metadata).unwrap()).unwrap();
+    assert_eq!(kept["title"], "Kept title");
+    assert_eq!(kept["title_revision"], 7);
+    assert_eq!(kept["activity"]["completed"], 1);
+    client.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
+    let log = std::fs::read_to_string(path).unwrap();
+    assert!(!log.contains("opaque"));
+    assert!(!log.contains("before"));
+}
+
+#[tokio::test]
+async fn a_checkpoint_for_another_log_position_is_refused_before_starting_the_agent() {
+    use adroit_session_host::checkpoint::Checkpoint;
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(dir.path());
+    config.agent = Agent::Program(Vec::new());
+    config.resume = Some("native".into());
+    let path = dir.path().join("checkpoint.json");
+    Checkpoint::new("native".into(), 1, "opaque".into())
+        .unwrap()
+        .write(&path)
+        .unwrap();
+    config.checkpoint = Some(path);
+    assert!(
+        run(config)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("log position")
+    );
+}
+
+#[tokio::test]
+async fn an_unusable_socket_does_not_advance_the_log_before_checkpoint_restoration_can_retry() {
+    use adroit_session_host::checkpoint::Checkpoint;
+    use adroit_session_host::log::Log;
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "checkpoint");
+    if let Agent::Program(command) = &mut config.agent {
+        command.push("restore-notify".into());
+    }
+    config.resume = Some("fake-1".into());
+    let mut log = Log::open(config.log.clone(), u64::MAX).unwrap();
+    log.append(
+        1,
+        json!({"method":"session/update","params":{"text":"cached"}}),
+    )
+    .unwrap();
+    drop(log);
+    std::fs::write(
+        config.log.with_extension("host.json"),
+        json!({"hello":{"session":"fake-1"}}).to_string(),
+    )
+    .unwrap();
+    let checkpoint = dir.path().join("checkpoint.json");
+    Checkpoint::new("fake-1".into(), 1, "opaque".into())
+        .unwrap()
+        .write(&checkpoint)
+        .unwrap();
+    config.checkpoint = Some(checkpoint);
+    std::fs::create_dir(&config.socket).unwrap();
+    let path = config.log.clone();
+    assert!(run(config).await.is_err());
+    assert_eq!(Log::open(path, u64::MAX).unwrap().last(), 1);
+}
+
+#[tokio::test]
+async fn retrying_an_interrupted_opening_retains_its_previous_completion_not_the_future_one() {
+    use adroit_protocol::session::{Entry, host::Opening};
+    use adroit_session_host::{checkpoint::Checkpoint, log::Log};
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "checkpoint");
+    config.resume = Some("fake-1".into());
+    let mut log = Log::open(config.log.clone(), u64::MAX).unwrap();
+    for n in 1..=7 {
+        log.append(n, json!({"method":"session/update","params":{"n":n}}))
+            .unwrap();
+    }
+    drop(log);
+    let bytes = std::fs::metadata(&config.log).unwrap().len();
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&config.log)
+        .unwrap();
+    file.write_all(
+        &adroit_protocol::session::line(&Entry {
+            seq: 8,
+            at: 8,
+            acp: json!({"startup":"not committed"}),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    drop(file);
+    std::fs::write(
+        config.log.with_extension("opening.json"),
+        serde_json::to_vec(&Opening {
+            version: 1,
+            anchor: 7,
+            bytes,
+            last: 7,
+            completed: 4,
+            committed: None,
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    let metadata = config.log.with_extension("host.json");
+    std::fs::write(
+        &metadata,
+        json!({"hello":{"session":"fake-1"},"activity":{"state":"idle","completed":9}}).to_string(),
+    )
+    .unwrap();
+    let checkpoint = dir.path().join("checkpoint.json");
+    Checkpoint::new("fake-1".into(), 7, "opaque".into())
+        .unwrap()
+        .write(&checkpoint)
+        .unwrap();
+    config.checkpoint = Some(checkpoint);
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut client = Client::connect(&socket).await;
+    client.send(SessionRequest::Status).await;
+    assert!(
+        matches!(client.next().await, SessionReply::Status { activity: Some(activity), .. } if activity.completed == 4)
+    );
+    let saved: Value = serde_json::from_slice(&std::fs::read(metadata).unwrap()).unwrap();
+    assert_eq!(saved["activity"]["completed"], 4);
+    client.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_checkpoint_cannot_be_applied_to_another_conversations_log_at_the_same_position() {
+    use adroit_session_host::{checkpoint::Checkpoint, log::Log};
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(dir.path());
+    config.agent = Agent::Program(Vec::new());
+    config.resume = Some("native-a".into());
+    let mut log = Log::open(config.log.clone(), u64::MAX).unwrap();
+    log.append(1, json!({"text":"conversation b"})).unwrap();
+    drop(log);
+    let metadata = config.log.with_extension("host.json");
+    let original = json!({"hello":{"session":"native-b"},"title":"B"}).to_string();
+    std::fs::write(&metadata, &original).unwrap();
+    let checkpoint = dir.path().join("checkpoint.json");
+    Checkpoint::new("native-a".into(), 1, "opaque".into())
+        .unwrap()
+        .write(&checkpoint)
+        .unwrap();
+    config.checkpoint = Some(checkpoint);
+    let error = run(config).await.unwrap_err();
+    assert!(error.to_string().contains("identity"), "{error}");
+    assert_eq!(std::fs::read_to_string(metadata).unwrap(), original);
 }

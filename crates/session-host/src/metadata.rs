@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::io;
 use std::path::Path;
 
-pub(crate) fn write(path: &Path, metadata: &Value) -> io::Result<()> {
+pub(crate) fn write(path: &Path, metadata: &impl serde::Serialize) -> io::Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
     serde_json::to_writer(&mut file, metadata)?;
     file.as_file().sync_all()?;
