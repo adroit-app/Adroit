@@ -198,6 +198,9 @@ enum Command {
         /// Retain private adapter state after this many seconds of idle time.
         #[arg(long)]
         checkpoint_after_seconds: Option<u64>,
+        /// Sleep after checkpointing and draining handoff-capable relays.
+        #[arg(long, requires = "checkpoint_after_seconds")]
+        hibernate: bool,
         /// Where clients connect.
         #[arg(long, required_unless_present = "list")]
         socket: Option<PathBuf>,
@@ -384,6 +387,13 @@ fn run(command: Command) -> Result<(), String> {
             if settings.keep_awake {
                 host.push("--keep-awake".into());
             }
+            if settings.sessions.idle_seconds > 0 {
+                host.push(format!(
+                    "--checkpoint-after-seconds={}",
+                    settings.sessions.idle_seconds
+                ));
+                host.push("--hibernate".into());
+            }
             runtime
                 .block_on(adroit_server::serve::serve(adroit_server::serve::Config {
                     state,
@@ -436,6 +446,7 @@ fn run(command: Command) -> Result<(), String> {
         Command::SessionHost {
             keep_awake,
             checkpoint_after_seconds,
+            hibernate,
             checkpoint,
             socket,
             log,
@@ -450,6 +461,9 @@ fn run(command: Command) -> Result<(), String> {
             acp_sdk,
             agent,
         } => {
+            if hibernate && !list && !adroit_sessions::sessions::owns_host_group() {
+                return Err("a hibernating host must lead its own process group".into());
+            }
             let (agent, acp) = match adapter {
                 Some(adapter) => (adapter.agent(run_as)?, adapter_revision()),
                 None => (
@@ -471,6 +485,16 @@ fn run(command: Command) -> Result<(), String> {
                 println!("{}", serde_json::Value::Array(kept));
                 return Ok(());
             }
+            if let Ok(path) = std::env::var("ADROIT_HOST_RECORD") {
+                let instance = std::env::var("ADROIT_HOST_INSTANCE")
+                    .map_err(|_| "a managed host needs its launch instance".to_string())?;
+                runtime
+                    .block_on(adroit_sessions::sessions::await_launch_record(
+                        std::path::Path::new(&path),
+                        &instance,
+                    ))
+                    .map_err(|error| error.to_string())?;
+            }
             let (Some(socket), Some(log)) = (socket, log) else {
                 return Err("a session host needs --socket and --log".into());
             };
@@ -485,6 +509,8 @@ fn run(command: Command) -> Result<(), String> {
                 .block_on(adroit_session_host::run::run(
                     adroit_session_host::run::Config {
                         keep_awake,
+                        hibernate,
+                        instance: std::env::var("ADROIT_HOST_INSTANCE").ok(),
                         checkpoint_after: checkpoint_after_seconds
                             .map(std::time::Duration::from_secs),
                         checkpoint,
@@ -500,6 +526,13 @@ fn run(command: Command) -> Result<(), String> {
                     },
                 ))
                 .map_err(|e| e.to_string())
+                .and_then(|end| match end {
+                    adroit_session_host::run::End::Ended => Ok(()),
+                    adroit_session_host::run::End::Sleeping => {
+                        adroit_sessions::sessions::end_own_host_group()
+                            .map_err(|error| error.to_string())
+                    }
+                })
         }
         Command::Mcp { state } => runtime.block_on(mcp::serve(state.resolve()?)),
         Command::Extension { which } => runtime

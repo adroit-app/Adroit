@@ -12,6 +12,16 @@ pub(crate) fn write(path: &Path, metadata: &impl serde::Serialize) -> io::Result
     Ok(())
 }
 
+pub(crate) fn write_durable(path: &Path, metadata: &impl serde::Serialize) -> io::Result<()> {
+    write(path, metadata)?;
+    std::fs::File::open(
+        path.parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(Path::new(".")),
+    )?
+    .sync_all()
+}
+
 pub(crate) fn remember_title(path: &Path, message: &Value) -> io::Result<()> {
     let update = &message["params"]["update"];
     if message["method"] != "session/update" || update["sessionUpdate"] != "session_info_update" {

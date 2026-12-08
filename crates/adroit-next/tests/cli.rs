@@ -1025,3 +1025,254 @@ async fn a_client_continues_a_session_the_agent_kept_in_the_folder() {
     };
     assert_eq!(replayed.acp["params"]["said"], "before");
 }
+
+#[tokio::test]
+async fn an_idle_session_sleeps_and_wakes_on_the_same_open_stream_and_session_id() {
+    sleep_and_wake(false, false).await;
+}
+
+#[tokio::test]
+async fn opening_a_sleeping_session_replays_without_waking_until_new_input() {
+    sleep_and_wake(true, false).await;
+}
+
+#[tokio::test]
+async fn stopping_a_sleeping_stream_does_not_restore_a_deleted_workspace() {
+    sleep_and_wake(false, true).await;
+}
+
+async fn sleep_and_wake(reopen: bool, stop: bool) {
+    struct StopHost(PathBuf);
+    impl Drop for StopHost {
+        fn drop(&mut self) {
+            use std::io::Write;
+            if let Ok(mut host) = std::os::unix::net::UnixStream::connect(&self.0) {
+                let _ = host.set_write_timeout(Some(Duration::from_secs(1)));
+                let _ = host.write_all(b"{\"op\":\"stop\"}\n");
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let agent: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "..",
+        "session-host",
+        "tests",
+        "fake-agent.pl",
+    ]
+    .iter()
+    .collect();
+    let settings = dir.path().join("settings.toml");
+    std::fs::write(&settings, format!("keep_awake = false\n[agents.fake]\ncommand = [\"perl\", {:?}, \"checkpoint\", \"idle\"]\nacp_sdk = \"test\"\n[sessions]\nidle_seconds = 1\n", agent.display().to_string())).unwrap();
+    let _server = adroit_next(&[
+        "serve",
+        "--no-listen",
+        "--no-listen-web",
+        "--state",
+        state.to_str().unwrap(),
+        "--settings",
+        settings.to_str().unwrap(),
+    ]);
+    let connection = link(&state).await;
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir(&workspace).unwrap();
+    let ask = async |request: SessionsRequest| -> SessionsReply {
+        let mut stream = connection.open("sessions").unwrap();
+        stream
+            .send(serde_json::to_vec(&request).unwrap())
+            .await
+            .unwrap();
+        serde_json::from_slice(&next(&mut stream).await).unwrap()
+    };
+    let SessionsReply::Started { session } = ask(SessionsRequest::Start {
+        cwd: workspace.display().to_string(),
+        agent: "fake".into(),
+        resume: None,
+        worktree: None,
+        from: None,
+    })
+    .await
+    else {
+        panic!("expected session");
+    };
+    let _stop = StopHost(state.join("sessions").join(format!("{}.sock", session.id)));
+    let mut stream = Session::open(&connection, &session.id);
+    stream.send(SessionRequest::Subscribe { from: 1 }).await;
+    let mut through = 0;
+    loop {
+        let reply: SessionReply = serde_json::from_slice(&stream.next().await).unwrap();
+        if let SessionReply::Entry(entry) = &reply {
+            through = entry.seq;
+        }
+        if matches!(reply, SessionReply::CaughtUp { .. }) {
+            break;
+        }
+    }
+    let mut observer = Session::open(&connection, &session.id);
+    observer
+        .send(SessionRequest::Subscribe { from: through + 1 })
+        .await;
+    loop {
+        let reply: SessionReply = serde_json::from_slice(&observer.next().await).unwrap();
+        if matches!(reply, SessionReply::CaughtUp { .. }) {
+            break;
+        }
+    }
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let SessionsReply::Sessions { sessions } = ask(SessionsRequest::List).await else {
+                panic!("expected sessions");
+            };
+            assert_eq!(sessions.len(), 1);
+            if sessions[0].state == Some(adroit_protocol::sessions::SessionState::Sleeping) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the idle host sleeps while its conversation stays open");
+    stream.send(SessionRequest::Status).await;
+    loop {
+        let reply: SessionReply = serde_json::from_slice(&stream.next().await).unwrap();
+        if matches!(reply, SessionReply::Status { .. }) {
+            break;
+        }
+    }
+    let SessionsReply::Sessions { sessions } = ask(SessionsRequest::List).await else {
+        panic!("expected sessions");
+    };
+    assert_eq!(
+        sessions[0].state,
+        Some(adroit_protocol::sessions::SessionState::Sleeping),
+        "status does not wake a parked stream"
+    );
+    if stop {
+        std::fs::remove_dir(&workspace).unwrap();
+        stream.send(SessionRequest::Stop).await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let SessionsReply::Sessions { sessions } = ask(SessionsRequest::List).await else {
+                    panic!("expected sessions");
+                };
+                if sessions[0].state == Some(adroit_protocol::sessions::SessionState::Stopped) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            !state
+                .join("sessions")
+                .join(format!("{}.sleeping.json", session.id))
+                .exists()
+        );
+        return;
+    }
+    if reopen {
+        drop(observer);
+        observer = Session::open(&connection, &session.id);
+        observer
+            .send(SessionRequest::Subscribe { from: through + 1 })
+            .await;
+        loop {
+            let reply: SessionReply = serde_json::from_slice(&observer.next().await).unwrap();
+            if matches!(reply, SessionReply::CaughtUp { .. }) {
+                break;
+            }
+        }
+        drop(stream);
+        stream = Session::open(&connection, &session.id);
+        stream.send(SessionRequest::Subscribe { from: 1 }).await;
+        loop {
+            let reply: SessionReply = serde_json::from_slice(&stream.next().await).unwrap();
+            if let SessionReply::Hello { read_only, .. } = reply {
+                assert!(!read_only, "sleeping sessions remain writable");
+            }
+            if matches!(reply, SessionReply::CaughtUp { .. }) {
+                break;
+            }
+        }
+        stream
+            .send(SessionRequest::Acp {
+                acp: serde_json::json!({"jsonrpc":"2.0","id":41,"method":"initialize","params":{}}),
+            })
+            .await;
+        loop {
+            let reply: SessionReply = serde_json::from_slice(&stream.next().await).unwrap();
+            if let SessionReply::Acp { acp } = reply
+                && acp["id"] == 41
+            {
+                assert!(acp.get("error").is_none());
+                break;
+            }
+        }
+        let SessionsReply::Sessions { sessions } = ask(SessionsRequest::List).await else {
+            panic!("expected sessions");
+        };
+        assert_eq!(
+            sessions[0].state,
+            Some(adroit_protocol::sessions::SessionState::Sleeping)
+        );
+    }
+    stream.send(SessionRequest::Acp { acp:serde_json::json!({"jsonrpc":"2.0","id":42,"method":"session/prompt","params":{"sessionId":"fake-1","prompt":[{"type":"text","text":"wake"}]}}) }).await;
+    let question = loop {
+        let reply: SessionReply = serde_json::from_slice(&stream.next().await).unwrap();
+        if let SessionReply::Entry(entry) = reply {
+            assert!(entry.seq > through, "waking never repeats an entry");
+            through = entry.seq;
+            assert_ne!(
+                entry.acp["params"]["said"], "before",
+                "native history is not replayed again"
+            );
+            if entry.acp["method"] == "session/request_permission" {
+                break entry.acp["id"].clone();
+            }
+        }
+    };
+    loop {
+        let reply: SessionReply = serde_json::from_slice(&observer.next().await).unwrap();
+        if let SessionReply::Entry(entry) = reply
+            && entry.acp["method"] == "session/request_permission"
+        {
+            assert_eq!(
+                entry.acp["id"], question,
+                "every watcher follows the externally woken host"
+            );
+            break;
+        }
+    }
+    stream.send(SessionRequest::Acp { acp:serde_json::json!({"jsonrpc":"2.0","id":question,"result":{"outcome":{"outcome":"selected"}}}) }).await;
+    loop {
+        let reply: SessionReply = serde_json::from_slice(&stream.next().await).unwrap();
+        if let SessionReply::Acp { acp } = reply
+            && acp["id"] == 42
+        {
+            assert!(acp.get("error").is_none());
+            break;
+        }
+    }
+    let SessionsReply::Sessions { sessions } = ask(SessionsRequest::List).await else {
+        panic!("expected sessions");
+    };
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].id, session.id);
+    assert_eq!(sessions[0].code, session.code);
+    assert!(sessions[0].running);
+    assert!(matches!(
+        ask(SessionsRequest::Stop {
+            id: session.id.clone()
+        })
+        .await,
+        SessionsReply::Stopped { .. }
+    ));
+    assert!(
+        !state
+            .join("sessions")
+            .join(format!("{}.sleeping.json", session.id))
+            .exists()
+    );
+}

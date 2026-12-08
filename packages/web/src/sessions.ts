@@ -12,6 +12,7 @@ export interface Session {
     | "working"
     | "waiting"
     | "idle"
+    | "sleeping"
     | "stopped"
     | "suspended"
     | "failed"

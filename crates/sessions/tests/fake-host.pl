@@ -27,6 +27,13 @@ if (grep { $_ eq '--bind-before-ready' } @ARGV) {
 open my $saved, '>', $metadata or die "$metadata: $!";
 print $saved encode_json({hello => {op => 'hello', acp => {protocol => 2, sdk => '5.6.1'}, session => $session}, initialized => {protocolVersion => 2}});
 close $saved;
+if (grep { $_ eq '--sleep-at-once' } @ARGV) {
+    (my $sleeping = $socket) =~ s/\.sock$/.sleeping.json/;
+    open my $marker, '>', $sleeping or die "$sleeping: $!";
+    print $marker encode_json({version => 1, session => $session, through => 0, instance => $ENV{ADROIT_HOST_INSTANCE}});
+    close $marker;
+    exit 0;
+}
 select undef, undef, undef, 2 if grep { $_ eq '--delay-listen' } @ARGV;
 $listener //= IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => $socket, Listen => 8)
     or die "listen on $socket: $!";

@@ -154,6 +154,13 @@ export const IdleSession: StoryObj = {
       waiting: false,
     }),
 };
+export const SleepingSession: StoryObj = {
+  render: (_, context) =>
+    session("overview", context, undefined, false, true, "Ready to wake on the next prompt", {
+      state: "sleeping",
+      waiting: false,
+    }),
+};
 export const UnreadSession: StoryObj = {
   render: (_, context) =>
     session("overview", context, undefined, false, false, "Finished the login fix", {

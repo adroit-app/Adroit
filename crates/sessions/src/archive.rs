@@ -4,14 +4,87 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use adroit_link::{MAX_MESSAGE, Stream};
-use adroit_protocol::session::{Entry, Lines, SessionReply, SessionRequest, line};
+use adroit_protocol::session::{Entry, SessionReply, SessionRequest, line};
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+/// Reads the tail of a parked conversation without starting its agent.
+pub async fn logged(socket: &Path, count: u64) -> io::Result<Vec<Value>> {
+    let (_, log) = snapshot_with(socket, async |path| tokio::fs::read(path).await).await?;
+    let entries: Vec<Entry> = log
+        .split_inclusive(|byte| *byte == b'\n')
+        .take_while(|line| line.last() == Some(&b'\n'))
+        .map(serde_json::from_slice)
+        .collect::<Result<_, _>>()?;
+    let last = entries.last().map_or(0, |entry| entry.seq);
+    let from = last.saturating_sub(count).saturating_add(1);
+    Ok(entries
+        .into_iter()
+        .filter(|entry| entry.seq >= from)
+        .map(|entry| entry.acp)
+        .collect())
+}
 
 #[derive(Deserialize)]
 struct Metadata {
     hello: SessionReply,
     initialized: Value,
+}
+
+pub(crate) async fn sleeping_replies(
+    socket: &Path,
+    request: &SessionRequest,
+    through: u64,
+) -> io::Result<Vec<SessionReply>> {
+    let (metadata, log) = snapshot_with(socket, async |path| tokio::fs::read(path).await).await?;
+    let mut entries: Vec<Entry> = log
+        .split_inclusive(|byte| *byte == b'\n')
+        .take_while(|line| line.last() == Some(&b'\n'))
+        .map(serde_json::from_slice)
+        .collect::<Result<_, _>>()?;
+    entries.retain(|entry| entry.seq <= through);
+    let last = entries.last().map_or(0, |entry| entry.seq);
+    Ok(match request {
+        SessionRequest::Status => vec![SessionReply::Status {
+            waiting: false,
+            last,
+            activity: None,
+        }],
+        SessionRequest::Subscribe { from } => {
+            let SessionReply::Hello { acp, session, .. } = metadata.hello else {
+                return Err(io::Error::other("the saved handshake does not read"));
+            };
+            let mut replies = vec![SessionReply::Hello {
+                acp,
+                session,
+                read_only: false,
+            }];
+            if let Some(first) = entries
+                .first()
+                .map(|entry| entry.seq)
+                .filter(|first| *first > 1 && from < first)
+            {
+                replies.push(SessionReply::Truncated { first });
+            }
+            replies.extend(
+                entries
+                    .into_iter()
+                    .filter(|entry| entry.seq >= *from)
+                    .map(SessionReply::Entry),
+            );
+            replies.push(SessionReply::CaughtUp { last });
+            replies
+        }
+        SessionRequest::Acp { acp } if acp["method"] == "initialize" => acp
+            .get("id")
+            .map(|id| {
+                vec![SessionReply::Acp {
+                    acp: json!({"jsonrpc":"2.0", "id":id, "result":metadata.initialized}),
+                }]
+            })
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    })
 }
 
 async fn opening(
@@ -48,7 +121,23 @@ async fn snapshot_with(
     ))
 }
 
-pub(crate) async fn replay(mut stream: Stream, socket: &Path) -> io::Result<()> {
+pub(crate) async fn replay(stream: Stream, socket: &Path) -> io::Result<()> {
+    replay_with(stream, socket, None).await
+}
+
+pub(crate) async fn replay_sleeping(
+    stream: Stream,
+    socket: &Path,
+    sessions: &crate::sessions::Sessions,
+) -> io::Result<()> {
+    replay_with(stream, socket, Some(sessions)).await
+}
+
+async fn replay_with(
+    mut stream: Stream,
+    socket: &Path,
+    sleeping: Option<&crate::sessions::Sessions>,
+) -> io::Result<()> {
     let snapshot = snapshot_with(socket, async |path| tokio::fs::read(path).await).await;
     let (metadata, log) = match snapshot {
         Ok(snapshot) => snapshot,
@@ -72,32 +161,117 @@ pub(crate) async fn replay(mut stream: Stream, socket: &Path) -> io::Result<()> 
         entries.push(entry);
     }
     let last = entries.last().map_or(0, |entry| entry.seq);
-    let mut lines = Lines::default();
-    let mut pending = 0usize;
-    while let Ok(Some(message)) = stream.recv().await {
-        for byte in &message {
-            pending += 1;
-            if pending > 1 << 20 {
+    let limit = match sleeping {
+        Some(sessions) => sessions.entry_limit(
+            socket
+                .file_stem()
+                .and_then(|id| id.to_str())
+                .ok_or_else(|| io::Error::other("invalid session socket"))?,
+        )?,
+        None => 1 << 20,
+    };
+    let mut partial = Vec::new();
+    let mut subscribed = false;
+    loop {
+        let message = if let Some(sessions) = sleeping {
+            let id = socket
+                .file_stem()
+                .and_then(|id| id.to_str())
+                .ok_or_else(|| io::Error::other("invalid session socket"))?;
+            tokio::select! {
+                message = stream.recv() => match message { Ok(Some(message)) => message, _ => break },
+                result = sessions.wait_woken(id) => {
+                    result?;
+                    let from = if subscribed { Some(last.checked_add(1).ok_or_else(|| io::Error::other("the session log is exhausted"))?) } else { None };
+                    let waking = crate::relay::managed::Wake { sessions, id: id.to_string(), socket: socket.to_path_buf(), subscribed };
+                    let (host, max) = crate::relay::managed::wake_attach(&waking, from).await?;
+                    return crate::relay::managed::relay_waking(stream, host, max, Some(crate::relay::managed::Wake { sessions, id: id.to_string(), socket: socket.to_path_buf(), subscribed }), partial).await;
+                }
+            }
+        } else {
+            match stream.recv().await {
+                Ok(Some(message)) => message,
+                _ => break,
+            }
+        };
+
+        let mut pieces = message.split_inclusive(|byte| *byte == b'\n');
+        while let Some(piece) = pieces.next() {
+            if partial.len().saturating_add(piece.len()) > limit.saturating_add(1) {
                 stream.reset("an archived session request is too large");
                 return Ok(());
             }
-            if *byte == b'\n' {
-                pending = 0;
+            partial.extend_from_slice(piece);
+            if piece.last() != Some(&b'\n') {
+                continue;
             }
-        }
-        for bytes in lines.push(&message) {
-            let Ok(request) = serde_json::from_slice::<SessionRequest>(&bytes) else {
+            let Ok(request) = serde_json::from_slice::<SessionRequest>(&partial) else {
                 stream.reset("the session request does not read");
                 return Ok(());
             };
+            let bytes = std::mem::take(&mut partial);
+            if let Some(sessions) = sleeping {
+                let id = socket
+                    .file_stem()
+                    .and_then(|id| id.to_str())
+                    .ok_or_else(|| io::Error::other("invalid session socket"))?;
+                if matches!(request, SessionRequest::Stop) {
+                    if let adroit_protocol::sessions::SessionsReply::Refused { reason } = sessions
+                        .answer(adroit_protocol::sessions::SessionsRequest::Stop {
+                            id: id.to_string(),
+                        })
+                        .await
+                    {
+                        return Err(io::Error::other(reason));
+                    }
+                    stream.finish();
+                    return Ok(());
+                }
+                let mutating = matches!(&request, SessionRequest::Acp { acp } if acp["method"] != "initialize" && acp["method"] != "initialized");
+                if mutating {
+                    let from = if subscribed {
+                        Some(
+                            last.checked_add(1)
+                                .ok_or_else(|| io::Error::other("the session log is exhausted"))?,
+                        )
+                    } else {
+                        None
+                    };
+                    let waking = crate::relay::managed::Wake {
+                        sessions,
+                        id: id.to_string(),
+                        socket: socket.to_path_buf(),
+                        subscribed,
+                    };
+                    let (host, max) = crate::relay::managed::wake_attach(&waking, from).await?;
+                    let mut initial = bytes;
+                    for piece in pieces {
+                        initial.extend_from_slice(piece);
+                    }
+                    return crate::relay::managed::relay_waking(
+                        stream,
+                        host,
+                        max,
+                        Some(crate::relay::managed::Wake {
+                            sessions,
+                            id: id.to_string(),
+                            socket: socket.to_path_buf(),
+                            subscribed,
+                        }),
+                        initial,
+                    )
+                    .await;
+                }
+            }
             match request {
                 SessionRequest::Subscribe { from } => {
+                    subscribed = true;
                     send(
                         &stream,
                         &SessionReply::Hello {
                             acp: acp.clone(),
                             session: session.clone(),
-                            read_only: true,
+                            read_only: sleeping.is_none(),
                         },
                     )
                     .await?;

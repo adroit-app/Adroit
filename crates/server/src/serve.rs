@@ -36,7 +36,7 @@ use adroit_protocol::file::{FileReply, FileRequest};
 use adroit_protocol::sessions::SessionsRequest;
 use adroit_protocol::terminals::TerminalsRequest;
 use adroit_sessions::blobs::{Blobs, Stored};
-use adroit_sessions::relay::{relay, socket_for};
+use adroit_sessions::relay::{relay_with_sessions, socket_for};
 use adroit_sessions::sessions::{Agent, Sessions};
 
 /// How long a browser has to finish its WebSocket upgrade.
@@ -350,7 +350,7 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
             // The relay resets the stream itself when the session is not
             // running.
             Some(socket) => {
-                let _ = relay(stream, &socket).await;
+                let _ = relay_with_sessions(stream, &socket, &shared.sessions).await;
             }
             None => stream.reset("this server serves no such stream"),
         },

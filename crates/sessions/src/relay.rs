@@ -4,7 +4,7 @@
 //! Its control replies stay in the relay; the client keeps its ordinary
 //! session stream. Older hosts keep their original byte relay.
 
-mod managed;
+pub(crate) mod managed;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -76,4 +76,37 @@ pub async fn relay(stream: Stream, socket: &Path) -> io::Result<()> {
         }
         result = &mut down => result,
     }
+}
+
+/// Carries a stream across the hosts the owning manager parks and restores.
+pub async fn relay_with_sessions(
+    stream: Stream,
+    socket: &Path,
+    sessions: &crate::sessions::Sessions,
+) -> io::Result<()> {
+    let id = socket
+        .file_stem()
+        .and_then(|id| id.to_str())
+        .ok_or_else(|| io::Error::other("invalid session socket"))?;
+    if let Ok(mut host) = UnixStream::connect(socket).await
+        && let Ok(max) = managed::attach_from(&mut host, true, None).await
+    {
+        return managed::relay_waking(
+            stream,
+            host,
+            max,
+            Some(managed::Wake {
+                sessions,
+                id: id.to_string(),
+                socket: socket.to_path_buf(),
+                subscribed: false,
+            }),
+            Vec::new(),
+        )
+        .await;
+    }
+    if sessions.is_sleeping(id) {
+        return crate::archive::replay_sleeping(stream, socket, sessions).await;
+    }
+    relay(stream, socket).await
 }

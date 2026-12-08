@@ -80,6 +80,8 @@ fn config(dir: &Path) -> Config {
         },
         mcp_servers: Vec::new(),
         keep_awake: false,
+        hibernate: false,
+        instance: None,
         checkpoint_after: None,
         checkpoint: None,
     }
@@ -1155,4 +1157,71 @@ async fn a_restored_host_refuses_a_previous_hosts_answer_when_the_agent_reuses_a
     answer(&mut client, current, 2).await;
     client.send(SessionRequest::Stop).await;
     host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_sleeping_host_waits_for_the_relay_to_drain_before_committing_its_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "checkpoint");
+    args(&mut config).push("idle".into());
+    config.hibernate = true;
+    config.instance = Some("test-launch".into());
+    config.checkpoint_after = Some(Duration::from_millis(300));
+    let socket = config.socket.clone();
+    let marker = config.log.with_extension("sleeping.json");
+    let host = tokio::spawn(run(config));
+    let mut client = Client::connect(&socket).await;
+    client
+        .write
+        .write_all(b"{\"op\":\"host_attach\",\"version\":1,\"fence\":true,\"handoff\":true}\n")
+        .await
+        .unwrap();
+    let attached = client.lines.next_line().await.unwrap().unwrap();
+    let attached: Value = serde_json::from_str(attached.strip_prefix('\u{1e}').unwrap()).unwrap();
+    assert_eq!(attached["handoff"], true);
+    let paused = tokio::time::timeout(Duration::from_secs(5), client.lines.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let paused: Value = serde_json::from_str(paused.strip_prefix('\u{1e}').unwrap()).unwrap();
+    assert_eq!(paused["op"], "host_pause");
+    let epoch = paused["epoch"].as_u64().unwrap();
+    client
+        .write
+        .write_all(
+            &adroit_protocol::session::line(&json!({"op":"host_fence","epoch":epoch})).unwrap(),
+        )
+        .await
+        .unwrap();
+    let parked = tokio::time::timeout(Duration::from_secs(5), client.lines.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let parked: Value = serde_json::from_str(parked.strip_prefix('\u{1e}').unwrap()).unwrap();
+    assert_eq!(parked["op"], "host_park");
+    assert!(!marker.exists());
+    assert!(!host.is_finished());
+    client
+        .write
+        .write_all(
+            &adroit_protocol::session::line(&json!({"op":"host_parked","epoch":epoch})).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), host)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+        adroit_session_host::run::End::Sleeping
+    );
+    let saved: adroit_protocol::session::host::Sleeping =
+        serde_json::from_slice(&std::fs::read(marker).unwrap()).unwrap();
+    saved.validate().unwrap();
+    assert_eq!(saved.instance, "test-launch");
+    assert_eq!(saved.session, "fake-1");
+    assert_eq!(saved.through, parked["last"].as_u64().unwrap());
 }

@@ -2206,3 +2206,8 @@ kbd {
 .state-badge.suspended {
   color: var(--text-2);
 }
+
+.state-glyph.sleep,
+.state-badge.sleep {
+  color: var(--text-3);
+}

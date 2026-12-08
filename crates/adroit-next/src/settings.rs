@@ -116,6 +116,9 @@ fn max_queued() -> usize {
 
 #[derive(Debug, Deserialize)]
 pub struct SessionSettings {
+    /// Seconds of continuous idle before hibernation; zero disables it.
+    #[serde(default = "idle_seconds")]
+    pub idle_seconds: u64,
     /// The most bytes one message of a session may hold, from a client or
     /// from the agent.
     #[serde(default = "max_entry")]
@@ -131,12 +134,17 @@ impl Default for SessionSettings {
         Self {
             max_entry: max_entry(),
             kept_days: kept_days(),
+            idle_seconds: idle_seconds(),
         }
     }
 }
 
 fn max_entry() -> u64 {
     adroit_session_host::run::MAX_ENTRY
+}
+
+fn idle_seconds() -> u64 {
+    30 * 60
 }
 
 fn kept_days() -> u64 {
@@ -192,6 +200,13 @@ mod tests {
     use adroit_sessions::sessions::{Adapter, AdapterAgent, Agent};
 
     use super::*;
+
+    #[test]
+    fn idle_hibernation_defaults_to_thirty_minutes_and_can_be_disabled() {
+        assert_eq!(Settings::default().sessions.idle_seconds, 1800);
+        let settings: Settings = toml::from_str("[sessions]\nidle_seconds = 0").unwrap();
+        assert_eq!(settings.sessions.idle_seconds, 0);
+    }
 
     #[test]
     fn idle_sleep_is_inhibited_by_default_and_can_be_allowed_explicitly() {

@@ -131,3 +131,76 @@ clients are admitted, `committed` becomes the new last sequence. Until then,
 archived readers show only that prefix and completion, and reopening rolls
 back any interrupted batch. A complete startup batch without later activity
 can retry the same checkpoint. An unknown or invalid journal is refused.
+
+## Sleeping and waking
+
+A supervised host can sleep after continuous idle time. It must retain a
+valid checkpoint and drain every relay that supports handoff before its
+processes stop. An older relay prevents sleeping while it stays connected.
+The conversation remains available under the same session id and code.
+
+Sleeping differs from a user stop. New input wakes a sleeping conversation
+with its saved launch settings and the current host program. The existing
+client stream continues from its previous log position; native history is
+not replayed into it again. A user stop revokes automatic wake-up.
+
+The host retains a private sleep marker beside its checkpoint:
+
+```json
+{"version":1,"session":"native-session-id","through":42,"instance":"host-instance"}
+```
+
+`session` and `through` bind the marker to the checkpoint. `instance` names
+the host launch that slept. The session is nonempty and at most 1024 bytes;
+the instance is nonempty and at most 128 bytes. Unknown versions are refused.
+
+Readers reject sleep marker files larger than 16 KiB. A new launch holds an
+exclusive log lease and uses a fresh instance and MCP credential. A retained
+PID alone never authorizes signalling a process during wake-up.
+
+A handoff-capable relay includes `"handoff":true` and `"fence":true` in its
+attachment. The host echoes `"handoff":true` in `host_attached`. It can
+include `"from":43` to subscribe atomically after attachment when replacing
+a sleeping host. `from` requires handoff support.
+
+After checkpointing a paused host can request the final output boundary:
+
+```json
+{"op":"host_park","epoch":17,"last":42,"accepted":8}
+```
+
+`last` is the log position the relay has drained; `accepted`, when present,
+is the last delivery the host accepted on this connection. The relay retains
+later input and confirms only after earlier accepted deliveries have been
+acknowledged and prior output has reached the client queue:
+
+```json
+{"op":"host_parked","epoch":17}
+```
+
+The host commits its sleep marker only after every participating relay
+confirms. It may cancel with `host_resume` instead. Park controls never reach
+clients. A relay keeps the Link stream open across a committed handoff,
+restores on new input, subscribes after the drained position and forwards
+its retained complete input to the replacement. A reset cancels the relay
+even while it is paused, sleeping or waiting for output capacity.
+
+A supervised wake keeps a private version-1 journal before replacing the
+session record. Its `prior` field is the complete private record of the
+sleeping launch, and `replacement` names the new launch instance. Readers
+reject journals larger than 16 MiB. The journal and its previous MCP
+credential remain owner-only and never reach clients.
+
+After an interrupted wake, a ready replacement is reused. A replacement
+known to have ended permits rollback to the saved sleeping launch; a process
+or log lease still owned by it prevents another writer. A client disconnect
+does not cancel wake supervision. A server restart retains the recovery path.
+
+A managed host does not open its log or start its agent until its parent has
+recorded that exact kernel process identity. A pending launch whose PID was
+never recorded can therefore roll back without signalling an unknown child.
+A later valid sleep cycle supersedes a leftover wake journal.
+
+A marker whose instance differs from the session record is inert. A wake may
+leave that older marker in place; only the current instance can authorize
+sleep. A user stop removes retained sleep state after the host has ended.

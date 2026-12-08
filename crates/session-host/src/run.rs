@@ -29,6 +29,10 @@ use crate::router::ClientId;
 pub struct Config {
     /// Hold the platform's idle-sleep inhibitors for this host's lifetime.
     pub keep_awake: bool,
+    /// Stop after a durable checkpoint and acknowledged relay handoff.
+    pub hibernate: bool,
+    /// The supervising manager's identity for this launch.
+    pub instance: Option<String>,
     /// Retain a private checkpoint after continuous quiescence; disabled without one.
     pub checkpoint_after: Option<std::time::Duration>,
     /// Where clients connect.
@@ -52,6 +56,12 @@ pub struct Config {
     /// The MCP servers the agent is given for the session, as ACP's
     /// `McpServer`s.
     pub mcp_servers: Vec<serde_json::Value>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    Ended,
+    Sleeping,
 }
 
 /// What the session talks to.
@@ -179,8 +189,24 @@ pub async fn kept(agent: Agent, cwd: &Path) -> io::Result<Vec<serde_json::Value>
 
 /// Runs the session until its agent ends or a client stops it; the agent is
 /// stopped with it.
-pub async fn run(config: Config) -> io::Result<()> {
+pub async fn run(config: Config) -> io::Result<End> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let lease = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .mode(0o600)
+        .open(config.log.with_extension("lease"))?;
+    lease
+        .try_lock()
+        .map_err(|_| io::Error::other("a host already holds this session log"))?;
     let _awake = config.keep_awake.then(crate::awake::Awake::take);
+    let instance = config
+        .instance
+        .clone()
+        .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
+    let sleeping_path = config.log.with_extension("sleeping.json");
     let metadata = config.log.with_extension("host.json");
     let checkpoint_path = config.log.with_extension("checkpoint.json");
     let mut log = Log::open(config.log, config.cap)?;
@@ -264,6 +290,7 @@ pub async fn run(config: Config) -> io::Result<()> {
             read_only: false,
         })?;
     saved_metadata["initialized"] = opened.initialized.clone();
+    saved_metadata["instance"] = instance.clone().into();
     crate::metadata::write(&metadata, &saved_metadata)?;
     let anchor = checkpoint
         .as_ref()
@@ -281,7 +308,7 @@ pub async fn run(config: Config) -> io::Result<()> {
     crate::metadata::remember_activity(&metadata, &hub.activity())?;
     hub.commit_opening()?;
 
-    let served: io::Result<()> = async {
+    let served: io::Result<End> = async {
         let (events, mut inbox) = mpsc::unbounded_channel();
         tokio::spawn(read_agent(agent_out, events.clone()));
         // Written apart from the events, so an agent that stops reading holds up
@@ -305,7 +332,7 @@ pub async fn run(config: Config) -> io::Result<()> {
         tokio::spawn(accept(listener, events, limit, max_entry));
 
         let mut clients: HashMap<ClientId, Outbox> = HashMap::new();
-        let mut managed = HashMap::<ClientId, bool>::new();
+        let mut managed = HashMap::<ClientId, Managed>::new();
         let mut idle = crate::idle::Idle::new(config.checkpoint_after.unwrap_or(std::time::Duration::MAX));
         let mut preparing: Option<crate::idle::Preparing> = None;
         let mut epoch = 0u64;
@@ -356,38 +383,51 @@ pub async fn run(config: Config) -> io::Result<()> {
                     }
                     hub.from_client(client, request, now())?
                 }
-                Event::Control(client, host::Request::Attach { version, fence }) => {
-                    if version != host::VERSION || managed.contains_key(&client) {
+                Event::Control(client, host::Request::Attach { version, fence, handoff, from }) => {
+                    if version != host::VERSION || managed.contains_key(&client) || (handoff && !fence) || (from.is_some() && !handoff) {
                         clients.remove(&client);
                         hub.disconnect(client);
                         continue;
                     }
-                    managed.insert(client, fence);
+                    managed.insert(client, Managed { fence, handoff, accepted: None });
                     if let Some(outbox) = clients.get_mut(&client) {
                         let line = host::reply_line(&host::Reply::Attached {
                             version: host::VERSION,
                             max_entry: config.max_entry,
+                            handoff,
                         })?;
                         outbox.sent_at_once(line.len() as u64);
                         outbox.push(line);
                     }
-                    if let Some(preparation) = &mut preparing {
-                        if fence {
+                    if preparing.as_ref().is_some_and(|preparation| preparation.parking) {
+                        resume_input(&mut preparing, &mut clients)?;
+                    } else if let Some(preparation) = &mut preparing {
+                        if fence && (!config.hibernate || handoff) {
                             preparation.paused.insert(client);
                             private(&mut clients, client, host::Reply::Pause { epoch: preparation.fences.epoch })?;
                         } else {
-                            idle.input();
                             resume_input(&mut preparing, &mut clients)?;
                         }
                     }
-                    continue;
+                    if let Some(from) = from {
+                        hub.from_client(client, SessionRequest::Subscribe { from }, now())?
+                    } else {
+                        continue;
+                    }
                 }
                 Event::Control(client, host::Request::Forward { delivery, request }) => {
-                    if !managed.contains_key(&client) {
+                    let Some(capabilities) = managed.get_mut(&client) else {
                         clients.remove(&client);
                         hub.disconnect(client);
                         continue;
+                    };
+                    if capabilities.accepted.is_some_and(|last| delivery <= last) {
+                        clients.remove(&client);
+                        managed.remove(&client);
+                        hub.disconnect(client);
+                        continue;
                     }
+                    capabilities.accepted = Some(delivery);
                     if !matches!(request, SessionRequest::Status) {
                         idle.input();
                         resume_input(&mut preparing, &mut clients)?;
@@ -396,10 +436,25 @@ pub async fn run(config: Config) -> io::Result<()> {
                     hub.from_client(client, request, now())?
                 }
                 Event::Control(client, host::Request::Fence { epoch: boundary }) => {
-                    if managed.get(&client) == Some(&true) && boundary <= epoch {
+                    if managed.get(&client).is_some_and(|capabilities| capabilities.fence) && boundary <= epoch {
                         // Pause and in-flight input can cross; the eventual fence
                         // still belongs to this connection after cancellation.
-                        if let Some(preparing) = &mut preparing {
+                        if let Some(preparing) = &mut preparing
+                            && !preparing.parking {
+                            preparing.fences.reached(client, boundary);
+                        }
+                    } else {
+                        clients.remove(&client);
+                        managed.remove(&client);
+                        hub.disconnect(client);
+                    }
+                    continue;
+                }
+                Event::Control(client, host::Request::Parked { epoch: boundary }) => {
+                    if managed.get(&client).is_some_and(|capabilities| capabilities.handoff) && boundary <= epoch {
+                        if let Some(preparing) = &mut preparing
+                            && preparing.parking
+                            && preparing.paused.contains(&client) {
                             preparing.fences.reached(client, boundary);
                         }
                     } else {
@@ -436,8 +491,8 @@ pub async fn run(config: Config) -> io::Result<()> {
                         due = false;
                         resume_input(&mut preparing, &mut clients)?;
                     }
-                    if preparing.is_none() && due && retained != Some(hub.position())
-                        && clients.keys().all(|client| managed.get(client) == Some(&true)) {
+                    if preparing.is_none() && due && (config.hibernate || retained != Some(hub.position()))
+                        && clients.keys().all(|client| managed.get(client).is_some_and(|capabilities| capabilities.fence && (!config.hibernate || capabilities.handoff))) {
                         epoch = epoch.checked_add(1).ok_or_else(|| io::Error::other("too many input boundaries"))?;
                         let mut preparation = crate::idle::Preparing::new(epoch, instant + std::time::Duration::from_secs(15));
                         for &client in clients.keys() {
@@ -452,7 +507,17 @@ pub async fn run(config: Config) -> io::Result<()> {
                     if let Some(preparation) = &mut preparing
                         && preparation.fences.ready(instant)
                     {
-                        if preparation.requested.is_none() {
+                        if preparation.parking {
+                            let sleeping = host::Sleeping { version: 1, session: hub.native_session().to_owned(), through: hub.position(), instance: instance.clone() };
+                            if sleeping.validate().is_ok() && crate::metadata::write_durable(&sleeping_path, &sleeping).is_ok() {
+                                let mut activity = hub.activity();
+                                activity.state = adroit_protocol::sessions::SessionState::Sleeping;
+                                let _ = crate::metadata::remember_activity(&metadata, &activity);
+                                return Ok(End::Sleeping);
+                            }
+                            idle.input();
+                            resume_input(&mut preparing, &mut clients)?;
+                        } else if preparation.requested.is_none() {
                             let id = format!("adroit-host-checkpoint-{}", preparation.fences.epoch);
                             let request = serde_json::json!({"jsonrpc":"2.0","id":id,"method":"_acp-adapter/session/checkpoint","params":{"sessionId":hub.native_session()}});
                             let line = adroit_protocol::session::line(&request)?;
@@ -464,6 +529,17 @@ pub async fn run(config: Config) -> io::Result<()> {
                             if let Ok(saved) = saved
                                 && hub.sync().and_then(|()| saved.write(&checkpoint_path)).is_ok() {
                                 retained = Some(hub.position());
+                                if config.hibernate {
+                                    preparation.parking = true;
+                                    preparation.fences = crate::idle::Fences::new(preparation.fences.epoch, instant + std::time::Duration::from_secs(10));
+                                    for &client in clients.keys() {
+                                        preparation.fences.join(client);
+                                    }
+                                    for &client in &preparation.paused {
+                                        private(&mut clients, client, host::Reply::Park { epoch: preparation.fences.epoch, last: hub.position(), accepted: managed.get(&client).and_then(|capabilities| capabilities.accepted) })?;
+                                    }
+                                    continue;
+                                }
                             }
                             idle.input();
                             resume_input(&mut preparing, &mut clients)?;
@@ -471,7 +547,7 @@ pub async fn run(config: Config) -> io::Result<()> {
                     }
                     continue;
                 }
-                Event::AgentEnded => return Ok(()),
+                Event::AgentEnded => return Ok(End::Ended),
                 Event::AgentUnwritable(e) => return Err(e),
                 Event::AgentTooLarge => return Err(crate::handshake::too_large()),
             };
@@ -502,7 +578,7 @@ pub async fn run(config: Config) -> io::Result<()> {
                         let mut activity = hub.activity();
                         activity.state = adroit_protocol::sessions::SessionState::Stopped;
                         crate::metadata::remember_activity(&metadata, &activity)?;
-                        return Ok(());
+                        return Ok(End::Ended);
                     }
                 }
             }
@@ -520,7 +596,7 @@ pub async fn run(config: Config) -> io::Result<()> {
                 }
             }
         }
-        Ok(())
+        Ok(End::Ended)
     }
     .await;
     // The socket goes only after the agent has ended, so a client that sees
@@ -627,6 +703,12 @@ async fn accept(
     while let Ok((stream, _)) = listener.accept().await {
         tokio::spawn(serve(stream, events.clone(), limit, max_entry));
     }
+}
+
+struct Managed {
+    fence: bool,
+    handoff: bool,
+    accepted: Option<u64>,
 }
 
 /// The replies on their way to one client. Dropping it closes the queue and

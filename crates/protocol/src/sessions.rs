@@ -124,6 +124,7 @@ pub enum SessionState {
     Working,
     Waiting,
     Idle,
+    Sleeping,
     Stopped,
     Suspended,
     Failed,

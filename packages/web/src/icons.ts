@@ -8,6 +8,7 @@ import arrowForwardUp from "@tabler/icons/outline/arrow-forward-up.svg?raw";
 import bell from "@tabler/icons/outline/bell.svg?raw";
 import chevronDown from "@tabler/icons/outline/chevron-down.svg?raw";
 import chevronRight from "@tabler/icons/outline/chevron-right.svg?raw";
+import moon from "@tabler/icons/outline/moon.svg?raw";
 import circle from "@tabler/icons/outline/circle.svg?raw";
 import deviceDesktop from "@tabler/icons/outline/device-desktop.svg?raw";
 import code from "@tabler/icons/outline/code.svg?raw";
@@ -55,6 +56,7 @@ const SVGS = {
   "chevron-down": chevronDown,
   "chevron-right": chevronRight,
   circle,
+  moon,
   "circle-check": circleCheck,
   "circle-dot": circleDot,
   code,

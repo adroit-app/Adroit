@@ -91,7 +91,24 @@ struct Machine {
 impl Machine {
     /// The session `id`'s stream, subscribed from `from`, once its host has
     /// named the agent's session; and that name.
-    async fn subscribe(&self, id: &str, back: u64) -> Result<(Replies, String), String> {
+    async fn subscribe(
+        &self,
+        id: &str,
+        back: u64,
+        wake: bool,
+    ) -> Result<(Replies, String), String> {
+        loop {
+            match self.subscribe_once(id, back).await {
+                Ok(subscribed) => return Ok(subscribed),
+                Err(_) if wake && self.shared.sessions.is_sleeping(id) => {
+                    self.shared.sessions.wake(id).await?;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    async fn subscribe_once(&self, id: &str, back: u64) -> Result<(Replies, String), String> {
         let socket = socket_for(&self.shared.sessions.dir, &format!("session/{id}"))
             .ok_or("invalid session id")?;
         let stream = UnixStream::connect(socket)
@@ -151,7 +168,10 @@ impl Adroit for Machine {
             return Err("a session cannot prompt itself".into());
         }
         let id = id.as_str();
-        let (mut replies, session) = self.subscribe(id, 0).await?;
+        if self.shared.sessions.is_sleeping(id) {
+            self.shared.sessions.wake(id).await?;
+        }
+        let (mut replies, session) = self.subscribe(id, 0, true).await?;
         let sent = json!(format!("adroit-mcp-{}", unique()));
         let prompt = json!({
             "jsonrpc": "2.0",
@@ -187,7 +207,26 @@ impl Adroit for Machine {
     }
 
     async fn logged(&self, id: &str, count: u64) -> Result<Vec<Value>, String> {
-        let (mut replies, _) = self.subscribe(id, count).await?;
+        let id = self.shared.sessions.resolve(id)?;
+        let id = id.as_str();
+        if self.shared.sessions.is_sleeping(id) {
+            let socket = socket_for(&self.shared.sessions.dir, &format!("session/{id}"))
+                .ok_or("invalid session id")?;
+            return adroit_sessions::archive::logged(&socket, count)
+                .await
+                .map_err(|error| error.to_string());
+        }
+        let (mut replies, _) = match self.subscribe(id, count, false).await {
+            Ok(subscribed) => subscribed,
+            Err(_) if self.shared.sessions.is_sleeping(id) => {
+                let socket = socket_for(&self.shared.sessions.dir, &format!("session/{id}"))
+                    .ok_or("invalid session id")?;
+                return adroit_sessions::archive::logged(&socket, count)
+                    .await
+                    .map_err(|error| error.to_string());
+            }
+            Err(error) => return Err(error),
+        };
         let mut logged = Vec::new();
         loop {
             match replies.next().await? {

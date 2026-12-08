@@ -72,6 +72,7 @@ pub(crate) struct Preparing {
     pub(crate) paused: BTreeSet<ClientId>,
     pub(crate) requested: Option<(String, u64)>,
     pub(crate) token: Option<String>,
+    pub(crate) parking: bool,
 }
 
 impl Preparing {
@@ -81,6 +82,7 @@ impl Preparing {
             paused: BTreeSet::new(),
             requested: None,
             token: None,
+            parking: false,
         }
     }
 }

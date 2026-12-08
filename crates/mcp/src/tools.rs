@@ -206,6 +206,7 @@ fn state(session: &Session) -> &'static str {
             SessionState::Working => "working",
             SessionState::Waiting => "waiting on the user",
             SessionState::Idle => "idle",
+            SessionState::Sleeping => "sleeping",
             SessionState::Stopped => "stopped",
             SessionState::Suspended => "interrupted",
             SessionState::Failed => "failed",

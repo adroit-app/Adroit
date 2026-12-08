@@ -94,13 +94,7 @@ impl Checkpoint {
     }
 
     pub fn write(&self, path: &Path) -> io::Result<()> {
-        crate::metadata::write(path, self)?;
-        std::fs::File::open(
-            path.parent()
-                .filter(|parent| !parent.as_os_str().is_empty())
-                .unwrap_or(Path::new(".")),
-        )?
-        .sync_all()
+        crate::metadata::write_durable(path, self)
     }
 }
 

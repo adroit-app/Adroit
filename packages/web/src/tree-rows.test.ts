@@ -265,3 +265,8 @@ describe("reported session activity", () => {
     expect(sessionState(session({ running: false, state: "starting" }))).toBe("start");
   });
 });
+
+it("distinguishes a sleeping conversation from a stop and keeps unread completion visible", () => {
+  expect(sessionState(session({ running: false, state: "sleeping" }))).toBe("sleep");
+  expect(sessionState(session({ running: false, state: "sleeping", unread: true }))).toBe("done");
+});

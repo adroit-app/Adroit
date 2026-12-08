@@ -253,6 +253,7 @@ const GLYPHS: Record<SessionState, [IconName, string]> = {
   wait: ["bell", "Waiting on you"],
   run: ["loader", "Working"],
   idle: ["circle", "Idle"],
+  sleep: ["moon", "Sleeping; send a prompt to wake"],
   stopped: ["circle", "Stopped"],
   start: ["loader", "Starting"],
   done: ["check", "Completed, unread"],

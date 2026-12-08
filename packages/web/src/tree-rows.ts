@@ -10,6 +10,7 @@ export type SessionState =
   | "wait"
   | "run"
   | "idle"
+  | "sleep"
   | "moved"
   | "start"
   | "done"
@@ -62,6 +63,8 @@ export function sessionState(session: Session): SessionState {
       return "wait";
     case "idle":
       return session.unread ? "done" : "idle";
+    case "sleeping":
+      return session.unread ? "done" : "sleep";
     case "stopped":
       return session.unread ? "done" : "stopped";
     case "suspended":

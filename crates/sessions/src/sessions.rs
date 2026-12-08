@@ -25,6 +25,8 @@ use tokio::process::Command;
 
 use crate::worktrees::Worktrees;
 
+mod sleeping;
+
 /// How long a starting host has to listen before the start is given up.
 const START: Duration = Duration::from_secs(10);
 
@@ -137,6 +139,7 @@ impl Adapter {
     }
 }
 
+#[derive(Clone)]
 pub struct Sessions {
     /// The folder each session's files live in.
     pub dir: PathBuf,
@@ -152,7 +155,7 @@ pub struct Sessions {
 }
 
 /// A session as `<id>.json` records it.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Record {
     id: String,
     cwd: String,
@@ -173,6 +176,14 @@ struct Record {
     pid: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pid_identity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    host_instance: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max_entry: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    start_timeout_ms: Option<u64>,
+    #[serde(default)]
+    launch_barrier: bool,
     /// The private Link key of this launch, never included in session lists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mcp_secret: Option<String>,
@@ -210,7 +221,7 @@ impl Sessions {
             else {
                 continue;
             };
-            if record.released {
+            if record.released || record.stopped || sleeping::kept(&self.dir, &record).is_some() {
                 continue;
             }
             if !listens(&self.socket(&record.id)) {
@@ -438,6 +449,9 @@ impl Sessions {
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .filter(|record: &Record| record.id == id)
             .ok_or_else(|| format!("there is no session {id}"))?;
+        if sleeping::retained(&self.dir, &record).is_some() {
+            return self.wake(id).await;
+        }
         let metadata = std::fs::read(self.dir.join(format!("{id}.host.json")))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
@@ -487,6 +501,25 @@ impl Sessions {
                 {
                     return Ok(session);
                 }
+                for entry in std::fs::read_dir(&self.dir).map_err(|e| e.to_string())? {
+                    let path = entry.map_err(|e| e.to_string())?.path();
+                    if path.extension().is_none_or(|ext| ext != "json") {
+                        continue;
+                    }
+                    let Some(record) = std::fs::read(path)
+                        .ok()
+                        .and_then(|bytes| serde_json::from_slice::<Record>(&bytes).ok())
+                    else {
+                        continue;
+                    };
+                    if record.agent == agent
+                        && sleeping::retained(&self.dir, &record)
+                            .is_some_and(|marker| marker.session == resume)
+                    {
+                        drop(guard);
+                        return self.wake(&record.id).await;
+                    }
+                }
                 Some(guard)
             }
             None => None,
@@ -503,6 +536,10 @@ impl Sessions {
             released: false,
             pid: None,
             pid_identity: None,
+            host_instance: None,
+            max_entry: None,
+            start_timeout_ms: None,
+            launch_barrier: false,
             mcp_secret: None,
             stopped: false,
         };
@@ -545,7 +582,7 @@ impl Sessions {
             resume.map(|resume| (agent, resume)),
         )
         .map_err(|error| error.to_string())?;
-        let result = self.launch(&mut record, found, resume).await;
+        let result = self.launch(&mut record, found, resume, None).await;
         if let Err(reason) = result {
             let _ = crate::codes::failed(&self.dir, &record.id);
             self.forget(&record.id);
@@ -603,6 +640,14 @@ impl Sessions {
     /// Serializes attempts to continue the same agent record, including
     /// attempts from different windows and different working folders.
     fn resume_lock(&self, agent: &str, resume: &str) -> io::Result<File> {
+        let file = self.resume_lock_file(agent, resume)?;
+        file.try_lock().map_err(|error| {
+            io::Error::other(format!("the session is already being continued: {error}"))
+        })?;
+        Ok(file)
+    }
+
+    fn resume_lock_file(&self, agent: &str, resume: &str) -> io::Result<File> {
         use sha2::Digest;
         use std::os::unix::fs::OpenOptionsExt;
         let key = hex::encode(sha2::Sha256::digest(format!("{agent}\0{resume}")));
@@ -614,9 +659,6 @@ impl Sessions {
             .truncate(false)
             .mode(0o600)
             .open(dir.join(key))?;
-        file.try_lock().map_err(|error| {
-            io::Error::other(format!("the session is already being continued: {error}"))
-        })?;
         Ok(file)
     }
 
@@ -656,10 +698,22 @@ impl Sessions {
         record: &mut Record,
         agent: &Agent,
         resume: Option<&str>,
+        checkpoint: Option<(&Path, &str)>,
     ) -> Result<(), String> {
         let file = |ext: &str| self.dir.join(format!("{}.{ext}", record.id));
         let failed = |e: io::Error| format!("the session could not be started: {e}");
         record.host_started = Some(now());
+        record.launch_barrier = true;
+        record.host = self.host.first().cloned().unwrap_or_default();
+        record.pid = None;
+        record.pid_identity = None;
+        record.start_timeout_ms = checkpoint.map(|_| 45_000);
+        record.host_instance = Some(
+            checkpoint
+                .map(|(_, instance)| instance.to_string())
+                .unwrap_or_else(|| uuid::Uuid::now_v7().simple().to_string()),
+        );
+        let max_entry = *record.max_entry.get_or_insert(self.max_entry);
         let identity = adroit_link::Identity::generate();
         record.mcp_secret = Some(hex::encode(identity.secret()));
         write_record(&file("json"), record).map_err(failed)?;
@@ -671,9 +725,14 @@ impl Sessions {
         let mut command = Command::new(program);
         command
             .args(args)
+            .env("ADROIT_HOST_RECORD", file("json"))
             .env(
                 "ADROIT_SESSION_SECRET",
                 record.mcp_secret.as_deref().unwrap_or_default(),
+            )
+            .env(
+                "ADROIT_HOST_INSTANCE",
+                record.host_instance.as_deref().unwrap_or_default(),
             )
             .arg("--socket")
             .arg(&socket)
@@ -682,12 +741,15 @@ impl Sessions {
             .arg("--cwd")
             .arg(&record.cwd)
             .arg("--max-entry")
-            .arg(self.max_entry.to_string())
+            .arg(max_entry.to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(err);
         if let Some(resume) = resume {
             command.arg("--resume").arg(resume);
+        }
+        if let Some((checkpoint, _)) = checkpoint {
+            command.arg("--checkpoint").arg(checkpoint);
         }
         command.args(agent.host_args());
         #[cfg(unix)]
@@ -708,7 +770,8 @@ impl Sessions {
             return Err(failed(e));
         }
 
-        let deadline = tokio::time::Instant::now() + START;
+        let deadline = tokio::time::Instant::now()
+            + Duration::from_millis(record.start_timeout_ms.unwrap_or(START.as_millis() as u64));
         loop {
             if tokio::time::timeout_at(deadline, ready(&socket))
                 .await
@@ -763,11 +826,31 @@ impl Sessions {
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
             return Err(missing());
         }
+        let _wake = self.wake_lock(id).await?;
+        self.recover_wake(id).await?;
         let path = self.dir.join(format!("{id}.json"));
         let mut record: Record = std::fs::read(&path)
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .ok_or_else(missing)?;
+        if sleeping::kept(&self.dir, &record).is_some()
+            || ((record.stopped || record.released) && gone(&self.socket(id)))
+        {
+            sleeping::wait_ended(&self.dir, &record).await?;
+            let native = sleeping::native(&self.dir, id)
+                .ok_or_else(|| "the session has no saved agent identity".to_string())?;
+            record.stopped = true;
+            record.released = released;
+            record.mcp_secret = None;
+            write_record(&path, &record).map_err(|e| e.to_string())?;
+            sleeping::remove(&self.dir, id, "sleeping.json").map_err(|e| e.to_string())?;
+            sleeping::remove(&self.dir, id, "checkpoint.json").map_err(|e| e.to_string())?;
+            return Ok(SessionsReply::Released {
+                agent: record.agent,
+                cwd: record.cwd,
+                session: native,
+            });
+        }
         // Without its host's process group, nothing tells when every process
         // of the session has ended, and two agents must never write one
         // session at once.
@@ -798,6 +881,9 @@ impl Sessions {
         record.mcp_secret = None;
         write_record(&path, &record)
             .map_err(|e| format!("the session stopped but could not be marked released: {e}"))?;
+        for suffix in ["sleeping.json", "checkpoint.json", "waking.json"] {
+            sleeping::remove(&self.dir, id, suffix).map_err(|e| e.to_string())?;
+        }
         Ok(SessionsReply::Released {
             agent: record.agent,
             cwd: record.cwd,
@@ -867,7 +953,8 @@ impl Sessions {
         for (record, status) in self.statuses().await? {
             // A host that could not be asked may still run: only one known
             // gone lets its session go.
-            if status.is_some()
+            if sleeping::retained(&self.dir, &record).is_some()
+                || status.is_some()
                 || !gone(&self.socket(&record.id))
                 || !self.idle_for(&record.id, idle)
             {
@@ -890,6 +977,9 @@ impl Sessions {
             "host.json",
             "opening.json",
             "checkpoint.json",
+            "sleeping.json",
+            "waking.json",
+            "lease",
             "name.json",
             "seen.json",
             "err",
@@ -915,6 +1005,11 @@ impl Sessions {
             "sock",
             "jsonl",
             "host.json",
+            "opening.json",
+            "checkpoint.json",
+            "sleeping.json",
+            "waking.json",
+            "lease",
             "name.json",
             "seen.json",
             "err",
@@ -960,9 +1055,13 @@ fn session(
     let waiting = status.as_ref().is_some_and(|status| status.waiting);
     let state = if record.released {
         SessionState::Released
+    } else if sleeping::retained(dir, &record).is_some()
+        && (sleeping::kept(dir, &record).is_some() || sleeping::departed(&record))
+    {
+        SessionState::Sleeping
     } else if status.as_ref().is_some_and(|status| !status.answered)
         && now().saturating_sub(record.host_started.unwrap_or(record.started))
-            < START.as_millis() as u64
+            < record.start_timeout_ms.unwrap_or(START.as_millis() as u64)
     {
         SessionState::Starting
     } else if status.is_some() {
@@ -981,7 +1080,7 @@ fn session(
         SessionState::Stopped
     } else if record.pid.is_some_and(group_runs)
         && now().saturating_sub(record.host_started.unwrap_or(record.started))
-            < START.as_millis() as u64
+            < record.start_timeout_ms.unwrap_or(START.as_millis() as u64)
     {
         SessionState::Starting
     } else if activity
@@ -1168,7 +1267,53 @@ async fn stop(socket: &Path) -> Result<String, String> {
     Ok(session)
 }
 
-/// Kills every process left in the group `pid` led.
+/// Admits a managed host only after its parent recorded this exact process.
+pub async fn await_launch_record(path: &Path, instance: &str) -> io::Result<()> {
+    let deadline = tokio::time::Instant::now() + START;
+    let pid = std::process::id();
+    let identity = crate::process::identity(pid)?;
+    loop {
+        let record: Record = serde_json::from_slice(&std::fs::read(path)?)?;
+        if !record.launch_barrier || record.host_instance.as_deref() != Some(instance) {
+            return Err(io::Error::other(
+                "the host launch was replaced before admission",
+            ));
+        }
+        match record.pid {
+            Some(recorded)
+                if recorded == pid && record.pid_identity.as_deref() == Some(&identity) =>
+            {
+                return Ok(());
+            }
+            Some(_) => return Err(io::Error::other("the host launch names another process")),
+            None => {}
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(io::Error::other("the host launch was not recorded in time"));
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Whether this process leads the fresh group it will end on hibernation.
+pub fn owns_host_group() -> bool {
+    unsafe { libc::getpid() == libc::getpgrp() }
+}
+
+/// Ends only the fresh process group this host itself leads after parking.
+pub fn end_own_host_group() -> io::Result<()> {
+    let pid = unsafe { libc::getpid() };
+    if unsafe { libc::getpgrp() } != pid {
+        return Err(io::Error::other(
+            "the sleeping host does not own its process group",
+        ));
+    }
+    if unsafe { libc::killpg(pid, libc::SIGKILL) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 fn end_group(pid: u32) {
     if let Ok(group) = libc::pid_t::try_from(pid) {
         unsafe { libc::killpg(group, libc::SIGKILL) };
@@ -1232,7 +1377,7 @@ mod tests {
         vec!["perl".into(), script.display().to_string()]
     }
 
-    fn sessions(host: Vec<String>) -> (Sessions, TempDir) {
+    pub(super) fn sessions(host: Vec<String>) -> (Sessions, TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let agents = [(
             "claude".to_string(),
@@ -1267,6 +1412,10 @@ mod tests {
             released: false,
             pid: None,
             pid_identity: None,
+            host_instance: None,
+            max_entry: None,
+            start_timeout_ms: None,
+            launch_barrier: false,
             mcp_secret: None,
             stopped: false,
         };
@@ -1784,6 +1933,171 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_sleep_marker_does_not_release_a_host_that_still_runs() {
+        let (sessions, dir) = sessions(fake_host());
+        let old = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+        let record: Record = serde_json::from_slice(
+            &std::fs::read(sessions.dir.join(format!("{}.json", old.id))).unwrap(),
+        )
+        .unwrap();
+        let native = sleeping::native(&sessions.dir, &old.id).unwrap();
+        let marker = sessions.dir.join(format!("{}.sleeping.json", old.id));
+        std::fs::write(
+            &marker,
+            serde_json::to_vec(&adroit_protocol::session::host::Sleeping {
+                version: 1,
+                session: native,
+                through: 0,
+                instance: record.host_instance.clone().unwrap(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            sessions.dir.join(format!("{}.checkpoint.json", old.id)),
+            "{}",
+        )
+        .unwrap();
+        let release =
+            tokio::time::timeout(Duration::from_millis(100), sessions.end(&old.id, true)).await;
+        let retained: Record = serde_json::from_slice(
+            &std::fs::read(sessions.dir.join(format!("{}.json", old.id))).unwrap(),
+        )
+        .unwrap();
+        std::fs::remove_file(marker).unwrap();
+        sessions.end(&old.id, false).await.unwrap();
+        assert!(
+            release.is_err(),
+            "release must wait for the original launch to end"
+        );
+        assert!(!retained.released);
+    }
+
+    async fn parked(sessions: &Sessions, old: &Session) -> Record {
+        sessions.end(&old.id, false).await.unwrap();
+        let path = sessions.dir.join(format!("{}.json", old.id));
+        let mut record: Record = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        record.stopped = false;
+        write_record(&path, &record).unwrap();
+        std::fs::write(
+            sessions.dir.join(format!("{}.sleeping.json", old.id)),
+            serde_json::to_vec(&adroit_protocol::session::host::Sleeping {
+                version: 1,
+                session: sleeping::native(&sessions.dir, &old.id).unwrap(),
+                through: 0,
+                instance: record.host_instance.clone().unwrap(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            sessions.dir.join(format!("{}.checkpoint.json", old.id)),
+            "{}",
+        )
+        .unwrap();
+        File::create(sessions.dir.join(format!("{}.lease", old.id))).unwrap();
+        record
+    }
+
+    #[tokio::test]
+    async fn a_replacement_that_sleeps_before_readiness_keeps_its_new_checkpoint() {
+        let (mut sessions, dir) = sessions(fake_host());
+        let old = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+        let prior = parked(&sessions, &old).await;
+        sessions.host.push("--sleep-at-once".into());
+        let woke = sessions.wake(&old.id).await.unwrap();
+        let current: Record = serde_json::from_slice(
+            &std::fs::read(sessions.dir.join(format!("{}.json", old.id))).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(woke.id, old.id);
+        assert_eq!(woke.code, old.code);
+        assert_eq!(woke.state, Some(SessionState::Sleeping));
+        assert_ne!(current.host_instance, prior.host_instance);
+        assert!(sleeping::kept(&sessions.dir, &current).is_some());
+        assert!(
+            !sessions
+                .dir
+                .join(format!("{}.waking.json", old.id))
+                .exists()
+        );
+        sessions.end(&old.id, false).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn waking_keeps_the_record_and_code_and_rotates_the_launch_credential() {
+        let (mut sessions, dir) = sessions(fake_host());
+        let old = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+        let path = sessions.dir.join(format!("{}.json", old.id));
+        let before: Record = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let record = parked(&sessions, &old).await;
+        let native = sleeping::native(&sessions.dir, &old.id).unwrap();
+        let mut interrupted = record.clone();
+        interrupted.host_instance = Some("interrupted-wake".into());
+        interrupted.pid = None;
+        interrupted.pid_identity = Some("missing".into());
+        interrupted.host_started = Some(0);
+        let journal =
+            serde_json::json!({"version":1,"prior":record,"replacement":"interrupted-wake"});
+        std::fs::write(
+            sessions.dir.join(format!("{}.waking.json", old.id)),
+            journal.to_string(),
+        )
+        .unwrap();
+        let mut interrupted = serde_json::to_value(interrupted).unwrap();
+        interrupted["launch_barrier"] = serde_json::json!(true);
+        write_record(&path, &interrupted).unwrap();
+        sessions.agents.clear();
+        assert!(
+            sessions.is_sleeping(&old.id),
+            "an interrupted wake retains its recovery path"
+        );
+        assert!(sessions.sweep(Duration::ZERO).await.unwrap().is_empty());
+        sessions.host.push("--bind-before-ready".into());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(250), sessions.wake(&old.id))
+                .await
+                .is_err(),
+            "the caller leaves while restoration is still starting"
+        );
+        std::fs::write(sessions.dir.join(format!("{}.sock.ready", old.id)), "").unwrap();
+        let woke = sessions.wake(&old.id).await.unwrap();
+        let after: Record = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        sessions.end(&old.id, false).await.unwrap();
+        assert_eq!(woke.id, old.id);
+        assert_eq!(woke.code, old.code);
+        assert_eq!(woke.started, old.started);
+        assert_eq!(sessions.list().await.unwrap().len(), 1);
+        assert_ne!(before.mcp_secret, after.mcp_secret);
+        assert_ne!(before.host_instance, after.host_instance);
+        assert_eq!(before.launch, after.launch);
+        assert!(
+            !sessions
+                .dir
+                .join(format!("{}.sleeping.json", old.id))
+                .exists()
+        );
+        let args: Vec<String> = serde_json::from_slice(
+            &std::fs::read(sessions.dir.join(format!("{}.sock.args", old.id))).unwrap(),
+        )
+        .unwrap();
+        assert!(
+            args.windows(2)
+                .any(|args| args == ["--resume", native.as_str()])
+        );
+        assert!(args.iter().any(|arg| arg == "--checkpoint"));
+    }
+
+    #[tokio::test]
     async fn continuing_a_conversation_keeps_its_launch_when_the_named_agent_changes() {
         let (mut sessions, dir) = sessions(fake_host());
         let cwd = workspace(&dir);
@@ -1959,7 +2273,7 @@ pub fn mcp_identity(secret: &str) -> Option<adroit_link::Identity> {
 }
 
 /// Replaces a complete record atomically, readable only by its owner.
-fn write_record(path: &Path, record: &Record) -> io::Result<()> {
+fn write_record(path: &Path, record: &impl Serialize) -> io::Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
     serde_json::to_writer(&mut file, record)?;
     file.as_file().sync_all()?;
@@ -1970,6 +2284,38 @@ fn write_record(path: &Path, record: &Record) -> io::Result<()> {
 #[cfg(test)]
 mod credential_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_managed_host_waits_for_its_exact_kernel_identity_before_admission() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s1.json");
+        let mut record: Record = serde_json::from_value(serde_json::json!({
+            "id":"s1", "cwd":"/work", "agent":"fake", "started":1,
+            "launch_barrier":true, "host_instance":"launch",
+        }))
+        .unwrap();
+        write_record(&path, &record).unwrap();
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(50),
+                await_launch_record(&path, "launch")
+            )
+            .await
+            .is_err()
+        );
+        record.pid = Some(std::process::id());
+        record.pid_identity = Some("a-reused-pid".into());
+        write_record(&path, &record).unwrap();
+        assert!(await_launch_record(&path, "launch").await.is_err());
+        record.pid_identity = Some(crate::process::identity(std::process::id()).unwrap());
+        write_record(&path, &record).unwrap();
+        await_launch_record(&path, "launch").await.unwrap();
+        assert!(
+            await_launch_record(&path, "a-replaced-launch")
+                .await
+                .is_err()
+        );
+    }
 
     #[test]
     fn a_private_record_is_replaced_whole_and_stays_private() {

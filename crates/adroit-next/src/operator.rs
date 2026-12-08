@@ -369,6 +369,7 @@ fn line(session: &Session) -> String {
         Some(SessionState::Working) => "working",
         Some(SessionState::Waiting) => "waiting",
         Some(SessionState::Idle) => "idle",
+        Some(SessionState::Sleeping) => "sleeping",
         Some(SessionState::Stopped) => "stopped",
         Some(SessionState::Suspended) => "interrupted",
         Some(SessionState::Failed) => "failed",

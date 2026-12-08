@@ -34,7 +34,7 @@ names the conversation's latest session, while an older session's full id
 still opens that older record.
 
 The tree distinguishes starting a host, working on a turn, waiting for the
-user, idle, failed and stopped conversations. A host lost unexpectedly is
+user, idle, sleeping, failed and stopped conversations. A host lost unexpectedly is
 shown as interrupted and can be continued from the agent's record.
 
 A completed turn is marked unread in each window until that window shows
@@ -55,3 +55,15 @@ The machine settings accept the top-level boolean `keep_awake`, which is
 `true` by default. Starting the server with `keep_awake = false` lets the
 session hosts it starts follow the machine's normal idle-sleep policy.
 Hosts already running keep the policy they started with.
+
+An idle session can sleep without ending its conversation. Its cached history
+stays readable; opening it or initializing a client does not start the agent.
+New input wakes it with the same id and code, saved launch settings and the
+current host program. A stopped conversation stays stopped until explicitly
+continued. Sleeping sessions do not hold a system-sleep inhibitor or expire
+with the stopped-session retention period.
+
+The `[sessions]` setting `idle_seconds` defaults to `1800`; `0` disables
+automatic session sleep for newly started hosts. Sleeping requires a positive
+adapter checkpoint with no pending requests, user questions or background
+work. Agents without that support stay running.

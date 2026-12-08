@@ -9,6 +9,29 @@ pub const CONTROL: u8 = 0x1e;
 /// Room around a complete client envelope for its private forwarding fields.
 pub const OVERHEAD: usize = 256;
 
+/// A private, durable handoff from one host launch to its replacement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sleeping {
+    pub version: u32,
+    pub session: String,
+    pub through: u64,
+    pub instance: String,
+}
+
+impl Sleeping {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.version != 1
+            || self.session.is_empty()
+            || self.session.len() > 1024
+            || self.instance.is_empty()
+            || self.instance.len() > 128
+        {
+            return Err("the sleeping host marker does not read");
+        }
+        Ok(())
+    }
+}
+
 /// A private pre-acceptance log boundary, persisted beside the host's log.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Opening {
@@ -58,9 +81,15 @@ pub enum Request {
         version: u32,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         fence: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        handoff: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u64>,
     },
     #[serde(rename = "host_fence")]
     Fence { epoch: u64 },
+    #[serde(rename = "host_parked")]
+    Parked { epoch: u64 },
     #[serde(rename = "host_forward")]
     Forward {
         delivery: u64,
@@ -72,11 +101,23 @@ pub enum Request {
 #[serde(tag = "op")]
 pub enum Reply {
     #[serde(rename = "host_attached")]
-    Attached { version: u32, max_entry: u64 },
+    Attached {
+        version: u32,
+        max_entry: u64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        handoff: bool,
+    },
     #[serde(rename = "host_pause")]
     Pause { epoch: u64 },
     #[serde(rename = "host_resume")]
     Resume { epoch: u64 },
+    #[serde(rename = "host_park")]
+    Park {
+        epoch: u64,
+        last: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        accepted: Option<u64>,
+    },
     #[serde(rename = "host_accepted")]
     Accepted { delivery: u64 },
 }
@@ -86,4 +127,36 @@ pub fn reply_line(reply: &Reply) -> serde_json::Result<Vec<u8>> {
     let mut line = vec![CONTROL];
     line.extend(super::line(reply)?);
     Ok(line)
+}
+
+#[cfg(test)]
+mod sleeping_tests {
+    use super::*;
+
+    #[test]
+    fn a_sleep_marker_binds_one_host_launch_to_a_checkpoint_position() {
+        let saved: Sleeping = serde_json::from_str(
+            r#"{"version":1,"session":"native","through":42,"instance":"launch"}"#,
+        )
+        .unwrap();
+        assert!(saved.validate().is_ok());
+        for (version, session, instance) in [
+            (2, "native".to_owned(), "launch".to_owned()),
+            (1, String::new(), "launch".to_owned()),
+            (1, "s".repeat(1025), "launch".to_owned()),
+            (1, "native".to_owned(), String::new()),
+            (1, "native".to_owned(), "h".repeat(129)),
+        ] {
+            assert!(
+                Sleeping {
+                    version,
+                    session,
+                    through: 42,
+                    instance
+                }
+                .validate()
+                .is_err()
+            );
+        }
+    }
 }

@@ -65,7 +65,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   const problem = element("span", { className: "problem", role: "status" });
   let acting = false;
   action.addEventListener("click", () => {
-    const run = session.running ? parts.stop : parts.resume;
+    const run = session.running || session.state === "sleeping" ? parts.stop : parts.resume;
     if (run === undefined || acting || session.state === "starting") return;
     acting = true;
     action.disabled = true;
@@ -174,7 +174,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     "This session is stopped. Continue it to send another prompt.",
   );
   const draw = () => {
-    if (!session.running) parts.chat.append(stoppedPrompt);
+    if (!session.running && session.state !== "sleeping") parts.chat.append(stoppedPrompt);
     else stoppedPrompt.remove();
     sessionTab.replaceChildren(
       glyph(sessionState(session)),
@@ -183,8 +183,15 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     );
     sessionTab.title = session.cwd;
     action.textContent =
-      session.state === "starting" ? "Starting…" : session.running ? "Stop" : "Continue";
-    action.hidden = session.running ? parts.stop === undefined : parts.resume === undefined;
+      session.state === "starting"
+        ? "Starting…"
+        : session.running || session.state === "sleeping"
+          ? "Stop"
+          : "Continue";
+    action.hidden =
+      session.running || session.state === "sleeping"
+        ? parts.stop === undefined
+        : parts.resume === undefined;
     action.disabled = acting || session.state === "starting";
     frame.crumbs(sessionCrumbs(machine, session));
   };
