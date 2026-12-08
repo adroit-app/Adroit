@@ -24,6 +24,8 @@ pub struct Terminal {
     /// Where its program works: where it last said it is, or else where it
     /// started.
     pub cwd: Option<String>,
+    /// Where the program started, independently of later OSC 7 reports.
+    pub started_in: Option<String>,
     /// The title its program set.
     pub title: Option<String>,
     /// Its program has ended; the host lets the terminal go shortly.
@@ -120,7 +122,8 @@ async fn asked<T>(asking: impl Future<Output = Result<T>>) -> Result<T> {
 fn terminal(info: SessionInfo) -> Terminal {
     Terminal {
         id: info.id,
-        cwd: info.cwd.or(info.spawn_cwd),
+        cwd: info.cwd.or_else(|| info.spawn_cwd.clone()),
+        started_in: info.spawn_cwd,
         title: info.title,
         exited: info.exited,
         cols: info.dims.cols,

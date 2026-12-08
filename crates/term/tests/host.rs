@@ -156,6 +156,40 @@ async fn shows(screen: &mut adroit_term::Screen, window: &mut Window, text: &str
 }
 
 #[tokio::test]
+async fn the_starting_directory_stays_put_when_the_program_reports_a_new_cwd() {
+    let serving = serving().await;
+    let cwd = tempfile::tempdir().unwrap();
+    let started = serving
+        .host
+        .start(sh(
+            "printf '\\033]7;file:///elsewhere\\007'; sleep 30",
+            cwd.path(),
+        ))
+        .await
+        .unwrap();
+    eventually(async || {
+        serving
+            .host
+            .terminals()
+            .await
+            .unwrap()
+            .iter()
+            .any(|t| t.id == started.id && t.cwd.as_deref() == Some("file:///elsewhere"))
+    })
+    .await;
+    let listed = serving.host.terminals().await.unwrap();
+    let terminal = listed.iter().find(|t| t.id == started.id).unwrap();
+    assert_eq!(
+        terminal
+            .started_in
+            .as_deref()
+            .map(|p| Path::new(p).canonicalize().unwrap()),
+        Some(cwd.path().canonicalize().unwrap())
+    );
+    assert!(serving.host.end(started.id).await.unwrap());
+}
+
+#[tokio::test]
 async fn a_started_terminal_is_listed_where_it_works_until_it_is_ended() {
     let serving = serving().await;
     let cwd = tempfile::tempdir().unwrap();

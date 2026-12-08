@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hints, keyName, Keys } from "./keys.ts";
+import { hints, Keys, keyName } from "./keys.ts";
 
 const press = (
   key: string,
@@ -91,6 +91,17 @@ describe("Keys", () => {
 });
 
 describe("hints", () => {
+  it("keeps terminal keys with the program and shows only app pane guidance", () => {
+    expect(hints("terminal").some((hint) => hint.does === "send" || hint.does === "leave")).toBe(
+      false,
+    );
+    expect(hints("terminal")).toContainEqual({ keys: "Ctrl+q h l", does: "move between panes" });
+    const keys = new Keys();
+    expect(keys.press("Escape", "terminal")).toEqual({});
+    expect(keys.press("i", "terminal")).toEqual({});
+    expect(keys.press("Ctrl+q", "terminal")).toEqual({ pending: "Ctrl+q" });
+    expect(keys.press("h", "terminal")).toEqual({ run: "window.left" });
+  });
   it("names the keys bound in the area the keys are in, with those that hold everywhere", () => {
     const tree = hints("tree");
     expect(tree).toContainEqual({ keys: "j k", does: "move" });

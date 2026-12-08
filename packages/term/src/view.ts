@@ -80,6 +80,7 @@ export class TerminalView {
     if (this.#closed) return;
     this.#closed = true;
     this.#events.abort();
+    this.#input.disabled = true;
     clearTimeout(this.#commitTimer);
     this.#observer?.disconnect();
     this.#uncopy();
@@ -226,6 +227,7 @@ export class TerminalView {
     this.element.addEventListener(
       "keydown",
       (event) => {
+        if (event.defaultPrevented) return;
         if (clipboardShortcut(event, selected(this.#screen.element) !== undefined)) {
           if (/^v$/i.test(event.key) && !event.altKey) this.focus();
           return;

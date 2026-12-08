@@ -7,6 +7,7 @@
 //! is where it listens, `host.json` records the program it runs from, and
 //! `host.err` holds what it wrote to standard error.
 
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -45,6 +46,13 @@ pub struct Terminals {
     host: Vec<String>,
     /// Held while a host is being started, so two requests at once start one.
     starting: Mutex<()>,
+    places: Mutex<HashMap<u128, Option<Origin>>>,
+}
+
+#[derive(Clone)]
+struct Origin {
+    workspace: String,
+    worktree: String,
 }
 
 /// The terminal host as `host.json` records it.
@@ -60,6 +68,7 @@ impl Terminals {
             dir,
             host,
             starting: Mutex::new(()),
+            places: Mutex::new(HashMap::new()),
         }
     }
 
@@ -96,13 +105,20 @@ impl Terminals {
     pub async fn list(&self) -> Result<Vec<Terminal>, String> {
         let host = self.host();
         if !host.answers().await {
+            self.places.lock().await.clear();
             return Ok(Vec::new());
         }
         let terminals = host
             .terminals()
             .await
             .map_err(|e| format!("the terminals could not be read: {e}"))?;
-        Ok(terminals.into_iter().map(terminal).collect())
+        let ids: HashSet<_> = terminals.iter().map(|terminal| terminal.id).collect();
+        self.places.lock().await.retain(|id, _| ids.contains(id));
+        let mut listed = Vec::with_capacity(terminals.len());
+        for terminal in terminals {
+            listed.push(self.listed(terminal).await);
+        }
+        Ok(listed)
     }
 
     /// Starts a terminal running `command`, or the user's shell, in `cwd`,
@@ -131,7 +147,39 @@ impl Terminals {
             })
             .await
             .map_err(|e| format!("the terminal could not be started: {e}"))?;
-        Ok(terminal(started))
+        Ok(self.listed(started).await)
+    }
+
+    async fn listed(&self, native: adroit_term::Terminal) -> Terminal {
+        let known = self.places.lock().await.get(&native.id).cloned();
+        let origin = match known {
+            Some(origin) => origin,
+            None => {
+                let origin = match native
+                    .started_in
+                    .as_deref()
+                    .filter(|dir| Path::new(dir).is_absolute())
+                {
+                    Some(dir) => {
+                        let found = adroit_vcs::inspect(dir).await;
+                        Some(match found {
+                            Some(found) => Origin {
+                                workspace: found.repo.display().to_string(),
+                                worktree: found.path.display().to_string(),
+                            },
+                            None => Origin {
+                                workspace: dir.into(),
+                                worktree: dir.into(),
+                            },
+                        })
+                    }
+                    None => None,
+                };
+                self.places.lock().await.insert(native.id, origin.clone());
+                origin
+            }
+        };
+        terminal(native, origin)
     }
 
     /// Ends the terminal `id`, hanging up its program.
@@ -328,10 +376,12 @@ impl Terminals {
     }
 }
 
-fn terminal(terminal: adroit_term::Terminal) -> Terminal {
+fn terminal(terminal: adroit_term::Terminal, origin: Option<Origin>) -> Terminal {
     Terminal {
         id: name_of(terminal.id),
         cwd: terminal.cwd,
+        workspace: origin.as_ref().map(|place| place.workspace.clone()),
+        worktree: origin.map(|place| place.worktree),
         title: terminal.title,
         running: !terminal.exited,
         cols: terminal.cols,

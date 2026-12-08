@@ -54,7 +54,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
         return leave(frame);
     }
   };
-  document.addEventListener("keydown", (event) => {
+  const takeKey = (event: KeyboardEvent) => {
     // A key the focused part already took, one composing text, or one
     // pressed in a dialog over the page is not the page's.
     if (event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]"))
@@ -73,16 +73,31 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
       run(pressed.run, area);
     }
     frame.keysAt(where());
+  };
+  // A terminal encoder consumes ordinary keys, so reserve the app's bindings
+  // before it. Other focused widgets retain their own first refusal.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (where() === "terminal") takeKey(event);
+    },
+    { capture: true },
+  );
+  document.addEventListener("keydown", (event) => {
+    if (where() !== "terminal") takeKey(event);
   });
   // The tree draws its rows afresh and gives the focus back to the same
   // row, which keeps the keys typed so far; any other move forgets them.
   let focused: string | undefined;
-  document.addEventListener("focusin", () => {
+  const focusChanged = () => {
     const key = deepActive()?.dataset.key;
     if (key === undefined || key !== focused) keys.reset();
     focused = key;
     frame.keysAt(where(), keys.pending);
-  });
+  };
+  document.addEventListener("focusin", focusChanged);
+  // Disabling the focused input can leave focus on body without a focusin.
+  document.addEventListener("focusout", () => queueMicrotask(focusChanged));
   frame.keysAt(where());
 }
 
@@ -95,6 +110,7 @@ function deepActive(): HTMLElement | undefined {
 
 function areaOf(frame: Shell, active: HTMLElement | undefined): Area {
   if (active === undefined) return "content";
+  if (active.closest(".term-view")) return "terminal";
   if (writes(active)) return "prompt";
   const pane = paneOf(frame, active);
   return pane === frame.sidebar
@@ -152,7 +168,8 @@ function movePane(frame: Shell, action: Action, area: Area): void {
               ? 0
               : last;
   const pane = shown[to];
-  if (pane !== undefined && (to !== from || area === "prompt")) focusPane(frame, pane);
+  if (pane !== undefined && (to !== from || area === "prompt" || area === "terminal"))
+    focusPane(frame, pane);
 }
 
 function focusPane(frame: Shell, pane: HTMLElement): void {
@@ -207,7 +224,7 @@ function fold(frame: Shell): void {
 function write(frame: Shell): void {
   const chat = frame.center.querySelector("adroit-chat");
   if (chat && chat.getClientRects().length > 0) chat.focusInput();
-  else frame.center.querySelector<HTMLElement>(".draft-input")?.focus();
+  else frame.center.querySelector<HTMLElement>(".draft-input, .term-input:not(:disabled)")?.focus();
 }
 
 /** Leaves the text being written for the pane it is in. */

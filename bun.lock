@@ -35,6 +35,7 @@
         "@arto-app/markdown": "0.50.1",
         "@next-adroit/chat": "workspace:*",
         "@next-adroit/link": "workspace:*",
+        "@next-adroit/term": "workspace:*",
         "@tabler/icons": "3.55.0",
       },
     },

@@ -2,10 +2,10 @@
 // sessions, the content, and the details of what the content shows, each a
 // panel of its own, the sides resizable and each able to be put away.
 
-import type { SessionState } from "./tree-rows.ts";
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
 import { type Area, hints } from "./keys.ts";
+import type { SessionState } from "./tree-rows.ts";
 
 export type Side = "sidebar" | "details";
 
@@ -217,9 +217,11 @@ export function shell(keep?: Keep): Shell {
       const [name, kind] =
         pending !== undefined
           ? [pending, "cmd"]
-          : area === "prompt"
-            ? ["INSERT", "insert"]
-            : ["NORMAL", "normal"];
+          : area === "terminal"
+            ? ["TERMINAL", "insert"]
+            : area === "prompt"
+              ? ["INSERT", "insert"]
+              : ["NORMAL", "normal"];
       mode.textContent = name;
       mode.className = `mode-chip ${kind}`;
       keyList.replaceChildren(

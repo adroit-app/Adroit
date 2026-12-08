@@ -1,0 +1,16 @@
+# Terminals
+
+A machine keeps terminal programs in its terminal host. Closing a view or
+restarting the server leaves the program running. Opening the terminal
+again attaches to its current screen. Stopping it ends the program.
+
+The page can open the user's shell or Neovim in a worktree. The tree groups
+a terminal by the directory it started in, independently of later directory
+and title reports from its program. A terminal whose starting place is
+unknown remains listed at the machine.
+
+Each open view sends its keyboard input, committed composition text, paste
+and size to the same program. Text can be selected and copied from its
+screen. Adroit's pane navigation remains available while input is in the
+terminal. The terminal host owns terminal modes and escape-sequence handling;
+the page receives felis frames and sends felis input frames.

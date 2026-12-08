@@ -1,0 +1,120 @@
+// The machine's `terminals` stream, independent of each terminal attachment.
+import type { JsonChannel } from "./sessions.ts";
+
+export interface Terminal {
+  id: string;
+  cwd: string | null;
+  title: string | null;
+  workspace?: string | null;
+  worktree?: string | null;
+  running: boolean;
+  rows: number;
+  cols: number;
+}
+export type TerminalsReply =
+  | { op: "terminals"; terminals: Terminal[] }
+  | { op: "started"; terminal: Terminal }
+  | { op: "stopped"; id: string }
+  | { op: "refused"; reason: string };
+export interface TerminalsWatch {
+  close(): void;
+  readonly ended: Promise<string | null>;
+}
+
+export function terminalId(hash: string): string | undefined {
+  const id = /^#\/terminal\/([^/]+)$/.exec(hash)?.[1];
+  if (id === undefined) return;
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return;
+  }
+}
+export function terminalName(terminal: Terminal): string {
+  return terminal.title?.trim() || "Terminal";
+}
+
+export function watchTerminals(
+  stream: JsonChannel,
+  seen: (terminals: Terminal[]) => void,
+): TerminalsWatch {
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    stream.close();
+  };
+  const ended = (async () => {
+    try {
+      await stream.sendJson({ op: "watch" });
+      while (!closed) {
+        const reply = await stream.recvJson<TerminalsReply>();
+        if (closed || reply === undefined) return null;
+        if (reply.op === "refused") return reply.reason;
+        if (reply.op === "terminals") seen(reply.terminals);
+      }
+      return null;
+    } catch (error) {
+      return closed ? null : String(error);
+    } finally {
+      close();
+    }
+  })();
+  return { close, ended };
+}
+
+/** Keep the machine's list current even when just its watch is refused. */
+export function keepTerminals(
+  open: () => JsonChannel,
+  seen: (terminals: Terminal[]) => void,
+  issue: (reason?: string) => void,
+  wait: (ms: number, signal: AbortSignal) => Promise<void> = retryAfter,
+): TerminalsWatch {
+  const abort = new AbortController();
+  let current: TerminalsWatch | undefined;
+  const ended = (async () => {
+    let delay = 500;
+    while (!abort.signal.aborted) {
+      let reason: string | null;
+      try {
+        current = watchTerminals(open(), (listed) => {
+          delay = 500;
+          issue();
+          seen(listed);
+        });
+        reason = await current.ended;
+      } catch (error) {
+        reason = error instanceof Error ? error.message : String(error);
+      }
+      current = undefined;
+      if (abort.signal.aborted) break;
+      issue(reason ?? "The terminal list ended; linking it again");
+      await wait(delay, abort.signal);
+      delay = Math.min(5000, delay * 2);
+    }
+    return null;
+  })();
+  return {
+    ended,
+    close() {
+      abort.abort();
+      current?.close();
+    },
+  };
+}
+
+function retryAfter(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+    signal.addEventListener("abort", done, { once: true });
+  });
+}

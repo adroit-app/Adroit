@@ -239,6 +239,49 @@ async fn a_client_starts_a_terminal_types_into_it_and_reads_its_screen() {
 }
 
 #[tokio::test]
+async fn a_terminal_keeps_its_starting_place_across_cwd_changes_and_server_restart() {
+    let state = State::new();
+    let server = state.serve();
+    let connection = link(&state.path()).await;
+    let cwd = tempfile::tempdir().unwrap();
+    let directory = cwd.path().canonicalize().unwrap();
+    let expected = directory.display().to_string();
+    let started = start(
+        &connection,
+        &directory,
+        "printf '\\033]7;file:///elsewhere\\007'; sleep 30",
+    )
+    .await;
+    assert_eq!(started.workspace.as_deref(), Some(expected.as_str()));
+    assert_eq!(started.worktree.as_deref(), Some(expected.as_str()));
+    let changed = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let listed = list(&connection).await;
+            if let Some(terminal) = listed
+                .into_iter()
+                .find(|t| t.id == started.id && t.cwd.as_deref() == Some("file:///elsewhere"))
+            {
+                break terminal;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(changed.workspace, started.workspace);
+    assert_eq!(changed.worktree, started.worktree);
+    drop(connection);
+    drop(server);
+    let _server = state.serve();
+    let connection = link(&state.path()).await;
+    let listed = list(&connection).await;
+    let after = listed.iter().find(|t| t.id == started.id).unwrap();
+    assert_eq!(after.workspace, started.workspace);
+    assert_eq!(after.worktree, started.worktree);
+    assert_eq!(after.cwd.as_deref(), Some("file:///elsewhere"));
+}
+
+#[tokio::test]
 async fn a_started_terminal_is_listed_until_it_is_stopped() {
     let state = State::new();
     let _server = state.serve();

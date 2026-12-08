@@ -6,13 +6,22 @@ import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
 import type { Session } from "./sessions.ts";
 import { glyph } from "./shell.ts";
+import type { Terminal } from "./terminals.ts";
 import { baseName, sessionState, type TreeRow, treeRows, when } from "./tree-rows.ts";
 
 export interface Sidebar {
   element: HTMLElement;
   /** Draws `sessions`, the one `shown` marked as the one the content shows. */
-  update(sessions: readonly Session[], shown: string | undefined): void;
+  update(
+    sessions: readonly Session[],
+    shown: string | undefined,
+    terminals?: readonly Terminal[],
+    shownTerminal?: string,
+  ): void;
+  error(reason?: string): void;
 }
+
+export type OpenTerminal = (cwd: string | null, command: string[]) => Promise<void>;
 
 /** Each depth of the tree steps in this far. */
 const STEP = 14;
@@ -22,7 +31,26 @@ export function newSessionHref(cwd?: string): string {
   return cwd === undefined ? "#/new" : `#/new/${encodeURIComponent(cwd)}`;
 }
 
-export function sidebar(now: () => number = Date.now, machine = "This computer"): Sidebar {
+export function sidebar(
+  now: () => number = Date.now,
+  machine = "This computer",
+  openTerminal?: OpenTerminal,
+): Sidebar {
+  const error = element("p", { className: "sidebar-error", role: "alert" });
+  error.hidden = true;
+  const listError = element("p", { className: "sidebar-error", role: "alert" });
+  listError.hidden = true;
+  const open: OpenTerminal | undefined =
+    openTerminal &&
+    (async (cwd, command) => {
+      error.hidden = true;
+      try {
+        await openTerminal(cwd, command);
+      } catch (reason) {
+        error.textContent = reason instanceof Error ? reason.message : String(reason);
+        error.hidden = false;
+      }
+    });
   const input = element("input", {
     type: "search",
     className: "filter-field-input",
@@ -48,22 +76,41 @@ export function sidebar(now: () => number = Date.now, machine = "This computer")
     ),
   );
   const bar = element("div", { className: "sidebar-bar" }, field, tools);
+  if (open) tools.prepend(terminalStart(null, [], "Open shell", open));
   const rows = element("nav", { className: "list-rows", ariaLabel: "Sessions" });
   const inbox = element("div", { className: "sidebar-waiting" });
-  const panel = element("div", { className: "sidebar-content" }, bar, rows, inbox);
+  const panel = element(
+    "div",
+    { className: "sidebar-content" },
+    bar,
+    error,
+    listError,
+    rows,
+    inbox,
+  );
   const turned = new Set<string>();
   let sessions: readonly Session[] = [];
   let shown: string | undefined;
+  let terminals: readonly Terminal[] = [];
+  let shownTerminal: string | undefined;
   const draw = () => {
-    const made = treeRows(sessions, { machine, filter: input.value, turned }).map((row) =>
-      drawRow(row, row.kind === "session" && row.id === shown, now(), turn),
+    const made = treeRows(sessions, { machine, filter: input.value, turned, terminals }).map(
+      (row) =>
+        drawRow(
+          row,
+          (row.kind === "session" && row.id === shown) ||
+            (row.kind === "terminal" && row.id === shownTerminal),
+          now(),
+          turn,
+          open,
+        ),
     );
-    if (sessions.length === 0 || made.length === 1)
+    if ((sessions.length === 0 && terminals.length === 0) || made.length === 1)
       made.push(
         element(
           "div",
           { className: "list-row dim vacant-note" },
-          sessions.length === 0 ? "No sessions yet" : "No session matches",
+          sessions.length === 0 && terminals.length === 0 ? "No work yet" : "No work matches",
         ),
       );
     // Every row is drawn afresh, so the one with the focus is found again by its key.
@@ -90,9 +137,15 @@ export function sidebar(now: () => number = Date.now, machine = "This computer")
   input.addEventListener("blur", () => field.classList.remove("on"));
   return {
     element: panel,
-    update(listed, current) {
+    error(reason) {
+      listError.textContent = reason ?? "";
+      listError.hidden = !reason;
+    },
+    update(listed, current, listedTerminals = [], currentTerminal) {
       sessions = listed;
       shown = current;
+      terminals = listedTerminals;
+      shownTerminal = currentTerminal;
       draw();
     },
   };
@@ -103,7 +156,25 @@ function drawRow(
   shown: boolean,
   now: number,
   turn: (key: string) => void,
+  openTerminal?: OpenTerminal,
 ): HTMLElement {
+  if (row.kind === "terminal") {
+    const link = element(
+      "a",
+      {
+        className: `list-row terminal${shown ? " shown" : ""}`,
+        href: `#/terminal/${encodeURIComponent(row.id)}`,
+        title: row.cwd ?? row.id,
+      },
+      icon("terminal", 13),
+      element("span", { className: "list-row-name" }, row.name),
+      ...(!row.running ? [element("span", { className: "list-row-meta" }, "Ended")] : []),
+    );
+    indent(link, row.depth);
+    link.dataset.key = `terminal:${row.id}`;
+    if (shown) link.ariaCurrent = "page";
+    return link;
+  }
   if (row.kind === "session") {
     const link = element(
       "a",
@@ -125,7 +196,7 @@ function drawRow(
   }
   const drawn = element("div", { className: "list-row", role: "button", tabIndex: 0 });
   drawn.addEventListener("click", (event) => {
-    if (event.target instanceof Element && event.target.closest("a")) return;
+    if (event.target instanceof Element && event.target.closest("a, button")) return;
     turn(row.key);
   });
   drawn.addEventListener("keydown", (event) => {
@@ -166,6 +237,12 @@ function drawRow(
       drawn.append(chevron(), element("span", { className: "list-row-name" }, row.name));
       if (row.count > 0)
         drawn.append(element("span", { className: "list-row-meta" }, String(row.count)));
+      if (row.startTerminal !== undefined) drawn.dataset.terminalCwd = row.startTerminal ?? "";
+      if (openTerminal && row.startTerminal !== undefined)
+        drawn.append(
+          terminalStart(row.startTerminal, [], "Open shell here", openTerminal),
+          terminalStart(row.startTerminal, ["nvim"], "Open Neovim here", openTerminal),
+        );
       break;
     case "worktree":
       drawn.classList.add("dim", "mono");
@@ -180,6 +257,28 @@ function drawRow(
       break;
   }
   return drawn;
+}
+
+function terminalStart(
+  cwd: string | null,
+  command: string[],
+  title: string,
+  open: OpenTerminal,
+): HTMLButtonElement {
+  const button = element(
+    "button",
+    { type: "button", className: "icon-button list-row-start", title, ariaLabel: title },
+    icon(command.length ? "code" : "terminal", 13),
+  );
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      await open(cwd, command);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return button;
 }
 
 function indent(row: HTMLElement, depth: number): void {

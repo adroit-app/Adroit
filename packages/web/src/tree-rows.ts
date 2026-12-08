@@ -4,6 +4,7 @@
 
 import { agentLabel, type Session, sessionTree, worktreeName } from "./sessions.ts";
 import type { Crumb } from "./shell.ts";
+import { type Terminal, terminalName } from "./terminals.ts";
 
 /** How a session stands, as Adroit marks it: waiting on the user, working, stopped, or moved on to be continued elsewhere. */
 export type SessionState =
@@ -21,7 +22,23 @@ export type SessionState =
 export type TreeRow =
   | { kind: "environment"; depth: 0; key: string; name: string; open: boolean; waiting: number }
   | { kind: "workspace"; depth: 0; key: string; name: string; path: string; open: boolean }
-  | { kind: "group"; depth: number; key: string; name: string; count: number; open: boolean }
+  | {
+      kind: "group";
+      depth: number;
+      key: string;
+      name: string;
+      count: number;
+      open: boolean;
+      startTerminal?: string | null;
+    }
+  | {
+      kind: "terminal";
+      depth: number;
+      id: string;
+      name: string;
+      cwd: string | null;
+      running: boolean;
+    }
   | {
       kind: "worktree";
       depth: number;
@@ -50,6 +67,7 @@ export interface TreeOptions {
   filter: string;
   /** The keys of the rows the user turned from how they start, open or folded. */
   turned?: ReadonlySet<string>;
+  terminals?: readonly Terminal[];
 }
 
 export function sessionState(session: Session): SessionState {
@@ -117,6 +135,13 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
   // While filtering, everything found is shown.
   const open = (key: string, first: boolean) => words !== "" || first !== turned.has(key);
   const kept = sessions.filter((session) => finds(session, words));
+  const terminals = (options.terminals ?? []).filter(
+    (terminal) =>
+      words === "" ||
+      [terminal.title, terminal.cwd, terminal.workspace, terminal.worktree].some((text) =>
+        text?.toLowerCase().includes(words),
+      ),
+  );
   const rows: TreeRow[] = [];
   const environment = open("environment", true);
   rows.push({
@@ -153,7 +178,50 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
     });
     if (opened) rows.push(...listed(depth + 1, sessions));
   };
-  for (const { workspace, worktrees } of sessionTree(kept)) {
+  const terminalGroup = (
+    depth: number,
+    key: string,
+    listed: readonly Terminal[],
+    cwd: string | null,
+  ) => {
+    const opened = open(key, true);
+    rows.push({
+      kind: "group",
+      depth,
+      key,
+      name: "Terminals",
+      count: listed.length,
+      open: opened,
+      startTerminal: cwd,
+    });
+    if (opened)
+      rows.push(
+        ...listed.map(
+          (terminal): TreeRow => ({
+            kind: "terminal",
+            depth: depth + 1,
+            id: terminal.id,
+            name: terminalName(terminal),
+            cwd: terminal.cwd,
+            running: terminal.running,
+          }),
+        ),
+      );
+  };
+  const grouped = sessionTree(kept);
+  const unknown = terminals.filter((terminal) => !terminal.workspace || !terminal.worktree);
+  if (unknown.length) terminalGroup(1, "terminals:environment", unknown, null);
+  for (const terminal of terminals) {
+    if (!terminal.workspace || !terminal.worktree) continue;
+    let workspace = grouped.find((group) => group.workspace === terminal.workspace);
+    if (!workspace) {
+      workspace = { workspace: terminal.workspace, worktrees: [] };
+      grouped.push(workspace);
+    }
+    if (!workspace.worktrees.some((group) => group.worktree === terminal.worktree))
+      workspace.worktrees.push({ worktree: terminal.worktree, sessions: [] });
+  }
+  for (const { workspace, worktrees } of grouped) {
     const key = `workspace:${workspace}`;
     const opened = open(key, true);
     rows.push({
@@ -171,6 +239,13 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
       `sessions:${workspace}`,
       worktrees.flatMap(({ sessions }) => sessions),
     );
+    if (options.terminals !== undefined)
+      terminalGroup(
+        1,
+        `terminals:${workspace}`,
+        terminals.filter((terminal) => terminal.workspace === workspace),
+        workspace,
+      );
     if (!named) continue;
     const ordered = [...worktrees].sort(
       (a, b) => Number(b.worktree === workspace) - Number(a.worktree === workspace),
@@ -185,9 +260,27 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         name: worktreeName(workspace, worktree) || baseName(workspace),
         path: worktree,
         open: treeOpen,
-        vacant: !sessions.some((session) => session.running),
+        vacant:
+          !sessions.some((session) => session.running) &&
+          !terminals.some(
+            (terminal) =>
+              terminal.workspace === workspace &&
+              terminal.worktree === worktree &&
+              terminal.running,
+          ),
       });
-      if (treeOpen) group(2, `worktree-sessions:${worktree}`, sessions);
+      if (treeOpen) {
+        group(2, `worktree-sessions:${worktree}`, sessions);
+        if (options.terminals !== undefined)
+          terminalGroup(
+            2,
+            `worktree-terminals:${worktree}`,
+            terminals.filter(
+              (terminal) => terminal.workspace === workspace && terminal.worktree === worktree,
+            ),
+            worktree,
+          );
+      }
     }
   }
   return rows;

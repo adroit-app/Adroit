@@ -5,14 +5,19 @@ import "@adroit-app/chat-ui";
 import "./page.css";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
+import type { RunCommand, ShowView } from "./added-view.ts";
 import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { element } from "./dom.ts";
+import { draftPlace, draftScreen } from "./draft.ts";
 import { fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FileReply } from "./folders.ts";
 import { keepLinked } from "./linked.ts";
+import { machineView } from "./machine-view.ts";
 import { bindKeys } from "./page-keys.ts";
 import { pairScreen } from "./pair-screen.ts";
+import { namePrompts } from "./session-names.ts";
+import { readTarget } from "./session-reading.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
 import {
   keptChoices,
@@ -23,21 +28,23 @@ import {
   startAgents,
   watchSessions,
 } from "./sessions.ts";
+import { askSettings } from "./settings.ts";
+import { settingsPlace, settingsScreen } from "./settings-page.ts";
 import { type Shell, shell } from "./shell.ts";
 import { sidebar } from "./sidebar.ts";
-import { draftPlace, draftScreen } from "./draft.ts";
-import { machineName, standing } from "./tree-rows.ts";
-import { addedAbout, runCommand, type StartOffer, type WorkWatch, watchWork } from "./work.ts";
-import type { RunCommand } from "./added-view.ts";
-import { machineView } from "./machine-view.ts";
-import { askSettings } from "./settings.ts";
-import { showView } from "./view-dialog.ts";
-import type { ShowView } from "./added-view.ts";
-import { WindowReadings } from "./window-readings.ts";
-import { readTarget } from "./session-reading.ts";
-import { namePrompts } from "./session-names.ts";
-import { settingsPlace, settingsScreen } from "./settings-page.ts";
+import type { TerminalScreen } from "./terminal-screen.ts";
+import {
+  keepTerminals,
+  type Terminal,
+  type TerminalsReply,
+  type TerminalsWatch,
+  terminalId,
+} from "./terminals.ts";
 import { applyTheme, chatTheme, keptTheme } from "./theme.ts";
+import { machineName, standing } from "./tree-rows.ts";
+import { showView } from "./view-dialog.ts";
+import { WindowReadings } from "./window-readings.ts";
+import { addedAbout, runCommand, type StartOffer, type WorkWatch, watchWork } from "./work.ts";
 
 const app = document.getElementById("app") as HTMLElement;
 
@@ -56,11 +63,13 @@ let moves = 0;
 let showing: { close(): void } | undefined;
 /** The session the content shows, told of each change to it. */
 let shownSession: SessionScreen | undefined;
+let shownTerminal: TerminalScreen | undefined;
 let displayedConversation: ((through: number) => Promise<void>) | undefined;
 let pendingRename: string | undefined;
 let openingSession: string | undefined;
 /** The machine's sessions, as last told. */
 let sessions: Session[] = [];
+let terminals: Terminal[] = [];
 /** A session an extension offered, for the start screen to fill its form with once. */
 let offered: StartOffer | undefined;
 
@@ -143,7 +152,30 @@ async function main(): Promise<void> {
   addEventListener("resize", markShownRead);
   frame.element.addEventListener("contentvisibilitychange", markShownRead);
 
-  const tree = sidebar(Date.now, machine);
+  const tree = sidebar(Date.now, machine, async (cwd, command) => {
+    const linked = link;
+    if (!linked) throw new Error("The machine is not linked");
+    const from = location.hash;
+    const directory = cwd ?? (await chooseDirectory(linked, sessions[0]?.worktree ?? ""));
+    if (directory === null) return;
+    const reply = await linked.ask<TerminalsReply>("terminals", {
+      op: "start",
+      cwd: directory,
+      command,
+      cols: 80,
+      rows: 24,
+    });
+    if (reply.op === "refused") throw new Error(reply.reason);
+    if (reply.op !== "started")
+      throw new Error("The machine did not answer with the started terminal");
+    terminals = [
+      ...terminals.filter((terminal) => terminal.id !== reply.terminal.id),
+      reply.terminal,
+    ];
+    tree.update(sessions, shownId(), terminals, terminalId(location.hash));
+    if (location.hash === from)
+      location.hash = `#/terminal/${encodeURIComponent(reply.terminal.id)}`;
+  });
   frame.sidebar.append(tree.element);
   const runOnMachine: RunCommand = async (extension, id, argument) => {
     if (!link) return { op: "refused", reason: "The machine is not linked" };
@@ -158,6 +190,7 @@ async function main(): Promise<void> {
   });
   app.replaceChildren(frame.element);
   let watch: SessionsWatch | undefined;
+  let terminalWatch: TerminalsWatch | undefined;
   let machineWork: WorkWatch | undefined;
   const route = async () => {
     // Each move leaves what was shown before, and only the latest move
@@ -166,21 +199,50 @@ async function main(): Promise<void> {
     showing?.close();
     showing = undefined;
     shownSession = undefined;
+    shownTerminal = undefined;
     displayedConversation = undefined;
     openingSession = undefined;
     const current = () => move === moves;
     const id = shownId();
-    tree.update(sessions, id);
+    const terminal = terminalId(location.hash);
+    tree.update(sessions, id, terminals, terminal);
     // A narrow screen opens on the tree, as a home; after that each move
     // shows what was moved to, which the tree would cover.
     if (narrow.matches) {
-      frame.toggle("sidebar", move === 1 && id === undefined, false);
+      frame.toggle("sidebar", move === 1 && id === undefined && terminal === undefined, false);
       frame.toggle("details", false, false);
     }
     if (!link) return;
     try {
       const settings = settingsPlace(location.hash);
-      if (id) {
+      if (terminal !== undefined) {
+        const linked = link;
+        const { terminalScreen } = await import("./terminal-screen.ts");
+        if (!current() || link !== linked) return;
+        shownTerminal = terminalScreen(
+          frame,
+          machine,
+          terminals.find((one) => one.id === terminal) ?? {
+            id: terminal,
+            title: null,
+            cwd: null,
+            running: true,
+            cols: 80,
+            rows: 24,
+          },
+          linked.open(`terminal/${terminal}`),
+          async () => {
+            const reply = await linked.ask<TerminalsReply>("terminals", {
+              op: "stop",
+              id: terminal,
+            });
+            if (reply.op === "refused") throw new Error(reply.reason);
+            if (reply.op !== "stopped")
+              throw new Error("The machine did not confirm that the terminal stopped");
+          },
+        );
+        showing = shownTerminal;
+      } else if (id) {
         await showSession(frame, link, id, current, markShownRead);
         if (current()) {
           if (
@@ -254,7 +316,7 @@ async function main(): Promise<void> {
           }
           sessions = listed.map((session) => readings.apply(session));
           const id = shownId();
-          tree.update(sessions, id);
+          tree.update(sessions, id, terminals, terminalId(location.hash));
           frame.standing(standing(sessions));
           const session = sessions.find((one) => one.id === id);
           if (session !== undefined) shownSession?.update(session);
@@ -263,6 +325,19 @@ async function main(): Promise<void> {
           markShownRead();
         },
         viewer,
+      );
+      terminalWatch?.close();
+      tree.error();
+      terminalWatch = keepTerminals(
+        () => made.open("terminals"),
+        (listed) => {
+          terminals = listed;
+          const id = terminalId(location.hash);
+          tree.update(sessions, shownId(), terminals, id);
+          const current = terminals.find((one) => one.id === id);
+          if (current) shownTerminal?.update(current);
+        },
+        (reason) => tree.error(reason),
       );
       machineWork?.close();
       machineAdded.update([]);
@@ -277,6 +352,8 @@ async function main(): Promise<void> {
     },
     lost: (reason) => {
       link = undefined;
+      terminalWatch?.close();
+      terminalWatch = undefined;
       machineWork?.close();
       machineWork = undefined;
       machineAdded.update([]);
@@ -329,22 +406,7 @@ async function showDraft(frame: Shell, link: Link, current: () => boolean): Prom
     worktree: offer?.worktree ?? "",
     kept: async (agent, cwd) =>
       keptChoices(await link.ask<SessionsReply>("sessions", { op: "kept", agent, cwd })),
-    choose: (from) =>
-      chooseFolder(
-        {
-          list: (path, hidden) =>
-            link.ask<FileReply>(
-              "file",
-              path === null ? { op: "list", hidden } : { op: "list", path, hidden },
-            ),
-          sessions,
-          repositories: async () => {
-            const reply = await link.ask<FileReply>("file", { op: "repositories" });
-            return reply.op === "repositories" ? reply.paths : [];
-          },
-        },
-        from,
-      ),
+    choose: (from) => chooseDirectory(link, from),
     start: async ({ cwd, agent, worktree, resume, prompt }) => {
       const started = await link.ask<SessionsReply>("sessions", {
         op: "start",
@@ -364,6 +426,24 @@ async function showDraft(frame: Shell, link: Link, current: () => boolean): Prom
       return undefined;
     },
   });
+}
+
+function chooseDirectory(link: Link, from: string): Promise<string | null> {
+  return chooseFolder(
+    {
+      list: (path, hidden) =>
+        link.ask<FileReply>(
+          "file",
+          path === null ? { op: "list", hidden } : { op: "list", path, hidden },
+        ),
+      sessions,
+      repositories: async () => {
+        const reply = await link.ask<FileReply>("file", { op: "repositories" });
+        return reply.op === "repositories" ? reply.paths : [];
+      },
+    },
+    from,
+  );
 }
 
 async function showSession(

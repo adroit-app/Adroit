@@ -2,7 +2,7 @@
 // of keys runs a named action, in the area the keys are in or everywhere.
 
 /** Where the keys are: the tree, the content, the details, or a text being written. */
-export type Area = "tree" | "content" | "details" | "prompt";
+export type Area = "tree" | "content" | "details" | "prompt" | "terminal";
 
 export type Action =
   | "window.left"
@@ -57,9 +57,10 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
   content: { i: "prompt.write", a: "prompt.write", R: "session.rename" },
   details: {},
   prompt: { Escape: "prompt.leave" },
+  terminal: {},
 };
 
-const AREA_NAMES: readonly Area[] = ["tree", "content", "details", "prompt"];
+const AREA_NAMES: readonly Area[] = ["tree", "content", "details", "prompt", "terminal"];
 
 const MODIFIERS = new Set(["Control", "Meta", "Alt", "Shift", "AltGraph", "CapsLock", "OS"]);
 
@@ -162,6 +163,7 @@ const HINTS: Readonly<Record<Area, readonly Hint[]>> = {
   content: [{ keys: "i", does: "write" }],
   details: [],
   prompt: [{ keys: "Esc", does: "leave" }],
+  terminal: [],
 };
 
 /**

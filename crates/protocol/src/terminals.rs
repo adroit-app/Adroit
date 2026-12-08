@@ -63,6 +63,11 @@ pub struct Terminal {
     pub id: String,
     /// Where its program works, as it last told, or else where it started.
     pub cwd: Option<String>,
+    /// The repository and worktree of the starting directory, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
     /// The title its program set.
     pub title: Option<String>,
     /// Whether its program still runs; one that ended is let go shortly.
@@ -76,6 +81,20 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+
+    #[test]
+    fn a_terminal_can_name_its_stable_workspace_and_worktree() {
+        let mut wire = terminal().1;
+        wire["workspace"] = json!("/src/adroit");
+        wire["worktree"] = json!("/src/adroit/.claude/worktrees/topic");
+        let terminal: Terminal = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(terminal.workspace.as_deref(), Some("/src/adroit"));
+        assert_eq!(
+            terminal.worktree.as_deref(),
+            Some("/src/adroit/.claude/worktrees/topic")
+        );
+        assert_eq!(serde_json::to_value(terminal).unwrap(), wire);
+    }
 
     fn round_trip_request(request: TerminalsRequest, wire: Value) {
         assert_eq!(serde_json::to_value(&request).unwrap(), wire);
@@ -98,6 +117,8 @@ mod tests {
             Terminal {
                 id: "0123456789abcdef0123456789abcdef".into(),
                 cwd: Some("/src/adroit".into()),
+                workspace: None,
+                worktree: None,
                 title: Some("vim".into()),
                 running: true,
                 cols: 80,
