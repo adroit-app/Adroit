@@ -175,6 +175,12 @@ impl Hub {
                     out.push(Out::Agent(acp));
                     Ok(out)
                 }
+                Route::Answer { acp, logged } => {
+                    self.activity.sent();
+                    let mut out = self.log(at, logged)?;
+                    out.push(Out::Agent(acp));
+                    Ok(out)
+                }
                 Route::AlreadyClosed { client, id } => Ok(vec![Out::Client(
                     client,
                     SessionReply::AlreadyAnswered { id },
@@ -198,7 +204,7 @@ impl Hub {
                 Ok(vec![Out::Client(client, SessionReply::Acp { acp })])
             }
             Route::ToAgent { acp, .. } => Ok(vec![Out::Agent(acp)]),
-            Route::AlreadyClosed { .. } | Route::Dropped => Ok(Vec::new()),
+            Route::Answer { .. } | Route::AlreadyClosed { .. } | Route::Dropped => Ok(Vec::new()),
         }
     }
 
@@ -518,17 +524,21 @@ mod tests {
         let (mut hub, _dir) = hub(u64::MAX);
         let (a, _) = subscribe(&mut hub, 1);
         let (b, _) = subscribe(&mut hub, 1);
-        hub.from_agent(ask("p"), 0).unwrap();
+        let question = hub.from_agent(ask("p"), 0).unwrap();
+        let Out::Client(_, SessionReply::Entry(question_entry)) = &question[0] else {
+            panic!("expected question entry");
+        };
+        let public = question_entry.acp["id"].as_str().unwrap().to_string();
         assert!(hub.is_waiting());
 
-        let first = acp(&mut hub, a, answer("p"));
-        let second = acp(&mut hub, b, answer("p"));
+        let first = acp(&mut hub, a, answer(&public));
+        let second = acp(&mut hub, b, answer(&public));
 
         assert_eq!(
             first,
             vec![
-                Out::Client(a, entry(2, answer("p"))),
-                Out::Client(b, entry(2, answer("p"))),
+                Out::Client(a, entry(2, answer(&public))),
+                Out::Client(b, entry(2, answer(&public))),
                 Out::Agent(answer("p")),
             ]
         );
@@ -536,7 +546,7 @@ mod tests {
             second,
             vec![Out::Client(
                 b,
-                SessionReply::AlreadyAnswered { id: json!("p") }
+                SessionReply::AlreadyAnswered { id: json!(public) }
             )]
         );
         assert!(!hub.is_waiting());
@@ -710,7 +720,11 @@ mod tests {
         assert!(hub.checkpoint_candidate());
         hub.from_agent(ask("permission"), 4).unwrap();
         assert!(!hub.checkpoint_candidate());
-        acp(&mut hub, client, answer("permission"));
+        let public = hub.log.since(0).entries.last().unwrap().acp["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        acp(&mut hub, client, answer(&public));
         assert!(
             !hub.checkpoint_candidate(),
             "the answer still has to reach the agent"

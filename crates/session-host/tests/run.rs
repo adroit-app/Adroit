@@ -101,13 +101,17 @@ async fn two_clients_see_one_turn_and_only_the_first_answer_counts() {
     })
     .await;
 
+    let mut questions = Vec::new();
     for client in [&mut desk, &mut phone] {
         assert_eq!(client.entry().await["method"], "session/prompt");
         assert_eq!(client.entry().await["method"], "session/update");
-        assert_eq!(client.entry().await["method"], "session/request_permission");
+        let question = client.entry().await;
+        assert_eq!(question["method"], "session/request_permission");
+        questions.push(question["id"].clone());
     }
-    let answer =
-        json!({"jsonrpc": "2.0", "id": "p1", "result": {"outcome": {"outcome": "selected"}}});
+    assert_eq!(questions[0], questions[1]);
+    assert_ne!(questions[0], json!("p1"));
+    let answer = json!({"jsonrpc": "2.0", "id": questions[0], "result": {"outcome": {"outcome": "selected"}}});
     phone
         .send(SessionRequest::Acp {
             acp: answer.clone(),
@@ -123,7 +127,9 @@ async fn two_clients_see_one_turn_and_only_the_first_answer_counts() {
     // The agent ends the turn once the first answer reaches it, which may be
     // before or after the host has turned the late answer away.
     let replies = [desk.next().await, desk.next().await];
-    assert!(replies.contains(&SessionReply::AlreadyAnswered { id: json!("p1") }));
+    assert!(replies.contains(&SessionReply::AlreadyAnswered {
+        id: questions[0].clone()
+    }));
     assert!(replies.contains(&SessionReply::Acp {
         acp: json!({"jsonrpc": "2.0", "id": 41, "result": {"stopReason": "end_turn"}})
     }));
@@ -1059,5 +1065,94 @@ async fn a_fence_in_flight_when_new_input_cancels_preparation_keeps_its_client_c
         .write_all(b"{\"op\":\"host_forward\",\"delivery\":3,\"request\":{\"op\":\"stop\"}}\n")
         .await
         .unwrap();
+    host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_restored_host_refuses_a_previous_hosts_answer_when_the_agent_reuses_a_question_id() {
+    async fn question(client: &mut Client, id: u64) -> Value {
+        client
+            .send(SessionRequest::Acp {
+                acp: json!({"jsonrpc":"2.0","id":id,"method":"session/prompt","params":{}}),
+            })
+            .await;
+        loop {
+            if let SessionReply::Entry(entry) = client.next().await
+                && entry.acp["method"] == "session/request_permission"
+            {
+                return entry.acp["id"].clone();
+            }
+        }
+    }
+    async fn answer(client: &mut Client, id: Value, prompt: u64) {
+        client
+            .send(SessionRequest::Acp {
+                acp: json!({"jsonrpc":"2.0","id":id,"result":{"outcome":{"outcome":"selected"}}}),
+            })
+            .await;
+        loop {
+            if let SessionReply::Acp { acp } = client.next().await
+                && acp["id"] == prompt
+            {
+                assert!(acp.get("error").is_none());
+                return;
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let initial = config_in_mode(dir.path(), "checkpoint");
+    let socket = initial.socket.clone();
+    let log = initial.log.clone();
+    let host = tokio::spawn(run(initial));
+    let mut client = Client::connect(&socket).await;
+    client.subscribe().await;
+    let old = question(&mut client, 1).await;
+    answer(&mut client, old.clone(), 1).await;
+    client.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
+    drop(client);
+    let last = std::fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .last()
+        .map(|line| {
+            serde_json::from_str::<Value>(line).unwrap()["seq"]
+                .as_u64()
+                .unwrap()
+        })
+        .unwrap();
+    let saved = log.with_extension("checkpoint.json");
+    adroit_session_host::checkpoint::Checkpoint::new("fake-1".into(), last, "opaque".into())
+        .unwrap()
+        .write(&saved)
+        .unwrap();
+    let mut restored = config_in_mode(dir.path(), "checkpoint");
+    restored.resume = Some("fake-1".into());
+    restored.checkpoint = Some(saved);
+    let host = tokio::spawn(run(restored));
+    let mut client = Client::connect(&socket).await;
+    client
+        .send(SessionRequest::Subscribe { from: u64::MAX })
+        .await;
+    assert!(matches!(client.next().await, SessionReply::Hello { .. }));
+    assert!(matches!(client.next().await, SessionReply::CaughtUp { .. }));
+    let current = question(&mut client, 2).await;
+    assert_ne!(old, current);
+    client
+        .send(SessionRequest::Acp {
+            acp: json!({"jsonrpc":"2.0","id":old,"result":{"outcome":{"outcome":"selected"}}}),
+        })
+        .await;
+    assert_eq!(
+        client.next().await,
+        SessionReply::AlreadyAnswered { id: old }
+    );
+    client.send(SessionRequest::Status).await;
+    assert!(matches!(
+        client.next().await,
+        SessionReply::Status { waiting: true, .. }
+    ));
+    answer(&mut client, current, 2).await;
+    client.send(SessionRequest::Stop).await;
     host.await.unwrap().unwrap();
 }

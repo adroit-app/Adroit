@@ -685,14 +685,20 @@ async fn a_session_whose_agent_asks_for_permission_is_listed_as_waiting_until_an
     stream.send(SessionRequest::Acp {
             acp: serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "session/prompt", "params": {}}),
         }).await;
-    for _ in 0..3 {
+    for _ in 0..2 {
         stream.next().await;
     }
+    let SessionReply::Entry(permission) =
+        serde_json::from_slice::<SessionReply>(&stream.next().await).unwrap()
+    else {
+        panic!("expected permission question");
+    };
+    assert_eq!(permission.acp["method"], "session/request_permission");
 
     assert!(waiting().await);
 
     stream.send(SessionRequest::Acp {
-            acp: serde_json::json!({"jsonrpc": "2.0", "id": "p1", "result": {"outcome": {"outcome": "selected"}}}),
+            acp: serde_json::json!({"jsonrpc": "2.0", "id": permission.acp["id"], "result": {"outcome": {"outcome": "selected"}}}),
         }).await;
     stream.next().await;
     assert!(!waiting().await);

@@ -4,6 +4,11 @@ A server relay can ask a host to acknowledge accepted deliveries over its
 Unix socket. These controls are private to that connection. The client's
 Adroit Link session stream keeps its ordinary envelopes.
 
+Client-visible JSON-RPC request ids are opaque and can differ from the ids
+the agent uses. A queued answer from an earlier host cannot answer a new
+question after restoration. Open questions remain answerable across a server
+reconnection while their host stays alive.
+
 The relay negotiates before sending client input:
 
 ```json
