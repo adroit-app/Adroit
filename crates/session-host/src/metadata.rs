@@ -45,6 +45,19 @@ pub(crate) fn remember_title(path: &Path, message: &Value) -> io::Result<()> {
     write(path, &metadata)
 }
 
+pub(crate) fn remember_activity(
+    path: &Path,
+    activity: &adroit_protocol::sessions::SessionActivity,
+) -> io::Result<()> {
+    let mut metadata: Value = serde_json::from_slice(&std::fs::read(path)?)?;
+    let activity = serde_json::to_value(activity)?;
+    if metadata["activity"] != activity {
+        metadata["activity"] = activity;
+        write(path, &metadata)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

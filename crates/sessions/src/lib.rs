@@ -9,5 +9,6 @@ pub mod hosts;
 mod labels;
 pub mod relay;
 pub mod sessions;
+mod views;
 mod workspace;
 pub mod worktrees;

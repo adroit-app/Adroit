@@ -32,7 +32,16 @@ pub enum SessionsRequest {
     Kept { agent: String, cwd: String },
     /// The list, then the list again each time it changes, until the client
     /// ends the stream.
-    Watch,
+    Watch {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        viewer: Option<String>,
+    },
+    /// A foreground window displayed this completion, never a later one.
+    Seen {
+        id: String,
+        viewer: String,
+        through: u64,
+    },
     /// The names of the agents sessions can be started with.
     Agents,
     /// Ends the running session `id` so another client can continue it: its
@@ -86,6 +95,9 @@ pub enum SessionsReply {
     Renamed {
         session: Session,
     },
+    Seen {
+        id: String,
+    },
     /// The request was not carried out, and why, in words for the user.
     Refused {
         reason: String,
@@ -104,6 +116,27 @@ pub struct KeptSession {
     pub updated_at: Option<String>,
 }
 
+/// How a conversation stands, apart from whether its host listens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionState {
+    Starting,
+    Working,
+    Waiting,
+    Idle,
+    Stopped,
+    Suspended,
+    Failed,
+    Released,
+}
+
+/// The host's root turn state and the last completed turn's log position.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionActivity {
+    pub state: SessionState,
+    pub completed: u64,
+}
+
 /// A session as the machine keeps it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
@@ -113,6 +146,12 @@ pub struct Session {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<SessionState>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub completed: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
     /// The directory it works in.
     pub cwd: String,
     /// The workspace the tree lists it under: the git repository its
@@ -134,6 +173,10 @@ pub struct Session {
     /// record goes on there, not here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub released: bool,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 #[cfg(test)]
@@ -164,6 +207,9 @@ mod tests {
                 id: "s1".into(),
                 title: None,
                 code: None,
+                state: None,
+                completed: 0,
+                unread: false,
                 cwd: "/src/adroit".into(),
                 workspace: "/src/adroit".into(),
                 worktree: "/src/adroit".into(),
@@ -179,7 +225,10 @@ mod tests {
 
     #[test]
     fn watching_asks_for_nothing_more() {
-        round_trip_request(SessionsRequest::Watch, json!({"op": "watch"}));
+        round_trip_request(
+            SessionsRequest::Watch { viewer: None },
+            json!({"op": "watch"}),
+        );
     }
 
     #[test]

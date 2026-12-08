@@ -38,12 +38,15 @@ export interface SessionParts {
   /** Continues the agent's record in a running session. */
   resume?(): Promise<void>;
   rename?(title: string): Promise<void>;
+  /** The conversation tab became visible. */
+  shown?(): void;
 }
 
 export interface SessionScreen {
   /** Draws how the session stands now. */
   update(session: Session): void;
   rename(): void;
+  conversationVisible(): boolean;
   /** Gives up the streams the screen opened. */
   close(): void;
 }
@@ -63,7 +66,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   let acting = false;
   action.addEventListener("click", () => {
     const run = session.running ? parts.stop : parts.resume;
-    if (run === undefined || acting) return;
+    if (run === undefined || acting || session.state === "starting") return;
     acting = true;
     action.disabled = true;
     problem.textContent = "";
@@ -123,6 +126,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   let view: { tab: HTMLElement; file: FileView } | undefined;
   const choose = (onFile: boolean) => {
     parts.chat.hidden = onFile;
+    if (!onFile) parts.shown?.();
     sessionTab.classList.toggle("active", !onFile);
     if (view !== undefined) {
       view.file.element.hidden = !onFile;
@@ -178,9 +182,10 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       sessionName(session),
     );
     sessionTab.title = session.cwd;
-    action.textContent = session.running ? "Stop" : "Continue";
+    action.textContent =
+      session.state === "starting" ? "Starting…" : session.running ? "Stop" : "Continue";
     action.hidden = session.running ? parts.stop === undefined : parts.resume === undefined;
-    action.disabled = acting;
+    action.disabled = acting || session.state === "starting";
     frame.crumbs(sessionCrumbs(machine, session));
   };
   draw();
@@ -224,6 +229,8 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   frame.describes(true);
   return {
     rename,
+    conversationVisible: () =>
+      !parts.chat.hidden && parts.chat.isConnected && frame.contentVisible(),
     update(next) {
       session = next;
       draw();

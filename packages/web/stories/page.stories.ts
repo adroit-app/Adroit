@@ -1,6 +1,7 @@
 import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vite";
 import { fileView } from "../src/file-view.ts";
 import { machineView } from "../src/machine-view.ts";
+import type { Session } from "../src/sessions.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
 import type { AskSettings } from "../src/settings-fields.ts";
@@ -24,7 +25,12 @@ const meta: Meta = { title: "Page" };
 export default meta;
 
 /** The frame with the machine's sessions in its tree, `shown` marked. */
-function framed(shown: string | undefined, stopped = false, title?: string) {
+function framed(
+  shown: string | undefined,
+  stopped = false,
+  title?: string,
+  extra: Partial<Session> = {},
+) {
   const frame = shell();
   const tree = sidebar(() => NOW, "mac-studio");
   frame.sidebar.append(tree.element);
@@ -33,19 +39,19 @@ function framed(shown: string | undefined, stopped = false, title?: string) {
         session.id === shown ? { ...session, running: false, waiting: false } : session,
       )
     : SESSIONS;
-  tree.update(
-    sessions.map((session) =>
-      session.id === shown && title !== undefined ? { ...session, title, code: "k7f3" } : session,
-    ),
-    shown,
+  const listed = sessions.map((session) =>
+    session.id === shown
+      ? { ...session, ...(title === undefined ? {} : { title, code: "k7f3" }), ...extra }
+      : session,
   );
+  tree.update(listed, shown);
   machineView(
     frame,
     "mac-studio",
     async (_, id) => ({ op: "done", message: `Ran ${id}` }),
     (title, drawn) => showView(title, drawn),
   ).update(ADDED);
-  frame.standing(standing(sessions));
+  frame.standing(standing(listed));
   return frame;
 }
 
@@ -79,8 +85,9 @@ function session(
   narrow = false,
   stopped = false,
   title?: string,
+  extra: Partial<Session> = {},
 ) {
-  const frame = framed("s-wait", stopped, title);
+  const frame = framed("s-wait", stopped, title, extra);
   if (narrow) {
     frame.toggle("sidebar", false, false);
     frame.toggle("details", false, false);
@@ -94,6 +101,7 @@ function session(
     ...shown,
     ...(stopped ? { running: false, waiting: false } : {}),
     ...(title === undefined ? {} : { title, code: "k7f3" }),
+    ...extra,
   };
   const screen = sessionScreen(frame, "mac-studio", {
     session: displayed,
@@ -138,6 +146,35 @@ export const SessionWithOverview: StoryObj = {
 export const NamedSession: StoryObj = {
   render: (_, context) =>
     session("overview", context, undefined, false, false, "Fix the expired login token"),
+};
+export const IdleSession: StoryObj = {
+  render: (_, context) =>
+    session("overview", context, undefined, false, false, "Ready for the next turn", {
+      state: "idle",
+      waiting: false,
+    }),
+};
+export const UnreadSession: StoryObj = {
+  render: (_, context) =>
+    session("overview", context, undefined, false, false, "Finished the login fix", {
+      state: "idle",
+      waiting: false,
+      unread: true,
+      completed: 8,
+    }),
+};
+export const InterruptedSession: StoryObj = {
+  render: (_, context) =>
+    session("overview", context, undefined, false, true, "Continue the interrupted task", {
+      state: "suspended",
+    }),
+};
+export const FailedSession: StoryObj = {
+  render: (_, context) =>
+    session("overview", context, undefined, false, false, "The last turn failed", {
+      state: "failed",
+      waiting: false,
+    }),
 };
 export const StoppedSession: StoryObj = {
   render: (_, context) => session("overview", context, undefined, false, true),

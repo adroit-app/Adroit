@@ -16,6 +16,7 @@ import { pairScreen } from "./pair-screen.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
 import {
   keptChoices,
+  openingChanged,
   type Session,
   type SessionsReply,
   type SessionsWatch,
@@ -32,6 +33,8 @@ import { machineView } from "./machine-view.ts";
 import { askSettings } from "./settings.ts";
 import { showView } from "./view-dialog.ts";
 import type { ShowView } from "./added-view.ts";
+import { WindowReadings } from "./window-readings.ts";
+import { readTarget } from "./session-reading.ts";
 import { namePrompts } from "./session-names.ts";
 import { settingsPlace, settingsScreen } from "./settings-page.ts";
 import { applyTheme, chatTheme, keptTheme } from "./theme.ts";
@@ -53,7 +56,9 @@ let moves = 0;
 let showing: { close(): void } | undefined;
 /** The session the content shows, told of each change to it. */
 let shownSession: SessionScreen | undefined;
+let displayedConversation: ((through: number) => Promise<void>) | undefined;
 let pendingRename: string | undefined;
+let openingSession: string | undefined;
 /** The machine's sessions, as last told. */
 let sessions: Session[] = [];
 /** A session an extension offered, for the start screen to fill its form with once. */
@@ -93,6 +98,51 @@ async function main(): Promise<void> {
   applyTheme(keptTheme());
   const frame = shell(localStorage);
   let link: Link | undefined;
+  const readings = new WindowReadings(sessionStorage);
+  const viewer = readings.viewer;
+  const restoring = new Set<string>();
+  const reading = new Set<string>();
+  const markShownRead = () => {
+    requestAnimationFrame(() => {
+      const target = readTarget(
+        sessions.find((one) => one.id === shownId()),
+        shownSession?.conversationVisible() ?? false,
+        document.visibilityState === "visible",
+        document.hasFocus(),
+      );
+      const linked = link;
+      if (!target || !linked) return;
+      const key = `${target.id}:${target.through}`;
+      if (reading.has(key)) return;
+      const display = displayedConversation;
+      if (display === undefined) return;
+      reading.add(key);
+      void display(target.through)
+        .then(async () => {
+          if (
+            displayedConversation !== display ||
+            shownId() !== target.id ||
+            !shownSession?.conversationVisible() ||
+            document.visibilityState !== "visible" ||
+            !document.hasFocus()
+          )
+            return;
+          try {
+            readings.mark(target.id, target.through);
+          } finally {
+            await linked.ask<SessionsReply>("sessions", { op: "seen", viewer, ...target });
+          }
+        })
+        .catch(() => {})
+        .finally(() => reading.delete(key));
+    });
+  };
+  addEventListener("focus", markShownRead);
+  document.addEventListener("visibilitychange", markShownRead);
+  document.addEventListener("close", markShownRead, true);
+  addEventListener("resize", markShownRead);
+  frame.element.addEventListener("contentvisibilitychange", markShownRead);
+
   const tree = sidebar(Date.now, machine);
   frame.sidebar.append(tree.element);
   const runOnMachine: RunCommand = async (extension, id, argument) => {
@@ -116,6 +166,8 @@ async function main(): Promise<void> {
     showing?.close();
     showing = undefined;
     shownSession = undefined;
+    displayedConversation = undefined;
+    openingSession = undefined;
     const current = () => move === moves;
     const id = shownId();
     tree.update(sessions, id);
@@ -128,8 +180,18 @@ async function main(): Promise<void> {
     if (!link) return;
     try {
       const settings = settingsPlace(location.hash);
-      if (id) await showSession(frame, link, id, current);
-      else if (settings !== undefined) {
+      if (id) {
+        await showSession(frame, link, id, current, markShownRead);
+        if (current()) {
+          if (
+            id !== undefined &&
+            openingSession === id &&
+            sessions.some((one) => one.id === id && one.state !== "starting")
+          )
+            void route();
+          else markShownRead();
+        }
+      } else if (settings !== undefined) {
         const linked = link;
         settingsScreen(frame, settings, {
           machine,
@@ -174,14 +236,34 @@ async function main(): Promise<void> {
       link = made;
       banner.remove();
       watch?.close();
-      watch = watchSessions(made.open("sessions"), (listed) => {
-        sessions = listed;
-        const id = shownId();
-        tree.update(listed, id);
-        frame.standing(standing(listed));
-        const session = listed.find((one) => one.id === id);
-        if (session !== undefined) shownSession?.update(session);
-      });
+      watch = watchSessions(
+        made.open("sessions"),
+        (listed) => {
+          readings.retain(listed.map((session) => session.id));
+          // A new page restores positions this window already displayed.
+          for (const session of listed) {
+            const through = Math.min(readings.through(session.id), session.completed ?? 0);
+            if (!session.unread || through === 0) continue;
+            const key = `${session.id}:${through}`;
+            if (restoring.has(key)) continue;
+            restoring.add(key);
+            void made
+              .ask<SessionsReply>("sessions", { op: "seen", viewer, id: session.id, through })
+              .catch(() => {})
+              .finally(() => restoring.delete(key));
+          }
+          sessions = listed.map((session) => readings.apply(session));
+          const id = shownId();
+          tree.update(sessions, id);
+          frame.standing(standing(sessions));
+          const session = sessions.find((one) => one.id === id);
+          if (session !== undefined) shownSession?.update(session);
+          if (openingChanged(openingSession, id, session?.state) && shownSession === undefined)
+            void route();
+          markShownRead();
+        },
+        viewer,
+      );
       machineWork?.close();
       machineAdded.update([]);
       machineWork = watchWork(made.open("work"));
@@ -289,6 +371,7 @@ async function showSession(
   link: Link,
   id: string,
   current: () => boolean,
+  shown: () => void,
 ): Promise<void> {
   let session = sessions.find((one) => one.id === id);
   if (session === undefined) {
@@ -297,6 +380,17 @@ async function showSession(
     session = listed.op === "sessions" ? listed.sessions.find((one) => one.id === id) : undefined;
   }
   if (session === undefined) return failed(frame, `No session ${id} on this machine`);
+  if (session.state === "starting") {
+    openingSession = id;
+    frame.center.replaceChildren(
+      element(
+        "div",
+        { className: "center-content note-page", role: "status" },
+        "Starting the agent…",
+      ),
+    );
+    return;
+  }
   const connection = await sessionChat(
     link.open(`session/${id}`),
     linkBlobs(() => link.open("blob"), id),
@@ -331,6 +425,7 @@ async function showSession(
       runCommand(link.open("command"), extension, id, subject, argument),
     show,
     rename: renameSession,
+    shown,
     stop: async () => {
       const reply = await link.ask<SessionsReply>("sessions", { op: "stop", id });
       if (reply.op === "refused") throw new Error(reply.reason);
@@ -355,6 +450,10 @@ async function showSession(
   };
   await chat.updateComplete;
   if (!current()) return;
+  displayedConversation = async (through) => {
+    await connection.displayed(through);
+    await chat.updateComplete;
+  };
   const first = firstPrompts.get(id);
   if (first !== undefined) {
     firstPrompts.delete(id);

@@ -486,7 +486,8 @@ button.list-row:hover {
 .state-glyph.fail {
   color: var(--fail);
 }
-.state-glyph.run .icon-loader svg {
+.state-glyph.run .icon-loader svg,
+.state-glyph.start .icon-loader svg {
   animation: spin 1.8s linear infinite;
 }
 @keyframes spin {
@@ -2183,4 +2184,25 @@ kbd {
   font-size: 0.8em;
   color: var(--text-3);
   flex-shrink: 0;
+}
+
+.state-glyph.start {
+  color: var(--run);
+}
+.state-glyph.stopped,
+.state-glyph.suspended {
+  color: var(--text-3);
+}
+.state-badge.done {
+  color: var(--done);
+}
+.state-badge.fail {
+  color: var(--fail);
+}
+.state-badge.start {
+  color: var(--run);
+}
+.state-badge.stopped,
+.state-badge.suspended {
+  color: var(--text-2);
 }

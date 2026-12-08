@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   firstLineName,
   keptChoices,
+  openingChanged,
   type Session,
   sessionTree,
   startAgents,
@@ -181,4 +182,12 @@ it("takes an explicit name only from the first line of prompt text", () => {
     firstLineName([{ type: "text", text: "Investigate\nname: Not the first line" }]),
   ).toBeUndefined();
   expect(firstLineName([{ type: "text", text: "name:   " }])).toBeUndefined();
+});
+
+it("refreshes a displayed starting session without replacing a draft on unrelated list changes", () => {
+  expect(openingChanged(undefined, undefined, undefined)).toBe(false);
+  expect(openingChanged("s", "s", "starting")).toBe(false);
+  expect(openingChanged("s", "s", "idle")).toBe(true);
+  expect(openingChanged("s", "other", "idle")).toBe(false);
+  expect(openingChanged("s", "s", undefined)).toBe(true);
 });

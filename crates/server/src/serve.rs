@@ -367,7 +367,7 @@ async fn answer_sessions(mut stream: Stream, sessions: &Sessions) {
         stream.reset("the request does not read");
         return;
     };
-    if request != SessionsRequest::Watch {
+    if !matches!(request, SessionsRequest::Watch { .. }) {
         send(&stream, &sessions.answer(request).await).await;
         stream.finish();
         return;
@@ -375,7 +375,7 @@ async fn answer_sessions(mut stream: Stream, sessions: &Sessions) {
     // Polled rather than told: whether a host waits, and whether it still
     // runs, is known only to the host, and a host can end with no word to
     // the server.
-    watch(stream, || sessions.answer(SessionsRequest::List)).await;
+    watch(stream, || sessions.answer(request.clone())).await;
 }
 
 /// Answers a `blob` stream: stores the image that follows the request, or

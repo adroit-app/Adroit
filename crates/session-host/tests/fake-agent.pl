@@ -43,6 +43,10 @@ while (my $line = <STDIN>) {
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => $msg->{params}{sessionId}, said => 'before'}}), "\n";
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {}}), "\n";
     } elsif ($method eq 'session/prompt') {
+        if ($mode{states}) {
+            print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {messageId => "m" . $msg->{id}}}), "\n";
+            print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => {sessionUpdate => 'state_update', state => 'running'}}}), "\n";
+        }
         if ($mode{words}) {
             for (1..$mode{words}) {
                 print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => {sessionUpdate => 'agent_message_chunk', content => {type => 'text', text => 'x' x (1024 * 1024)}}}}), "\n";
@@ -56,6 +60,10 @@ while (my $line = <STDIN>) {
         print $json->encode({jsonrpc => '2.0', id => $ask, method => 'session/request_permission', params => {}}), "\n";
     } elsif (!exists $msg->{method} && exists $waiting{$msg->{id}}) {
         my $prompt = delete $waiting{$msg->{id}};
+        if ($mode{states}) {
+            print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => {sessionUpdate => 'state_update', state => 'idle', stopReason => 'end_turn'}}}), "\n";
+        } else {
         print $json->encode({jsonrpc => '2.0', id => $prompt, result => {stopReason => 'end_turn'}}), "\n";
+        }
     }
 }

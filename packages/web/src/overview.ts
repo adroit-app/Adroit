@@ -18,6 +18,11 @@ const STATES: Readonly<Record<SessionState, string>> = {
   wait: "Waiting on you",
   run: "Working",
   idle: "Idle",
+  stopped: "Stopped",
+  start: "Starting",
+  done: "Completed, unread",
+  suspended: "Interrupted",
+  fail: "Failed",
   moved: "Moved elsewhere",
 };
 

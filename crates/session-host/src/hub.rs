@@ -26,6 +26,7 @@ pub enum Out {
 pub struct Hub {
     log: Log,
     router: Router,
+    activity: crate::activity::Activity,
     acp: AcpRevision,
     /// The agent's id of the session the host opened.
     session: String,
@@ -42,6 +43,7 @@ impl Hub {
         Self {
             log,
             router: Router::default(),
+            activity: crate::activity::Activity::new(session.clone()),
             acp,
             session,
             initialized,
@@ -94,6 +96,7 @@ impl Hub {
                 SessionReply::Status {
                     waiting: self.router.is_waiting(),
                     last: self.log.last(),
+                    activity: Some(self.activity()),
                 },
             )]),
             // The agent was initialized once, by the host; a client asking
@@ -155,6 +158,8 @@ impl Hub {
 
     /// What follows from `acp`, received from the agent at `at`.
     pub fn from_agent(&mut self, acp: Value, at: u64) -> io::Result<Vec<Out>> {
+        let seq = self.log.last() + u64::from(acp.get("method").is_some());
+        self.activity.received(&acp, seq);
         match self.router.from_agent(acp) {
             Route::ToEveryone { acp } => self.log(at, acp),
             Route::ToClient { client, acp } => {
@@ -163,6 +168,15 @@ impl Hub {
             Route::ToAgent { acp, .. } => Ok(vec![Out::Agent(acp)]),
             Route::AlreadyClosed { .. } | Route::Dropped => Ok(Vec::new()),
         }
+    }
+
+    /// The root turn's state; an outstanding user question takes precedence.
+    pub fn activity(&self) -> adroit_protocol::sessions::SessionActivity {
+        let mut activity = self.activity.status();
+        if self.router.is_waiting() {
+            activity.state = adroit_protocol::sessions::SessionState::Waiting;
+        }
+        activity
     }
 
     /// Whether the agent waits on an answer from the user.
@@ -230,6 +244,61 @@ mod tests {
             Hub::new(log, revision(), "s1".into(), json!({"protocolVersion": 2})),
             dir,
         )
+    }
+
+    #[test]
+    fn prompt_retries_and_request_errors_do_not_replace_the_agents_turn_state() {
+        use adroit_protocol::sessions::SessionState;
+        let (mut hub, _dir) = hub(u64::MAX);
+        let client = hub.connect();
+        let report = |state| json!({"method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"state_update","state":state}}});
+        hub.from_agent(report("running"), 1).unwrap();
+        let submitted = acp(
+            &mut hub,
+            client,
+            json!({"id":1,"method":"session/prompt","params":{"sessionId":"s1"}}),
+        );
+        let id = submitted
+            .iter()
+            .find_map(|out| {
+                if let Out::Agent(acp) = out {
+                    Some(acp["id"].clone())
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        hub.from_agent(
+            json!({"id":id,"error":{"code":-32602,"message":"Invalid key"}}),
+            2,
+        )
+        .unwrap();
+        assert_eq!(hub.activity().state, SessionState::Working);
+        assert_eq!(hub.activity().completed, 0);
+        hub.from_agent(report("idle"), 3).unwrap();
+        let completed = hub.activity().completed;
+        let submitted = acp(
+            &mut hub,
+            client,
+            json!({"id":2,"method":"session/prompt","params":{"sessionId":"s1","idempotencyKey":"previous"}}),
+        );
+        let id = submitted
+            .iter()
+            .find_map(|out| {
+                if let Out::Agent(acp) = out {
+                    Some(acp["id"].clone())
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        hub.from_agent(
+            json!({"id":id,"result":{"messageId":"previous-message"}}),
+            4,
+        )
+        .unwrap();
+        assert_eq!(hub.activity().state, SessionState::Idle);
+        assert_eq!(hub.activity().completed, completed);
     }
 
     fn subscribe(hub: &mut Hub, from: u64) -> (ClientId, Vec<Out>) {
@@ -430,7 +499,8 @@ mod tests {
                 quiet,
                 SessionReply::Status {
                     waiting: false,
-                    last: 1
+                    last: 1,
+                    activity: Some(hub.activity()),
                 }
             )]
         );
@@ -443,7 +513,8 @@ mod tests {
                 quiet,
                 SessionReply::Status {
                     waiting: true,
-                    last: 2
+                    last: 2,
+                    activity: Some(hub.activity()),
                 }
             )]
         );

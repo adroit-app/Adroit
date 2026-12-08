@@ -4,6 +4,7 @@ import {
   machineName,
   sessionCrumbs,
   sessionName,
+  sessionState,
   standing,
   type TreeRow,
   treeRows,
@@ -253,4 +254,14 @@ it("uses the session title in the tree and tab and finds it by name", () => {
   expect(sessionName(named)).toBe("Fix the login");
   const rows = treeRows([named], { machine: "test", filter: "login" });
   expect(rows.filter((row) => row.kind === "session")).toMatchObject([{ name: "Fix the login" }]);
+});
+
+describe("reported session activity", () => {
+  it("does not call a listening idle agent working and keeps unseen completion distinct", () => {
+    expect(sessionState(session({ running: true, state: "idle" }))).toBe("idle");
+    expect(sessionState(session({ running: true, state: "idle", unread: true }))).toBe("done");
+    expect(sessionState(session({ running: true, state: "failed", unread: true }))).toBe("fail");
+    expect(sessionState(session({ running: false, state: "suspended" }))).toBe("suspended");
+    expect(sessionState(session({ running: false, state: "starting" }))).toBe("start");
+  });
 });

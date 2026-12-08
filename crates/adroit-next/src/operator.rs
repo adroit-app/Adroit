@@ -363,11 +363,22 @@ fn terminal_line(terminal: &Terminal) -> String {
 /// A session as `sessions` shows it: its id, whether it runs and waits on
 /// the user, its agent and where it works.
 fn line(session: &Session) -> String {
-    let state = match (session.running, session.waiting, session.released) {
-        (true, true, _) => "waiting",
-        (true, false, _) => "running",
-        (false, _, true) => "released",
-        (false, _, false) => "stopped",
+    use adroit_protocol::sessions::SessionState;
+    let state = match session.state {
+        Some(SessionState::Starting) => "starting",
+        Some(SessionState::Working) => "working",
+        Some(SessionState::Waiting) => "waiting",
+        Some(SessionState::Idle) => "idle",
+        Some(SessionState::Stopped) => "stopped",
+        Some(SessionState::Suspended) => "interrupted",
+        Some(SessionState::Failed) => "failed",
+        Some(SessionState::Released) => "released",
+        None => match (session.running, session.waiting, session.released) {
+            (true, true, _) => "waiting",
+            (true, false, _) => "running",
+            (false, _, true) => "released",
+            (false, _, false) => "stopped",
+        },
     };
     let code = session
         .code
@@ -407,6 +418,9 @@ mod tests {
         Session {
             title: None,
             code: None,
+            state: None,
+            completed: 0,
+            unread: false,
             id: "s1".into(),
             cwd: "/work".into(),
             workspace: "/work".into(),

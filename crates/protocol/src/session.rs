@@ -96,6 +96,8 @@ pub enum SessionReply {
     Status {
         waiting: bool,
         last: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        activity: Option<crate::sessions::SessionActivity>,
     },
 }
 
@@ -166,6 +168,7 @@ mod tests {
             SessionReply::Status {
                 waiting: true,
                 last: 9,
+                activity: None,
             },
             json!({"op": "status", "waiting": true, "last": 9}),
         );

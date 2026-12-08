@@ -69,6 +69,8 @@ export interface Blobs {
 /** A session's chat connection, held until the page gives it up. */
 export interface SessionChat extends ChatConnection {
   readonly readOnly: boolean;
+  /** Resolves after entries through this sequence have reached the chat client. */
+  displayed(through: number): Promise<void>;
   /** Gives the stream up; the chat is told nothing more. */
   close(): void;
 }
@@ -98,6 +100,8 @@ class Session {
   /** Those already put to the connected chat, each withdrawn from it by its controller. */
   readonly #asked = new Map<string | number, AbortController>();
   #caughtUp = false;
+  #received = 0;
+  readonly #progress = new Set<() => void>();
   /** Given up by the page: nothing it receives matters any more. */
   #closed = false;
   #client: ChatClient | null = null;
@@ -137,6 +141,14 @@ class Session {
     return {
       sessionId: this.#sessionId,
       readOnly: this.#readOnly,
+      displayed: async (through) => {
+        while (this.#received < through) {
+          if (this.#ended !== undefined)
+            throw new Error("the session ended before its completion was displayed");
+          await new Promise<void>((resolve) => this.#progress.add(resolve));
+        }
+        await this.#telling;
+      },
       abilities: { steer: extensions },
       promptCapabilities: { image: capabilities?.prompt?.image != null },
       ...(!this.#readOnly && capabilities?.title != null
@@ -216,6 +228,9 @@ class Session {
         return;
       case "entry":
         this.#entry(reply.acp);
+        this.#received = Math.max(this.#received, reply.seq);
+        for (const ready of this.#progress) ready();
+        this.#progress.clear();
         return;
       case "caught_up":
         this.#caughtUp = true;
@@ -380,6 +395,8 @@ class Session {
   #end(error: string | null): void {
     if (this.#ended !== undefined) return;
     this.#ended = error;
+    for (const ready of this.#progress) ready();
+    this.#progress.clear();
     this.#failed(new Error(error ?? "the session ended"));
     for (const [, resolve] of this.#waiting) {
       resolve({

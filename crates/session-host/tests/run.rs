@@ -406,7 +406,11 @@ async fn a_client_s_initialize_is_answered_with_what_the_agent_answered_the_host
         client.next().await,
         SessionReply::Status {
             waiting: false,
-            last: 0
+            last: 0,
+            activity: Some(adroit_protocol::sessions::SessionActivity {
+                state: adroit_protocol::sessions::SessionState::Idle,
+                completed: 0
+            }),
         }
     );
 }
@@ -570,4 +574,62 @@ async fn a_session_continued_starts_with_what_the_agent_replays_of_it() {
         client.entry().await,
         json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "kept-1", "said": "before"}})
     );
+}
+
+#[tokio::test]
+async fn v2_turn_state_is_saved_after_acceptance_and_when_no_prompt_client_remains() {
+    use adroit_protocol::sessions::SessionState;
+    let dir = tempfile::tempdir().unwrap();
+    let config = config_in_mode(dir.path(), "states");
+    let socket = config.socket.clone();
+    let metadata = config.log.with_extension("host.json");
+    let host = tokio::spawn(run(config));
+    let mut client = Client::connect(&socket).await;
+    client.send(SessionRequest::Subscribe { from: 1 }).await;
+    assert!(matches!(client.next().await, SessionReply::Hello { .. }));
+    assert!(matches!(client.next().await, SessionReply::CaughtUp { .. }));
+    client.send(SessionRequest::Acp {acp:json!({"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{"sessionId":"fake-1","prompt":[]}})}).await;
+    let question = loop {
+        if let SessionReply::Entry(entry) = client.next().await
+            && entry.acp["method"] == "session/request_permission"
+        {
+            break entry.acp["id"].clone();
+        }
+    };
+    drop(client);
+    let mut other = Client::connect(&socket).await;
+    other.send(SessionRequest::Status).await;
+    assert!(
+        matches!(other.next().await, SessionReply::Status {activity:Some(activity), ..} if activity.state == SessionState::Waiting && activity.completed == 0)
+    );
+    other
+        .send(SessionRequest::Acp {
+            acp: json!({"jsonrpc":"2.0","id":question,"result":{}}),
+        })
+        .await;
+    let activity = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            other.send(SessionRequest::Status).await;
+            if let SessionReply::Status {
+                activity: Some(activity),
+                ..
+            } = other.next().await
+                && activity.state == SessionState::Idle
+                && activity.completed > 0
+            {
+                break activity;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let saved: Value = serde_json::from_slice(&std::fs::read(metadata).unwrap()).unwrap();
+    assert_eq!(saved["activity"], serde_json::to_value(activity).unwrap());
+    other.send(SessionRequest::Stop).await;
+    tokio::time::timeout(Duration::from_secs(5), host)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
 }

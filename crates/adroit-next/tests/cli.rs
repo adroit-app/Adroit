@@ -596,6 +596,10 @@ async fn a_stopped_session_is_listed_as_not_running() {
         };
         running = sessions[0].running;
         if !running {
+            assert_eq!(
+                sessions[0].state,
+                Some(adroit_protocol::sessions::SessionState::Stopped)
+            );
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -827,7 +831,7 @@ async fn the_sessions_command_lists_each_session_with_its_state() {
     assert_eq!(
         listed,
         format!(
-            "{} [{}]  running  fake  {}\n",
+            "{} [{}]  idle  fake  {}\n",
             session.id,
             session.code.as_deref().unwrap(),
             dir.path().display()

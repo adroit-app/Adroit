@@ -270,7 +270,7 @@ async fn a_watching_client_is_sent_the_list_then_each_change_to_it() {
     let connection = link(&state).await;
     let mut watch = connection.open("sessions").unwrap();
     watch
-        .send(serde_json::to_vec(&SessionsRequest::Watch).unwrap())
+        .send(serde_json::to_vec(&SessionsRequest::Watch { viewer: None }).unwrap())
         .await
         .unwrap();
     assert_eq!(next_list(&mut watch).await, vec![]);

@@ -28,3 +28,12 @@ code is never reassigned to another conversation. Session operations and
 streams accept the code wherever they accept an Adroit session id; a code
 names the conversation's latest session, while an older session's full id
 still opens that older record.
+
+The tree distinguishes starting a host, working on a turn, waiting for the
+user, idle, failed and stopped conversations. A host lost unexpectedly is
+shown as interrupted and can be continued from the agent's record.
+
+A completed turn is marked unread in each window until that window shows
+its conversation in the foreground. Opening another window or leaving a
+window in the background does not mark its results read. A late read
+acknowledgment cannot clear a later turn's unread result.

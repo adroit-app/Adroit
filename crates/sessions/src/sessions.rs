@@ -15,7 +15,9 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use adroit_protocol::session::{SessionReply, SessionRequest};
-use adroit_protocol::sessions::{Fetched, KeptSession, Session, SessionsReply, SessionsRequest};
+use adroit_protocol::sessions::{
+    Fetched, KeptSession, Session, SessionActivity, SessionState, SessionsReply, SessionsRequest,
+};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -168,6 +170,15 @@ struct Record {
     /// The private Link key of this launch, never included in session lists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mcp_secret: Option<String>,
+    // Older hosts cannot retain their own stop reason.
+    #[serde(default)]
+    stopped: bool,
+}
+
+#[derive(Default)]
+struct HostStatus {
+    waiting: bool,
+    activity: Option<SessionActivity>,
 }
 
 impl Sessions {
@@ -213,11 +224,15 @@ impl Sessions {
     pub async fn answer(&self, request: SessionsRequest) -> SessionsReply {
         match request {
             // A watch is answered first with the list; serve sends the rest.
-            SessionsRequest::List | SessionsRequest::Watch => match self.list().await {
-                Ok(sessions) => SessionsReply::Sessions { sessions },
-                Err(e) => SessionsReply::Refused {
-                    reason: format!("the sessions could not be read: {e}"),
-                },
+            SessionsRequest::List => self.listing(None).await,
+            SessionsRequest::Watch { viewer } => self.listing(viewer.as_deref()).await,
+            SessionsRequest::Seen {
+                id,
+                viewer,
+                through,
+            } => match self.seen(&id, &viewer, through).await {
+                Ok(()) => SessionsReply::Seen { id },
+                Err(reason) => SessionsReply::Refused { reason },
             },
             SessionsRequest::Start {
                 cwd,
@@ -265,6 +280,27 @@ impl Sessions {
         }
     }
 
+    async fn listing(&self, viewer: Option<&str>) -> SessionsReply {
+        match self.list_for(viewer).await {
+            Ok(sessions) => SessionsReply::Sessions { sessions },
+            Err(error) => SessionsReply::Refused {
+                reason: format!("the sessions could not be read: {error}"),
+            },
+        }
+    }
+
+    async fn seen(&self, id: &str, viewer: &str, through: u64) -> Result<(), String> {
+        crate::views::validate(viewer).map_err(|error| error.to_string())?;
+        let id = self.resolve(id)?;
+        let listed = self.list().await.map_err(|error| error.to_string())?;
+        let session = listed
+            .iter()
+            .find(|session| session.id == id)
+            .ok_or_else(|| format!("there is no session {id}"))?;
+        crate::views::mark(&self.dir, &id, viewer, through.min(session.completed))
+            .map_err(|error| error.to_string())
+    }
+
     async fn rename(&self, id: &str, title: &str) -> Result<Session, String> {
         let resolved = self.resolve(id)?;
         let id = resolved.as_str();
@@ -288,15 +324,27 @@ impl Sessions {
 
     /// Every session recorded, in the order they started.
     pub async fn list(&self) -> io::Result<Vec<Session>> {
+        self.list_for(None).await
+    }
+
+    async fn list_for(&self, viewer: Option<&str>) -> io::Result<Vec<Session>> {
+        if let Some(viewer) = viewer {
+            crate::views::validate(viewer)?;
+        }
         let statuses = self.statuses().await?;
         let mut codes = crate::codes::by_session(&self.dir)?;
         let mut sessions: Vec<Session> = statuses
             .into_iter()
             .map(|(record, status)| {
                 let code = codes.remove(&record.id);
-                session(record, status, &self.dir, code)
+                let mut session = session(record, status, &self.dir, code);
+                if let Some(viewer) = viewer {
+                    session.unread =
+                        session.completed > crate::views::read(&self.dir, &session.id, viewer)?;
+                }
+                Ok(session)
             })
-            .collect();
+            .collect::<io::Result<Vec<_>>>()?;
         sessions.sort_by(|a, b| (a.started, &a.id).cmp(&(b.started, &b.id)));
         Ok(sessions)
     }
@@ -313,7 +361,7 @@ impl Sessions {
     }
 
     /// Every session recorded, with what its host tells of itself.
-    async fn statuses(&self) -> io::Result<Vec<(Record, Option<bool>)>> {
+    async fn statuses(&self) -> io::Result<Vec<(Record, Option<HostStatus>)>> {
         let mut records = Vec::new();
         for entry in std::fs::read_dir(&self.dir)? {
             let path = entry?.path();
@@ -433,6 +481,7 @@ impl Sessions {
             released: false,
             pid: None,
             mcp_secret: None,
+            stopped: false,
         };
         let mut continued_from = name_source.map(str::to_string);
         if let Some(source) = name_source {
@@ -570,7 +619,7 @@ impl Sessions {
                 let code = crate::codes::lookup(&self.dir, &record.id)?;
                 return Ok(Some(session(
                     record,
-                    status.or(Some(false)),
+                    status.or(Some(HostStatus::default())),
                     &self.dir,
                     code,
                 )));
@@ -712,6 +761,7 @@ impl Sessions {
             .await
             .map_err(|_| "the session did not stop in time".to_string())??;
         record.released = released;
+        record.stopped = true;
         record.mcp_secret = None;
         write_record(&path, &record)
             .map_err(|e| format!("the session stopped but could not be marked released: {e}"))?;
@@ -807,23 +857,39 @@ impl Sessions {
     /// folder, which an upload under way writes in, were last written longer
     /// than `idle` ago.
     fn idle_for(&self, id: &str, idle: Duration) -> bool {
-        ["json", "jsonl", "host.json", "name.json", "err", "blobs"]
-            .iter()
-            .all(
-                |ext| match std::fs::metadata(self.dir.join(format!("{id}.{ext}"))) {
-                    Ok(meta) => meta
-                        .modified()
-                        .ok()
-                        .and_then(|at| at.elapsed().ok())
-                        .is_some_and(|age| age > idle),
-                    Err(e) => e.kind() == io::ErrorKind::NotFound,
-                },
-            )
+        [
+            "json",
+            "jsonl",
+            "host.json",
+            "name.json",
+            "seen.json",
+            "err",
+            "blobs",
+        ]
+        .iter()
+        .all(
+            |ext| match std::fs::metadata(self.dir.join(format!("{id}.{ext}"))) {
+                Ok(meta) => meta
+                    .modified()
+                    .ok()
+                    .and_then(|at| at.elapsed().ok())
+                    .is_some_and(|age| age > idle),
+                Err(e) => e.kind() == io::ErrorKind::NotFound,
+            },
+        )
     }
 
     /// Removes every file of the session `id`, its images too.
     fn forget(&self, id: &str) {
-        for ext in ["json", "sock", "jsonl", "host.json", "name.json", "err"] {
+        for ext in [
+            "json",
+            "sock",
+            "jsonl",
+            "host.json",
+            "name.json",
+            "seen.json",
+            "err",
+        ] {
             let _ = std::fs::remove_file(self.dir.join(format!("{id}.{ext}")));
         }
         let _ = std::fs::remove_dir_all(self.dir.join(format!("{id}.blobs")));
@@ -836,11 +902,60 @@ impl Sessions {
 
 /// What a host told of itself: `None` when none listens, and whether its
 /// agent waits when one does.
-fn session(record: Record, status: Option<bool>, dir: &Path, code: Option<String>) -> Session {
+fn session(
+    record: Record,
+    status: Option<HostStatus>,
+    dir: &Path,
+    code: Option<String>,
+) -> Session {
     let place = crate::workspace::place(Path::new(&record.cwd));
+    let metadata = std::fs::read(dir.join(format!("{}.host.json", record.id)))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+    let saved = metadata.as_ref().and_then(|metadata| {
+        serde_json::from_value::<SessionActivity>(metadata["activity"].clone()).ok()
+    });
+    let activity = status
+        .as_ref()
+        .and_then(|status| status.activity.clone())
+        .or(saved);
+    let waiting = status.as_ref().is_some_and(|status| status.waiting);
+    let state = if record.released {
+        SessionState::Released
+    } else if status.is_some() {
+        if waiting {
+            SessionState::Waiting
+        } else {
+            activity
+                .as_ref()
+                .map_or(SessionState::Working, |activity| activity.state)
+        }
+    } else if record.stopped
+        || activity
+            .as_ref()
+            .is_some_and(|activity| activity.state == SessionState::Stopped)
+    {
+        SessionState::Stopped
+    } else if record.pid.is_some_and(group_runs)
+        && now().saturating_sub(record.started) < START.as_millis() as u64
+    {
+        SessionState::Starting
+    } else if activity
+        .as_ref()
+        .is_some_and(|activity| activity.state == SessionState::Failed)
+    {
+        SessionState::Failed
+    } else if metadata.is_some() || record.mcp_secret.is_some() {
+        SessionState::Suspended
+    } else {
+        SessionState::Stopped
+    };
     Session {
         title: crate::labels::title(dir, &record.id),
         code,
+        state: Some(state),
+        completed: activity.as_ref().map_or(0, |activity| activity.completed),
+        unread: false,
         id: record.id,
         workspace: place.workspace.display().to_string(),
         worktree: place.worktree.display().to_string(),
@@ -848,7 +963,7 @@ fn session(record: Record, status: Option<bool>, dir: &Path, code: Option<String
         agent: record.agent,
         started: record.started,
         running: status.is_some(),
-        waiting: status.unwrap_or(false),
+        waiting,
         released: record.released,
     }
 }
@@ -886,7 +1001,7 @@ async fn agent_session(socket: &Path) -> io::Result<String> {
 /// Asks the host listening on `socket` whether its agent waits on the user;
 /// `None` when no host listens there. A host that listens but does not
 /// answer in time is running, and taken for one that does not wait.
-async fn status(socket: &Path) -> Option<bool> {
+async fn status(socket: &Path) -> Option<HostStatus> {
     let stream = UnixStream::connect(socket).await.ok()?;
     let asked = async {
         let (read, mut write) = stream.into_split();
@@ -895,7 +1010,9 @@ async fn status(socket: &Path) -> Option<bool> {
         write.write_all(&line).await.ok()?;
         let line = BufReader::new(read).lines().next_line().await.ok()??;
         match serde_json::from_str(&line).ok()? {
-            SessionReply::Status { waiting, .. } => Some(waiting),
+            SessionReply::Status {
+                waiting, activity, ..
+            } => Some(HostStatus { waiting, activity }),
             _ => None,
         }
     };
@@ -904,7 +1021,7 @@ async fn status(socket: &Path) -> Option<bool> {
             .await
             .ok()
             .flatten()
-            .unwrap_or(false),
+            .unwrap_or_default(),
     )
 }
 
@@ -1031,6 +1148,7 @@ mod tests {
             released: false,
             pid: None,
             mcp_secret: None,
+            stopped: false,
         };
         let json = sessions.dir.join(format!("{id}.json"));
         let log = sessions.dir.join(format!("{id}.jsonl"));
@@ -1086,6 +1204,57 @@ mod tests {
         assert!(status.success());
         assert!(gone(&stale));
         drop(listener);
+    }
+
+    #[tokio::test]
+    async fn a_host_that_saved_its_handshake_but_has_not_listened_is_still_starting() {
+        let mut host = fake_host();
+        host.push("--delay-listen".into());
+        let (sessions, dir) = sessions(host);
+        let cwd = workspace(&dir);
+        let (started, ()) = tokio::join!(sessions.start(&cwd, "claude", None), async {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if std::fs::read_dir(&sessions.dir)
+                        .unwrap()
+                        .flatten()
+                        .any(|entry| entry.file_name().to_string_lossy().ends_with(".host.json"))
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+            assert_eq!(
+                sessions.list().await.unwrap()[0].state,
+                Some(SessionState::Starting)
+            );
+        });
+        let session = started.unwrap();
+        sessions.release(&session.id).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn each_window_keeps_unread_completions_and_an_acknowledgment_cannot_read_a_future_turn()
+    {
+        let (sessions, _dir) = sessions(fake_host());
+        stopped(&sessions, "s", SystemTime::now());
+        let metadata = sessions.dir.join("s.host.json");
+        let save = |completed| {
+            std::fs::write(&metadata, serde_json::json!({"hello":{"session":"kept"},"activity":{"state":"idle","completed":completed}}).to_string()).unwrap()
+        };
+        save(7);
+        let listed = sessions.list_for(Some("a")).await.unwrap();
+        assert!(listed[0].unread);
+        assert_eq!(listed[0].state, Some(SessionState::Suspended));
+        sessions.seen("s", "a", u64::MAX).await.unwrap();
+        assert!(!sessions.list_for(Some("a")).await.unwrap()[0].unread);
+        assert!(sessions.list_for(Some("b")).await.unwrap()[0].unread);
+        save(11);
+        sessions.seen("s", "a", 7).await.unwrap();
+        assert!(sessions.list_for(Some("a")).await.unwrap()[0].unread);
     }
 
     #[tokio::test]

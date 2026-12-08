@@ -7,6 +7,17 @@ export interface Session {
   id: string;
   title?: string;
   code?: string;
+  state?:
+    | "starting"
+    | "working"
+    | "waiting"
+    | "idle"
+    | "stopped"
+    | "suspended"
+    | "failed"
+    | "released";
+  completed?: number;
+  unread?: boolean;
   cwd: string;
   /** The git repository the session works in, by its main worktree, or else its directory. */
   workspace: string;
@@ -32,6 +43,7 @@ export type SessionsReply =
   | { op: "started"; session: Session }
   | { op: "stopped"; id: string }
   | { op: "renamed"; session: Session }
+  | { op: "seen"; id: string }
   | { op: "agents"; agents: string[] }
   | { op: "kept"; sessions: KeptSession[] }
   | { op: "refused"; reason: string };
@@ -55,11 +67,12 @@ export interface SessionsWatch {
 export function watchSessions(
   stream: JsonChannel,
   seen: (sessions: Session[]) => void,
+  viewer?: string,
 ): SessionsWatch {
   let closed = false;
   const watching = async (): Promise<string | null> => {
     try {
-      await stream.sendJson({ op: "watch" });
+      await stream.sendJson({ op: "watch", ...(viewer === undefined ? {} : { viewer }) });
       for (;;) {
         const reply = await stream.recvJson<SessionsReply>();
         if (closed || reply === undefined) return null;
@@ -150,4 +163,13 @@ export function firstLineName(
   const first = text.split(/\r?\n/, 1)[0] ?? "";
   if (!first.startsWith("name:")) return undefined;
   return first.slice("name:".length).trim() || undefined;
+}
+
+/** A watched list changed the session whose starting screen is currently shown. */
+export function openingChanged(
+  opening: string | undefined,
+  shown: string | undefined,
+  state: Session["state"],
+): boolean {
+  return opening !== undefined && opening === shown && state !== "starting";
 }

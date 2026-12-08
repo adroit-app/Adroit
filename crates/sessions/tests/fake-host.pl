@@ -21,6 +21,7 @@ my $session = $resume // "agent-session-$id";
 open my $saved, '>', $metadata or die "$metadata: $!";
 print $saved encode_json({hello => {op => 'hello', acp => {protocol => 2, sdk => '5.6.1'}, session => $session}, initialized => {protocolVersion => 2}});
 close $saved;
+select undef, undef, undef, 2 if grep { $_ eq '--delay-listen' } @ARGV;
 my $listener = IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => $socket, Listen => 8)
     or die "listen on $socket: $!";
 # Answers the status request a listing sends, as a host with nothing

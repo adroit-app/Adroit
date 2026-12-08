@@ -199,6 +199,19 @@ pub async fn call(
 }
 
 fn state(session: &Session) -> &'static str {
+    use adroit_protocol::sessions::SessionState;
+    if let Some(state) = session.state {
+        return match state {
+            SessionState::Starting => "starting",
+            SessionState::Working => "working",
+            SessionState::Waiting => "waiting on the user",
+            SessionState::Idle => "idle",
+            SessionState::Stopped => "stopped",
+            SessionState::Suspended => "interrupted",
+            SessionState::Failed => "failed",
+            SessionState::Released => "released",
+        };
+    }
     if session.released {
         "released"
     } else if !session.running {
@@ -274,6 +287,9 @@ pub(crate) mod tests {
         Session {
             title: None,
             code: None,
+            state: None,
+            completed: 0,
+            unread: false,
             id: id.into(),
             cwd: format!("/src/{id}"),
             workspace: format!("/src/{id}"),

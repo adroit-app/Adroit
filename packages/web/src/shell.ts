@@ -2,6 +2,7 @@
 // sessions, the content, and the details of what the content shows, each a
 // panel of its own, the sides resizable and each able to be put away.
 
+import type { SessionState } from "./tree-rows.ts";
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
 import { type Area, hints } from "./keys.ts";
@@ -36,6 +37,8 @@ export interface Shell {
   toggle(side: Side, shown?: boolean, remember?: boolean): void;
   /** Whether the content describes something, which the details then show. */
   describes(on: boolean): void;
+  /** The content is visible without a side panel or modal over it. */
+  contentVisible(): boolean;
   /** Says at the foot where the keys are and what they do there, and the keys typed so far. */
   keysAt(area: Area, pending?: string): void;
 }
@@ -101,6 +104,7 @@ export function shell(keep?: Keep): Shell {
     }
     own.hidden = !describing;
     idle.hidden = describing;
+    app.dispatchEvent(new Event("contentvisibilitychange"));
   };
   for (const side of ["sidebar", "details"] as const) {
     const width = Number(keep?.getItem(`adroit.${side}.width`));
@@ -189,6 +193,22 @@ export function shell(keep?: Keep): Shell {
       if (remember) keep?.setItem(`adroit.${side}`, shown[side] ? "shown" : "hidden");
       draw();
     },
+    contentVisible() {
+      if (document.querySelector("dialog[open]")) return false;
+      const content = center.getBoundingClientRect();
+      if (content.width === 0 || content.height === 0) return false;
+      return [sidebar, details].every((pane) => {
+        const side = pane.getBoundingClientRect();
+        return (
+          side.width === 0 ||
+          side.height === 0 ||
+          side.right <= content.left ||
+          side.left >= content.right ||
+          side.bottom <= content.top ||
+          side.top >= content.bottom
+        );
+      });
+    },
     describes(on) {
       describing = on;
       draw();
@@ -224,15 +244,20 @@ function paneToggle(name: IconName, title: string): HTMLButtonElement {
 }
 
 /** How a session stands, drawn as Adroit marks it. */
-export function glyph(state: "wait" | "run" | "idle" | "moved", size = 14): HTMLElement {
+export function glyph(state: SessionState, size = 14): HTMLElement {
   const [name, words] = GLYPHS[state];
   return element("span", { className: `state-glyph ${state}`, title: words }, icon(name, size));
 }
 
-const GLYPHS: Record<"wait" | "run" | "idle" | "moved", [IconName, string]> = {
+const GLYPHS: Record<SessionState, [IconName, string]> = {
   wait: ["bell", "Waiting on you"],
   run: ["loader", "Working"],
-  idle: ["circle", "Stopped"],
+  idle: ["circle", "Idle"],
+  stopped: ["circle", "Stopped"],
+  start: ["loader", "Starting"],
+  done: ["check", "Completed, unread"],
+  suspended: ["player-skip-forward", "Interrupted; continue to resume"],
+  fail: ["alert-triangle", "Failed"],
   moved: ["arrow-forward-up", "Released to be continued elsewhere"],
 };
 

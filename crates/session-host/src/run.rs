@@ -208,6 +208,7 @@ pub async fn run(config: Config) -> io::Result<()> {
         hub.from_agent(acp, now())?;
     }
 
+    crate::metadata::remember_activity(&metadata, &hub.activity())?;
     // A socket left behind by a host that is gone would refuse the bind.
     let _ = std::fs::remove_file(&config.socket);
     let listener = UnixListener::bind(&config.socket)?;
@@ -261,6 +262,7 @@ pub async fn run(config: Config) -> io::Result<()> {
                 Event::AgentUnwritable(e) => return Err(e),
                 Event::AgentTooLarge => return Err(crate::handshake::too_large()),
             };
+            let _ = crate::metadata::remember_activity(&metadata, &hub.activity());
             // Whether a client is too far behind is judged once per event, before
             // anything of it is queued, so what one event sends (a whole replay,
             // say) reaches a client that keeps up, however large it is.
@@ -292,7 +294,12 @@ pub async fn run(config: Config) -> io::Result<()> {
                         }
                         let _ = to_agent.send(line);
                     }
-                    Out::End => return Ok(()),
+                    Out::End => {
+                        let mut activity = hub.activity();
+                        activity.state = adroit_protocol::sessions::SessionState::Stopped;
+                        crate::metadata::remember_activity(&metadata, &activity)?;
+                        return Ok(());
+                    }
                 }
             }
             for (client, bytes) in sent {

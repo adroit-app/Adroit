@@ -91,6 +91,7 @@ pub(crate) async fn replay(mut stream: Stream, socket: &Path) -> io::Result<()> 
                         &SessionReply::Status {
                             waiting: false,
                             last,
+                            activity: None,
                         },
                     )
                     .await?

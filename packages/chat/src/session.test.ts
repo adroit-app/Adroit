@@ -131,6 +131,24 @@ async function opened(stream: FakeStream, capabilities: unknown = {}, blobs?: Bl
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+it("waits for a completion's log entries to reach the chat before marking them displayed", async () => {
+  const stream = new FakeStream();
+  const chat = await opened(stream);
+  const { client, said } = recorder();
+  chat.connect(client);
+  let displayed = false;
+  const ready = chat.displayed(2).then(() => {
+    displayed = true;
+  });
+  stream.reply(update(1, "one"));
+  await settle();
+  expect(displayed).toBe(false);
+  stream.reply(update(2, "two"));
+  await ready;
+  expect(said).toHaveLength(2);
+  chat.close();
+});
+
 describe("sessionChat", () => {
   it("subscribes from the start and opens the session the host holds", async () => {
     const stream = new FakeStream();
