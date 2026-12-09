@@ -68,6 +68,29 @@ fn invalid_keys_and_operations_never_become_input_frames() {
 }
 
 #[test]
+fn mouse_modifiers_and_one_based_coordinates_follow_the_borrowed_protocol() {
+    use felis_protocol::messages::{InputMods, MouseAction, MouseButton};
+    let input = decoded(serde_json::json!({"type":"mouse","event":{
+        "button":"left","action":"drag","mods":6,"x":3,"y":4,"px":20,"py":62
+    }}));
+    let InputMsg::Mouse(event) = input else {
+        panic!("expected mouse input")
+    };
+    assert_eq!(event.button, Some(MouseButton::Left));
+    assert_eq!(event.action, MouseAction::Drag);
+    assert_eq!(event.mods, InputMods::ALT | InputMods::CTRL);
+    assert_eq!((event.x, event.y, event.px, event.py), (3, 4, 20, 62));
+    let release = decoded(serde_json::json!({"type":"mouse","event":{
+        "button":"right","action":"release","mods":0,"x":3,"y":4,"px":20,"py":62
+    }}));
+    let InputMsg::Mouse(release) = release else {
+        panic!("expected mouse release")
+    };
+    assert_eq!(release.button, Some(MouseButton::Right));
+    assert_eq!(release.action, MouseAction::Release);
+}
+
+#[test]
 fn oversized_pastes_are_refused_before_they_reach_the_link() {
     use base64::Engine as _;
     let bytes = vec![b'x'; felis_protocol::messages::MAX_PASTE_BYTES + 1];

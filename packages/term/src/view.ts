@@ -4,7 +4,8 @@ import { attachTerminal, type TerminalChannel } from "./attach.ts";
 import { clipboardShortcut, keyInput, textInput } from "./input.ts";
 import { apply, type Model } from "./model.ts";
 import { DomRenderer, type Metrics } from "./render.ts";
-import { repairCopy, selected } from "./selection.ts";
+import { beginSelection, repairCopy, selected } from "./selection.ts";
+import { buttonChanges, pointerInput, PointerWheel, type PointerFacts } from "./pointer-input.ts";
 import { Shadow } from "./shadow.ts";
 
 type KeyInput = NonNullable<ReturnType<typeof keyInput>>;
@@ -18,6 +19,8 @@ export class TerminalView {
   readonly #preedit = document.createElement("span");
   readonly #events = new AbortController();
   readonly #held = new Map<string, KeyInput>();
+  readonly #reported = new Map<number, PointerFacts>();
+  readonly #wheel = new PointerWheel();
   readonly #channel: TerminalChannel;
   #attachment?: ReturnType<typeof attachTerminal>;
   #observer?: ResizeObserver;
@@ -41,6 +44,7 @@ export class TerminalView {
     this.#metrics.cellHeight = Math.ceil((fontSize * 10) / 7);
     this.element.className = "term-view";
     this.element.dataset.state = "opening";
+    this.element.dataset.mouseReporting = "false";
     this.#input.className = "term-input";
     this.#input.setAttribute("aria-label", "Terminal input");
     this.#input.autocapitalize = "off";
@@ -88,6 +92,8 @@ export class TerminalView {
   }
   close(): void {
     if (this.#closed) return;
+    this.#release();
+    this.#releasePointers();
     this.#closed = true;
     this.#events.abort();
     this.#input.disabled = true;
@@ -95,8 +101,14 @@ export class TerminalView {
     this.#observer?.disconnect();
     this.#uncopy();
     this.#held.clear();
-    if (this.#attachment) this.#attachment.close();
-    else this.#channel.close();
+    if (this.#attachment) {
+      const attachment = this.#attachment;
+      const timeout = setTimeout(() => attachment.close(), 1000);
+      void attachment.idle().finally(() => {
+        clearTimeout(timeout);
+        attachment.close();
+      });
+    } else this.#channel.close();
   }
 
   async #open(): Promise<void> {
@@ -136,6 +148,7 @@ export class TerminalView {
             if (!signal.aborted) {
               this.#model = apply(this.#model, update);
               if (this.#model) {
+                this.element.dataset.mouseReporting = String(this.#model.mouse);
                 this.#screen.draw(this.#model, this.#metrics);
                 this.#positionInput();
               }
@@ -189,6 +202,41 @@ export class TerminalView {
       node.style.lineHeight = `${this.#metrics.cellHeight}px`;
     }
   }
+
+  #pointerGeometry() {
+    const rect = this.#screen.element.getBoundingClientRect();
+    return {
+      left: rect.left,
+      top: rect.top,
+      rows: this.#model?.rows ?? 0,
+      cols: this.#model?.cols ?? 0,
+      cellWidth: this.#metrics.cellWidth,
+      cellHeight: this.#metrics.cellHeight,
+    };
+  }
+
+  #releasePointer(id: number, event?: PointerEvent): void {
+    const pressed = this.#reported.get(id);
+    if (!pressed) return;
+    this.#reported.delete(id);
+    const facts = event
+      ? { ...pointerFacts(event, event.pointerType), button: pressed.button }
+      : pressed;
+    for (const changed of buttonChanges(pressed.buttons, 0)) {
+      const input = pointerInput(
+        { ...facts, button: changed.button },
+        this.#pointerGeometry(),
+        "release",
+        true,
+      );
+      if (input) this.#send(input);
+    }
+    if (this.element.hasPointerCapture(id)) this.element.releasePointerCapture(id);
+  }
+
+  #releasePointers(): void {
+    for (const id of this.#reported.keys()) this.#releasePointer(id);
+  }
   #commit(text: string): void {
     if (text) this.#send(textInput("key_bytes", text));
     this.#input.value = "";
@@ -202,6 +250,114 @@ export class TerminalView {
 
   #bind(): void {
     const options = { signal: this.#events.signal };
+    this.element.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (
+          this.#model?.mouse &&
+          event.shiftKey &&
+          !event.metaKey &&
+          event.button === 0 &&
+          event.pointerType !== "touch"
+        ) {
+          this.#screen.element.focus({ preventScroll: true });
+          beginSelection(this.#screen.element, event.clientX, event.clientY);
+          return;
+        }
+        const facts = pointerFacts(event, event.pointerType);
+        const input = pointerInput(
+          facts,
+          this.#pointerGeometry(),
+          "press",
+          this.#model?.mouse === true,
+        );
+        if (!input) return;
+        event.preventDefault();
+        this.#selecting = false;
+        this.focus();
+        this.#reported.set(event.pointerId, facts);
+        this.element.setPointerCapture(event.pointerId);
+        this.#send(input);
+      },
+      options,
+    );
+    this.element.addEventListener(
+      "pointermove",
+      (event) => {
+        const facts = pointerFacts(event, event.pointerType);
+        const pressed = this.#reported.get(event.pointerId);
+        const tracked = pressed !== undefined;
+        if (pressed) {
+          let buttons = pressed.buttons;
+          const changes = buttonChanges(buttons, facts.buttons);
+          for (const changed of changes) {
+            const input = pointerInput(
+              { ...facts, button: changed.button },
+              this.#pointerGeometry(),
+              changed.action,
+              changed.action === "release" || this.#model?.mouse === true,
+            );
+            if (!input) continue;
+            this.#send(input);
+            const mask = [1, 4, 2, 8, 16][changed.button] ?? 0;
+            buttons = changed.action === "press" ? buttons | mask : buttons & ~mask;
+          }
+          if (buttons) this.#reported.set(event.pointerId, { ...facts, buttons });
+          else this.#reported.delete(event.pointerId);
+          if (changes.length > 0) return;
+        }
+        const input = pointerInput(
+          facts,
+          this.#pointerGeometry(),
+          tracked && event.buttons !== 0 ? "drag" : "motion",
+          this.#model?.mouse === true,
+        );
+        if (!input) return;
+        event.preventDefault();
+        this.#send(input);
+      },
+      options,
+    );
+    this.element.addEventListener(
+      "pointerup",
+      (event) => {
+        if (!this.#reported.has(event.pointerId)) return;
+        event.preventDefault();
+        this.#releasePointer(event.pointerId, event);
+      },
+      options,
+    );
+    for (const name of ["pointercancel", "lostpointercapture"] as const)
+      this.element.addEventListener(
+        name,
+        (event) => this.#releasePointer(event.pointerId),
+        options,
+      );
+    this.element.addEventListener(
+      "contextmenu",
+      (event) => {
+        if (this.#model?.mouse && !event.shiftKey && !event.metaKey) event.preventDefault();
+      },
+      options,
+    );
+    this.element.addEventListener(
+      "wheel",
+      (event) => {
+        if (!this.#model?.mouse || event.shiftKey || event.metaKey) return;
+        event.preventDefault();
+        for (const button of this.#wheel.buttons(event)) {
+          const input = pointerInput(
+            pointerFacts(event, "mouse"),
+            this.#pointerGeometry(),
+            "press",
+            true,
+            button,
+          );
+          if (input) this.#send(input);
+        }
+      },
+      { ...options, passive: false },
+    );
     this.element.addEventListener(
       "pointerdown",
       () => {
@@ -230,7 +386,7 @@ export class TerminalView {
       },
       options,
     );
-    this.#screen.element.addEventListener(
+    this.element.addEventListener(
       "pointerup",
       () => {
         if (!selected(this.#screen.element)) this.focus();
@@ -372,6 +528,7 @@ export class TerminalView {
       "blur",
       () => {
         this.#release();
+        this.#releasePointers();
         this.#send({ type: "focus_change", focused: false });
       },
       options,
@@ -380,6 +537,7 @@ export class TerminalView {
       "blur",
       () => {
         this.#release();
+        this.#releasePointers();
         this.#send({ type: "focus_change", focused: false });
       },
       options,
@@ -393,4 +551,18 @@ export class TerminalView {
       options,
     );
   }
+}
+
+function pointerFacts(event: MouseEvent, pointerType: string): PointerFacts {
+  return {
+    clientX: event.clientX,
+    clientY: event.clientY,
+    button: event.button,
+    buttons: event.buttons,
+    shiftKey: event.shiftKey,
+    altKey: event.altKey,
+    ctrlKey: event.ctrlKey,
+    metaKey: event.metaKey,
+    pointerType,
+  };
 }

@@ -34,6 +34,7 @@ const update = (lines: Line[], extra: Partial<Update> = {}): Update => ({
   title: null,
   cwd: null,
   background: "#000",
+  mouse: false,
   ...extra,
 });
 

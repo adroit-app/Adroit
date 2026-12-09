@@ -20,6 +20,7 @@ const update: Update = {
   title: null,
   cwd: null,
   background: "#000000",
+  mouse: false,
 };
 
 function fixture() {

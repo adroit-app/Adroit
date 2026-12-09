@@ -272,6 +272,30 @@ mod shadow_tests {
         assert!(Surface::new(0, 80).is_err());
         assert!(Surface::new(u16::MAX, u16::MAX).is_err());
     }
+
+    #[test]
+    fn mouse_reporting_tracks_the_native_program_mode_without_needing_row_damage() {
+        use felis_protocol::messages::{ModifyOtherKeys, MouseProtocol};
+        let mut screen = Surface::new(2, 8).unwrap();
+        assert!(!screen.take_update().unwrap().mouse);
+        for protocol in [MouseProtocol::ButtonAndDrag, MouseProtocol::Off] {
+            screen
+                .push(&framed(&GridMsg::ModeFlags {
+                    bracketed_paste: false,
+                    alt_screen: false,
+                    mouse_protocol: protocol,
+                    application_cursor: false,
+                    modify_other_keys: ModifyOtherKeys::Off,
+                    application_keypad: false,
+                    win32_input_mode: false,
+                    reverse_video: false,
+                }))
+                .unwrap();
+            let update = screen.take_update().unwrap();
+            assert_eq!(update.mouse, protocol != MouseProtocol::Off);
+            assert!(update.lines.is_empty());
+        }
+    }
 }
 
 #[cfg(test)]

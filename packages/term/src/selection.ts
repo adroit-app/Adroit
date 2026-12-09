@@ -1,6 +1,21 @@
 // Both candidates keep real text nodes; the clipboard only repairs row boundaries.
 import { copied, type Model, type Position, type TextRange } from "./model.ts";
 
+/** Shift overrides program mouse input, so its drag starts in the text, not the hidden input. */
+export function beginSelection(root: HTMLElement, x: number, y: number): void {
+  const caret = document.caretPositionFromPoint?.(x, y);
+  const range = caret ? document.createRange() : document.caretRangeFromPoint?.(x, y);
+  if (!range) return;
+  if (caret) {
+    range.setStart(caret.offsetNode, caret.offset);
+    range.collapse(true);
+  }
+  if (!root.contains(range.startContainer)) return;
+  const selection = document.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
 function position(root: Element, node: Node, offset: number, end: boolean): Position | undefined {
   if (!root.contains(node)) return;
   const parent = node instanceof Element ? node : node.parentElement;

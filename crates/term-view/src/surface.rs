@@ -62,6 +62,7 @@ pub struct Update {
     pub title: Option<String>,
     pub cwd: Option<String>,
     pub background: String,
+    pub mouse: bool,
 }
 
 pub struct Surface {
@@ -165,6 +166,7 @@ impl Surface {
                 title: None,
                 cwd: None,
                 background: "#192330".into(),
+                mouse: false,
             });
         }
         let dirty: Vec<u16> = if self.full {
@@ -264,6 +266,7 @@ impl Surface {
                 .map(str::to_string)
                 .or_else(|| self.initial_cwd.clone()),
             background: "#192330".into(),
+            mouse: self.shadow.mouse_protocol_active(),
         };
         self.shadow.clear_damage();
         self.full = false;

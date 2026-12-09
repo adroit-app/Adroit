@@ -40,6 +40,7 @@ export interface Update {
   title: string | null;
   cwd: string | null;
   background: string;
+  mouse: boolean;
 }
 export type Model = Omit<Update, "ready">;
 export interface Position {
@@ -71,6 +72,7 @@ export function apply(previous: Model | undefined, update: Update): Model | unde
     title: update.title,
     cwd: update.cwd,
     background: update.background,
+    mouse: update.mouse,
   };
 }
 
