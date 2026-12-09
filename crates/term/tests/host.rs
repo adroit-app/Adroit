@@ -69,6 +69,7 @@ async fn serving() -> Serving {
 fn sh(script: &str, cwd: &Path) -> Start {
     Start {
         command: vec!["/bin/sh".into(), "-c".into(), script.into()],
+        env: Vec::new(),
         cwd: cwd.to_path_buf(),
         cols: 80,
         rows: 24,

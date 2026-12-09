@@ -39,6 +39,8 @@ pub struct Terminal {
 pub struct Start {
     /// The program and its arguments; the user's shell when empty.
     pub command: Vec<String>,
+    /// Environment overrides, applied in order after the caller's environment.
+    pub env: Vec<(String, String)>,
     pub cwd: PathBuf,
     pub cols: u16,
     pub rows: u16,
@@ -139,7 +141,7 @@ fn spawn_args(start: Start) -> SpawnArgs {
         command: command.next().unwrap_or_default(),
         args: command.collect(),
         cwd: start.cwd.to_string_lossy().into_owned(),
-        env: Vec::new(),
+        env: start.env,
         dims: Some(RequestedDims {
             rows: u32::from(start.rows.max(1)),
             cols: u32::from(start.cols.max(1)),
@@ -162,6 +164,7 @@ mod tests {
     fn a_command_is_its_program_then_its_arguments() {
         let args = spawn_args(Start {
             command: vec!["vim".into(), "-u".into(), "NONE".into()],
+            env: Vec::new(),
             cwd: "/work".into(),
             cols: 120,
             rows: 40,
@@ -185,6 +188,23 @@ mod tests {
         });
 
         assert_eq!((args.command.as_str(), args.args.len()), ("", 0));
+    }
+
+    #[test]
+    fn account_overrides_are_passed_in_order_without_shell_interpolation() {
+        let env = vec![
+            ("CODEX_HOME".into(), "/old account".into()),
+            ("CODEX_HOME".into(), "/work/$(literal) account".into()),
+        ];
+        let args = spawn_args(Start {
+            command: vec!["codex".into(), "resume".into(), "a session".into()],
+            env: env.clone(),
+            ..Start::default()
+        });
+        assert_eq!(args.env, env);
+        assert_eq!(args.command, "codex");
+        assert_eq!(args.args, ["resume", "a session"]);
+        assert!(args.env_base.is_some());
     }
 
     #[test]

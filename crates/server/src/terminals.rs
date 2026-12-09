@@ -141,6 +141,7 @@ impl Terminals {
         let started = host
             .start(Start {
                 command,
+                env: Vec::new(),
                 cwd: path.to_path_buf(),
                 cols,
                 rows,
