@@ -361,13 +361,13 @@ async function main(): Promise<void> {
           if (path !== null && link === linked) location.hash = newSessionHref(path);
         });
       },
-      async repository(target) {
-        if (link !== linked) return null;
-        const reply = await linked.ask<FileReply>("file", { op: "clone_offer", target });
+      async repositories(query) {
+        if (link !== linked) return { handled: false, choices: [], truncated: false };
+        const reply = await linked.ask<FileReply>("file", { op: "repository_choices", query });
         if (reply.op === "refused") throw new Error(reply.reason);
-        if (reply.op !== "clone_offer")
+        if (reply.op !== "repository_choices")
           throw new Error("The machine did not answer with a repository");
-        return reply.repository;
+        return reply;
       },
       async clone(target, command, current) {
         if (link !== linked) throw new Error("The machine is no longer linked");

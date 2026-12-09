@@ -5,6 +5,7 @@ mod mcp;
 pub mod page;
 pub mod pairing;
 pub mod places;
+mod repositories;
 pub mod serve;
 pub mod settings;
 pub mod terminals;

@@ -100,6 +100,73 @@ fn told(log: &Path) -> Vec<String> {
 
 struct Dir(tempfile::TempDir);
 
+#[tokio::test]
+async fn repository_search_takes_the_first_handler_and_leaves_other_hints_out() {
+    let dir = Dir::new();
+    let hint = json!({"handled":false,"choices":[{"kind":"query","title":"Other","query":"other:"}],"truncated":false});
+    let owner = json!({"handled":true,"choices":[{"kind":"query","title":"Team","query":"service:Team/"}],"truncated":false});
+    std::fs::write(dir.at("hint.json"), hint.to_string()).unwrap();
+    std::fs::write(dir.at("owner.json"), owner.to_string()).unwrap();
+    let kind = adroit_extension::repositories::KIND;
+    let host = Host::start([
+        fake_providing(
+            kind,
+            "me.hint",
+            10,
+            &dir.at("hint.log"),
+            &[format!("choices={}", dir.at("hint.json").display())],
+        ),
+        fake_providing(
+            kind,
+            "me.owner",
+            5,
+            &dir.at("owner.log"),
+            &[format!("choices={}", dir.at("owner.json").display())],
+        ),
+        fake_providing(kind, "me.unused", 0, &dir.at("unused.log"), &[]),
+    ]);
+    let found = host.repository_choices("service:").await;
+    assert_eq!(serde_json::to_value(found).unwrap(), owner);
+    assert!(
+        !told(&dir.at("unused.log"))
+            .iter()
+            .any(|line| line.contains("\"method\":\"provide\""))
+    );
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_refused_repository_search_keeps_other_choices_and_does_not_claim_the_query() {
+    let dir = Dir::new();
+    let hint = json!({"handled":false,"choices":[{"kind":"query","title":"Other","query":"other:"}],"truncated":false});
+    std::fs::write(dir.at("hint.json"), hint.to_string()).unwrap();
+    let kind = adroit_extension::repositories::KIND;
+    let host = Host::start([
+        fake_providing(
+            kind,
+            "me.refused",
+            10,
+            &dir.at("refused.log"),
+            &["refuse".into()],
+        ),
+        fake_providing(
+            kind,
+            "me.hint",
+            0,
+            &dir.at("hint.log"),
+            &[format!("choices={}", dir.at("hint.json").display())],
+        ),
+    ]);
+    let found = host.repository_choices("local").await;
+    assert!(!found.handled);
+    assert_eq!(
+        serde_json::to_value(found.choices).unwrap(),
+        hint["choices"]
+    );
+    assert!(found.problem.is_some());
+    host.shutdown().await;
+}
+
 impl Dir {
     fn new() -> Self {
         Self(tempfile::tempdir().unwrap())

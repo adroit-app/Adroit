@@ -17,7 +17,21 @@ pub(crate) enum Error {
 
 /// What `program` prints, run with `args` in `cwd`, or why it failed.
 pub(crate) async fn run(program: &str, args: &[&str], cwd: Option<&Path>) -> Result<String, Error> {
+    run_with_env(program, args, cwd, &[]).await
+}
+
+pub(crate) async fn github(args: &[&str]) -> Result<String, Error> {
+    run_with_env("gh", args, None, &[("GH_HOST", "github.com")]).await
+}
+
+async fn run_with_env(
+    program: &str,
+    args: &[&str],
+    cwd: Option<&Path>,
+    env: &[(&str, &str)],
+) -> Result<String, Error> {
     let mut cmd = Command::new(program);
+    cmd.envs(env.iter().copied());
     cmd.args(args)
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);

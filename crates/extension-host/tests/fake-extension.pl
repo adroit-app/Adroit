@@ -76,6 +76,11 @@ while (my $line = <STDIN>) {
         my $kept = $mode{root}
             && ($under->($path, $mode{root}) || $under->(realpath($path), realpath($mode{root})));
         send_line({id => $msg->{id}, result => ($kept ? {root => $mode{root}, vcs => 'fake'} : undef)});
+    } elsif ($method eq 'provide' && $mode{choices}) {
+        open my $choices, '<', $mode{choices} or die $!;
+        local $/;
+        my $found = $json->decode(<$choices>);
+        send_line({id => $msg->{id}, result => $found});
     } elsif ($method eq 'provide') {
         exit 1 if $mode{gone};
         if ($mode{refuse}) {

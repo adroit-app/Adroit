@@ -39,6 +39,10 @@ id = "open"
 title = "GitHub"
 subjects = ["worktree"]
 
+[[contributes.providers]]
+kind = "repository-search"
+rank = 0
+
 [[contributes.details]]
 id = "pulls"
 title = "Pull requests"
@@ -85,6 +89,7 @@ struct Chosen {
 /// Serves its host on standard input and output until the host is done.
 pub async fn run() -> io::Result<()> {
     let (mut link, settings) = Link::stdio().await?;
+    let search = std::sync::Arc::new(crate::search::Search::default());
     let every = settings
         .get("every")
         .and_then(Value::as_f64)
@@ -156,12 +161,15 @@ pub async fn run() -> io::Result<()> {
                         _ => link.answer(&request, Err(refused("no such command"))).await?,
                     }
                 }
-                Event::Provide { request, provider, .. } => {
-                    let refused = RpcError {
-                        code: RpcError::METHOD_NOT_FOUND,
-                        message: format!("it provides no {provider}"),
-                    };
-                    link.provided(&request, Err(refused)).await?;
+                Event::Provide { request, provider, asked } => {
+                    let search = search.clone();
+                    let replier = link.replier();
+                    tokio::spawn(async move {
+                        let answer = if provider == adroit_extension::repositories::KIND {
+                            search.answer(asked).await
+                        } else { Err(RpcError { code: RpcError::METHOD_NOT_FOUND, message: format!("it provides no {provider}") }) };
+                        let _ = replier.provided(&request, answer).await;
+                    });
                 }
                 Event::Shutdown { request } => {
                     for (_, task) in reading.drain() {

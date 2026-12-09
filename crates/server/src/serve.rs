@@ -619,6 +619,12 @@ async fn answer_file(mut stream: Stream, shared: &Shared) {
         return;
     };
     match request {
+        FileRequest::RepositoryChoices { query } => {
+            let reply =
+                crate::repositories::answer(extensions, &shared.clones, places.clone(), &query)
+                    .await;
+            send(&stream, &reply).await;
+        }
         FileRequest::CloneOffer { target } => {
             let reply = crate::cloning::offer(&shared.clones, places.clone(), &target).await;
             send(

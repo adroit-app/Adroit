@@ -746,9 +746,13 @@ async fn disabling_ghq_leaves_no_clone_offer_and_refuses_direct_clone_requests()
             cols: 80,
             rows: 24,
         },
+        FileRequest::RepositoryChoices {
+            query: "github:o/".into(),
+        },
     ] {
         let mut stream = connection.open("file").unwrap();
         let offering = matches!(request, FileRequest::CloneOffer { .. });
+        let searching = matches!(request, FileRequest::RepositoryChoices { .. });
         stream
             .send(serde_json::to_vec(&request).unwrap())
             .await
@@ -757,6 +761,13 @@ async fn disabling_ghq_leaves_no_clone_offer_and_refuses_direct_clone_requests()
             serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
         if offering {
             assert_eq!(reply, FileReply::CloneOffer { repository: None });
+        } else if searching {
+            assert_eq!(
+                reply,
+                FileReply::RepositoryChoices {
+                    found: Default::default()
+                }
+            );
         } else {
             assert!(
                 matches!(reply, FileReply::Refused { reason } if reason.contains("does not offer"))

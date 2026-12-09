@@ -27,6 +27,8 @@ pub enum FileRequest {
     Places,
     /// A repository that can be cloned, when ghq is offered and does not keep it.
     CloneOffer { target: String },
+    /// Choices a machine's extensions offer for the repository query.
+    RepositoryChoices { query: String },
     /// Starts an interactive ghq clone in a terminal on this machine.
     Clone {
         target: String,
@@ -55,6 +57,33 @@ pub struct CloneOffer {
     /// The repository's name under a ghq root.
     pub path: String,
 }
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryChoices {
+    /// A provider owns this nonempty query; ordinary local matches are left out.
+    pub handled: bool,
+    pub choices: Vec<RepositoryChoice>,
+    pub truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RepositoryChoice {
+    Query {
+        title: String,
+        query: String,
+    },
+    Clone {
+        #[serde(flatten)]
+        repository: CloneOffer,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+    },
+}
+
+pub const MAX_REPOSITORY_CHOICES: usize = 200;
 
 /// What the machine answers on a `file` stream.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +123,10 @@ pub enum FileReply {
     CloneOffer {
         repository: Option<CloneOffer>,
     },
+    RepositoryChoices {
+        #[serde(flatten)]
+        found: RepositoryChoices,
+    },
     Cloning {
         terminal: crate::terminals::Terminal,
     },
@@ -121,6 +154,19 @@ pub const MAX_ENTRIES: usize = 2000;
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn repository_search_can_offer_a_narrower_query_or_an_address_to_clone() {
+        let request = json!({"op":"repository_choices", "query":"github:team/"});
+        let parsed: FileRequest = serde_json::from_value(request.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+        let reply = json!({"op":"repository_choices", "handled":true,
+            "choices":[{"kind":"query", "title":"team", "query":"github:team/"},
+                       {"kind":"clone", "target":"github.com/team/api", "path":"github.com/team/api", "description":"An API"}],
+            "truncated":false});
+        let parsed: FileReply = serde_json::from_value(reply.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), reply);
+    }
 
     #[test]
     fn cloning_names_the_repository_and_the_terminal_to_wait_for() {

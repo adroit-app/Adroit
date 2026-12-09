@@ -3,6 +3,7 @@
 
 mod added;
 mod host;
+mod repositories;
 mod run;
 mod vcs;
 

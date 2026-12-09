@@ -1,4 +1,4 @@
-import type { CloneOffer } from "./folders.ts";
+import type { RepositoryChoices } from "./folders.ts";
 import type { Session } from "./sessions.ts";
 
 interface Place {
@@ -9,7 +9,12 @@ interface Place {
   waiting: boolean;
 }
 export type PickerRow = Place &
-  ({ kind: "session"; id: string } | { kind: "folder" } | { kind: "clone"; target: string });
+  (
+    | { kind: "session"; id: string }
+    | { kind: "folder" }
+    | { kind: "clone"; target: string }
+    | { kind: "query"; query: string }
+  );
 
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase();
 
@@ -55,7 +60,7 @@ export function pickerRows(
   sessions: readonly Session[],
   folders: readonly string[],
   query: string,
-  repository?: CloneOffer | null,
+  offered?: RepositoryChoices,
 ): PickerRow[] {
   const tokens = normalize(query).trim().split(/\s+/).filter(Boolean);
   const filters = tokens.filter((token) => token.startsWith("@")).map((token) => token.slice(1));
@@ -129,16 +134,38 @@ export function pickerRows(
         a.group - b.group || a.score - b.score || b.started - a.started || a.order - b.order,
     )
     .map(({ row }) => row);
-  if (filters.length === 0 && repository) {
-    found.push({
-      kind: "clone",
-      key: `clone:${repository.target}`,
-      target: repository.target,
-      title: `Clone ${repository.path}`,
-      cwd: "",
-      detail: "Clone with ghq in a terminal",
-      waiting: false,
-    });
-  }
-  return found;
+  const remote: PickerRow[] =
+    filters.length === 0
+      ? (offered?.choices ?? []).map((choice) =>
+          choice.kind === "query"
+            ? {
+                kind: "query",
+                key: `query:${choice.query}`,
+                query: choice.query,
+                title: choice.title,
+                cwd: "",
+                detail: choice.query,
+                waiting: false,
+              }
+            : {
+                kind: "clone",
+                key: `clone:${choice.target}`,
+                target: choice.target,
+                title: `Clone ${choice.path}`,
+                cwd: "",
+                detail: choice.description || "Clone with ghq in a terminal",
+                waiting: false,
+              },
+        )
+      : [];
+  return offered?.handled && query.trim() !== "" && filters.length === 0
+    ? remote
+    : [...found, ...remote];
+}
+
+/** The picker owns session-state syntax; extensions receive repository queries. */
+export function repositoryQuery(query: string): boolean {
+  return !normalize(query)
+    .split(/\s+/)
+    .some((word) => word.startsWith("@"));
 }

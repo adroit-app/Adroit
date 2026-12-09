@@ -24,7 +24,19 @@ export interface CloneOffer {
   path: string;
 }
 
+export type RepositoryChoice =
+  | { kind: "query"; title: string; query: string }
+  | ({ kind: "clone"; description?: string } & CloneOffer);
+
+export interface RepositoryChoices {
+  handled: boolean;
+  choices: RepositoryChoice[];
+  truncated: boolean;
+  problem?: string;
+}
+
 export type FileReply =
+  | ({ op: "repository_choices" } & RepositoryChoices)
   | { op: "clone_offer"; repository: CloneOffer | null }
   | { op: "cloning"; terminal: import("./terminals.ts").Terminal }
   | { op: "cloned"; running: boolean; path: string | null }

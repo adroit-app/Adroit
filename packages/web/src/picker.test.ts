@@ -18,13 +18,36 @@ const session = (id: string, fields: Partial<Session> = {}): Session => ({
 describe("the command picker", () => {
   it("offers a clone after matching folders while state filters offer none", () => {
     const repository = { target: "https://github.com/o/api", path: "github.com/o/api" };
-    const rows = pickerRows([], ["/ghq/github.com/o/api-copy"], "github.com/o/api", repository);
+    const offered = {
+      handled: false,
+      choices: [{ kind: "clone" as const, ...repository }],
+      truncated: false,
+    };
+    const rows = pickerRows([], ["/ghq/github.com/o/api-copy"], "github.com/o/api", offered);
     expect(rows.map((row) => row.kind)).toEqual(["folder", "clone"]);
     expect(rows.at(-1)).toMatchObject({
       target: repository.target,
       title: "Clone github.com/o/api",
     });
-    expect(pickerRows([], [], "@waiting", repository)).toEqual([]);
+    expect(pickerRows([], [], "@waiting", offered)).toEqual([]);
+  });
+  it("lets a provider own a query and offers a narrower query without changing its spelling", () => {
+    const rows = pickerRows([], ["/work/github:Team/"], "github:Team/", {
+      handled: true,
+      choices: [
+        { kind: "query", title: "Team", query: "github:Team/" },
+        {
+          kind: "clone",
+          target: "github.com/Team/api",
+          path: "github.com/Team/api",
+          description: "An API",
+        },
+      ],
+      truncated: false,
+    });
+    expect(rows.map((row) => row.kind)).toEqual(["query", "clone"]);
+    expect(rows[0]).toMatchObject({ title: "Team", query: "github:Team/" });
+    expect(rows[1]).toMatchObject({ detail: "An API" });
   });
   it("puts waiting conversations before newer work, and known folders after conversations", () => {
     const rows = pickerRows(

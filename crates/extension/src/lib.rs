@@ -4,6 +4,7 @@
 //! the extension's side of that exchange.
 
 pub mod manifest;
+pub mod repositories;
 pub mod rpc;
 pub mod sdk;
 pub mod vcs;

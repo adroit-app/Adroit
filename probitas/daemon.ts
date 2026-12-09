@@ -60,6 +60,8 @@ export class DaemonCase {
     options: {
       agent?: { name: string; command: (folder: string) => readonly string[]; acpSdk: string };
       prepare?: (test: DaemonCase) => Promise<void>;
+      extensions?: Readonly<Record<string, boolean>>;
+      manifests?: (folder: string) => Readonly<Record<string, string>>;
       picker?: (
         folder: string,
       ) => Promise<{ roots: string[]; ghq: boolean }> | { roots: string[]; ghq: boolean };
@@ -87,7 +89,16 @@ export class DaemonCase {
             ? `[agents.${JSON.stringify(options.agent.name)}]\ncommand = ${JSON.stringify(options.agent.command(test.folder))}\nacp_sdk = ${JSON.stringify(options.agent.acpSdk)}\n`
             : "") +
           ["adroit.resources", "adroit.git", "adroit.jj", "adroit.github", "adroit.usage-limits"]
-            .map((name) => `[extensions."${name}"]\nenabled = false\n`)
+            .map(
+              (name) =>
+                `[extensions."${name}"]\nenabled = ${options.extensions?.[name] ?? false}\n`,
+            )
+            .join("") +
+          Object.entries(options.manifests?.(test.folder) ?? {})
+            .map(
+              ([id, path]) =>
+                `[extensions.${JSON.stringify(id)}]\nenabled = true\nmanifest = ${JSON.stringify(path)}\n`,
+            )
             .join("") +
           (picker
             ? `\n[picker]\nroots = ${JSON.stringify(picker.roots)}\nghq = ${picker.ghq}\n`

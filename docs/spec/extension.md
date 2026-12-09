@@ -243,6 +243,29 @@ start in a new worktree; the user chooses the agent and whether to start it.
 
 ## Providers
 
+### Remote repositories
+
+A machine provider of the kind `repository-search` interprets a picker's
+query. It answers `{"call":"search","query":"…"}` with:
+
+```json
+{"handled":true,"choices":[{"kind":"query","title":"team","query":"service:team/"},{"kind":"clone","target":"host/team/api","path":"host/team/api","description":"An API"}],"truncated":false}
+```
+
+`handled` leaves out the ordinary local matches when the provider owns that
+nonempty query. Otherwise its choices follow local matches. `query` choices put their
+query back into the picker; `clone` choices use the machine's interactive
+clone flow. `description` is optional. An optional `problem` explains a
+lookup that could not finish while leaving any choices usable. `truncated`
+says more choices may exist. At most 200 choices are carried, and queries
+and addresses are at most 2,048 UTF-8 bytes. A provider that cannot answer
+does not prevent local folders from being found.
+
+The first provider to handle a query, in rank order, supplies its choices.
+The core validates addresses and leaves out repositories already kept by
+ghq, apart from incomplete clones that can be reopened. Disabling ghq in
+the picker settings disables these offers.
+
 ### Version control
 
 A provider of the kind `vcs` reads worktrees and makes them. Its requests

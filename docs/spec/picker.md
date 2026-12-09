@@ -12,6 +12,12 @@ clone takes its directory as the chosen folder, for a new-session draft,
 shell or Neovim. A failed clone stays in its terminal with its output. When
 the user has moved elsewhere, completing a clone does not change their view.
 
+The `adroit.github` extension offers `github:` to search the accounts the
+machine's `gh` login can see. Choosing an owner writes `github:owner/` to
+look through its repositories. Typing after the slash narrows their names.
+A complete `github:owner/repository` can still offer that address when the
+login cannot be read. Adroit keeps no GitHub token of its own.
+
 The machine's settings file accepts a `[picker]` table. `ghq` is a boolean,
 true by default; false leaves ghq's repositories and roots out of these
 offers. `roots` is an array of directory strings, empty by default. Each

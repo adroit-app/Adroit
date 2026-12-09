@@ -39,10 +39,58 @@ pub(crate) struct Clones {
     starting: tokio::sync::Mutex<()>,
 }
 
+pub(crate) struct Offers {
+    kept: Vec<PathBuf>,
+    incomplete: std::collections::HashSet<String>,
+}
+
+impl Offers {
+    pub(crate) fn get(&self, typed: &str) -> Option<CloneOffer> {
+        let target = CloneTarget::parse(typed)?;
+        (self.incomplete.contains(&target.path.to_ascii_lowercase())
+            || target.kept_in(&self.kept).is_none())
+        .then_some(CloneOffer {
+            target: target.typed,
+            path: target.path,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn one_offers_snapshot_reuses_kept_paths_and_reopens_an_incomplete_clone() {
+        let dir = tempfile::tempdir().unwrap();
+        let clones = Clones::new(dir.path().join("clones"));
+        let status = clones.prepare().unwrap();
+        clones
+            .record(
+                "0123456789abcdef0123456789abcdef",
+                &Job {
+                    target: "github.com/o/pending".into(),
+                    status,
+                },
+            )
+            .unwrap();
+        let offered = clones
+            .offers(vec![
+                PathBuf::from("/ghq/github.com/o/kept"),
+                PathBuf::from("/ghq/github.com/o/pending"),
+            ])
+            .unwrap();
+        assert!(offered.get("https://github.com/o/kept").is_none());
+        assert!(offered.get("github.com/o/pending").is_some());
+        assert_eq!(
+            offered.get("ssh://git@github.com/o/new.git"),
+            Some(CloneOffer {
+                target: "ssh://git@github.com/o/new.git".into(),
+                path: "github.com/o/new".into()
+            })
+        );
+    }
 
     #[test]
     fn incomplete_clones_are_not_advertised_as_regular_work_folders() {
@@ -209,6 +257,17 @@ impl Clones {
         }
     }
 
+    pub(crate) fn offers(&self, kept: Vec<PathBuf>) -> Result<Offers, String> {
+        Ok(Offers {
+            kept,
+            incomplete: self
+                .incomplete()?
+                .into_iter()
+                .map(|target| target.trim_start_matches('/').to_string())
+                .collect(),
+        })
+    }
+
     fn latest(&self, target: &CloneTarget) -> Result<Option<(String, Job)>, String> {
         Ok(self
             .saved()?
@@ -338,31 +397,19 @@ async fn enabled(source: Option<Arc<dyn Source>>) -> Result<bool, String> {
     .map_err(|error| error.to_string())?
 }
 
+pub(crate) async fn available(source: Option<Arc<dyn Source>>) -> Result<bool, String> {
+    Ok(enabled(source).await? && !adroit_vcs::ghq::roots().await.is_empty())
+}
+
 pub(crate) async fn offer(
     clones: &Clones,
     source: Option<Arc<dyn Source>>,
     typed: &str,
 ) -> Result<FileReply, String> {
-    let Some(target) = CloneTarget::parse(typed) else {
+    if CloneTarget::parse(typed).is_none() || !available(source).await? {
         return Ok(FileReply::CloneOffer { repository: None });
-    };
-    let incomplete = clones
-        .latest(&target)?
-        .map(|(_, job)| std::fs::read_to_string(job.status).map(|status| status.trim() != "0"))
-        .transpose()
-        .map_err(|error| error.to_string())?
-        .unwrap_or(false);
-    let repository = if enabled(source).await?
-        && !adroit_vcs::ghq::roots().await.is_empty()
-        && (incomplete || adroit_vcs::ghq::kept(&target).await.is_none())
-    {
-        Some(CloneOffer {
-            target: target.typed,
-            path: target.path,
-        })
-    } else {
-        None
-    };
+    }
+    let repository = clones.offers(adroit_vcs::ghq::list().await)?.get(typed);
     Ok(FileReply::CloneOffer { repository })
 }
 
@@ -377,7 +424,7 @@ impl Clones {
     ) -> Result<FileReply, String> {
         let _starting = self.starting.lock().await;
         let target = CloneTarget::parse(typed).ok_or("not a repository to clone")?;
-        if !enabled(source).await? || adroit_vcs::ghq::roots().await.is_empty() {
+        if !available(source).await? {
             return Err("this machine does not offer ghq clones".into());
         }
         let mut failed = false;

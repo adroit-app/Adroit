@@ -10,6 +10,7 @@ use crate::command::Error;
 mod command;
 mod extension;
 mod model;
+mod search;
 mod thread;
 mod view;
 

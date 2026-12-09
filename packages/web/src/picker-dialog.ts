@@ -1,15 +1,15 @@
 import { element } from "./dom.ts";
-import type { CloneOffer, FolderOffers } from "./folders.ts";
+import type { FolderOffers, RepositoryChoices } from "./folders.ts";
 import { icon } from "./icons.ts";
 import { keyName } from "./keys.ts";
-import { type PickerRow, pickerRows } from "./picker.ts";
+import { type PickerRow, pickerRows, repositoryQuery } from "./picker.ts";
 import type { Session } from "./sessions.ts";
 
 export interface PickerParts {
   sessions(): readonly Session[];
   folders(): Promise<FolderOffers>;
   browse(): void;
-  repository(target: string): Promise<CloneOffer | null>;
+  repositories(query: string): Promise<RepositoryChoices>;
   clone(target: string, command: string[] | null, current: () => boolean): Promise<void>;
   choose(row: PickerRow): void;
   terminal(cwd: string, command: string[]): Promise<void>;
@@ -77,7 +77,8 @@ export function showPicker(parts: PickerParts) {
   let problem = "";
   let truncated = false;
   let folders: readonly string[] = [];
-  let repository: CloneOffer | null = null;
+  let offered: RepositoryChoices = { handled: false, choices: [], truncated: false };
+  let pending: string[] | null | undefined;
   let searches = 0;
   let searching = false;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -94,6 +95,12 @@ export function showPicker(parts: PickerParts) {
     if (restore && previous instanceof HTMLElement && previous.isConnected) previous.focus();
   };
   const choose = (row: PickerRow) => {
+    if (row.kind === "query") {
+      input.value = row.query;
+      lookup();
+      input.focus();
+      return;
+    }
     if (row.kind === "clone") {
       void openTerminal(row, null);
       return;
@@ -102,7 +109,7 @@ export function showPicker(parts: PickerParts) {
     parts.choose(row);
   };
   const openTerminal = async (row: PickerRow | undefined, command: string[] | null) => {
-    if (!row || busy) return;
+    if (!row || row.kind === "query" || busy) return;
     busy = true;
     problem = "";
     draw();
@@ -134,7 +141,7 @@ export function showPicker(parts: PickerParts) {
   const draw = (reset = false) => {
     if (closed) return;
     const key = reset ? undefined : rows[selected]?.key;
-    const matched = pickerRows(parts.sessions(), folders, input.value, repository);
+    const matched = pickerRows(parts.sessions(), folders, input.value, offered);
     rows = matched.slice(0, 100);
     selected = Math.max(
       0,
@@ -149,7 +156,9 @@ export function showPicker(parts: PickerParts) {
           ? "Sessions"
           : row.kind === "clone"
             ? "Clone"
-            : "Folders";
+            : row.kind === "query"
+              ? "More places"
+              : "Folders";
       if (section !== group) {
         group = section;
         list.append(element("div", { className: "picker-group", role: "presentation" }, section));
@@ -175,6 +184,7 @@ export function showPicker(parts: PickerParts) {
       option.querySelector(".icon")?.classList.add("picker-symbol");
       option.dataset.key = row.key;
       option.addEventListener("pointermove", () => {
+        pending = undefined;
         selected = index;
         highlight();
       });
@@ -200,32 +210,38 @@ export function showPicker(parts: PickerParts) {
     message.textContent = busy
       ? "Opening terminal…"
       : problem ||
+        offered.problem ||
         (loading
           ? "Reading work folders…"
-          : truncated
-            ? "Some work folders are omitted. Browse folders to reach them."
-            : "Filter sessions with @waiting, @running or @idle");
-    message.classList.toggle("problem", problem !== "");
+          : searching
+            ? "Searching repositories…"
+            : offered.truncated
+              ? "More repositories may match. Keep typing to narrow them."
+              : truncated && !offered.handled
+                ? "Some work folders are omitted. Browse folders to reach them."
+                : "Filter sessions with @waiting, @running or @idle");
+    message.classList.toggle("problem", (problem || offered.problem || "") !== "");
     input.disabled = busy;
     browse.disabled = busy;
     list.setAttribute("aria-busy", String(loading || searching));
     highlight();
   };
-  input.addEventListener("input", () => {
-    repository = null;
+  const lookup = () => {
+    offered = { handled: false, choices: [], truncated: false };
+    pending = undefined;
     problem = "";
     const search = ++searches;
     clearTimeout(searchTimer);
     const typed = input.value;
-    searching = typed.trim() !== "";
+    searching = repositoryQuery(typed);
     draw(true);
-    if (!typed.trim()) return;
+    if (!searching) return;
     searchTimer = setTimeout(() => {
       void parts
-        .repository(typed)
-        .then((offered) => {
+        .repositories(typed)
+        .then((found) => {
           if (closed || search !== searches) return;
-          repository = offered;
+          offered = found;
           draw();
         })
         .catch((error) => {
@@ -237,9 +253,19 @@ export function showPicker(parts: PickerParts) {
           if (closed || search !== searches) return;
           searching = false;
           draw();
+          if (pending !== undefined) {
+            const command = pending;
+            pending = undefined;
+            const row = rows[selected];
+            if (row) {
+              if (command === null) choose(row);
+              else void openTerminal(row, command);
+            }
+          }
         });
     }, 150);
-  });
+  };
+  input.addEventListener("input", lookup);
   closeButton.addEventListener("click", () => close());
   dialog.addEventListener("cancel", (event) => {
     event.preventDefault();
@@ -254,6 +280,7 @@ export function showPicker(parts: PickerParts) {
       return;
     }
     if (busy) return;
+    if (event.key !== "Enter") pending = undefined;
     if (
       event.ctrlKey &&
       !event.metaKey &&
@@ -261,7 +288,9 @@ export function showPicker(parts: PickerParts) {
       ["s", "e"].includes(event.key.toLowerCase())
     ) {
       event.preventDefault();
-      void openTerminal(rows[selected], event.key.toLowerCase() === "e" ? ["nvim"] : []);
+      const command = event.key.toLowerCase() === "e" ? ["nvim"] : [];
+      if (searching && input.value.trim()) pending = command;
+      else void openTerminal(rows[selected], command);
       return;
     }
     const step =
@@ -271,12 +300,17 @@ export function showPicker(parts: PickerParts) {
           ? -1
           : 0;
     if (step) {
+      pending = undefined;
       event.preventDefault();
       if (rows.length) selected = (selected + step + rows.length) % rows.length;
       highlight(true);
       input.focus();
     } else if (event.key === "Enter" && event.target === input) {
       event.preventDefault();
+      if (searching && input.value.trim()) {
+        pending = null;
+        return;
+      }
       const row = rows[selected];
       if (row) choose(row);
     }
@@ -285,6 +319,7 @@ export function showPicker(parts: PickerParts) {
   draw(true);
   dialog.showModal();
   input.focus();
+  lookup();
   void parts
     .folders()
     .then((offered) => {
