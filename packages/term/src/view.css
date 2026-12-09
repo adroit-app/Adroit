@@ -35,3 +35,25 @@
   width: max-content;
   visibility: hidden;
 }
+
+.term-history {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 5px 9px;
+  border: 1px solid #719cd6;
+  border-radius: 4px;
+  background: #242d3a;
+  color: #cdcecf;
+  font:
+    12px system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.term-history[hidden] {
+  display: none;
+}
+.term-history:focus-visible {
+  outline: 2px solid #719cd6;
+  outline-offset: 2px;
+}

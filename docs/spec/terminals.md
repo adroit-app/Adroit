@@ -19,3 +19,8 @@ When a program requests mouse input, clicks, drags and wheel actions reach
 it through felis. Holding Shift leaves text selection and copying with the
 browser. A pointer pressed in the terminal is released even when the pointer
 leaves its view.
+
+The wheel browses retained scrollback when the program is not taking mouse
+input; Shift also permits browsing while it does. Each view keeps its own
+scroll position. Typing, pasting, or choosing Back to live returns that view
+to the program's current screen.

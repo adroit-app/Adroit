@@ -35,6 +35,7 @@ const update = (lines: Line[], extra: Partial<Update> = {}): Update => ({
   cwd: null,
   background: "#000",
   mouse: false,
+  viewport: { offset: 0, max: 2 },
   ...extra,
 });
 

@@ -17,6 +17,7 @@ export class TerminalView {
   readonly #screen = new DomRenderer();
   readonly #input = document.createElement("textarea");
   readonly #preedit = document.createElement("span");
+  readonly #history = document.createElement("button");
   readonly #events = new AbortController();
   readonly #held = new Map<string, KeyInput>();
   readonly #reported = new Map<number, PointerFacts>();
@@ -35,6 +36,8 @@ export class TerminalView {
   #focusRequested = false;
   #geometry = "";
   #resizeEnabled = true;
+  // Wheel input may be queued before the host has reported its new viewport.
+  #historyIntent = false;
   #uncopy: () => void;
 
   constructor(channel: TerminalChannel, fontSize = 14, resizeEnabled = true) {
@@ -45,6 +48,8 @@ export class TerminalView {
     this.element.className = "term-view";
     this.element.dataset.state = "opening";
     this.element.dataset.mouseReporting = "false";
+    this.element.dataset.viewportOffset = "0";
+    this.element.dataset.viewportMax = "0";
     this.#input.className = "term-input";
     this.#input.setAttribute("aria-label", "Terminal input");
     this.#input.autocapitalize = "off";
@@ -53,7 +58,11 @@ export class TerminalView {
     this.#input.disabled = true;
     this.#preedit.className = "term-preedit term-screen";
     this.#preedit.hidden = true;
-    this.element.append(this.#screen.element, this.#input, this.#preedit);
+    this.#history.type = "button";
+    this.#history.className = "term-history";
+    this.#history.setAttribute("aria-label", "Back to live terminal");
+    this.#history.hidden = true;
+    this.element.append(this.#screen.element, this.#input, this.#preedit, this.#history);
     this.#uncopy = repairCopy(this.#screen.element, () => this.#model);
     this.#bind();
     this.ready = this.#open();
@@ -97,6 +106,7 @@ export class TerminalView {
     this.#closed = true;
     this.#events.abort();
     this.#input.disabled = true;
+    this.#history.disabled = true;
     clearTimeout(this.#commitTimer);
     this.#observer?.disconnect();
     this.#uncopy();
@@ -149,6 +159,11 @@ export class TerminalView {
               this.#model = apply(this.#model, update);
               if (this.#model) {
                 this.element.dataset.mouseReporting = String(this.#model.mouse);
+                const viewport = this.#model.viewport;
+                this.element.dataset.viewportOffset = String(viewport.offset);
+                this.element.dataset.viewportMax = String(viewport.max);
+                this.#history.hidden = viewport.offset === 0;
+                this.#history.textContent = `Back to live (${viewport.offset} lines)`;
                 this.#screen.draw(this.#model, this.#metrics);
                 this.#positionInput();
               }
@@ -173,7 +188,25 @@ export class TerminalView {
 
   #send(input: unknown): void {
     if (this.#closed || !this.#attachment) return;
+    const message = input as { type?: string; event?: { kind?: string } } | undefined;
+    const typing =
+      message?.type === "key_bytes" ||
+      message?.type === "paste" ||
+      (message?.type === "key" && message.event?.kind !== "release");
+    if (typing && (this.#historyIntent || (this.#model?.viewport.offset ?? 0) > 0)) this.#live();
     void this.#attachment.input(input).catch(() => {});
+  }
+
+  #live(): void {
+    this.#historyIntent = false;
+    if (!this.#closed)
+      void this.#attachment?.input({ type: "viewport", lines_from_bottom: 0 }).catch(() => {});
+  }
+
+  #scroll(rows: number): void {
+    if (this.#closed || !this.#attachment || rows === 0) return;
+    this.#historyIntent = true;
+    void this.#attachment.scroll(rows).catch(() => {});
   }
   #resize(): void {
     if (!this.#resizeEnabled || !this.#attachment) return;
@@ -190,6 +223,9 @@ export class TerminalView {
     if (geometry === this.#geometry) return;
     this.#geometry = geometry;
     this.#send({ type: "resize", dims });
+    // Felis transfers size ownership on input, not focus. An empty raw input
+    // claims this window's preceding resize without typing into the program.
+    void this.#attachment.input({ type: "key_bytes", bytes: "" }).catch(() => {});
   }
   #positionInput(): void {
     const cursor = this.#model?.cursor;
@@ -250,9 +286,18 @@ export class TerminalView {
 
   #bind(): void {
     const options = { signal: this.#events.signal };
+    this.#history.addEventListener(
+      "click",
+      () => {
+        this.#live();
+        this.focus();
+      },
+      options,
+    );
     this.element.addEventListener(
       "pointerdown",
       (event) => {
+        if (event.target instanceof Element && event.target.closest("button")) return;
         if (
           this.#model?.mouse &&
           event.shiftKey &&
@@ -284,6 +329,7 @@ export class TerminalView {
     this.element.addEventListener(
       "pointermove",
       (event) => {
+        if (event.target instanceof Element && event.target.closest("button")) return;
         const facts = pointerFacts(event, event.pointerType);
         const pressed = this.#reported.get(event.pointerId);
         const tracked = pressed !== undefined;
@@ -343,9 +389,20 @@ export class TerminalView {
     this.element.addEventListener(
       "wheel",
       (event) => {
-        if (!this.#model?.mouse || event.shiftKey || event.metaKey) return;
+        if (event.metaKey || (event.ctrlKey && (!this.#model?.mouse || event.shiftKey))) return;
         event.preventDefault();
-        for (const button of this.#wheel.buttons(event)) {
+        const buttons = this.#wheel.buttons(event);
+        if (!this.#model?.mouse || event.shiftKey) {
+          this.#scroll(
+            buttons.reduce(
+              (rows, button) =>
+                rows + (button === "wheel_up" ? 3 : button === "wheel_down" ? -3 : 0),
+              0,
+            ),
+          );
+          return;
+        }
+        for (const button of buttons) {
           const input = pointerInput(
             pointerFacts(event, "mouse"),
             this.#pointerGeometry(),
@@ -396,7 +453,11 @@ export class TerminalView {
     this.element.addEventListener(
       "keydown",
       (event) => {
-        if (event.defaultPrevented) return;
+        if (
+          event.defaultPrevented ||
+          (event.target instanceof Element && event.target.closest("button"))
+        )
+          return;
         if (clipboardShortcut(event, selected(this.#screen.element) !== undefined)) {
           if (/^v$/i.test(event.key) && !event.altKey) this.focus();
           return;

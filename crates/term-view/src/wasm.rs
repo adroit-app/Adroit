@@ -8,6 +8,11 @@ pub fn input(json: &str) -> Result<Vec<u8>, JsValue> {
 }
 
 #[wasm_bindgen]
+pub fn scroll(rows: i32) -> Result<Vec<u8>, JsValue> {
+    crate::scroll_frame(rows).map_err(|error| JsValue::from_str(&error))
+}
+
+#[wasm_bindgen]
 pub struct Terminal {
     screen: crate::Surface,
 }

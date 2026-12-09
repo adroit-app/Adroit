@@ -257,56 +257,127 @@ export default scenario("daemon-terminal-program-mouse", {
       const b = d.browser as NonNullable<typeof d.browser>;
       const { x, y, cell, height } = previous.point;
       const before = (await events(previous.file)).filter((event) => event.type === "mouse").length;
+      let capture: { id: number; held: boolean } | undefined;
       await b.page.locator(surface).evaluate((root) => {
-        root.addEventListener(
+        const lifecycle: Array<{ type: string; id: number }> = [];
+        delete (root as HTMLElement).dataset.e2eGotPointerId;
+        for (const type of [
           "pointerdown",
-          (event) => {
-            (root as HTMLElement).dataset.e2ePointerId = String((event as PointerEvent).pointerId);
+          "gotpointercapture",
+          "lostpointercapture",
+          "pointerup",
+          "pointercancel",
+        ])
+          root.addEventListener(
+            type,
+            (event) => {
+              const id = (event as PointerEvent).pointerId;
+              lifecycle.push({ type, id });
+              (root as HTMLElement).dataset.e2ePointerLifecycle = JSON.stringify(lifecycle);
+              if (type === "pointerdown") (root as HTMLElement).dataset.e2ePointerId = String(id);
+              if (type === "gotpointercapture")
+                (root as HTMLElement).dataset.e2eGotPointerId = String(id);
+            },
+            { capture: true },
+          );
+        const original = Worker.prototype.postMessage;
+        const inputs: unknown[] = [];
+        const observation = {
+          inputs,
+          restore() {
+            Worker.prototype.postMessage = original;
           },
-          { once: true, capture: true },
+        };
+        (
+          window as typeof window & { __lostCaptureObservation: typeof observation }
+        ).__lostCaptureObservation = observation;
+        Worker.prototype.postMessage = function (
+          this: Worker,
+          message: unknown,
+          ...rest: unknown[]
+        ) {
+          const job = message as { op?: string; json?: string };
+          if (job.op === "input" && typeof job.json === "string") {
+            const input = JSON.parse(job.json);
+            if (input.type === "mouse") inputs.push(input);
+          }
+          return Reflect.apply(original, this, [message, ...rest]);
+        };
+      });
+      try {
+        await b.page.mouse.move(x + cell * 7.5, y + height * 2.5);
+        await b.page.mouse.down();
+        await d.until(
+          async () =>
+            (await events(previous.file)).filter((event) => event.type === "mouse").length > before,
+          10000,
         );
-      });
-      await b.page.mouse.move(x + cell * 7.5, y + height * 2.5);
-      await b.page.mouse.down();
-      await d.until(
-        async () =>
-          (await events(previous.file)).filter((event) => event.type === "mouse").length > before,
-        10000,
-      );
-      const capture = await b.page.locator(surface).evaluate((root) => {
-        const id = Number((root as HTMLElement).dataset.e2ePointerId);
-        const held = root.hasPointerCapture(id);
-        root.releasePointerCapture(id);
-        return { id, held };
-      });
-      expect(capture.held).toBe(true);
-      await b.page.mouse.move(x + cell * 7.5 + 1, y + height * 2.5);
-      await d.until(
-        async () =>
-          (await events(previous.file))
+        // A pending capture can be cancelled without a lost event; activate it first.
+        await b.page.mouse.move(x + cell * 7.5 + 1, y + height * 2.5);
+        await b.page.waitForFunction(
+          () => {
+            const root = document.querySelector<HTMLElement>(".content-pane .term-view");
+            return root?.dataset.e2eGotPointerId === root?.dataset.e2ePointerId;
+          },
+          undefined,
+          { timeout: 3000 },
+        );
+        capture = await b.page.locator(surface).evaluate((root) => {
+          const id = Number((root as HTMLElement).dataset.e2ePointerId);
+          const held = root.hasPointerCapture(id);
+          root.releasePointerCapture(id);
+          return { id, held };
+        });
+        expect(capture.held).toBe(true);
+        await b.page.mouse.move(x + cell * 7.5 + 2, y + height * 2.5);
+        await b.page.waitForFunction(
+          () => {
+            const raw =
+              document.querySelector<HTMLElement>(".content-pane .term-view")?.dataset
+                .e2ePointerLifecycle ?? "[]";
+            return JSON.parse(raw).some(
+              (event: { type: string }) => event.type === "lostpointercapture",
+            );
+          },
+          undefined,
+          { timeout: 3000 },
+        );
+        await d.until(
+          async () =>
+            (await events(previous.file))
+              .filter((event) => event.type === "mouse")
+              .slice(before)
+              .some((event) => event.phase === "release"),
+          10000,
+        );
+        await b.page.mouse.up();
+        await barrier(d, previous.file);
+        const received = (await events(previous.file))
+          .filter((event) => event.type === "mouse")
+          .slice(before);
+        expect(received.filter((event) => event.phase === "release")).toHaveLength(1);
+        expect(b.errors).toHaveLength(0);
+      } finally {
+        const observation = await b.page.locator(surface).evaluate((root) => {
+          const observation = (
+            window as typeof window & {
+              __lostCaptureObservation: { inputs: unknown[]; restore(): void };
+            }
+          ).__lostCaptureObservation;
+          observation.restore();
+          return {
+            inputJson: observation.inputs,
+            lifecycle: JSON.parse((root as HTMLElement).dataset.e2ePointerLifecycle ?? "[]"),
+          };
+        });
+        b.evidence.lostCapture = {
+          capture,
+          ...observation,
+          events: (await events(previous.file))
             .filter((event) => event.type === "mouse")
-            .slice(before)
-            .some((event) => event.phase === "release"),
-        10000,
-      );
-      await b.page.mouse.up();
-      const barriers = (await events(previous.file)).filter(
-        (event) => event.type === "barrier",
-      ).length;
-      await b.page.locator(input).focus();
-      await b.page.keyboard.type("b");
-      await d.until(
-        async () =>
-          (await events(previous.file)).filter((event) => event.type === "barrier").length >
-          barriers,
-        10000,
-      );
-      const received = (await events(previous.file))
-        .filter((event) => event.type === "mouse")
-        .slice(before);
-      expect(received.filter((event) => event.phase === "release")).toHaveLength(1);
-      b.evidence.lostCapture = { capture, events: received };
-      expect(b.errors).toHaveLength(0);
+            .slice(before),
+        };
+      }
       return previous;
     },
   )

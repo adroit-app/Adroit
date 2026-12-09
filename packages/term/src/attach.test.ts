@@ -21,6 +21,7 @@ const update: Update = {
   cwd: null,
   background: "#000000",
   mouse: false,
+  viewport: { offset: 0, max: 24 },
 };
 
 function fixture() {
@@ -53,6 +54,9 @@ function fixture() {
     async input(json) {
       encoded.push(json);
       return new Uint8Array([encoded.length]);
+    },
+    async scroll() {
+      return new Uint8Array([0]);
     },
     async finish() {
       finished++;
@@ -128,6 +132,62 @@ describe("a live terminal byte stream", () => {
     expect(f.encoded.map((json) => JSON.parse(json).bytes)).toEqual(["YQ==", "Yg=="]);
     view.close();
     await view.done;
+  });
+  it("counts relative scroll steps in input order without blocking arriving output", async () => {
+    const f = fixture();
+    const blocked = deferred<void>();
+    let sends = 0;
+    f.channel.send = async (bytes) => {
+      f.sent.push([...bytes]);
+      if (++sends === 1) await blocked.promise;
+    };
+    const scrolled: number[] = [];
+    f.worker.scroll = async (rows) => {
+      scrolled.push(rows);
+      return new Uint8Array([10 + scrolled.length]);
+    };
+    const view = attachTerminal(f.channel, f.worker, { rows: 24, cols: 80, async draw() {} });
+    const first = view.input({ type: "key_bytes", bytes: "YQ==" });
+    const step1 = view.scroll(3);
+    const step2 = view.scroll(3);
+    const last = view.input({ type: "key_bytes", bytes: "Yg==" });
+    await tick();
+    f.incoming[0]?.resolve(new Uint8Array([9]));
+    await tick();
+    expect(f.fed).toEqual([[9]]);
+    expect(f.sent).toEqual([[1]]);
+    blocked.resolve();
+    await Promise.all([first, step1, step2, last]);
+    expect(scrolled).toEqual([3, 3]);
+    expect(f.sent).toEqual([[1], [11], [12], [2]]);
+    view.close();
+    await view.done;
+  });
+  it("charges pending viewport steps to the same bounded input budget", async () => {
+    const f = fixture();
+    const blocked = deferred<void>();
+    f.channel.send = () => blocked.promise;
+    const view = attachTerminal(f.channel, f.worker, {
+      rows: 24,
+      cols: 80,
+      maxPending: 17,
+      async draw() {},
+    });
+    const first = view.scroll(3);
+    await expect(view.scroll(3)).rejects.toThrow("queue");
+    blocked.resolve();
+    await first.catch(() => {});
+    expect(await view.done).toContain("queue");
+  });
+  it("rejects non-native viewport step values without damaging the attachment", async () => {
+    const f = fixture();
+    const view = attachTerminal(f.channel, f.worker, { rows: 24, cols: 80, async draw() {} });
+    for (const rows of [NaN, Infinity, 0.5, 2147483648, -2147483649])
+      await expect(view.scroll(rows)).rejects.toThrow("32-bit");
+    await view.scroll(1);
+    expect(f.sent).toEqual([[0]]);
+    view.close();
+    expect(await view.done).toBeUndefined();
   });
   it("aborts a pending paint on detach without asking to stop the terminal", async () => {
     const f = fixture();

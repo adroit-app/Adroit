@@ -36,6 +36,10 @@ fn committed_text_and_paste_keep_their_distinct_felis_operations() {
         decoded(serde_json::json!({"type":"paste","bytes":"5pel5pys6Kqe"})),
         InputMsg::Paste("日本語".as_bytes().to_vec())
     );
+    assert_eq!(
+        decoded(serde_json::json!({"type":"key_bytes","bytes":""})),
+        InputMsg::KeyBytes(Vec::new())
+    );
 }
 
 #[test]
@@ -88,6 +92,18 @@ fn mouse_modifiers_and_one_based_coordinates_follow_the_borrowed_protocol() {
     };
     assert_eq!(release.button, Some(MouseButton::Right));
     assert_eq!(release.action, MouseAction::Release);
+}
+
+#[test]
+fn relative_viewport_steps_keep_their_signed_native_operation() {
+    for rows in [3, -3, 0, i32::MIN, i32::MAX] {
+        let bytes = adroit_term_view::scroll_frame(rows).unwrap();
+        let (frame, used) = frame::decode(&bytes).unwrap();
+        assert_eq!(used, bytes.len());
+        assert_eq!(frame.kind, 1);
+        let input: InputMsg = codec::decode(frame.body).unwrap();
+        assert_eq!(input, InputMsg::ViewportStep { rows });
+    }
 }
 
 #[test]

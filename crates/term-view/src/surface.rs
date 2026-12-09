@@ -53,6 +53,12 @@ pub struct Cursor {
 }
 
 #[derive(Debug, Serialize)]
+pub struct Viewport {
+    pub offset: u32,
+    pub max: u32,
+}
+
+#[derive(Debug, Serialize)]
 pub struct Update {
     pub ready: bool,
     pub rows: u16,
@@ -63,6 +69,7 @@ pub struct Update {
     pub cwd: Option<String>,
     pub background: String,
     pub mouse: bool,
+    pub viewport: Viewport,
 }
 
 pub struct Surface {
@@ -167,6 +174,10 @@ impl Surface {
                 cwd: None,
                 background: "#192330".into(),
                 mouse: false,
+                viewport: Viewport {
+                    offset: 0,
+                    max: u32::from(grid.rows()),
+                },
             });
         }
         let dirty: Vec<u16> = if self.full {
@@ -267,6 +278,10 @@ impl Surface {
                 .or_else(|| self.initial_cwd.clone()),
             background: "#192330".into(),
             mouse: self.shadow.mouse_protocol_active(),
+            viewport: Viewport {
+                offset: self.shadow.viewport(),
+                max: self.shadow.viewport_max(),
+            },
         };
         self.shadow.clear_damage();
         self.full = false;

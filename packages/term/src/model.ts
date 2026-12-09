@@ -41,6 +41,7 @@ export interface Update {
   cwd: string | null;
   background: string;
   mouse: boolean;
+  viewport: { offset: number; max: number };
 }
 export type Model = Omit<Update, "ready">;
 export interface Position {
@@ -73,6 +74,7 @@ export function apply(previous: Model | undefined, update: Update): Model | unde
     cwd: update.cwd,
     background: update.background,
     mouse: update.mouse,
+    viewport: update.viewport,
   };
 }
 

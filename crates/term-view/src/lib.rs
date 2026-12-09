@@ -5,7 +5,7 @@ mod input;
 mod surface;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
-pub use input::input_frame;
+pub use input::{input_frame, scroll_frame};
 pub use surface::{Surface, Update};
 
 use felis_protocol::frame::{self, FrameError, HEADER_LEN};
@@ -295,6 +295,23 @@ mod shadow_tests {
             assert_eq!(update.mouse, protocol != MouseProtocol::Off);
             assert!(update.lines.is_empty());
         }
+    }
+
+    #[test]
+    fn viewport_metadata_follows_the_hosts_effective_scroll_position() {
+        let mut screen = Surface::new(2, 8).unwrap();
+        let update = screen.take_update().unwrap();
+        assert_eq!((update.viewport.offset, update.viewport.max), (0, 2));
+        screen
+            .push(&framed(&GridMsg::ViewportState {
+                lines_from_bottom: 7,
+                max: 1024,
+                anchor: None,
+            }))
+            .unwrap();
+        let update = screen.take_update().unwrap();
+        assert_eq!((update.viewport.offset, update.viewport.max), (7, 1024));
+        assert!(update.lines.is_empty());
     }
 }
 

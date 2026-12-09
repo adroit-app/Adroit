@@ -10,6 +10,7 @@ export interface TerminalWorker {
   start(rows: number, cols: number): Promise<unknown>;
   feed(bytes: Uint8Array): Promise<{ update: Update; ms: number }>;
   input(json: string): Promise<Uint8Array>;
+  scroll(rows: number): Promise<Uint8Array>;
   finish(): Promise<unknown>;
   close(): void;
 }
@@ -68,14 +69,25 @@ export function attachTerminal(
     } catch (error) {
       return Promise.reject(error);
     }
-    if (json.length > limit - pending) {
+    return enqueue(json.length, () => worker.input(json));
+  }
+
+  function scroll(rows: number): Promise<void> {
+    if (!Number.isInteger(rows) || rows < -2147483648 || rows > 2147483647)
+      return Promise.reject(new Error("viewport steps must be a signed 32-bit integer"));
+    return enqueue(8 + String(rows).length, () => worker.scroll(rows));
+  }
+
+  function enqueue(size: number, encode: () => Promise<Uint8Array>): Promise<void> {
+    if (closed) return Promise.reject(new Error("the terminal attachment is closed"));
+    if (size > limit - pending) {
       const error = new Error("the terminal input queue is full; reconnect before sending more");
       fail(error);
       return Promise.reject(error);
     }
-    pending += json.length;
+    pending += size;
     const result = inputQueue.then(async () => {
-      const bytes = await work(() => worker.input(json));
+      const bytes = await work(encode);
       if (closed) throw new Error("the terminal attachment is closed");
       await channel.send(bytes);
     });
@@ -89,7 +101,7 @@ export function attachTerminal(
         throw error;
       })
       .finally(() => {
-        pending -= json.length;
+        pending -= size;
       });
   }
 
@@ -117,5 +129,5 @@ export function attachTerminal(
     return failure;
   })();
 
-  return { input, close, done, idle: () => inputQueue };
+  return { input, scroll, close, done, idle: () => inputQueue };
 }

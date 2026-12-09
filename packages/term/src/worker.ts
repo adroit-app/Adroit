@@ -1,5 +1,5 @@
 // Decode the borrowed terminal wire away from the page's event loop.
-import init, { input, Terminal } from "../wasm/adroit_term_view.js";
+import init, { input, scroll, Terminal } from "../wasm/adroit_term_view.js";
 import wasm from "../wasm/adroit_term_view_bg.wasm?url&inline";
 import type { Update } from "./model.ts";
 
@@ -7,6 +7,7 @@ export type Job =
   | { op: "start"; rows: number; cols: number }
   | { op: "feed"; bytes: ArrayBuffer }
   | { op: "input"; json: string }
+  | { op: "scroll"; rows: number }
   | { op: "finish" };
 export type Request = Job & { id: number };
 export interface Reply {
@@ -44,8 +45,9 @@ worker.onmessage = async ({ data }) => {
         screen?.finish();
         worker.postMessage({ id: data.id, ms: performance.now() - start });
         break;
+      case "scroll":
       case "input": {
-        const bytes = input(data.json);
+        const bytes = data.op === "input" ? input(data.json) : scroll(data.rows);
         const owned = new Uint8Array(bytes);
         worker.postMessage({ id: data.id, bytes: owned.buffer, ms: performance.now() - start }, [
           owned.buffer,
