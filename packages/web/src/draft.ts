@@ -38,6 +38,7 @@ export interface DraftChoice {
 }
 
 export interface DraftParts {
+  focus?: boolean;
   machine: string;
   agents: readonly DraftAgent[];
   cwd: string;
@@ -205,7 +206,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): void {
   });
   send.addEventListener("click", () => void started());
   void listKept();
-  text.focus();
+  if (parts.focus !== false) text.focus();
 }
 
 function label(text: string): HTMLElement {

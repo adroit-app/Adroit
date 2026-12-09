@@ -31,10 +31,12 @@ export class TerminalView {
   #selecting = false;
   #focusRequested = false;
   #geometry = "";
+  #resizeEnabled = true;
   #uncopy: () => void;
 
-  constructor(channel: TerminalChannel, fontSize = 14) {
+  constructor(channel: TerminalChannel, fontSize = 14, resizeEnabled = true) {
     this.#channel = channel;
+    this.#resizeEnabled = resizeEnabled;
     this.#metrics.fontSize = fontSize;
     this.#metrics.cellHeight = Math.ceil((fontSize * 10) / 7);
     this.element.className = "term-view";
@@ -72,6 +74,14 @@ export class TerminalView {
     this.#focusRequested = true;
     if (!this.#input.disabled) this.#input.focus({ preventScroll: true });
   }
+  resizeEnabled(on: boolean): void {
+    if (on === this.#resizeEnabled) return;
+    this.#resizeEnabled = on;
+    if (on) {
+      this.#geometry = "";
+      this.#resize();
+    }
+  }
   async idle(): Promise<void> {
     await this.ready;
     await this.#attachment?.idle();
@@ -102,7 +112,9 @@ export class TerminalView {
     measure.className = "term-screen term-view-measure";
     measure.style.fontSize = `${size}px`;
     measure.textContent = "M".repeat(100);
-    this.element.append(measure);
+    measure.style.position = "fixed";
+    measure.style.visibility = "hidden";
+    document.body.append(measure);
     this.#metrics.cellWidth = measure.getBoundingClientRect().width / 100;
     measure.remove();
     if (this.#metrics.cellWidth <= 0) throw new Error("the terminal font could not be measured");
@@ -151,6 +163,7 @@ export class TerminalView {
     void this.#attachment.input(input).catch(() => {});
   }
   #resize(): void {
+    if (!this.#resizeEnabled || !this.#attachment) return;
     const width = Math.max(0, this.element.clientWidth - 16);
     const height = Math.max(0, this.element.clientHeight - 16);
     if (width === 0 || height === 0) return;

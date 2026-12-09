@@ -4,6 +4,8 @@ import { type Action, type Area, Keys, keyName } from "./keys.ts";
 import type { Shell } from "./shell.ts";
 
 export interface KeyParts {
+  layout?(action: Action): void;
+  move?(action: Action, area: Area): boolean;
   /** Shows the waiting session `step` after the one shown. */
   waiting(step: 1 | -1): void;
   /** Starts drafting a new session. */
@@ -16,6 +18,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
   const keys = new Keys();
   const where = () => areaOf(frame, deepActive());
   const run = (action: Action, area: Area) => {
+    if (action.startsWith("tab.") || action.startsWith("pane.")) return parts.layout?.(action);
     switch (action) {
       case "window.left":
       case "window.right":
@@ -23,7 +26,8 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
       case "window.prev":
       case "window.top":
       case "window.bottom":
-        return movePane(frame, action, area);
+        if (!parts.move?.(action, area)) movePane(frame, action, area);
+        return;
       case "waiting.next":
         return parts.waiting(1);
       case "waiting.prev":
@@ -222,9 +226,10 @@ function fold(frame: Shell): void {
 }
 
 function write(frame: Shell): void {
-  const chat = frame.center.querySelector("adroit-chat");
+  const content = frame.center.querySelector<HTMLElement>(".content-pane.focused") ?? frame.center;
+  const chat = content.querySelector("adroit-chat");
   if (chat && chat.getClientRects().length > 0) chat.focusInput();
-  else frame.center.querySelector<HTMLElement>(".draft-input, .term-input:not(:disabled)")?.focus();
+  else content.querySelector<HTMLElement>(".draft-input, .term-input:not(:disabled)")?.focus();
 }
 
 /** Leaves the text being written for the pane it is in. */

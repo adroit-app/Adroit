@@ -9,6 +9,8 @@ import { baseName } from "./tree-rows.ts";
 export interface TerminalScreen {
   close(): void;
   update(terminal: Terminal): void;
+  focus(): void;
+  active(on: boolean): void;
 }
 
 export function terminalScreen(
@@ -17,6 +19,7 @@ export function terminalScreen(
   terminal: Terminal,
   channel: TerminalChannel,
   stop: () => Promise<void>,
+  focused: () => boolean = () => true,
 ): TerminalScreen {
   const name = element("h1", { className: "terminal-name" });
   const cwd = element("span", { className: "terminal-cwd mono" });
@@ -39,7 +42,7 @@ export function terminalScreen(
   const viewport = element("div", { className: "terminal-surface" });
   const screen = element("section", { className: "terminal-screen" }, toolbar, viewport, status);
   screen.dataset.terminalId = terminal.id;
-  const view = new TerminalView(channel);
+  const view = new TerminalView(channel, 14, focused());
   viewport.append(view.element);
   frame.center.replaceChildren(screen);
   frame.describes(true);
@@ -109,7 +112,7 @@ export function terminalScreen(
   });
   void view.ready
     .then(() => {
-      if (!closed && frame.contentVisible()) view.focus();
+      if (!closed && focused() && frame.contentVisible()) view.focus();
     })
     .catch(() => {});
   void view.done.then((reason) => {
@@ -119,6 +122,12 @@ export function terminalScreen(
   });
   update(terminal);
   return {
+    focus() {
+      view.focus();
+    },
+    active(on) {
+      view.resizeEnabled(on);
+    },
     update(current) {
       if (!closed) update(current);
     },

@@ -29,6 +29,8 @@ export interface SessionParts {
   find(): Promise<FileReply>;
   /** Opens `path` in a view; `closed` is told when its close button is pressed. */
   openFile(path: string, closed: () => void): FileView;
+  /** Opens a file in the window's global content layout when provided. */
+  showFile?(path: string): void;
   /** Has an extension run its command about `subject`. */
   run(subject: Subject, extension: string, id: string, argument?: unknown): Promise<CommandReply>;
   /** Shows what a command answered. */
@@ -142,6 +144,10 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     choose(false);
   };
   const openFile = (path: string) => {
+    if (parts.showFile) {
+      parts.showFile(path);
+      return;
+    }
     closeFile();
     const file = parts.openFile(path, closeFile);
     const shut = element(

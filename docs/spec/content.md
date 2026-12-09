@@ -1,0 +1,15 @@
+# Content
+
+A window can keep sessions, terminals, files and new-session drafts in tabs.
+Each tab can be split beside or below a view, and splits can nest. Opening
+something already shown selects its existing view. Tabs can be reordered,
+a pane moved into its own tab, and a tab merged into the previous one.
+
+Closing a pane or tab gives up its view, without stopping the session or
+terminal. Stopping a program is a separate action. The header and details
+follow the focused pane. A terminal shown more than once uses the focused
+pane's size.
+
+Tabs, focused panes and split sizes are restored in the same browser for
+the paired machine. Layout storage holds references to resources, not their
+contents. Invalid stored layouts are ignored.

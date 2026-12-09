@@ -5,6 +5,8 @@ import "@adroit-app/chat-ui";
 import "./page.css";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
+import { InitialPrompts } from "./initial-prompts.ts";
+import { content, type ContentView } from "./content.ts";
 import type { RunCommand, ShowView } from "./added-view.ts";
 import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { element } from "./dom.ts";
@@ -21,7 +23,6 @@ import { readTarget } from "./session-reading.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
 import {
   keptChoices,
-  openingChanged,
   type Session,
   type SessionsReply,
   type SessionsWatch,
@@ -32,7 +33,6 @@ import { askSettings } from "./settings.ts";
 import { settingsPlace, settingsScreen } from "./settings-page.ts";
 import { type Shell, shell } from "./shell.ts";
 import { sidebar } from "./sidebar.ts";
-import type { TerminalScreen } from "./terminal-screen.ts";
 import {
   keepTerminals,
   type Terminal,
@@ -59,22 +59,19 @@ const narrow = matchMedia("(max-width: 760px)");
 
 /** How many times the page has moved, so a move overtaken draws nothing. */
 let moves = 0;
-/** What the content shows that holds a stream, given up when it moves on. */
-let showing: { close(): void } | undefined;
 /** The session the content shows, told of each change to it. */
 let shownSession: SessionScreen | undefined;
-let shownTerminal: TerminalScreen | undefined;
-let displayedConversation: ((through: number) => Promise<void>) | undefined;
+
 let pendingRename: string | undefined;
-let openingSession: string | undefined;
 /** The machine's sessions, as last told. */
 let sessions: Session[] = [];
 let terminals: Terminal[] = [];
 /** A session an extension offered, for the start screen to fill its form with once. */
 let offered: StartOffer | undefined;
+const draftOffers = new Map<string, StartOffer>();
 
-/** The first prompts of sessions started from a draft, each sent once its chat shows. */
-const firstPrompts = new Map<string, string>();
+/** First prompts await host readiness independently of the visible tabs. */
+const firstPrompts = new InitialPrompts();
 
 /** The route to the start screen, where `offered` is taken. */
 const NEW = "#/new";
@@ -107,45 +104,192 @@ async function main(): Promise<void> {
   applyTheme(keptTheme());
   const frame = shell(localStorage);
   let link: Link | undefined;
+  const sendInitial = (listed: Session[]) => {
+    const linked = link;
+    if (!linked) return;
+    void firstPrompts.flush(
+      listed.filter((one) => one.state !== "starting").map((one) => one.id),
+      async (id, text, key) => {
+        const chat = await sessionChat(linked.open(`session/${id}`));
+        try {
+          const send = namePrompts(
+            chat.prompt,
+            async (title) => {
+              const reply = await linked.ask<SessionsReply>("sessions", {
+                op: "rename",
+                id,
+                title,
+              });
+              if (reply.op === "refused") throw new Error(reply.reason);
+            },
+            (error) => tree.error(String(error)),
+          );
+          await send({ prompt: [{ type: "text", text }], idempotencyKey: key });
+        } finally {
+          chat.close();
+        }
+      },
+      (error) => tree.error(`Could not send the first prompt: ${String(error)}`),
+    );
+  };
   const readings = new WindowReadings(sessionStorage);
   const viewer = readings.viewer;
   const restoring = new Set<string>();
   const reading = new Set<string>();
   const markShownRead = () => {
-    requestAnimationFrame(() => {
-      const target = readTarget(
-        sessions.find((one) => one.id === shownId()),
-        shownSession?.conversationVisible() ?? false,
-        document.visibilityState === "visible",
-        document.hasFocus(),
-      );
-      const linked = link;
-      if (!target || !linked) return;
-      const key = `${target.id}:${target.through}`;
-      if (reading.has(key)) return;
-      const display = displayedConversation;
-      if (display === undefined) return;
-      reading.add(key);
-      void display(target.through)
-        .then(async () => {
-          if (
-            displayedConversation !== display ||
-            shownId() !== target.id ||
-            !shownSession?.conversationVisible() ||
-            document.visibilityState !== "visible" ||
-            !document.hasFocus()
-          )
-            return;
-          try {
-            readings.mark(target.id, target.through);
-          } finally {
-            await linked.ask<SessionsReply>("sessions", { op: "seen", viewer, ...target });
-          }
-        })
-        .catch(() => {})
-        .finally(() => reading.delete(key));
-    });
+    requestAnimationFrame(() =>
+      contents.each((resource, view) => {
+        if (resource.kind !== "session" || !view.displayed) return;
+        const target = readTarget(
+          sessions.find((one) => one.id === resource.id),
+          view.session?.conversationVisible() ?? false,
+          document.visibilityState === "visible",
+          document.hasFocus(),
+        );
+        const linked = link;
+        if (!target || !linked) return;
+        const key = `${target.id}:${target.through}`;
+        if (reading.has(key)) return;
+        reading.add(key);
+        void view
+          .displayed(target.through)
+          .then(async () => {
+            let mounted = false;
+            contents.each((_resource, current) => {
+              if (current === view) mounted = true;
+            });
+            if (
+              !mounted ||
+              link !== linked ||
+              !view.session?.conversationVisible() ||
+              document.visibilityState !== "visible" ||
+              !document.hasFocus()
+            )
+              return;
+            try {
+              readings.mark(target.id, target.through);
+            } finally {
+              await linked.ask<SessionsReply>("sessions", { op: "seen", viewer, ...target });
+            }
+          })
+          .catch(() => {})
+          .finally(() => reading.delete(key));
+      }),
+    );
   };
+  const contents = content(frame, {
+    keep: localStorage,
+    key: `adroit.layout.${device.server}`,
+    label(resource) {
+      if (resource.kind === "session") {
+        const one = sessions.find((session) => session.id === resource.id);
+        return one?.title ?? one?.code ?? "Session";
+      }
+      if (resource.kind === "terminal") {
+        const one = terminals.find((terminal) => terminal.id === resource.id);
+        return one?.title ?? "Terminal";
+      }
+      return resource.kind === "file"
+        ? (resource.path.split("/").at(-1) ?? resource.path)
+        : "New session";
+    },
+    selected(resource, view) {
+      shownSession = view?.session;
+      if (
+        view?.waiting &&
+        resource?.kind === "session" &&
+        sessions.some((one) => one.id === resource.id && one.state !== "starting")
+      )
+        queueMicrotask(() => {
+          contents.each((one, current, paneId) => {
+            if (one.kind === "session" && one.id === resource.id && current === view)
+              contents.retry(paneId);
+          });
+        });
+      const hash =
+        resource?.kind === "session"
+          ? `#/session/${encodeURIComponent(resource.id)}`
+          : resource?.kind === "terminal"
+            ? `#/terminal/${encodeURIComponent(resource.id)}`
+            : resource?.kind === "draft"
+              ? resource.id
+              : "#/";
+      if (hash && location.hash !== hash) history.replaceState(null, "", hash);
+      tree.update(sessions, shownId(), terminals, terminalId(location.hash));
+      markShownRead();
+    },
+    async mount(resource, pane, alive, focused) {
+      const linked = link;
+      if (!linked) return;
+      if (resource.machine !== device.server) {
+        failed(pane, "This resource belongs to another machine");
+        return;
+      }
+      const current = () => alive() && link === linked;
+      if (resource.kind === "session")
+        return showSession(pane, linked, resource.id, current, markShownRead, focused, (path) =>
+          contents.open({ kind: "file", machine: device.server, path }),
+        );
+      if (resource.kind === "terminal") {
+        const { terminalScreen } = await import("./terminal-screen.ts");
+        if (!current()) return;
+        const screen = terminalScreen(
+          pane,
+          machine,
+          terminals.find((one) => one.id === resource.id) ?? {
+            id: resource.id,
+            title: null,
+            cwd: null,
+            running: true,
+            cols: 80,
+            rows: 24,
+          },
+          linked.open(`terminal/${resource.id}`),
+          async () => {
+            const reply = await linked.ask<TerminalsReply>("terminals", {
+              op: "stop",
+              id: resource.id,
+            });
+            if (reply.op === "refused") throw new Error(reply.reason);
+            if (reply.op !== "stopped")
+              throw new Error("The machine did not confirm that the terminal stopped");
+          },
+          focused,
+        );
+        return {
+          terminal: screen,
+          close: () => screen.close(),
+          focus: () => screen.focus(),
+          active: (on) => screen.active(on),
+        };
+      }
+      if (resource.kind === "file") {
+        const file = fileView(
+          (name) => linked.open(name),
+          resource.path,
+          () => contents.closePane(),
+        );
+        pane.center.replaceChildren(file.element);
+        pane.describes(false);
+        return { close: () => file.close() };
+      }
+      await showDraft(
+        pane,
+        linked,
+        current,
+        resource.id,
+        focused,
+        draftOffers.get(resource.id),
+        sendInitial,
+      );
+      return {
+        close() {},
+        focus() {
+          pane.center.querySelector<HTMLElement>(".draft-input")?.focus();
+        },
+      };
+    },
+  });
   addEventListener("focus", markShownRead);
   document.addEventListener("visibilitychange", markShownRead);
   document.addEventListener("close", markShownRead, true);
@@ -196,12 +340,7 @@ async function main(): Promise<void> {
     // Each move leaves what was shown before, and only the latest move
     // draws: one still opening when the user moves on is given up.
     const move = ++moves;
-    showing?.close();
-    showing = undefined;
     shownSession = undefined;
-    shownTerminal = undefined;
-    displayedConversation = undefined;
-    openingSession = undefined;
     const current = () => move === moves;
     const id = shownId();
     const terminal = terminalId(location.hash);
@@ -215,57 +354,53 @@ async function main(): Promise<void> {
     if (!link) return;
     try {
       const settings = settingsPlace(location.hash);
-      if (terminal !== undefined) {
-        const linked = link;
-        const { terminalScreen } = await import("./terminal-screen.ts");
-        if (!current() || link !== linked) return;
-        shownTerminal = terminalScreen(
-          frame,
-          machine,
-          terminals.find((one) => one.id === terminal) ?? {
-            id: terminal,
-            title: null,
-            cwd: null,
-            running: true,
-            cols: 80,
-            rows: 24,
-          },
-          linked.open(`terminal/${terminal}`),
-          async () => {
-            const reply = await linked.ask<TerminalsReply>("terminals", {
-              op: "stop",
-              id: terminal,
-            });
-            if (reply.op === "refused") throw new Error(reply.reason);
-            if (reply.op !== "stopped")
-              throw new Error("The machine did not confirm that the terminal stopped");
-          },
-        );
-        showing = shownTerminal;
-      } else if (id) {
-        await showSession(frame, link, id, current, markShownRead);
-        if (current()) {
-          if (
-            id !== undefined &&
-            openingSession === id &&
-            sessions.some((one) => one.id === id && one.state !== "starting")
-          )
-            void route();
-          else markShownRead();
-        }
+      if (terminal !== undefined || id) {
+        contents.open({
+          kind: terminal !== undefined ? "terminal" : "session",
+          machine: device.server,
+          id: terminal ?? id ?? "",
+        });
       } else if (settings !== undefined) {
+        contents.hide();
         const linked = link;
         settingsScreen(frame, settings, {
           machine,
           ask: (request) => askSettings(linked.open("settings"), request),
         });
-      } else await showDraft(frame, link, current);
+      } else {
+        const fresh = location.hash.startsWith("#/new");
+        if (!fresh && contents.layout.tabs.length > 0) contents.show();
+        else {
+          const id = offered ? `${NEW}?offer=${crypto.randomUUID()}` : location.hash || NEW;
+          if (offered) {
+            draftOffers.set(id, offered);
+            offered = undefined;
+          }
+          contents.open({ kind: "draft", machine: device.server, id });
+        }
+      }
     } catch (error) {
       if (current()) failed(frame, error);
     }
   };
   addEventListener("hashchange", () => void route());
   bindKeys(frame, {
+    layout(action) {
+      if (action.startsWith("tab.")) {
+        if (contents.layout.tabs.length === 0) return;
+        contents.show();
+      } else if (!frame.center.querySelector(".content-layout")) return;
+      if (action === "tab.next" || action === "tab.prev")
+        contents.cycle(action === "tab.next" ? 1 : -1);
+      else if (/^tab\.[1-9]$/.test(action)) contents.select(Number(action.slice(4)) - 1);
+      else if (action === "pane.rows" || action === "pane.columns")
+        contents.split(action === "pane.rows" ? "rows" : "columns");
+      else if (action === "pane.close") contents.closePane();
+      else if (action === "pane.equalize") contents.equalize();
+    },
+    move(action, area) {
+      return ["content", "prompt", "terminal"].includes(area) && contents.navigate(action);
+    },
     waiting(step) {
       const waiting = sessions.filter((session) => session.waiting);
       if (waiting.length === 0) return;
@@ -315,13 +450,17 @@ async function main(): Promise<void> {
               .finally(() => restoring.delete(key));
           }
           sessions = listed.map((session) => readings.apply(session));
+          sendInitial(sessions);
           const id = shownId();
           tree.update(sessions, id, terminals, terminalId(location.hash));
           frame.standing(standing(sessions));
-          const session = sessions.find((one) => one.id === id);
-          if (session !== undefined) shownSession?.update(session);
-          if (openingChanged(openingSession, id, session?.state) && shownSession === undefined)
-            void route();
+          contents.each((resource, view, paneId) => {
+            if (resource.kind !== "session") return;
+            const session = sessions.find((one) => one.id === resource.id);
+            if (session) view.session?.update(session);
+            if (view.waiting && session?.state !== "starting") contents.retry(paneId);
+          });
+          contents.refresh();
           markShownRead();
         },
         viewer,
@@ -334,8 +473,12 @@ async function main(): Promise<void> {
           terminals = listed;
           const id = terminalId(location.hash);
           tree.update(sessions, shownId(), terminals, id);
-          const current = terminals.find((one) => one.id === id);
-          if (current) shownTerminal?.update(current);
+          contents.each((resource, view) => {
+            if (resource.kind !== "terminal") return;
+            const current = terminals.find((one) => one.id === resource.id);
+            if (current) view.terminal?.update(current);
+          });
+          contents.refresh();
         },
         (reason) => tree.error(reason),
       );
@@ -352,6 +495,7 @@ async function main(): Promise<void> {
     },
     lost: (reason) => {
       link = undefined;
+      contents.disconnect();
       terminalWatch?.close();
       terminalWatch = undefined;
       machineWork?.close();
@@ -393,16 +537,23 @@ async function pairDevice(given: string | undefined): Promise<Device> {
   return device;
 }
 
-async function showDraft(frame: Shell, link: Link, current: () => boolean): Promise<void> {
+async function showDraft(
+  frame: Shell,
+  link: Link,
+  current: () => boolean,
+  hash = location.hash,
+  focused: () => boolean = () => true,
+  offer: StartOffer | undefined,
+  sendInitial: (listed: Session[]) => void,
+): Promise<void> {
   const agents = await link.ask<SessionsReply>("sessions", { op: "agents" });
   if (!current()) return;
-  const offer = offered;
-  offered = undefined;
   const recent = [...sessions].sort((a, b) => b.started - a.started)[0];
   draftScreen(frame, {
+    focus: focused(),
     machine,
     agents: startAgents(agents.op === "agents" ? agents.agents : []),
-    cwd: offer?.cwd ?? draftPlace(location.hash) ?? recent?.workspace ?? "",
+    cwd: offer?.cwd ?? draftPlace(hash) ?? recent?.workspace ?? "",
     worktree: offer?.worktree ?? "",
     kept: async (agent, cwd) =>
       keptChoices(await link.ask<SessionsReply>("sessions", { op: "kept", agent, cwd })),
@@ -421,8 +572,13 @@ async function showDraft(frame: Shell, link: Link, current: () => boolean): Prom
       });
       if (started.op === "refused") return started.reason;
       if (started.op !== "started") return "The machine answered something else";
-      if (prompt !== "") firstPrompts.set(started.session.id, prompt);
-      if (current()) location.hash = `#/session/${encodeURIComponent(started.session.id)}`;
+      firstPrompts.add(started.session.id, prompt);
+      sendInitial([
+        ...sessions.filter((one) => one.id !== started.session.id),
+        sessions.find((one) => one.id === started.session.id) ?? started.session,
+      ]);
+      if (current() && focused())
+        location.hash = `#/session/${encodeURIComponent(started.session.id)}`;
       return undefined;
     },
   });
@@ -452,16 +608,21 @@ async function showSession(
   id: string,
   current: () => boolean,
   shown: () => void,
-): Promise<void> {
+  focused: () => boolean,
+  showFile: (path: string) => void,
+): Promise<ContentView | undefined> {
   let session = sessions.find((one) => one.id === id);
   if (session === undefined) {
     const listed = await link.ask<SessionsReply>("sessions", { op: "list" });
     if (!current()) return;
     session = listed.op === "sessions" ? listed.sessions.find((one) => one.id === id) : undefined;
   }
-  if (session === undefined) return failed(frame, `No session ${id} on this machine`);
+  session = sessions.find((one) => one.id === id) ?? session;
+  if (session === undefined) {
+    failed(frame, `No session ${id} on this machine`);
+    return;
+  }
   if (session.state === "starting") {
-    openingSession = id;
     frame.center.replaceChildren(
       element(
         "div",
@@ -469,7 +630,7 @@ async function showSession(
         "Starting the agent…",
       ),
     );
-    return;
+    return { waiting: true, close() {} };
   }
   const connection = await sessionChat(
     link.open(`session/${id}`),
@@ -500,6 +661,7 @@ async function showSession(
     chat,
     work: () => watchWork(link.open("work")),
     find: () => link.ask<FileReply>("file", { op: "find", path: cwd }),
+    showFile,
     openFile: (path, closed) => fileView((name) => link.open(name), path, closed),
     run: (subject, extension, id, argument) =>
       runCommand(link.open("command"), extension, id, subject, argument),
@@ -516,33 +678,35 @@ async function showSession(
         id,
       });
       if (reply.op === "refused") throw new Error(reply.reason);
-      if (reply.op === "started" && current())
+      if (reply.op === "started" && current() && focused())
         location.hash = `#/session/${encodeURIComponent(reply.session.id)}`;
     },
   });
   if (narrow.matches) frame.toggle("details", false, false);
-  shownSession = screen;
-  showing = {
+  const view: ContentView = {
+    session: screen,
     close() {
       connection.close();
       screen.close();
     },
+    focus() {
+      if (!connection.readOnly) chat.focusInput();
+    },
+    displayed: async (through) => {
+      await connection.displayed(through);
+      await chat.updateComplete;
+    },
   };
   await chat.updateComplete;
-  if (!current()) return;
-  displayedConversation = async (through) => {
-    await connection.displayed(through);
-    await chat.updateComplete;
-  };
-  const first = firstPrompts.get(id);
-  if (first !== undefined) {
-    firstPrompts.delete(id);
-    chat.send(first);
+  if (!current()) {
+    view.close();
+    return;
   }
-  if (pendingRename === id) {
+  if (pendingRename === id && focused()) {
     pendingRename = undefined;
     screen.rename();
-  } else if (!connection.readOnly) chat.focusInput();
+  } else if (!connection.readOnly && focused()) chat.focusInput();
+  return view;
 }
 
 function failed(frame: Shell, error: unknown): void {

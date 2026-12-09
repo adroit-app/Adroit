@@ -5,6 +5,13 @@
 export type Area = "tree" | "content" | "details" | "prompt" | "terminal";
 
 export type Action =
+  | "tab.next"
+  | "tab.prev"
+  | `tab.${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
+  | "pane.rows"
+  | "pane.columns"
+  | "pane.close"
+  | "pane.equalize"
   | "window.left"
   | "window.right"
   | "window.next"
@@ -27,6 +34,21 @@ export type Action =
 type Bindings = Readonly<Record<string, Action>>;
 
 const GLOBAL: Bindings = {
+  "Ctrl+Tab": "tab.next",
+  "Ctrl+Shift+Tab": "tab.prev",
+  "Ctrl+q s": "pane.rows",
+  "Ctrl+q v": "pane.columns",
+  "Ctrl+q c": "pane.close",
+  "Ctrl+q =": "pane.equalize",
+  "Mod+1": "tab.1",
+  "Mod+2": "tab.2",
+  "Mod+3": "tab.3",
+  "Mod+4": "tab.4",
+  "Mod+5": "tab.5",
+  "Mod+6": "tab.6",
+  "Mod+7": "tab.7",
+  "Mod+8": "tab.8",
+  "Mod+9": "tab.9",
   "Ctrl+q h": "window.left",
   "Ctrl+q ArrowLeft": "window.left",
   "Ctrl+q l": "window.right",
@@ -66,6 +88,7 @@ const MODIFIERS = new Set(["Control", "Meta", "Alt", "Shift", "AltGraph", "CapsL
 
 export interface Pressed {
   key: string;
+  code?: string;
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;
@@ -79,6 +102,8 @@ export interface Pressed {
  */
 export function keyName(pressed: Pressed, mac: boolean, prefixed = false): string | undefined {
   if (MODIFIERS.has(pressed.key)) return undefined;
+  if (pressed.key === "Tab" && pressed.ctrlKey && !pressed.metaKey && !pressed.altKey)
+    return pressed.shiftKey ? "Ctrl+Shift+Tab" : "Ctrl+Tab";
   if (prefixed && pressed.ctrlKey && pressed.key !== "Tab")
     return keyName({ ...pressed, ctrlKey: false }, mac);
   const named = pressed.key === " " ? "Space" : pressed.key;
@@ -90,7 +115,8 @@ export function keyName(pressed: Pressed, mac: boolean, prefixed = false): strin
   if (pressed.ctrlKey && !(mod && !mac)) held.push("Ctrl");
   if (pressed.altKey) held.push("Alt");
   if (pressed.shiftKey && !character && !(mod && !mac)) held.push("Shift");
-  const key = mod && !mac && character ? named.toLowerCase() : named;
+  const digit = mod && /^Digit[0-9]$/.test(pressed.code ?? "") ? pressed.code?.slice(5) : undefined;
+  const key = digit ?? (mod && !mac && character ? named.toLowerCase() : named);
   return [...held, key].join("+");
 }
 
@@ -181,6 +207,21 @@ export function hints(area: Area, mac = true): Hint[] {
 }
 
 const DOES: Readonly<Record<Action, string>> = {
+  "tab.next": "Show the next tab",
+  "tab.prev": "Show the previous tab",
+  "tab.1": "Show tab 1",
+  "tab.2": "Show tab 2",
+  "tab.3": "Show tab 3",
+  "tab.4": "Show tab 4",
+  "tab.5": "Show tab 5",
+  "tab.6": "Show tab 6",
+  "tab.7": "Show tab 7",
+  "tab.8": "Show tab 8",
+  "tab.9": "Show tab 9",
+  "pane.rows": "Split the pane below",
+  "pane.columns": "Split the pane to the right",
+  "pane.close": "Close the pane",
+  "pane.equalize": "Equalize split sizes",
   "window.left": "Move to the pane to the left",
   "window.right": "Move to the pane to the right",
   "window.next": "Move to the next pane, going round",

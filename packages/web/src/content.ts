@@ -1,0 +1,549 @@
+import { element } from "./dom.ts";
+import {
+  activePane,
+  activeTab,
+  closePane,
+  closeTab,
+  createLayout,
+  cycleTab,
+  equalize,
+  focusPane,
+  mergeTabs,
+  moveTab,
+  openResource,
+  paneToTab,
+  parseLayout,
+  panes,
+  resourceKey,
+  resizeSplit,
+  selectTab,
+  serializeLayout,
+  splitPane,
+  type Layout,
+  type LayoutNode,
+  type PaneNode,
+  type Resource,
+} from "./layout.ts";
+import type { SessionScreen } from "./session-screen.ts";
+import type { Crumb, Keep, Shell } from "./shell.ts";
+import type { TerminalScreen } from "./terminal-screen.ts";
+
+export interface ContentView {
+  close(): void;
+  focus?(): void;
+  active?(on: boolean): void;
+  session?: SessionScreen;
+  terminal?: TerminalScreen;
+  displayed?(through: number): Promise<void>;
+  waiting?: boolean;
+}
+
+interface Mounted {
+  pane: PaneNode;
+  element: HTMLElement;
+  center: HTMLElement;
+  details: HTMLElement;
+  frame: Shell;
+  crumbs: Crumb[];
+  describes: boolean;
+  view?: ContentView;
+}
+
+export interface ContentParts {
+  keep?: Keep;
+  key: string;
+  label(resource: Resource): string;
+  mount(
+    resource: Resource,
+    frame: Shell,
+    current: () => boolean,
+    focused: () => boolean,
+  ): Promise<ContentView | undefined>;
+  selected(resource: Resource | undefined, view: ContentView | undefined): void;
+  changed?(layout: Layout): void;
+}
+
+/** A window's content owns view attachments, never the programs they show. */
+export function content(frame: Shell, parts: ContentParts) {
+  let layout = createLayout();
+  try {
+    layout = parseLayout(parts.keep?.getItem(parts.key) ?? null);
+  } catch {
+    /* Storage may be unavailable. */
+  }
+  let shown = true;
+  const mounts = new Map<string, Mounted>();
+  const nodes = new Map<string, HTMLElement>();
+  const tabButtons = new Map<string, HTMLButtonElement>();
+  const tabs = element("div", {
+    className: "content-tabs",
+    role: "tablist",
+    ariaLabel: "Open tabs",
+  });
+  const controls = element("div", { className: "content-controls" });
+  const tree = element("div", { className: "content-tree" });
+  const parking = element("div", { className: "content-parking", hidden: true });
+  const root = element(
+    "div",
+    { className: "content-layout" },
+    element("div", { className: "content-header" }, tabs, controls),
+    tree,
+  );
+  root.append(parking);
+  const empty = element(
+    "div",
+    { className: "center-content note-page" },
+    "Open a session or terminal from the tree.",
+  );
+
+  const selected = () => {
+    const pane = activePane(layout);
+    const mounted = pane && mounts.get(pane.id);
+    const visible = activeTab(layout);
+    const visibleIds = new Set(visible ? panes(visible.root).map((pane) => pane.id) : []);
+    const owners = new Map<string, Mounted>();
+    for (const one of mounts.values()) {
+      if (visibleIds.has(one.pane.id))
+        owners.set(
+          resourceKey(one.pane.resource),
+          owners.get(resourceKey(one.pane.resource)) ?? one,
+        );
+    }
+    if (mounted) owners.set(resourceKey(mounted.pane.resource), mounted);
+    for (const one of mounts.values()) {
+      const focused = shown && one === mounted;
+      one.element.classList.toggle("focused", focused);
+      one.view?.active?.(
+        shown && visibleIds.has(one.pane.id) && owners.get(resourceKey(one.pane.resource)) === one,
+      );
+    }
+    if (mounted && shown) {
+      if (mounted.details.parentElement !== frame.details)
+        frame.details.replaceChildren(mounted.details);
+      frame.crumbs(mounted.crumbs);
+      frame.describes(mounted.describes);
+    } else if (shown) {
+      frame.describes(false);
+    }
+    if (shown) parts.selected(pane?.resource, mounted?.view);
+  };
+  const save = () => {
+    try {
+      parts.keep?.setItem(parts.key, serializeLayout(layout));
+    } catch {
+      /* Keep the live layout usable. */
+    }
+    parts.changed?.(layout);
+  };
+  const update = (next: Layout, focus = false) => {
+    layout = next;
+    save();
+    render();
+    if (focus) {
+      const pane = activePane(layout);
+      const mounted = pane && mounts.get(pane.id);
+      if (mounted?.view?.focus) mounted.view.focus();
+      else mounted?.center.focus();
+    }
+  };
+  const focus = (id: string) => {
+    const next = focusPane(layout, id);
+    if (next !== layout) update(next);
+  };
+
+  function mounted(pane: PaneNode): Mounted {
+    const center = element("div", { className: "content-pane-body" });
+    center.tabIndex = -1;
+    const details = element("div", { className: "content-pane-details" });
+    const name = element("span", { className: "content-pane-name" }, parts.label(pane.resource));
+    const close = element(
+      "button",
+      {
+        type: "button",
+        className: "content-pane-close",
+        ariaLabel: "Close pane",
+        title: "Close pane",
+      },
+      "×",
+    );
+    const el = element(
+      "section",
+      { className: "content-pane" },
+      element("header", { className: "content-pane-strip" }, name, close),
+      center,
+    );
+    el.dataset.paneId = pane.id;
+    const one: Mounted = {
+      pane,
+      element: el,
+      center,
+      details,
+      crumbs: [],
+      describes: false,
+      frame: {
+        ...frame,
+        center,
+        details,
+        crumbs(value) {
+          one.crumbs = value;
+          if (activePane(layout)?.id === pane.id && shown) frame.crumbs(value);
+        },
+        describes(on) {
+          one.describes = on;
+          if (activePane(layout)?.id === pane.id && shown) frame.describes(on);
+        },
+        contentVisible() {
+          return shown && frame.contentVisible() && el.getClientRects().length > 0;
+        },
+      },
+    };
+    el.addEventListener("pointerdown", () => focus(pane.id), { capture: true });
+    el.addEventListener("focusin", () => focus(pane.id));
+    close.addEventListener("click", () => update(closePane(layout, pane.id), true));
+    mounts.set(pane.id, one);
+    // Mount after the pane has joined the document, so renderers can measure it.
+    queueMicrotask(() => {
+      if (mounts.get(pane.id) !== one) return;
+      void parts
+        .mount(
+          pane.resource,
+          one.frame,
+          () => mounts.get(pane.id) === one,
+          () => shown && activePane(layout)?.id === pane.id,
+        )
+        .then((view) => {
+          if (mounts.get(pane.id) !== one) {
+            view?.close();
+            return;
+          }
+          one.view = view ?? undefined;
+          selected();
+        })
+        .catch((error: unknown) => {
+          if (mounts.get(pane.id) === one)
+            center.replaceChildren(element("p", { className: "problem" }, String(error)));
+        });
+    });
+    return one;
+  }
+
+  function place(parent: HTMLElement, child: HTMLElement, before: Element | null = null): void {
+    if (child.parentElement === parent && (before === child || child.nextElementSibling === before))
+      return;
+    if (child.isConnected && parent.isConnected && "moveBefore" in parent)
+      parent.moveBefore(child, before);
+    else parent.insertBefore(child, before);
+  }
+
+  function drawNode(
+    node: LayoutNode,
+    parent: HTMLElement,
+    used: Set<string>,
+    before: Element | null = null,
+  ): HTMLElement {
+    used.add(node.id);
+    if (node.kind === "pane") {
+      const one = mounts.get(node.id) ?? mounted(node);
+      const label = one.element.querySelector(".content-pane-name");
+      if (label) label.textContent = parts.label(node.resource);
+      place(parent, one.element, before);
+      return one.element;
+    }
+    let el = nodes.get(node.id);
+    if (!el) {
+      el = element("div", { className: "content-split" });
+      const bar = element("div", {
+        className: "content-separator",
+        role: "separator",
+        tabIndex: 0,
+      });
+      bar.addEventListener("pointerdown", (down) => {
+        down.preventDefault();
+        bar.setPointerCapture(down.pointerId);
+        const rect = bar.parentElement?.getBoundingClientRect();
+        if (!rect) return;
+        const axis = bar.ariaOrientation === "vertical" ? "columns" : "rows";
+        const drag = new AbortController();
+        bar.addEventListener(
+          "pointermove",
+          (event) => {
+            const ratio =
+              axis === "columns"
+                ? (event.clientX - rect.left) / rect.width
+                : (event.clientY - rect.top) / rect.height;
+            update(resizeSplit(layout, node.id, Math.max(0.05, Math.min(0.95, ratio))));
+          },
+          { signal: drag.signal },
+        );
+        for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+          bar.addEventListener(type, () => drag.abort(), { once: true, signal: drag.signal });
+      });
+      bar.addEventListener("keydown", (event) => {
+        const split = findSplit(activeTab(layout)?.root, node.id);
+        if (!split) return;
+        const backward = split.axis === "columns" ? "ArrowLeft" : "ArrowUp";
+        const forward = split.axis === "columns" ? "ArrowRight" : "ArrowDown";
+        if (event.key !== backward && event.key !== forward) return;
+        event.preventDefault();
+        update(
+          resizeSplit(
+            layout,
+            node.id,
+            Math.max(0.05, Math.min(0.95, split.ratio + (event.key === backward ? -0.05 : 0.05))),
+          ),
+        );
+      });
+      el.append(bar);
+      nodes.set(node.id, el);
+    }
+    el.dataset.splitId = node.id;
+    el.dataset.axis = node.axis;
+    el.style.gridTemplateColumns =
+      node.axis === "columns"
+        ? `minmax(0, ${node.ratio}fr) 5px minmax(0, ${1 - node.ratio}fr)`
+        : "minmax(0, 1fr)";
+    el.style.gridTemplateRows =
+      node.axis === "rows"
+        ? `minmax(0, ${node.ratio}fr) 5px minmax(0, ${1 - node.ratio}fr)`
+        : "minmax(0, 1fr)";
+    const bar = el.querySelector<HTMLElement>(":scope > .content-separator");
+    if (bar) {
+      bar.ariaOrientation = node.axis === "columns" ? "vertical" : "horizontal";
+      bar.setAttribute("aria-label", "Resize panes");
+      bar.setAttribute("aria-valuenow", String(Math.round(node.ratio * 100)));
+      bar.setAttribute("aria-valuemin", "5");
+      bar.setAttribute("aria-valuemax", "95");
+    }
+    place(parent, el, before);
+    drawNode(node.first, el, used, bar);
+    drawNode(node.second, el, used);
+    return el;
+  }
+
+  function render(): void {
+    if (!shown) return;
+    root.hidden = false;
+    if (root.parentElement !== frame.center) {
+      frame.center.replaceChildren();
+      place(frame.center, root);
+    }
+    const active = activeTab(layout);
+    const all = layout.tabs.flatMap((tab) => panes(tab.root));
+    const wanted = new Set(all.map((pane) => pane.id));
+    const visible = new Set(active ? panes(active.root).map((pane) => pane.id) : []);
+    for (const [id, one] of mounts)
+      if (
+        !wanted.has(id) ||
+        all.some(
+          (pane) => pane.id === id && resourceKey(pane.resource) !== resourceKey(one.pane.resource),
+        )
+      ) {
+        mounts.delete(id);
+        one.view?.close();
+        one.element.remove();
+      }
+    for (const one of mounts.values()) {
+      const on = visible.has(one.pane.id);
+      one.element.classList.toggle("content-pane", on);
+      one.element.classList.toggle("content-kept-pane", !on);
+      if (!on) place(parking, one.element);
+    }
+    for (const [id, button] of tabButtons)
+      if (!layout.tabs.some((tab) => tab.id === id)) {
+        button.remove();
+        tabButtons.delete(id);
+      }
+    layout.tabs.forEach((tab, index) => {
+      let button = tabButtons.get(tab.id);
+      if (!button) {
+        button = element("button", { type: "button", role: "tab", className: "content-tab" });
+        button.dataset.tabId = tab.id;
+        button.addEventListener("click", () => update(selectTab(layout, tab.id), true));
+        button.addEventListener("keydown", (event) => {
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+            event.preventDefault();
+            update(cycleTab(layout, event.key === "ArrowLeft" ? -1 : 1));
+            tabs.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+          }
+        });
+        button.draggable = true;
+        button.addEventListener("dragstart", (event) =>
+          event.dataTransfer?.setData("application/x-adroit-tab", tab.id),
+        );
+        button.addEventListener("dragover", (event) => {
+          if (event.dataTransfer?.types.includes("application/x-adroit-tab"))
+            event.preventDefault();
+        });
+        button.addEventListener("drop", (event) => {
+          event.preventDefault();
+          update(
+            moveTab(
+              layout,
+              event.dataTransfer?.getData("application/x-adroit-tab") ?? "",
+              layout.tabs.findIndex((one) => one.id === tab.id),
+            ),
+          );
+        });
+        tabButtons.set(tab.id, button);
+      }
+      const pane = panes(tab.root).find((pane) => pane.id === tab.focused);
+      const count = panes(tab.root).length;
+      const title = `${index + 1}  ${pane ? parts.label(pane.resource) : "Empty"}${count > 1 ? ` (${count})` : ""}`;
+      if (button.textContent !== title) button.textContent = title;
+      button.ariaSelected = String(tab.id === layout.active);
+      button.tabIndex = tab.id === layout.active ? 0 : -1;
+      const before = tabs.children[index] ?? null;
+      if (before !== button) place(tabs, button, before);
+    });
+    const used = new Set<string>();
+    if (active) drawNode(active.root, tree, used);
+    for (const [id, el] of nodes)
+      if (!used.has(id)) {
+        el.remove();
+        nodes.delete(id);
+      }
+    if (!active) tree.replaceChildren(empty);
+    else empty.remove();
+    for (const button of controls.querySelectorAll<HTMLButtonElement>("button"))
+      button.disabled = !active;
+    selected();
+  }
+
+  const split = (axis: "rows" | "columns") => {
+    const pane = activePane(layout);
+    if (pane)
+      update(
+        splitPane(layout, pane.id, axis, { split: crypto.randomUUID(), pane: crypto.randomUUID() }),
+        true,
+      );
+  };
+  const action = (label: string, text: string, run: () => void) => {
+    const button = element(
+      "button",
+      { type: "button", className: "content-action", ariaLabel: label, title: label },
+      text,
+    );
+    button.addEventListener("click", run);
+    controls.append(button);
+  };
+  action("Split right", "⊞", () => split("columns"));
+  action("Split below", "⊟", () => split("rows"));
+  action("Move pane to tab", "↗", () => {
+    const pane = activePane(layout);
+    if (pane) update(paneToTab(layout, pane.id, crypto.randomUUID()), true);
+  });
+  action("Merge previous tab", "⇥", () => {
+    const active = activeTab(layout);
+    const target = layout.previous ?? layout.tabs.find((tab) => tab !== active)?.id;
+    if (active && target) update(mergeTabs(layout, active.id, target, crypto.randomUUID()), true);
+  });
+  action("Close tab", "×", () => {
+    if (layout.active) update(closeTab(layout, layout.active), true);
+  });
+
+  return {
+    get layout() {
+      return layout;
+    },
+    open(resource: Resource, force = false) {
+      shown = true;
+      update(
+        openResource(
+          layout,
+          resource,
+          { tab: crypto.randomUUID(), pane: crypto.randomUUID() },
+          force,
+        ),
+        true,
+      );
+    },
+    show() {
+      shown = true;
+      render();
+    },
+    hide() {
+      shown = false;
+      root.hidden = true;
+      place(document.body, root);
+      for (const one of mounts.values()) one.view?.active?.(false);
+    },
+    disconnect() {
+      shown = false;
+      for (const one of mounts.values()) {
+        one.view?.close();
+        one.element.remove();
+      }
+      mounts.clear();
+      nodes.clear();
+      tree.replaceChildren();
+    },
+    replace(next: Layout) {
+      update(next);
+    },
+    refresh() {
+      render();
+    },
+    retry(id: string) {
+      const one = mounts.get(id);
+      if (!one) return;
+      mounts.delete(id);
+      one.view?.close();
+      one.element.remove();
+      render();
+    },
+    each(visit: (resource: Resource, view: ContentView, paneId: string) => void) {
+      for (const one of mounts.values())
+        if (one.view) visit(one.pane.resource, one.view, one.pane.id);
+    },
+    split,
+    cycle(step: number) {
+      update(cycleTab(layout, step), true);
+    },
+    select(index: number) {
+      const tab = layout.tabs[index];
+      if (tab) update(selectTab(layout, tab.id), true);
+    },
+    closePane() {
+      const pane = activePane(layout);
+      if (pane) update(closePane(layout, pane.id), true);
+    },
+    equalize() {
+      update(equalize(layout));
+    },
+    navigate(action: string) {
+      if (!shown) return false;
+      const current = activePane(layout);
+      if (action === "window.top" || action === "window.bottom") return false;
+      const tab = activeTab(layout);
+      const all = tab
+        ? panes(tab.root)
+            .map((pane) => mounts.get(pane.id))
+            .filter((one): one is Mounted => one !== undefined)
+        : [];
+      const index = all.findIndex((one) => one.pane.id === current?.id);
+      if (index < 0) return false;
+      const step = ["window.left", "window.prev"].includes(action) ? -1 : 1;
+      const next = all[index + step];
+      if (!next) return false;
+      update(focusPane(layout, next.pane.id), true);
+      return true;
+    },
+    focus() {
+      const pane = activePane(layout);
+      const one = pane && mounts.get(pane.id);
+      one?.view?.focus?.();
+    },
+    close() {
+      this.disconnect();
+      root.remove();
+    },
+  };
+}
+
+function findSplit(
+  node: LayoutNode | undefined,
+  id: string,
+): Extract<LayoutNode, { kind: "split" }> | undefined {
+  if (!node || node.kind === "pane") return;
+  return node.id === id ? node : (findSplit(node.first, id) ?? findSplit(node.second, id));
+}

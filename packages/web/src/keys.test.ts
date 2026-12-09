@@ -119,3 +119,33 @@ it("renames the selected session with R outside text input", () => {
   expect(keys.press("R", "content").run).toBe("session.rename");
   expect(keys.press("R", "prompt").run).toBeUndefined();
 });
+
+it("routes tab and split bindings without leaking them to terminal programs", () => {
+  for (const area of ["content", "terminal", "prompt"] as const) {
+    const keys = new Keys();
+    expect(keys.press("Ctrl+Tab", area)).toEqual({ run: "tab.next" });
+    expect(keys.press("Ctrl+Shift+Tab", area)).toEqual({ run: "tab.prev" });
+    for (const [key, action] of [
+      ["s", "pane.rows"],
+      ["v", "pane.columns"],
+      ["c", "pane.close"],
+      ["=", "pane.equalize"],
+    ] as const) {
+      keys.press("Ctrl+q", area);
+      expect(keys.press(key, area)).toEqual({ run: action });
+    }
+    for (let number = 1; number <= 9; number++)
+      expect(keys.press(`Mod+${number}`, area)).toEqual({ run: `tab.${number}` });
+  }
+});
+
+it("uses the physical digit for numbered tabs when Mod includes Shift", () => {
+  expect(keyName({ ...press("!", { ctrl: true, shift: true }), code: "Digit1" }, false)).toBe(
+    "Mod+1",
+  );
+});
+
+it("keeps Control Shift Tab distinct from Mod on every platform", () => {
+  for (const mac of [false, true])
+    expect(keyName(press("Tab", { ctrl: true, shift: true }), mac)).toBe("Ctrl+Shift+Tab");
+});
