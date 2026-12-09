@@ -21,6 +21,8 @@ pub struct Host {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Terminal {
     pub id: u128,
+    /// Opaque labels assigned atomically when the terminal was created.
+    pub tags: Vec<String>,
     /// Where its program works: where it last said it is, or else where it
     /// started.
     pub cwd: Option<String>,
@@ -41,6 +43,8 @@ pub struct Start {
     pub command: Vec<String>,
     /// Environment overrides, applied in order after the caller's environment.
     pub env: Vec<(String, String)>,
+    /// Opaque labels felis assigns atomically at creation.
+    pub tags: Vec<String>,
     pub cwd: PathBuf,
     pub cols: u16,
     pub rows: u16,
@@ -124,6 +128,7 @@ async fn asked<T>(asking: impl Future<Output = Result<T>>) -> Result<T> {
 fn terminal(info: SessionInfo) -> Terminal {
     Terminal {
         id: info.id,
+        tags: info.tags,
         cwd: info.cwd.or_else(|| info.spawn_cwd.clone()),
         started_in: info.spawn_cwd,
         title: info.title,
@@ -152,7 +157,7 @@ fn spawn_args(start: Start) -> SpawnArgs {
         // host's: the host outlives the server, and was started by an
         // earlier one.
         env_base: felis_client_core::env_base::capture(),
-        tags: Vec::new(),
+        tags: start.tags,
     }
 }
 
@@ -165,6 +170,7 @@ mod tests {
         let args = spawn_args(Start {
             command: vec!["vim".into(), "-u".into(), "NONE".into()],
             env: Vec::new(),
+            tags: Vec::new(),
             cwd: "/work".into(),
             cols: 120,
             rows: 40,

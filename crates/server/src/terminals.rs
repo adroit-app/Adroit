@@ -142,6 +142,7 @@ impl Terminals {
             .start(Start {
                 command,
                 env: Vec::new(),
+                tags: Vec::new(),
                 cwd: path.to_path_buf(),
                 cols,
                 rows,

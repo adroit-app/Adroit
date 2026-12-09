@@ -70,6 +70,7 @@ fn sh(script: &str, cwd: &Path) -> Start {
     Start {
         command: vec!["/bin/sh".into(), "-c".into(), script.into()],
         env: Vec::new(),
+        tags: Vec::new(),
         cwd: cwd.to_path_buf(),
         cols: 80,
         rows: 24,
@@ -195,13 +196,19 @@ async fn a_started_terminal_is_listed_where_it_works_until_it_is_ended() {
     let serving = serving().await;
     let cwd = tempfile::tempdir().unwrap();
 
+    let tags = vec!["adroit-native:one".to_string(), "profile:work".to_string()];
     let started = serving
         .host
-        .start(sh("sleep 30", cwd.path()))
+        .start(Start {
+            tags: tags.clone(),
+            ..sh("sleep 30", cwd.path())
+        })
         .await
         .unwrap();
 
     let listed = serving.host.terminals().await.unwrap();
+    assert_eq!(started.tags, tags);
+    assert_eq!(listed[0].tags, tags);
     assert_eq!(
         listed.iter().map(|t| t.id).collect::<Vec<_>>(),
         [started.id]
