@@ -4,6 +4,7 @@ import { type Action, type Area, Keys, keyName } from "./keys.ts";
 import type { Shell } from "./shell.ts";
 
 export interface KeyParts {
+  picker?(): void;
   layout?(action: Action): void;
   move?(action: Action, area: Area): boolean;
   /** Shows the waiting session `step` after the one shown. */
@@ -20,6 +21,8 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
   const run = (action: Action, area: Area) => {
     if (action.startsWith("tab.") || action.startsWith("pane.")) return parts.layout?.(action);
     switch (action) {
+      case "picker.open":
+        return parts.picker?.();
       case "window.left":
       case "window.right":
       case "window.up":

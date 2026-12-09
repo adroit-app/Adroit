@@ -46,6 +46,10 @@ describe("keyName", () => {
 });
 
 describe("Keys", () => {
+  it("opens the command picker from every input area", () => {
+    for (const area of ["tree", "content", "details", "prompt", "terminal"] as const)
+      expect(new Keys().press("Mod+p", area)).toEqual({ run: "picker.open" });
+  });
   it("runs the action a sequence ends in, in the area the keys are in or else globally", () => {
     const keys = new Keys();
 

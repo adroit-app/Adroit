@@ -35,6 +35,7 @@ export function sidebar(
   now: () => number = Date.now,
   machine = "This computer",
   openTerminal?: OpenTerminal,
+  pick?: () => void,
 ): Sidebar {
   const error = element("p", { className: "sidebar-error", role: "alert" });
   error.hidden = true;
@@ -77,6 +78,20 @@ export function sidebar(
   );
   const bar = element("div", { className: "sidebar-bar" }, field, tools);
   if (open) tools.prepend(terminalStart(null, [], "Open shell", open));
+  if (pick) {
+    const search = element(
+      "button",
+      {
+        type: "button",
+        className: "sidebar-tool",
+        title: "Find a session or folder",
+        ariaLabel: "Find a session or folder",
+      },
+      icon("search", 15),
+    );
+    search.addEventListener("click", pick);
+    tools.prepend(search);
+  }
   const rows = element("nav", { className: "list-rows", ariaLabel: "Sessions" });
   const inbox = element("div", { className: "sidebar-waiting" });
   const panel = element(

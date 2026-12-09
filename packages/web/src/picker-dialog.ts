@@ -1,0 +1,236 @@
+import { element } from "./dom.ts";
+import { icon } from "./icons.ts";
+import { keyName } from "./keys.ts";
+import { type PickerRow, pickerRows } from "./picker.ts";
+import type { Session } from "./sessions.ts";
+
+export interface PickerParts {
+  sessions(): readonly Session[];
+  folders(): Promise<readonly string[]>;
+  choose(row: PickerRow): void;
+  terminal(cwd: string, command: string[]): Promise<void>;
+  closed(): void;
+}
+
+/** A window's temporary search owns no sessions or terminals. */
+export function showPicker(parts: PickerParts) {
+  let previous = document.activeElement;
+  while (previous?.shadowRoot?.activeElement) previous = previous.shadowRoot.activeElement;
+  const dialog = element("dialog", { className: "command-picker", ariaLabel: "Command picker" });
+  const resultsId = `picker-${crypto.randomUUID()}`;
+  const input = element("input", {
+    className: "picker-input",
+    type: "search",
+    role: "combobox",
+    ariaLabel: "Find a session or folder",
+    placeholder: "Find a session or folder…",
+    spellcheck: false,
+    autocomplete: "off",
+    ariaAutoComplete: "list",
+    ariaExpanded: "true",
+  });
+  input.setAttribute("aria-controls", resultsId);
+  const closeButton = element(
+    "button",
+    { type: "button", className: "icon-button", ariaLabel: "Close picker", title: "Escape" },
+    icon("x", 16),
+  );
+  const list = element("div", {
+    id: resultsId,
+    className: "picker-results",
+    role: "listbox",
+    ariaLabel: "Matches",
+  });
+  const count = element("span", { className: "picker-count", role: "status" });
+  const message = element("p", { className: "picker-message", role: "status" });
+  const help = element(
+    "footer",
+    { className: "picker-help" },
+    count,
+    element("span", {}, element("kbd", {}, "Enter"), " Open"),
+    element("span", {}, element("kbd", {}, "Ctrl+s"), " Shell"),
+    element("span", {}, element("kbd", {}, "Ctrl+e"), " Neovim"),
+  );
+  dialog.append(
+    element("header", { className: "picker-search" }, icon("search", 18), input, closeButton),
+    list,
+    message,
+    help,
+  );
+  let closed = false;
+  let busy = false;
+  let loading = true;
+  let problem = "";
+  let folders: readonly string[] = [];
+  let rows: PickerRow[] = [];
+  let selected = 0;
+  const close = (restore = true) => {
+    if (closed) return;
+    closed = true;
+    dialog.close();
+    dialog.remove();
+    parts.closed();
+    if (restore && previous instanceof HTMLElement && previous.isConnected) previous.focus();
+  };
+  const choose = (row: PickerRow) => {
+    close();
+    parts.choose(row);
+  };
+  const terminal = async (command: string[]) => {
+    const row = rows[selected];
+    if (!row || busy) return;
+    busy = true;
+    problem = "";
+    draw();
+    try {
+      await parts.terminal(row.cwd, command);
+      close(false);
+    } catch (error) {
+      if (!closed) problem = error instanceof Error ? error.message : String(error);
+    } finally {
+      busy = false;
+      if (!closed) {
+        draw();
+        input.focus();
+      }
+    }
+  };
+  const highlight = (scroll = false) => {
+    const buttons = [...list.querySelectorAll<HTMLElement>('[role="option"]')];
+    buttons.forEach((button, index) => {
+      button.setAttribute("aria-selected", String(index === selected));
+    });
+    const active = buttons[selected];
+    if (active) {
+      input.setAttribute("aria-activedescendant", active.id);
+      if (scroll) active.scrollIntoView({ block: "nearest" });
+    } else input.removeAttribute("aria-activedescendant");
+  };
+  const draw = (reset = false) => {
+    if (closed) return;
+    const key = reset ? undefined : rows[selected]?.key;
+    const matched = pickerRows(parts.sessions(), folders, input.value);
+    rows = matched.slice(0, 100);
+    selected = Math.max(
+      0,
+      rows.findIndex((row) => row.key === key),
+    );
+    list.replaceChildren();
+    let group = "";
+    rows.forEach((row, index) => {
+      const section = row.waiting ? "Waiting" : row.kind === "session" ? "Sessions" : "Folders";
+      if (section !== group) {
+        group = section;
+        list.append(element("div", { className: "picker-group", role: "presentation" }, section));
+      }
+      const option = element(
+        "button",
+        {
+          type: "button",
+          role: "option",
+          className: `picker-option${row.waiting ? " waiting" : ""}`,
+          id: `${resultsId}-${index}`,
+          tabIndex: -1,
+          disabled: busy,
+        },
+        icon(row.waiting ? "bell" : row.kind === "folder" ? "folder" : "circle", 16),
+        element(
+          "span",
+          { className: "picker-copy" },
+          element("span", { className: "picker-name" }, row.title),
+          element("span", { className: "picker-detail" }, row.detail),
+        ),
+      );
+      option.querySelector(".icon")?.classList.add("picker-symbol");
+      option.dataset.key = row.key;
+      option.addEventListener("pointermove", () => {
+        selected = index;
+        highlight();
+      });
+      option.addEventListener("click", () => {
+        if (!busy) choose(row);
+      });
+      list.append(option);
+    });
+    if (rows.length === 0)
+      list.append(
+        element(
+          "p",
+          { className: "picker-empty" },
+          input.value.includes("@")
+            ? "No matching sessions. Try @waiting, @running or @idle."
+            : "No matches. Try part of a session name or folder path.",
+        ),
+      );
+    count.textContent =
+      matched.length > rows.length
+        ? `${rows.length} of ${matched.length} matches`
+        : `${rows.length} matches`;
+    message.textContent = busy
+      ? "Opening terminal…"
+      : problem ||
+        (loading ? "Reading repositories…" : "Filter sessions with @waiting, @running or @idle");
+    message.classList.toggle("problem", problem !== "");
+    input.disabled = busy;
+    highlight();
+  };
+  input.addEventListener("input", () => draw(true));
+  closeButton.addEventListener("click", () => close());
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    close();
+  });
+  dialog.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    const key = keyName(event, /Mac|iPhone|iPad/.test(navigator.userAgent));
+    if (event.key === "Escape" || key === "Mod+p") {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (busy) return;
+    if (
+      event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      ["s", "e"].includes(event.key.toLowerCase())
+    ) {
+      event.preventDefault();
+      void terminal(event.key.toLowerCase() === "e" ? ["nvim"] : []);
+      return;
+    }
+    const step =
+      event.key === "ArrowDown" || key === "Ctrl+n"
+        ? 1
+        : event.key === "ArrowUp" || key === "Ctrl+p"
+          ? -1
+          : 0;
+    if (step) {
+      event.preventDefault();
+      if (rows.length) selected = (selected + step + rows.length) % rows.length;
+      highlight(true);
+      input.focus();
+    } else if (event.key === "Enter" && event.target === input) {
+      event.preventDefault();
+      const row = rows[selected];
+      if (row) choose(row);
+    }
+  });
+  document.body.append(dialog);
+  draw(true);
+  dialog.showModal();
+  input.focus();
+  void parts
+    .folders()
+    .then((paths) => {
+      folders = paths;
+    })
+    .catch((error) => {
+      problem = error instanceof Error ? error.message : String(error);
+    })
+    .finally(() => {
+      loading = false;
+      if (!closed) draw();
+    });
+  return { close, update: () => draw() };
+}

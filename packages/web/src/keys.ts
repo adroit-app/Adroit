@@ -5,6 +5,7 @@
 export type Area = "tree" | "content" | "details" | "prompt" | "terminal";
 
 export type Action =
+  | "picker.open"
   | "tab.next"
   | "tab.prev"
   | `tab.${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
@@ -40,6 +41,7 @@ export type Action =
 type Bindings = Readonly<Record<string, Action>>;
 
 const GLOBAL: Bindings = {
+  "Mod+p": "picker.open",
   "Ctrl+Tab": "tab.next",
   "Ctrl+Shift+Tab": "tab.prev",
   "Ctrl+q s": "pane.rows",
@@ -220,10 +222,12 @@ export function hints(area: Area, mac = true): Hint[] {
     ...(area === "prompt" ? [{ keys: mac ? "Cmd+Enter" : "Ctrl+Enter", does: "send" }] : []),
     { keys: "Ctrl+q h l", does: "move between panes" },
     { keys: "Mod+j", does: "next waiting" },
+    { keys: "Mod+p", does: "find" },
   ];
 }
 
 const DOES: Readonly<Record<Action, string>> = {
+  "picker.open": "Find a session or folder",
   "tab.next": "Show the next tab",
   "tab.prev": "Show the previous tab",
   "tab.1": "Show tab 1",

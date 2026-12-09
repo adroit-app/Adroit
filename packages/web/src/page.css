@@ -2483,3 +2483,130 @@ adroit-chat[hidden] {
 .content-pane[data-drop-side="down"]::after {
   top: 75%;
 }
+
+.command-picker {
+  position: fixed;
+  inset: 12dvh auto auto 50%;
+  transform: translateX(-50%);
+  width: min(680px, calc(100vw - 32px));
+  max-height: 76dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: 0 18px 60px var(--shadow);
+  font: inherit;
+}
+.command-picker::backdrop {
+  background: var(--scrim);
+}
+.command-picker[open] {
+  display: flex;
+  flex-direction: column;
+}
+.picker-search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.picker-search:focus-within {
+  border-bottom-color: var(--run);
+}
+.picker-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  outline: none;
+  font: inherit;
+  font-size: 16px;
+}
+.picker-results {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+}
+.picker-group {
+  padding: 8px 12px 6px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+.picker-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.picker-option.waiting > .picker-symbol {
+  color: var(--wait);
+}
+.picker-option[aria-selected="true"] {
+  border-color: var(--focus-border);
+  background: var(--select);
+}
+.picker-copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+.picker-name,
+.picker-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+.picker-detail {
+  color: var(--text-2);
+  font-size: 11px;
+}
+.picker-empty {
+  margin: 0;
+  padding: 28px 16px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.picker-message {
+  margin: 0;
+  padding: 8px 16px;
+  color: var(--text-2);
+  font-size: 11px;
+}
+.picker-help {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 11px;
+}
+.picker-count {
+  flex: 1;
+  min-width: 90px;
+}

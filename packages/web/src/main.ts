@@ -19,6 +19,7 @@ import { machineView } from "./machine-view.ts";
 import { nativeSession } from "./native-session.ts";
 import { bindKeys } from "./page-keys.ts";
 import { pairScreen } from "./pair-screen.ts";
+import { showPicker } from "./picker-dialog.ts";
 import { namePrompts } from "./session-names.ts";
 import { readTarget } from "./session-reading.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
@@ -33,7 +34,7 @@ import {
 import { askSettings } from "./settings.ts";
 import { settingsPlace, settingsScreen } from "./settings-page.ts";
 import { type Shell, shell } from "./shell.ts";
-import { sidebar } from "./sidebar.ts";
+import { newSessionHref, sidebar } from "./sidebar.ts";
 import {
   keepTerminals,
   type Terminal,
@@ -309,7 +310,7 @@ async function main(): Promise<void> {
   addEventListener("resize", markShownRead);
   frame.element.addEventListener("contentvisibilitychange", markShownRead);
 
-  const tree = sidebar(Date.now, machine, async (cwd, command) => {
+  const openTerminal = async (cwd: string | null, command: string[]): Promise<void> => {
     const linked = link;
     if (!linked) throw new Error("The machine is not linked");
     const from = location.hash;
@@ -332,7 +333,38 @@ async function main(): Promise<void> {
     tree.update(sessions, shownId(), terminals, terminalId(location.hash));
     if (location.hash === from)
       location.hash = `#/terminal/${encodeURIComponent(reply.terminal.id)}`;
-  });
+  };
+  let picker: ReturnType<typeof showPicker> | undefined;
+  const pick = () => {
+    const linked = link;
+    if (!linked) return;
+    picker?.close();
+    picker = showPicker({
+      sessions: () => sessions,
+      folders: async () => {
+        const reply = await linked.ask<FileReply>("file", { op: "repositories" });
+        if (reply.op === "refused") throw new Error(reply.reason);
+        if (reply.op !== "repositories")
+          throw new Error("The machine did not list its repositories");
+        return reply.paths;
+      },
+      choose(row) {
+        if (link !== linked) return;
+        location.hash =
+          row.kind === "session"
+            ? `#/session/${encodeURIComponent(row.id)}`
+            : newSessionHref(row.cwd);
+      },
+      terminal: async (cwd, command) => {
+        if (link !== linked) throw new Error("The machine is no longer linked");
+        await openTerminal(cwd, command);
+      },
+      closed() {
+        picker = undefined;
+      },
+    });
+  };
+  const tree = sidebar(Date.now, machine, openTerminal, pick);
   frame.sidebar.append(tree.element);
   const runOnMachine: RunCommand = async (extension, id, argument) => {
     if (!link) return { op: "refused", reason: "The machine is not linked" };
@@ -398,6 +430,7 @@ async function main(): Promise<void> {
   };
   addEventListener("hashchange", () => void route());
   bindKeys(frame, {
+    picker: pick,
     layout(action) {
       if (action.startsWith("tab.")) {
         if (contents.layout.tabs.length === 0) return;
@@ -464,6 +497,7 @@ async function main(): Promise<void> {
               .finally(() => restoring.delete(key));
           }
           sessions = listed.map((session) => readings.apply(session));
+          picker?.update();
           sendInitial(sessions);
           const id = shownId();
           tree.update(sessions, id, terminals, terminalId(location.hash));
@@ -508,6 +542,7 @@ async function main(): Promise<void> {
       void route();
     },
     lost: (reason) => {
+      picker?.close();
       link = undefined;
       contents.disconnect();
       terminalWatch?.close();
