@@ -1,4 +1,5 @@
 // Two presentations of the same rows. Neither reads terminal escape sequences.
+import { RetainedSelection, type RowText } from "./selection.ts";
 import { block } from "./blocks.ts";
 import type { Cursor, Line, Model, Run, Style } from "./model.ts";
 
@@ -65,6 +66,7 @@ export class DomRenderer implements Renderer {
   readonly element = document.createElement("div");
   readonly #rows = document.createElement("div");
   readonly #cursor = document.createElement("div");
+  readonly #selection = new RetainedSelection(this.element, this.#rows);
   #model?: Model;
   #metrics?: Metrics;
   constructor() {
@@ -77,7 +79,15 @@ export class DomRenderer implements Renderer {
     this.#cursor.setAttribute("aria-hidden", "true");
     this.element.append(this.#rows, this.#cursor);
   }
+  text(row: Element): RowText | undefined {
+    return this.#selection.text(row);
+  }
+  close(): void {
+    this.#selection.close();
+  }
   draw(model: Model, metrics: Metrics): void {
+    const damage = changed(this.#model, model, this.#metrics, metrics);
+    this.#selection.preserve(new Set(damage.map((line) => line.row)), model.rows);
     this.element.style.width = `${model.cols * metrics.cellWidth}px`;
     this.element.style.height = `${model.rows * metrics.cellHeight}px`;
     this.element.style.background = model.background;
@@ -88,7 +98,7 @@ export class DomRenderer implements Renderer {
       row.dataset.row = String(this.#rows.children.length);
       this.#rows.append(row);
     }
-    for (const line of changed(this.#model, model, this.#metrics, metrics)) {
+    for (const line of damage) {
       const row = this.#rows.children[line.row] as HTMLElement;
       row.style.height = `${metrics.cellHeight}px`;
       row.style.lineHeight = `${metrics.cellHeight}px`;
@@ -127,6 +137,10 @@ export class DomRenderer implements Renderer {
           return span;
         }),
       );
+    }
+    for (const line of model.lines) {
+      const row = this.#rows.children[line.row];
+      if (row) this.#selection.remember(row, line, model.lines[line.row + 1]?.continued === true);
     }
     this.#cursor.hidden = model.cursor === null;
     if (model.cursor) {

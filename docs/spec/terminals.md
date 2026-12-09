@@ -23,4 +23,5 @@ leaves its view.
 The wheel browses retained scrollback when the program is not taking mouse
 input; Shift also permits browsing while it does. Each view keeps its own
 scroll position. Typing, pasting, or choosing Back to live returns that view
-to the program's current screen.
+to the program's current screen. Selected text remains available to copy
+even when its rows move outside the viewport.

@@ -79,7 +79,11 @@ export function apply(previous: Model | undefined, update: Update): Model | unde
 }
 
 /** DOM ranges count UTF-16 units; terminal columns are used only for drawing. */
-export function copied(lines: readonly Line[], range: TextRange): string {
+export function copied(
+  lines: readonly Line[],
+  range: TextRange,
+  continues?: (row: number) => boolean,
+): string {
   let { start, end } = range;
   if (start.row > end.row || (start.row === end.row && start.offset > end.offset))
     [start, end] = [end, start];
@@ -96,7 +100,7 @@ export function copied(lines: readonly Line[], range: TextRange): string {
     const contentEnd = Math.max(0, text.length - (rows.get(row)?.padding ?? 0));
     const from = row === start.row ? Math.max(0, Math.min(text.length, start.offset)) : 0;
     const to = row === end.row ? Math.max(0, Math.min(text.length, end.offset)) : text.length;
-    const continued = rows.get(row + 1)?.continued === true;
+    const continued = continues ? continues(row) : rows.get(row + 1)?.continued === true;
     let part = text.slice(Math.min(from, contentEnd), Math.min(to, contentEnd));
     if (to >= contentEnd && !continued) part = part.replace(/ +$/u, "");
     result += part;

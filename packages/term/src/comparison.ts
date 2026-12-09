@@ -107,6 +107,7 @@ export class TerminalComparison extends HTMLElement {
           const output = this.#copies[index];
           if (output) output.textContent = text;
         },
+        renderer === this.#dom ? (row) => this.#dom.text(row) : undefined,
       ),
     );
     void this.#measure(generation)
@@ -119,6 +120,7 @@ export class TerminalComparison extends HTMLElement {
     this.#shadow?.close();
     this.#shadow = undefined;
     this.#model = undefined;
+    this.#dom.close();
     for (const cleanup of this.#cleanups) cleanup();
     this.#cleanups = [];
   }

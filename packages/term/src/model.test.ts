@@ -80,6 +80,13 @@ describe("copying native text selections", () => {
     );
   });
 
+  it("keeps a selected space at an isolated soft-wrap edge", () => {
+    const retained = [line(0, "Japanese  ", false, 1)];
+    expect(
+      copied(retained, { start: { row: 0, offset: 0 }, end: { row: 0, offset: 9 } }, () => true),
+    ).toBe("Japanese ");
+  });
+
   it("preserves an explicitly selected interior space and accepts reverse selection", () => {
     const rows = [line(0, "one two ")];
     expect(copied(rows, { start: { row: 0, offset: 4 }, end: { row: 0, offset: 0 } })).toBe("one ");

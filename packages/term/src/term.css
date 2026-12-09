@@ -45,6 +45,13 @@
   outline: 1px solid var(--run, #719cd6);
   outline-offset: 4px;
 }
+.term-selection-kept {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 100%;
+  clip-path: inset(100%);
+  pointer-events: none;
+}
 .term-row {
   white-space: pre;
   overflow: hidden;

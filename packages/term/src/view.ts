@@ -63,7 +63,12 @@ export class TerminalView {
     this.#history.setAttribute("aria-label", "Back to live terminal");
     this.#history.hidden = true;
     this.element.append(this.#screen.element, this.#input, this.#preedit, this.#history);
-    this.#uncopy = repairCopy(this.#screen.element, () => this.#model);
+    this.#uncopy = repairCopy(
+      this.#screen.element,
+      () => this.#model,
+      undefined,
+      (row) => this.#screen.text(row),
+    );
     this.#bind();
     this.ready = this.#open();
     this.done = this.ready
@@ -110,6 +115,7 @@ export class TerminalView {
     clearTimeout(this.#commitTimer);
     this.#observer?.disconnect();
     this.#uncopy();
+    this.#screen.close();
     this.#held.clear();
     if (this.#attachment) {
       const attachment = this.#attachment;
@@ -145,7 +151,7 @@ export class TerminalView {
       cols: 80,
       draw: (update, signal) =>
         new Promise<void>((resolve) => {
-          if (signal.aborted) {
+          if (signal.aborted || this.#closed) {
             resolve();
             return;
           }
@@ -155,7 +161,7 @@ export class TerminalView {
           };
           const frame = requestAnimationFrame(() => {
             signal.removeEventListener("abort", cancel);
-            if (!signal.aborted) {
+            if (!signal.aborted && !this.#closed) {
               this.#model = apply(this.#model, update);
               if (this.#model) {
                 this.element.dataset.mouseReporting = String(this.#model.mouse);
