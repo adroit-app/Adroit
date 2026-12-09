@@ -25,7 +25,9 @@ use tokio::process::Command;
 
 use crate::worktrees::Worktrees;
 
+mod native;
 mod sleeping;
+pub use native::{NativeHandoff, run_native_tui};
 
 /// How long a starting host has to listen before the start is given up.
 const START: Duration = Duration::from_secs(10);
@@ -494,6 +496,8 @@ impl Sessions {
                 let guard = self
                     .resume_lock(agent, resume)
                     .map_err(|error| error.to_string())?;
+                native::before_resume(&self.dir, agent, resume)
+                    .map_err(|error| error.to_string())?;
                 if let Some(session) = self
                     .running_resume(agent, resume)
                     .await
@@ -520,6 +524,8 @@ impl Sessions {
                         return self.wake(&record.id).await;
                     }
                 }
+                native::before_launch(&self.dir, agent, resume)
+                    .map_err(|error| error.to_string())?;
                 Some(guard)
             }
             None => None,
@@ -648,18 +654,7 @@ impl Sessions {
     }
 
     fn resume_lock_file(&self, agent: &str, resume: &str) -> io::Result<File> {
-        use sha2::Digest;
-        use std::os::unix::fs::OpenOptionsExt;
-        let key = hex::encode(sha2::Sha256::digest(format!("{agent}\0{resume}")));
-        let dir = self.dir.join(".resume-locks");
-        std::fs::create_dir_all(&dir)?;
-        let file = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .open(dir.join(key))?;
-        Ok(file)
+        native::lock_file(&self.dir, agent, resume)
     }
 
     /// An already running host is reused rather than opening the same
@@ -956,6 +951,7 @@ impl Sessions {
             if sleeping::retained(&self.dir, &record).is_some()
                 || status.is_some()
                 || !gone(&self.socket(&record.id))
+                || native::keeps_source(&self.dir, &record.id)?
                 || !self.idle_for(&record.id, idle)
             {
                 continue;

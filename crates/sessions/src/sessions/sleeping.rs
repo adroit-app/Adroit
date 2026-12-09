@@ -235,6 +235,8 @@ impl Sessions {
                 .map_err(|e| e.to_string())?,
         )
         .await?;
+        native::before_resume(&self.dir, &old.agent, &marker.session)
+            .map_err(|error| error.to_string())?;
         let current = read()?;
         if kept(&self.dir, &current).as_ref() != Some(&marker) {
             return Err("the sleeping session changed while waiting to wake".into());
@@ -257,6 +259,8 @@ impl Sessions {
         {
             return Err("another host is writing the agent session".into());
         }
+        native::before_launch(&self.dir, &old.agent, &marker.session)
+            .map_err(|error| error.to_string())?;
         directory(&old.cwd)?;
         let agent = old
             .launch

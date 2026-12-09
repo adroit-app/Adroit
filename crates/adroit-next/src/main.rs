@@ -274,6 +274,12 @@ enum Command {
         #[arg(long)]
         socket: PathBuf,
     },
+    /// Run a generation-bound native continuation in its terminal.
+    #[command(hide = true)]
+    NativeTui {
+        #[arg(long)]
+        request: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -335,6 +341,9 @@ fn run(command: Command) -> Result<(), String> {
     // own, and sets up its own logging.
     if let Command::TerminalHost { socket } = &command {
         return adroit_term::serve(socket);
+    }
+    if let Command::NativeTui { request } = &command {
+        return adroit_sessions::sessions::run_native_tui(request);
     }
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     match command {
@@ -590,6 +599,7 @@ fn run(command: Command) -> Result<(), String> {
         },
         // Run above, apart from this runtime.
         Command::TerminalHost { .. } => unreachable!(),
+        Command::NativeTui { .. } => unreachable!(),
     }
 }
 

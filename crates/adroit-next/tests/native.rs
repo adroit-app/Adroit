@@ -1,0 +1,542 @@
+//! A native continuation uses the same conversation without concurrent writers.
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::time::Duration;
+
+use adroit_protocol::sessions::{Fetched, SessionState, SessionsReply, SessionsRequest};
+use adroit_sessions::sessions::{Agent, Sessions};
+use adroit_sessions::worktrees::{Boxed, Worktrees};
+use adroit_term::{Host, Start};
+use felis_protocol::codec::{self, WireCodec};
+use felis_protocol::frame::Frame;
+use felis_protocol::messages::InputMsg;
+
+const EXE: &str = env!("CARGO_BIN_EXE_adroit-next");
+
+fn sessions_in(dir: &Path) -> Sessions {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/native-agent.pl");
+    Sessions {
+        dir: dir.join("sessions"),
+        host: vec![EXE.into(), "session-host".into()],
+        agents: [(
+            "test".into(),
+            Agent::Command {
+                command: vec![
+                    "perl".into(),
+                    script.display().to_string(),
+                    "acp".into(),
+                    dir.display().to_string(),
+                ],
+                acp_sdk: "5.6.1".into(),
+            },
+        )]
+        .into(),
+        max_entry: 1 << 20,
+        worktrees: Arc::new(NoWorktrees),
+    }
+}
+
+struct NoWorktrees;
+impl Worktrees for NoWorktrees {
+    fn create<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        _: Option<&'a Fetched>,
+    ) -> Boxed<'a, Result<String, String>> {
+        Box::pin(async { Err("this test creates no worktree".into()) })
+    }
+    fn remove<'a>(&'a self, _: &'a str) -> Boxed<'a, Result<(), String>> {
+        Box::pin(async { Err("this test removes no worktree".into()) })
+    }
+}
+
+struct State {
+    dir: tempfile::TempDir,
+    sessions: Sessions,
+    terminals: Host,
+    terminal_host: Child,
+}
+
+impl State {
+    async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions_dir = dir.path().join("sessions");
+        std::fs::create_dir(&sessions_dir).unwrap();
+        std::fs::create_dir(dir.path().join("work")).unwrap();
+        let sessions = sessions_in(dir.path());
+        let socket = dir.path().join("terminals/host.sock");
+        let terminal_host = Command::new(EXE)
+            .args(["terminal-host", "--socket"])
+            .arg(&socket)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap();
+        let terminals = Host::new(socket);
+        let state = Self {
+            dir,
+            sessions,
+            terminals,
+            terminal_host,
+        };
+        eventually("terminal host", async || state.terminals.answers().await).await;
+        state
+    }
+
+    async fn session(&self) -> String {
+        let session = self
+            .sessions
+            .start(self.dir.path().join("work").to_str().unwrap(), "test", None)
+            .await
+            .unwrap();
+        eventually("initial ACP idle", async || {
+            self.sessions
+                .list()
+                .await
+                .unwrap()
+                .iter()
+                .any(|found| found.id == session.id && found.state == Some(SessionState::Idle))
+        })
+        .await;
+        session.id
+    }
+
+    fn events(&self) -> String {
+        std::fs::read_to_string(self.dir.path().join("events")).unwrap_or_default()
+    }
+
+    async fn resume(&self, id: &str) -> adroit_protocol::sessions::Session {
+        for _ in 0..250 {
+            if let SessionsReply::Started { session } = self
+                .sessions
+                .answer(SessionsRequest::Resume { id: id.into() })
+                .await
+            {
+                return session;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the native writer never released its conversation");
+    }
+}
+
+impl Drop for State {
+    fn drop(&mut self) {
+        let _ = std::fs::write(self.dir.path().join("exit-native"), "exit");
+        let terminals = self.terminals.clone();
+        let sessions = self.sessions.clone();
+        std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let _ = terminals.stop().await;
+                    for session in sessions.list().await.unwrap_or_default() {
+                        let _ = sessions
+                            .answer(SessionsRequest::Stop { id: session.id })
+                            .await;
+                    }
+                });
+        })
+        .join()
+        .unwrap();
+        let _ = self.terminal_host.kill();
+        let _ = self.terminal_host.wait();
+    }
+}
+
+struct Coordinator(Child);
+impl Coordinator {
+    fn start(state: &State, source: &str, register: bool) -> Self {
+        Self(
+            Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "fixture_native_prepare",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env("ADROIT_NATIVE_TEST_DIR", state.dir.path())
+                .env("ADROIT_NATIVE_TEST_SOURCE", source)
+                .env(
+                    "ADROIT_NATIVE_TEST_REGISTER",
+                    if register { "1" } else { "0" },
+                )
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .unwrap(),
+        )
+    }
+    fn kill(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+impl Drop for Coordinator {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+#[test]
+#[ignore = "a coordinator held in a separate process until its caller kills it"]
+fn fixture_native_prepare() {
+    let dir = PathBuf::from(std::env::var_os("ADROIT_NATIVE_TEST_DIR").unwrap());
+    let source = std::env::var("ADROIT_NATIVE_TEST_SOURCE").unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let sessions = sessions_in(&dir);
+    let mut handoff = runtime.block_on(sessions.prepare_native(&source)).unwrap();
+    std::fs::write(
+        dir.join("native-launch.json"),
+        serde_json::to_vec(&handoff.terminal_command(Path::new(EXE)).unwrap()).unwrap(),
+    )
+    .unwrap();
+    if std::env::var("ADROIT_NATIVE_TEST_REGISTER").unwrap() == "1" {
+        let terminal = loop {
+            if let Ok(terminal) = std::fs::read_to_string(dir.join("terminal-id")) {
+                break terminal;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        handoff.registered(&terminal).unwrap();
+        std::fs::write(dir.join("registered"), "ready").unwrap();
+    }
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+async fn pending_terminal(state: &State) -> u128 {
+    let path = state.dir.path().join("native-launch.json");
+    eventually("coordinator prepared", async || path.exists()).await;
+    let command: Vec<String> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    state
+        .terminals
+        .start(Start {
+            command,
+            cwd: state.dir.path().to_path_buf(),
+            cols: 80,
+            rows: 24,
+            ..Start::default()
+        })
+        .await
+        .unwrap()
+        .id
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coordinator_crash_before_registration_cannot_start_its_waiting_native_writer() {
+    let state = State::new().await;
+    let source = state.session().await;
+    let mut coordinator = Coordinator::start(&state, &source, false);
+    let terminal = pending_terminal(&state).await;
+    assert!(!state.events().contains("native-started"));
+    coordinator.kill();
+    let resumed = state.resume(&source).await;
+    eventually("unregistered terminal exited", async || {
+        state
+            .terminals
+            .terminals()
+            .await
+            .unwrap()
+            .iter()
+            .all(|found| found.id != terminal || found.exited)
+    })
+    .await;
+    assert!(!state.events().contains("native-started"));
+    assert!(resumed.running);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_registered_native_terminal_keeps_its_lease_after_its_coordinator_dies() {
+    let state = State::new().await;
+    let source = state.session().await;
+    let mut coordinator = Coordinator::start(&state, &source, true);
+    let terminal = pending_terminal(&state).await;
+    std::fs::write(
+        state.dir.path().join("terminal-id"),
+        adroit_term::name_of(terminal),
+    )
+    .unwrap();
+    eventually("coordinator registered", async || {
+        state.dir.path().join("registered").exists()
+    })
+    .await;
+    coordinator.kill();
+    eventually("native writer after coordinator crash", async || {
+        state.events().contains("native-started")
+    })
+    .await;
+    assert!(
+        state
+            .sessions
+            .start(state.dir.path().to_str().unwrap(), "test", Some("native-1"))
+            .await
+            .is_err()
+    );
+    std::fs::write(state.dir.path().join("exit-native"), "exit").unwrap();
+    assert!(state.resume(&source).await.running);
+    assert!(
+        std::fs::read_dir(state.sessions.dir.join(".native-tui"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+}
+
+async fn eventually(phase: &str, mut predicate: impl AsyncFnMut() -> bool) {
+    for _ in 0..250 {
+        if predicate().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the expected native continuation state never arrived: {phase}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_native_terminal_excludes_acp_writers_survives_ctrl_c_and_preserves_native_history() {
+    let state = State::new().await;
+    let original = state.session().await;
+    let mut handoff = state.sessions.prepare_native(&original).await.unwrap();
+    let command = handoff.terminal_command(Path::new(EXE)).unwrap();
+    let private = std::fs::metadata(&command[3]).unwrap();
+    assert_eq!(private.permissions().mode() & 0o077, 0);
+    let terminal = state
+        .terminals
+        .start(Start {
+            command,
+            tags: vec![handoff.tag().to_string()],
+            cwd: PathBuf::from(handoff.cwd()),
+            cols: 80,
+            rows: 24,
+            ..Start::default()
+        })
+        .await
+        .unwrap();
+    handoff
+        .registered(&adroit_term::name_of(terminal.id))
+        .unwrap();
+    drop(handoff);
+    eventually("native interface started", async || {
+        state.events().contains("native-started")
+    })
+    .await;
+    assert!(state.events().contains("account-preserved"));
+    assert!(
+        state
+            .sessions
+            .cancel_native(&original, &adroit_term::name_of(terminal.id))
+            .await
+            .is_err()
+    );
+    assert!(
+        !state
+            .sessions
+            .sweep(Duration::ZERO)
+            .await
+            .unwrap()
+            .contains(&original),
+        "retention must keep the native writer's saved launch and conversation identity"
+    );
+    assert!(
+        state
+            .sessions
+            .start(state.dir.path().to_str().unwrap(), "test", Some("native-1"))
+            .await
+            .is_err()
+    );
+    assert!(matches!(
+        state
+            .sessions
+            .answer(SessionsRequest::Resume {
+                id: original.clone()
+            })
+            .await,
+        SessionsReply::Refused { .. }
+    ));
+    let mut attached = state.terminals.attach(terminal.id).await.unwrap();
+    let message = InputMsg::KeyBytes(vec![3]);
+    let frame = Frame {
+        kind: InputMsg::KIND.as_u16(),
+        body: &codec::encode(&message),
+    }
+    .encode()
+    .unwrap();
+    attached.keys.send(&frame).await.unwrap();
+    eventually("native Ctrl+C event", async || {
+        state.events().contains("native-interrupted")
+    })
+    .await;
+    assert!(
+        state
+            .terminals
+            .terminals()
+            .await
+            .unwrap()
+            .iter()
+            .any(|found| found.id == terminal.id && !found.exited)
+    );
+    assert!(
+        state
+            .sessions
+            .start(state.dir.path().to_str().unwrap(), "test", Some("native-1"))
+            .await
+            .is_err()
+    );
+    std::fs::write(state.dir.path().join("exit-native"), "exit").unwrap();
+    let resumed = state.resume(&original).await;
+    assert!(resumed.running);
+    assert_eq!(resumed.agent, "test");
+    assert!(
+        std::fs::read_to_string(state.sessions.dir.join(format!("{}.jsonl", resumed.id)))
+            .unwrap()
+            .contains("native history retained")
+    );
+    assert_eq!(state.events().matches("native-started").count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn abandoning_a_committed_handoff_revokes_a_terminal_that_starts_late() {
+    let state = State::new().await;
+    let original = state.session().await;
+    let handoff = state.sessions.prepare_native(&original).await.unwrap();
+    let command = handoff.terminal_command(Path::new(EXE)).unwrap();
+    drop(handoff);
+    let resumed = state.resume(&original).await;
+    let terminal = state
+        .terminals
+        .start(Start {
+            command,
+            cwd: state.dir.path().to_path_buf(),
+            cols: 80,
+            rows: 24,
+            ..Start::default()
+        })
+        .await
+        .unwrap();
+    eventually("obsolete terminal exit", async || {
+        state
+            .terminals
+            .terminals()
+            .await
+            .unwrap()
+            .iter()
+            .all(|found| found.id != terminal.id || found.exited)
+    })
+    .await;
+    assert!(!state.events().contains("native-started"));
+    assert!(
+        state
+            .sessions
+            .list()
+            .await
+            .unwrap()
+            .iter()
+            .any(|found| found.id == resumed.id && found.running)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_native_runner_can_be_revoked_without_restarting_its_coordinator() {
+    let state = State::new().await;
+    let source = state.session().await;
+    let mut handoff = state.sessions.prepare_native(&source).await.unwrap();
+    let terminal = state
+        .terminals
+        .start(Start {
+            command: handoff.terminal_command(Path::new(EXE)).unwrap(),
+            cwd: PathBuf::from(handoff.cwd()),
+            cols: 80,
+            rows: 24,
+            ..Start::default()
+        })
+        .await
+        .unwrap();
+    handoff
+        .registered(&adroit_term::name_of(terminal.id))
+        .unwrap();
+    let work = state.dir.path().join("work");
+    let hidden = state.dir.path().join("hidden-work");
+    std::fs::rename(&work, &hidden).unwrap();
+    drop(handoff);
+    eventually("failed runner exited", async || {
+        state
+            .terminals
+            .terminals()
+            .await
+            .unwrap()
+            .iter()
+            .all(|found| found.id != terminal.id || found.exited)
+    })
+    .await;
+    std::fs::rename(hidden, work).unwrap();
+    state
+        .sessions
+        .cancel_native(&source, &adroit_term::name_of(terminal.id))
+        .await
+        .unwrap();
+    assert!(state.resume(&source).await.running);
+    assert!(!state.events().contains("native-started"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retention_resolves_a_finished_native_generation_that_is_not_resumed() {
+    let state = State::new().await;
+    let source = state.session().await;
+    let mut handoff = state.sessions.prepare_native(&source).await.unwrap();
+    let terminal = state
+        .terminals
+        .start(Start {
+            command: handoff.terminal_command(Path::new(EXE)).unwrap(),
+            cwd: PathBuf::from(handoff.cwd()),
+            cols: 80,
+            rows: 24,
+            ..Start::default()
+        })
+        .await
+        .unwrap();
+    handoff
+        .registered(&adroit_term::name_of(terminal.id))
+        .unwrap();
+    drop(handoff);
+    eventually("native writer started", async || {
+        state.events().contains("native-started")
+    })
+    .await;
+    std::fs::write(state.dir.path().join("exit-native"), "exit").unwrap();
+    eventually("finished native terminal", async || {
+        state
+            .terminals
+            .terminals()
+            .await
+            .unwrap()
+            .iter()
+            .all(|found| found.id != terminal.id || found.exited)
+    })
+    .await;
+    assert!(
+        state
+            .sessions
+            .sweep(Duration::ZERO)
+            .await
+            .unwrap()
+            .contains(&source)
+    );
+    assert!(
+        std::fs::read_dir(state.sessions.dir.join(".native-tui"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+}

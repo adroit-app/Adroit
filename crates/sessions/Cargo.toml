@@ -8,6 +8,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+acp-adapter.workspace = true
 adroit-files.workspace = true
 adroit-link = { workspace = true, features = ["native"] }
 adroit-protocol.workspace = true

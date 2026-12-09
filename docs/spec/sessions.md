@@ -71,3 +71,34 @@ The `[sessions]` setting `idle_seconds` defaults to `1800`; `0` disables
 automatic session sleep for newly started hosts. Sleeping requires a positive
 adapter checkpoint with no pending requests, user questions or background
 work. Agents without that support stay running.
+
+## Native terminal continuations
+
+The sessions manager can hand an idle conversation to a supported agent's
+native terminal interface. It first fences client input and obtains the
+adapter's private continuation descriptor, then commits the boundary and
+establishes that the old ACP writer and its process group have ended. A
+descriptor alone never permits a second writer.
+
+The terminal runner owns a generation-bound conversation lease. Starting,
+resuming or waking an ACP session through the manager honors that lease.
+Server restarts do not release a live native writer, and an abandoned
+generation cannot authorize a terminal that starts late. The runner's death
+alone does not release native children still running in its process group.
+Retention keeps the source session's saved launch and identity until the
+native reservation has been resolved. Once completion is observed, the
+source follows the ordinary stopped-session retention period.
+
+A failed or closed terminal's pending generation can be explicitly revoked
+without restarting its coordinator. Revocation cannot displace a live native
+process group, and a late runner must still reject the revoked generation.
+
+The native program inherits its terminal directly, with the adapter's command,
+arguments, working directory and account environment. Its arguments and
+environment remain private, outside conversation logs and agent tools.
+Ctrl+C is handled by the native program without terminating its supervising
+runner.
+
+Once the native writer has ended, ACP can continue the same conversation from
+its native history and saved launch profile. Old checkpoint choices are not
+restored over changes made in the native interface.
