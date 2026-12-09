@@ -26,6 +26,7 @@ async fn start(state: &Path, page: Option<&Path>) -> SocketAddr {
         extensions: Vec::new(),
         keep_settings: None,
         places: None,
+        scratch: Some(state.join("scratch")),
     }));
     for _ in 0..250 {
         if state.join(local::SOCKET_FILE).exists() {

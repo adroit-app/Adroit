@@ -27,6 +27,10 @@ impl SettingsFile {
 }
 
 impl adroit_server::places::Source for SettingsFile {
+    fn scratch(&self) -> Result<Option<PathBuf>, String> {
+        let _writing = self.writing.lock().map_err(|error| error.to_string())?;
+        crate::settings::load(&self.path)?.scratch_path(std::env::home_dir().as_deref())
+    }
     fn read(&self) -> Result<adroit_server::places::Places, String> {
         let _writing = self.writing.lock().map_err(|error| error.to_string())?;
         let picker = crate::settings::load(&self.path)?.picker;
@@ -117,6 +121,27 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn scratch_reads_the_current_setting_without_creating_or_rewriting_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let source = SettingsFile::new(&path);
+        for name in ["first", "second"] {
+            let scratch = dir.path().join(name);
+            let text = format!(
+                "# User's comment\nscratch_dir = {:?}\n",
+                scratch.display().to_string()
+            );
+            std::fs::write(&path, &text).unwrap();
+            assert_eq!(
+                adroit_server::places::Source::scratch(&source).unwrap(),
+                Some(scratch.clone())
+            );
+            assert!(!scratch.exists());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        }
+    }
 
     #[test]
     fn picker_sources_read_the_current_file_without_rewriting_it() {

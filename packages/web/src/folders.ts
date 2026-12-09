@@ -36,6 +36,7 @@ export interface RepositoryChoices {
 }
 
 export type FileReply =
+  | { op: "scratch"; path: string }
   | ({ op: "repository_choices" } & RepositoryChoices)
   | { op: "clone_offer"; repository: CloneOffer | null }
   | { op: "cloning"; terminal: import("./terminals.ts").Terminal }

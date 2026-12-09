@@ -405,6 +405,10 @@ fn run(command: Command) -> Result<(), String> {
             }
             runtime
                 .block_on(adroit_server::serve::serve(adroit_server::serve::Config {
+                    scratch: default_scratch(
+                        std::env::var_os("XDG_DATA_HOME"),
+                        std::env::var_os("HOME"),
+                    ),
                     state,
                     host,
                     terminal_host: vec![program.display().to_string(), "terminal-host".into()],
@@ -611,6 +615,10 @@ fn default_state(xdg_state_home: Option<OsString>, home: Option<OsString>) -> Op
     Some(settings::base(xdg_state_home, home, ".local/state")?.join("adroit-next"))
 }
 
+fn default_scratch(xdg_data_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+    Some(settings::base(xdg_data_home, home, ".local/share")?.join("adroit-next/scratch"))
+}
+
 #[derive(Subcommand)]
 enum Bundled {
     /// adroit.resources: the machine's processor and memory.
@@ -628,6 +636,19 @@ enum Bundled {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scratch_work_lives_in_data_home_without_colliding_with_classic_adroit() {
+        assert_eq!(
+            default_scratch(Some("/x/data".into()), Some("/home/me".into())),
+            Some(PathBuf::from("/x/data/adroit-next/scratch"))
+        );
+        assert_eq!(
+            default_scratch(Some("relative".into()), Some("/home/me".into())),
+            Some(PathBuf::from("/home/me/.local/share/adroit-next/scratch"))
+        );
+        assert_eq!(default_scratch(None, None), None);
+    }
 
     #[test]
     fn the_state_folder_is_under_xdg_state_home_when_it_is_absolute() {

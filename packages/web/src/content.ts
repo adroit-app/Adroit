@@ -1,4 +1,5 @@
 import { element } from "./dom.ts";
+import type { DraftScreen } from "./draft.ts";
 import { dropSide as dropDirection } from "./drop-side.ts";
 import {
   activePane,
@@ -44,6 +45,7 @@ export interface ContentView {
   active?(on: boolean): void;
   session?: SessionScreen;
   terminal?: TerminalScreen;
+  draft?: DraftScreen;
   displayed?(through: number): Promise<void>;
   waiting?: boolean;
 }

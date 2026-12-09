@@ -16,6 +16,15 @@ const session = (id: string, fields: Partial<Session> = {}): Session => ({
   ...fields,
 });
 describe("the command picker", () => {
+  it("offers scratch first without a project and excludes it from state filters", () => {
+    expect(pickerRows([session("waiting", { waiting: true })], [], "")[0]).toMatchObject({
+      kind: "scratch",
+      key: "scratch",
+      cwd: "",
+    });
+    expect(pickerRows([], [], "scratch")[0]?.key).toBe("scratch");
+    expect(pickerRows([], [], "@waiting scratch")).toEqual([]);
+  });
   it("offers a clone after matching folders while state filters offer none", () => {
     const repository = { target: "https://github.com/o/api", path: "github.com/o/api" };
     const offered = {
@@ -60,6 +69,7 @@ describe("the command picker", () => {
       "",
     );
     expect(rows.map((row) => row.key)).toEqual([
+      "scratch",
       "session:waiting",
       "session:new",
       "session:old",

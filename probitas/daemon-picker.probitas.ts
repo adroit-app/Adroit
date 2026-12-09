@@ -75,7 +75,7 @@ export default scenario("daemon-command-picker", {
         .getByRole("option")
         .first()
         .getAttribute("data-key");
-      expect(first).toBe(`session:${session}`);
+      expect(first).toBe("scratch");
       await input.fill("@waiting");
       const waiting = await b.page
         .locator(picker)

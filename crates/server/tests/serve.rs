@@ -65,6 +65,7 @@ fn config(state: &Path) -> Config {
         extensions: Vec::new(),
         keep_settings: None,
         places: None,
+        scratch: Some(state.join("scratch")),
     }
 }
 
@@ -668,6 +669,32 @@ async fn the_repositories_ghq_keeps_are_answered_on_the_file_stream() {
         matches!(reply, FileReply::Repositories { .. }),
         "expected the repositories, got {reply:?}"
     );
+}
+
+#[tokio::test]
+async fn scratch_lookup_is_lazy_until_a_client_uses_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let scratch = state.join("scratch");
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+    for create in [false, true] {
+        let mut stream = connection.open("file").unwrap();
+        stream
+            .send(serde_json::to_vec(&FileRequest::Scratch { create }).unwrap())
+            .await
+            .unwrap();
+        let reply: FileReply =
+            serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            reply,
+            FileReply::Scratch {
+                path: scratch.display().to_string()
+            }
+        );
+        assert_eq!(scratch.is_dir(), create);
+        assert!(recv(&mut stream).await.unwrap().is_none());
+    }
 }
 
 #[tokio::test]

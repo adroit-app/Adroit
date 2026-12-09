@@ -9,6 +9,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum FileRequest {
+    /// Locates scratch, creating it only for a session or terminal start.
+    Scratch {
+        #[serde(default)]
+        create: bool,
+    },
     /// What lies in the folder `path`, or in the user's home folder with no
     /// path.
     List {
@@ -89,6 +94,9 @@ pub const MAX_REPOSITORY_CHOICES: usize = 200;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum FileReply {
+    Scratch {
+        path: String,
+    },
     /// The folder listed, folders first and then by name.
     Listed {
         /// The folder, absolute and with no `.` or `..` in it.
@@ -154,6 +162,18 @@ pub const MAX_ENTRIES: usize = 2000;
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn scratch_can_be_located_without_creating_the_folder() {
+        for create in [false, true] {
+            let wire = json!({"op":"scratch", "create":create});
+            let parsed: FileRequest = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(serde_json::to_value(parsed).unwrap(), wire);
+        }
+        let wire = json!({"op":"scratch", "path":"/data/adroit-next/scratch"});
+        let parsed: FileReply = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), wire);
+    }
 
     #[test]
     fn repository_search_can_offer_a_narrower_query_or_an_address_to_clone() {

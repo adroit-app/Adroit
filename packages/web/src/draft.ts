@@ -21,6 +21,7 @@ export interface DraftAgent {
 
 /** A session an agent kept, which a draft may continue. */
 export interface DraftKept {
+  cwd?: string;
   id: string;
   title: string;
 }
@@ -51,15 +52,20 @@ export interface DraftParts {
   start(choice: DraftChoice): Promise<string | undefined>;
 }
 
-export function draftScreen(frame: Shell, parts: DraftParts): void {
+export interface DraftScreen {
+  scratch(): void;
+}
+
+export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   let cwd = parts.cwd;
-  const path = element("div", { className: "console-empty-path" }, cwd);
+  const path = element("div", { className: "console-empty-path" }, cwd || "Scratch");
   const where = element("input", {
     type: "text",
     className: "launch-input",
     ariaLabel: "Starts in",
     spellcheck: false,
     value: cwd,
+    placeholder: "Scratch",
   });
 
   const choose = element("button", { type: "button", className: "button" }, "Choose…");
@@ -75,6 +81,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): void {
     placeholder: "Work in the folder itself",
     spellcheck: false,
     value: parts.worktree ?? "",
+    disabled: !cwd,
   });
   const resume = element("select", { className: "launch-input", ariaLabel: "Continues" });
   const form = element(
@@ -147,22 +154,26 @@ export function draftScreen(frame: Shell, parts: DraftParts): void {
   const crumbs = () =>
     frame.crumbs([
       { icon: "device-desktop", text: parts.machine },
-      { icon: "folder", text: baseName(cwd), title: cwd },
+      { icon: "folder", text: cwd ? baseName(cwd) : "Scratch", title: cwd },
       { icon: "message-plus", text: "new session" },
     ]);
   crumbs();
 
   let asked = 0;
+  let keptChoices: DraftKept[] = [];
   const listKept = async () => {
     const ask = ++asked;
+    keptChoices = [];
     resume.replaceChildren(element("option", { value: "" }, "A new conversation"));
     const kept = await parts.kept(agent.value, cwd).catch(() => []);
     if (ask !== asked) return;
+    keptChoices = kept;
     resume.append(...kept.map((one) => element("option", { value: one.id }, one.title)));
   };
   const place = (folder: string) => {
     cwd = folder;
-    path.textContent = folder;
+    path.textContent = folder || "Scratch";
+    worktree.disabled = !folder;
     where.value = folder;
     crumbs();
     void listKept();
@@ -170,7 +181,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): void {
   agent.addEventListener("change", () => void listKept());
   where.addEventListener("change", () => {
     const typed = where.value.trim();
-    if (typed !== "" && typed !== cwd) place(typed);
+    if (typed !== cwd) place(typed);
   });
   choose.addEventListener("click", async () => {
     const chosen = await parts.choose(cwd);
@@ -183,19 +194,23 @@ export function draftScreen(frame: Shell, parts: DraftParts): void {
     send.disabled = true;
     prompt.classList.add("answering");
     problem.hidden = true;
+    const submitted = text.value;
     const refused = await parts
       .start({
-        cwd,
+        cwd: resume.value ? (keptChoices.find((one) => one.id === resume.value)?.cwd ?? cwd) : cwd,
         agent: agent.value,
-        worktree: worktree.value.trim(),
+        worktree: cwd ? worktree.value.trim() : "",
         ...(resume.value === "" ? {} : { resume: resume.value }),
-        prompt: text.value.trim(),
+        prompt: submitted.trim(),
       })
       .catch((error: unknown) => String(error));
     sending = false;
     send.disabled = false;
     prompt.classList.remove("answering");
-    if (refused === undefined) return;
+    if (refused === undefined) {
+      if (text.value === submitted) text.value = "";
+      return;
+    }
     problem.textContent = refused;
     problem.hidden = false;
   };
@@ -207,6 +222,14 @@ export function draftScreen(frame: Shell, parts: DraftParts): void {
   send.addEventListener("click", () => void started());
   void listKept();
   if (parts.focus !== false) text.focus();
+  return {
+    scratch() {
+      worktree.value = "";
+      place("");
+      problem.hidden = true;
+      text.focus();
+    },
+  };
 }
 
 function label(text: string): HTMLElement {

@@ -19,6 +19,10 @@ impl Default for Places {
 /// Reads the machine's current choice of directory sources.
 pub trait Source: Send + Sync {
     fn read(&self) -> Result<Places, String>;
+    /// The configured scratch folder; none uses the machine's own folder.
+    fn scratch(&self) -> Result<Option<PathBuf>, String> {
+        Ok(None)
+    }
 }
 
 pub(crate) async fn read(source: Option<Arc<dyn Source>>) -> FileReply {

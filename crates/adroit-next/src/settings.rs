@@ -49,6 +49,8 @@ use serde::Deserialize;
 #[derive(Debug, Deserialize)]
 pub struct Settings {
     #[serde(default)]
+    pub scratch_dir: String,
+    #[serde(default)]
     pub picker: PickerSettings,
     /// Inhibit idle system sleep while new session hosts run.
     #[serde(default = "keep_awake")]
@@ -69,6 +71,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            scratch_dir: String::new(),
             picker: PickerSettings::default(),
             keep_awake: keep_awake(),
             agents: agents(),
@@ -76,6 +79,12 @@ impl Default for Settings {
             link: LinkSettings::default(),
             extensions: BTreeMap::new(),
         }
+    }
+}
+
+impl Settings {
+    pub fn scratch_path(&self, home: Option<&Path>) -> Result<Option<PathBuf>, String> {
+        directory(&self.scratch_dir, "scratch_dir", home)
     }
 }
 
@@ -96,37 +105,43 @@ impl Default for PickerSettings {
 impl PickerSettings {
     pub fn root_paths(&self, home: Option<&Path>) -> Result<Vec<PathBuf>, String> {
         let mut paths = Vec::new();
-        for root in self
-            .roots
-            .iter()
-            .map(|root| root.trim())
-            .filter(|root| !root.is_empty())
-        {
-            if root.contains('\0') {
-                return Err("picker.roots must not contain NUL".into());
-            }
-            let path = if root == "~" || root.starts_with("~/") {
-                home.ok_or("picker.roots uses ~ but this machine names no home folder")?
-                    .join(
-                        root.strip_prefix("~/")
-                            .unwrap_or("")
-                            .trim_start_matches('/'),
-                    )
-            } else {
-                PathBuf::from(root)
+        for root in &self.roots {
+            let Some(path) = directory(root, "picker.roots", home)? else {
+                continue;
             };
-            if !path.is_absolute() {
-                return Err(format!(
-                    "picker.roots: {root} is not an absolute path or a path under ~/"
-                ));
-            }
-            let path = adroit_files::normalize(path);
             if !paths.contains(&path) {
                 paths.push(path);
             }
         }
         Ok(paths)
     }
+}
+
+fn directory(value: &str, setting: &str, home: Option<&Path>) -> Result<Option<PathBuf>, String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    if value.contains('\0') {
+        return Err(format!("{setting} must not contain NUL"));
+    }
+    let path = if value == "~" || value.starts_with("~/") {
+        home.ok_or_else(|| format!("{setting} uses ~ but this machine names no home folder"))?
+            .join(
+                value
+                    .strip_prefix("~/")
+                    .unwrap_or("")
+                    .trim_start_matches('/'),
+            )
+    } else {
+        PathBuf::from(value)
+    };
+    if !path.is_absolute() {
+        return Err(format!(
+            "{setting}: {value} is not an absolute path or a path under ~/"
+        ));
+    }
+    Ok(Some(adroit_files::normalize(path)))
 }
 
 fn keep_awake() -> bool {
@@ -253,6 +268,35 @@ mod tests {
     use adroit_sessions::sessions::{Adapter, AdapterAgent, Agent};
 
     use super::*;
+
+    #[test]
+    fn scratch_uses_the_machine_default_or_expands_an_absolute_home_path() {
+        assert_eq!(
+            Settings::default()
+                .scratch_path(Some(Path::new("/home/me")))
+                .unwrap(),
+            None
+        );
+        let mut settings = Settings {
+            scratch_dir: "~//notes/../scratch".into(),
+            ..Settings::default()
+        };
+        assert_eq!(
+            settings.scratch_path(Some(Path::new("/home/me"))).unwrap(),
+            Some(PathBuf::from("/home/me/scratch"))
+        );
+        for value in ["relative", "~another", "/bad\0path"] {
+            settings.scratch_dir = value.into();
+            assert!(
+                settings
+                    .scratch_path(Some(Path::new("/home/me")))
+                    .unwrap_err()
+                    .contains("scratch_dir")
+            );
+        }
+        settings.scratch_dir = "~/scratch".into();
+        assert!(settings.scratch_path(None).is_err());
+    }
 
     #[test]
     fn picker_sources_expand_home_and_keep_the_configured_order_without_duplicates() {

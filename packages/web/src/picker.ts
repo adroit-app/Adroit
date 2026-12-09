@@ -12,6 +12,7 @@ export type PickerRow = Place &
   (
     | { kind: "session"; id: string }
     | { kind: "folder" }
+    | { kind: "scratch" }
     | { kind: "clone"; target: string }
     | { kind: "query"; query: string }
   );
@@ -74,6 +75,22 @@ export function pickerRows(
   };
   const rows: { row: PickerRow; score: number; group: number; started: number; order: number }[] =
     [];
+  const scratchScore = score("New scratch session", "Without a project");
+  if (!filters.length && Number.isFinite(scratchScore))
+    rows.push({
+      row: {
+        kind: "scratch",
+        key: "scratch",
+        title: "New scratch session",
+        cwd: "",
+        detail: "Without a project",
+        waiting: false,
+      },
+      score: scratchScore,
+      group: -1,
+      started: 0,
+      order: 0,
+    });
   for (const session of sessions) {
     const state = stateOf(session);
     if (!filters.every((filter) => (filter === "running" ? session.running : filter === state)))

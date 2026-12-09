@@ -91,6 +91,7 @@ async fn start_keeping(dir: &Path, keep_settings: Option<Arc<dyn KeepSettings>>)
         extensions: vec![fake(&dir.join("log"))],
         keep_settings,
         places: None,
+        scratch: Some(state.join("scratch")),
     }));
     let socket = state.join(local::SOCKET_FILE);
     for _ in 0..250 {

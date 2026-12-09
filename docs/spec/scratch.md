@@ -1,0 +1,14 @@
+# Scratch sessions
+
+A new-session draft with no folder chosen starts in the machine's scratch
+folder. The picker offers a scratch draft, shell or Neovim terminal without
+requiring a project. Opening a draft does not create the folder; using it for
+a session or terminal does. Starting without a project never chooses a recent
+project implicitly.
+
+The settings file's top-level `scratch_dir` is an absolute directory, or a
+path under `~/` on the machine. Empty, the default, uses
+`$XDG_DATA_HOME/adroit-next/scratch`, or `~/.local/share/adroit-next/scratch`
+when that variable names no absolute directory. New uses read the setting
+again. Adroit creates a missing folder privately and preserves the contents
+and permissions of an existing one.

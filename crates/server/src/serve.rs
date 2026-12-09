@@ -71,6 +71,8 @@ pub fn terminals_in(state: &Path) -> PathBuf {
 }
 
 pub struct Config {
+    /// The default scratch folder, unless the live setting overrides it.
+    pub scratch: Option<PathBuf>,
     /// The server's state folder.
     pub state: PathBuf,
     /// The program that runs one session host, and the arguments before its
@@ -105,6 +107,7 @@ pub struct Config {
 
 /// What every link is served with.
 pub(super) struct Shared {
+    scratch: crate::scratch::Scratch,
     pub(super) server: Server,
     peers: Arc<PeerFile>,
     pub(super) sessions: Sessions,
@@ -149,6 +152,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
     let web = config.web.map(listener).transpose()?;
     let extensions = Arc::new(adroit_extension_host::Host::start(config.extensions));
     let shared = Arc::new(Shared {
+        scratch: crate::scratch::Scratch::new(config.scratch, config.places.clone()),
         server: Server::new(identity, peers.clone()).with_limits(config.link),
         peers,
         sessions: Sessions {
@@ -619,6 +623,15 @@ async fn answer_file(mut stream: Stream, shared: &Shared) {
         return;
     };
     match request {
+        FileRequest::Scratch { create } => {
+            let reply = shared
+                .scratch
+                .directory(create)
+                .await
+                .map(|path| FileReply::Scratch { path })
+                .unwrap_or_else(|reason| FileReply::Refused { reason });
+            send(&stream, &reply).await;
+        }
         FileRequest::RepositoryChoices { query } => {
             let reply =
                 crate::repositories::answer(extensions, &shared.clones, places.clone(), &query)

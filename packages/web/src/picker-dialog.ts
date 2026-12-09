@@ -10,6 +10,7 @@ export interface PickerParts {
   folders(): Promise<FolderOffers>;
   browse(): void;
   repositories(query: string): Promise<RepositoryChoices>;
+  scratch(command: string[], current: () => boolean): Promise<void>;
   clone(target: string, command: string[] | null, current: () => boolean): Promise<void>;
   choose(row: PickerRow): void;
   terminal(cwd: string, command: string[]): Promise<void>;
@@ -101,6 +102,11 @@ export function showPicker(parts: PickerParts) {
       input.focus();
       return;
     }
+    if (row.kind === "scratch") {
+      close(false);
+      parts.choose(row);
+      return;
+    }
     if (row.kind === "clone") {
       void openTerminal(row, null);
       return;
@@ -114,7 +120,8 @@ export function showPicker(parts: PickerParts) {
     problem = "";
     draw();
     try {
-      if (row.kind === "clone") await parts.clone(row.target, command, () => !closed);
+      if (row.kind === "scratch") await parts.scratch(command ?? [], () => !closed);
+      else if (row.kind === "clone") await parts.clone(row.target, command, () => !closed);
       else await parts.terminal(row.cwd, command ?? []);
       close(false);
     } catch (error) {
@@ -150,15 +157,18 @@ export function showPicker(parts: PickerParts) {
     list.replaceChildren();
     let group = "";
     rows.forEach((row, index) => {
-      const section = row.waiting
-        ? "Waiting"
-        : row.kind === "session"
-          ? "Sessions"
-          : row.kind === "clone"
-            ? "Clone"
-            : row.kind === "query"
-              ? "More places"
-              : "Folders";
+      const section =
+        row.kind === "scratch"
+          ? "New session"
+          : row.waiting
+            ? "Waiting"
+            : row.kind === "session"
+              ? "Sessions"
+              : row.kind === "clone"
+                ? "Clone"
+                : row.kind === "query"
+                  ? "More places"
+                  : "Folders";
       if (section !== group) {
         group = section;
         list.append(element("div", { className: "picker-group", role: "presentation" }, section));

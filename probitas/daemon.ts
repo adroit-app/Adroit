@@ -62,6 +62,7 @@ export class DaemonCase {
       prepare?: (test: DaemonCase) => Promise<void>;
       extensions?: Readonly<Record<string, boolean>>;
       manifests?: (folder: string) => Readonly<Record<string, string>>;
+      scratchDir?: (folder: string) => string;
       picker?: (
         folder: string,
       ) => Promise<{ roots: string[]; ghq: boolean }> | { roots: string[]; ghq: boolean };
@@ -84,7 +85,11 @@ export class DaemonCase {
       const picker = await options.picker?.(test.folder);
       await writeFile(
         settings,
-        "keep_awake = false\n[agents]\n" +
+        "keep_awake = false\n" +
+          (options.scratchDir
+            ? `scratch_dir = ${JSON.stringify(options.scratchDir(test.folder))}\n`
+            : "") +
+          "[agents]\n" +
           (options.agent
             ? `[agents.${JSON.stringify(options.agent.name)}]\ncommand = ${JSON.stringify(options.agent.command(test.folder))}\nacp_sdk = ${JSON.stringify(options.agent.acpSdk)}\n`
             : "") +

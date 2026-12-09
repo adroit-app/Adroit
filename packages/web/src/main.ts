@@ -287,7 +287,7 @@ async function main(): Promise<void> {
         pane.describes(false);
         return { close: () => file.close() };
       }
-      await showDraft(
+      const draft = await showDraft(
         pane,
         linked,
         current,
@@ -297,6 +297,7 @@ async function main(): Promise<void> {
         sendInitial,
       );
       return {
+        draft,
         close() {},
         focus() {
           pane.center.querySelector<HTMLElement>(".draft-input")?.focus();
@@ -368,6 +369,15 @@ async function main(): Promise<void> {
         if (reply.op !== "repository_choices")
           throw new Error("The machine did not answer with a repository");
         return reply;
+      },
+      async scratch(command, current) {
+        if (link !== linked) throw new Error("The machine is no longer linked");
+        const from = location.hash;
+        const cwd = await scratchDirectory(linked, true);
+        const active = () =>
+          current() && link === linked && operation === pickerOperation && location.hash === from;
+        if (!active()) return;
+        await openTerminal(cwd, command, active);
       },
       async clone(target, command, current) {
         if (link !== linked) throw new Error("The machine is no longer linked");
@@ -463,6 +473,13 @@ async function main(): Promise<void> {
       },
       choose(row) {
         if (link !== linked) return;
+        if (row.kind === "scratch") {
+          contents.each((resource, view) => {
+            if (resource.kind === "draft" && resource.id === NEW) view.draft?.scratch();
+          });
+          location.hash = newSessionHref();
+          return;
+        }
         location.hash =
           row.kind === "session"
             ? `#/session/${encodeURIComponent(row.id)}`
@@ -707,20 +724,25 @@ async function showDraft(
   focused: () => boolean = () => true,
   offer: StartOffer | undefined,
   sendInitial: (listed: Session[]) => void,
-): Promise<void> {
+): Promise<import("./draft.ts").DraftScreen | undefined> {
   const agents = await link.ask<SessionsReply>("sessions", { op: "agents" });
   if (!current()) return;
-  const recent = [...sessions].sort((a, b) => b.started - a.started)[0];
-  draftScreen(frame, {
+  return draftScreen(frame, {
     focus: focused(),
     machine,
     agents: startAgents(agents.op === "agents" ? agents.agents : []),
-    cwd: offer?.cwd ?? draftPlace(hash) ?? recent?.workspace ?? "",
+    cwd: offer?.cwd ?? draftPlace(hash) ?? "",
     worktree: offer?.worktree ?? "",
-    kept: async (agent, cwd) =>
-      keptChoices(await link.ask<SessionsReply>("sessions", { op: "kept", agent, cwd })),
+    kept: async (agent, cwd) => {
+      const folder = cwd || (await scratchDirectory(link, false));
+      return keptChoices(
+        await link.ask<SessionsReply>("sessions", { op: "kept", agent, cwd: folder }),
+      ).map((one) => ({ ...one, cwd: folder }));
+    },
     choose: (from) => chooseDirectory(link, from),
     start: async ({ cwd, agent, worktree, resume, prompt }) => {
+      if (!cwd && worktree) return "Choose a project before creating a worktree";
+      if (!cwd) cwd = await scratchDirectory(link, true);
       const started = await link.ask<SessionsReply>("sessions", {
         op: "start",
         cwd,
@@ -766,6 +788,13 @@ function chooseDirectory(link: Link, from: string): Promise<string | null> {
     },
     from,
   );
+}
+
+async function scratchDirectory(link: Link, create: boolean): Promise<string> {
+  const reply = await link.ask<FileReply>("file", { op: "scratch", create });
+  if (reply.op === "refused") throw new Error(reply.reason);
+  if (reply.op !== "scratch") throw new Error("The machine did not locate scratch");
+  return reply.path;
 }
 
 async function machinePlaces(link: Link): Promise<FilePlaces> {
