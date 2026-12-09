@@ -69,6 +69,27 @@ impl Client {
         assert!(matches!(self.next().await, SessionReply::CaughtUp { .. }));
     }
 
+    async fn idle_after(&mut self, previous: u64) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                self.send(SessionRequest::Status).await;
+                if let SessionReply::Status {
+                    last,
+                    activity: Some(activity),
+                    ..
+                } = self.next().await
+                    && last > previous
+                    && activity.state == adroit_protocol::sessions::SessionState::Idle
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the agent's idle notification reached the host");
+    }
+
     /// The ACP message of the next entry.
     async fn entry(&mut self) -> Value {
         match self.next().await {
@@ -992,6 +1013,7 @@ async fn a_native_continuation_is_private_and_fences_all_relays_until_its_contro
         .await;
     assert_eq!(relay.private().await["op"], "host_attached");
     let mut controller = Client::connect(&socket).await;
+    controller.idle_after(0).await;
     controller.control(json!({"op":"host_native_tui"})).await;
     let pause = relay.private().await;
     assert_eq!(pause["op"], "host_pause");
@@ -1052,6 +1074,7 @@ async fn in_flight_input_cancels_native_preparation_without_losing_the_input() {
         .await;
     relay.private().await;
     let mut controller = Client::connect(&socket).await;
+    controller.idle_after(0).await;
     controller.control(json!({"op":"host_native_tui"})).await;
     assert_eq!(relay.private().await["op"], "host_pause");
     relay.control(json!({"op":"host_forward","delivery":1,"request":{"op":"acp","acp":{"id":"initialize-again","method":"initialize","params":{}}}})).await;
@@ -1074,6 +1097,7 @@ async fn only_the_controller_can_commit_its_current_idle_native_boundary() {
     let socket = config.socket.clone();
     let host = tokio::spawn(run(config));
     let mut controller = Client::connect(&socket).await;
+    controller.idle_after(0).await;
     controller.control(json!({"op":"host_native_tui"})).await;
     let prepared = controller.private().await;
     assert_eq!(prepared["op"], "host_native_tui_ready");
@@ -1125,15 +1149,17 @@ async fn native_commit_confirmation_drains_after_a_backpressured_replay_before_t
     let dir = tempfile::tempdir().unwrap();
     let mut config = config_in_mode(dir.path(), "tui");
     args(&mut config).push("idle".into());
+    args(&mut config).push("idle-delay=0.15".into());
     let mut log = adroit_session_host::log::Log::open(config.log.clone(), u64::MAX).unwrap();
     log.append(1, json!({"method":"session/update","params":{"sessionId":"fake-1","text":"x".repeat(4 * 1024 * 1024)}})).unwrap();
     drop(log);
     let socket = config.socket.clone();
     let host = tokio::spawn(run(config));
     let mut controller = Client::connect(&socket).await;
+    controller.idle_after(1).await;
     controller.control(json!({"op":"host_native_tui"})).await;
     let prepared = controller.private().await;
-    assert_eq!(prepared["op"], "host_native_tui_ready");
+    assert_eq!(prepared["op"], "host_native_tui_ready", "{prepared}");
     controller.send(SessionRequest::Subscribe { from: 1 }).await;
     controller
         .control(json!({"op":"host_native_tui_commit","epoch":prepared["epoch"]}))
@@ -1171,6 +1197,7 @@ async fn a_relay_violating_a_ready_native_pause_gets_no_acknowledgment_or_agent_
         .await;
     relay.private().await;
     let mut controller = Client::connect(&socket).await;
+    controller.idle_after(0).await;
     controller.control(json!({"op":"host_native_tui"})).await;
     let pause = relay.private().await;
     relay

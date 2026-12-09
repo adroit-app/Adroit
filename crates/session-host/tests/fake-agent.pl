@@ -39,6 +39,7 @@ while (my $line = <STDIN>) {
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => 'commands'}}), "\n" if $mode{notify};
         @mcp = map { $_->{name} } @{ $msg->{params}{mcpServers} // [] };
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {sessionId => 'fake-1', cwd => $msg->{params}{cwd}}}), "\n";
+        select undef, undef, undef, $mode{'idle-delay'} if $mode{'idle-delay'};
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => {sessionUpdate => 'state_update', state => 'idle', background => []}}}), "\n" if $mode{idle};
         sleep 30 if $mode{deaf};
     } elsif ($method eq 'session/list') {
