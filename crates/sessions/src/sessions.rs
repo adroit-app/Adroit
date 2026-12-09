@@ -143,6 +143,8 @@ impl Adapter {
 
 #[derive(Clone)]
 pub struct Sessions {
+    /// The current presentation groups, independent of repository identities.
+    pub grouping: Option<Arc<dyn adroit_files::scratch::Source>>,
     /// The folder each session's files live in.
     pub dir: PathBuf,
     /// The program that runs one session host, and the arguments before its
@@ -202,6 +204,11 @@ struct HostStatus {
 }
 
 impl Sessions {
+    fn groups(&self) -> Option<adroit_files::scratch::Scratch> {
+        // A broken setting must not hide conversations the machine already keeps.
+        self.grouping.as_ref()?.read().ok()
+    }
+
     /// Resolves a stable conversation code, or keeps a full session id.
     pub fn resolve(&self, id: &str) -> Result<String, String> {
         crate::codes::resolve(&self.dir, id)
@@ -344,6 +351,7 @@ impl Sessions {
             status(&self.socket(id)).await,
             &self.dir,
             code,
+            self.groups().as_ref(),
         ))
     }
 
@@ -358,11 +366,12 @@ impl Sessions {
         }
         let statuses = self.statuses().await?;
         let mut codes = crate::codes::by_session(&self.dir)?;
+        let grouping = self.groups();
         let mut sessions: Vec<Session> = statuses
             .into_iter()
             .map(|(record, status)| {
                 let code = codes.remove(&record.id);
-                let mut session = session(record, status, &self.dir, code);
+                let mut session = session(record, status, &self.dir, code, grouping.as_ref());
                 if let Some(viewer) = viewer {
                     session.unread =
                         session.completed > crate::views::read(&self.dir, &session.id, viewer)?;
@@ -616,7 +625,13 @@ impl Sessions {
         let status = status(&self.socket(&record.id)).await;
         let code =
             crate::codes::lookup(&self.dir, &record.id).map_err(|error| error.to_string())?;
-        Ok(session(record, status, &self.dir, code))
+        Ok(session(
+            record,
+            status,
+            &self.dir,
+            code,
+            self.groups().as_ref(),
+        ))
     }
 
     /// Starts a session in a new worktree of the repository holding `cwd`,
@@ -687,6 +702,7 @@ impl Sessions {
                     status.or(Some(HostStatus::default())),
                     &self.dir,
                     code,
+                    self.groups().as_ref(),
                 )));
             }
         }
@@ -1034,6 +1050,7 @@ fn session(
     status: Option<HostStatus>,
     dir: &Path,
     code: Option<String>,
+    grouping: Option<&adroit_files::scratch::Scratch>,
 ) -> Session {
     let place = crate::workspace::place(Path::new(&record.cwd));
     let metadata = std::fs::read(dir.join(format!("{}.host.json", record.id)))
@@ -1097,6 +1114,7 @@ fn session(
         SessionState::Stopped
     };
     Session {
+        scratch: grouping.and_then(|grouping| grouping.place(Path::new(&record.cwd))),
         title: crate::labels::title(dir, &record.id),
         code,
         state: Some(state),
@@ -1391,6 +1409,7 @@ mod tests {
         )]
         .into();
         let sessions = Sessions {
+            grouping: None,
             dir: dir.path().join("sessions"),
             host,
             agents,
@@ -2354,7 +2373,7 @@ mod credential_tests {
             "host_started":now(),
         }))
         .unwrap();
-        let listed = session(record, Some(HostStatus::default()), dir.path(), None);
+        let listed = session(record, Some(HostStatus::default()), dir.path(), None, None);
         assert_eq!(listed.state, Some(SessionState::Starting));
         assert_eq!(
             listed.started, 0,
@@ -2374,6 +2393,6 @@ mod credential_tests {
         )
         .unwrap();
         std::fs::write(dir.path().join("s.opening.json"), serde_json::json!({"version":1,"anchor":7,"last":7,"bytes":100,"completed":4,"committed":null}).to_string()).unwrap();
-        assert_eq!(session(record, None, dir.path(), None).completed, 4);
+        assert_eq!(session(record, None, dir.path(), None, None).completed, 4);
     }
 }

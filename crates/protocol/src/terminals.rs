@@ -59,6 +59,9 @@ pub enum TerminalsReply {
 /// A terminal as the machine keeps it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Terminal {
+    /// Where project-free work is shown, without changing its repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scratch: Option<crate::place::ScratchPlace>,
     /// What its `terminal/<id>` stream is named by.
     pub id: String,
     /// Where its program works, as it last told, or else where it started.
@@ -115,6 +118,7 @@ mod tests {
     fn terminal() -> (Terminal, Value) {
         (
             Terminal {
+                scratch: None,
                 id: "0123456789abcdef0123456789abcdef".into(),
                 cwd: Some("/src/adroit".into()),
                 workspace: None,
@@ -189,6 +193,7 @@ mod tests {
     #[test]
     fn a_terminal_that_told_nothing_of_itself_has_no_cwd_or_title() {
         let terminal = Terminal {
+            scratch: None,
             cwd: None,
             title: None,
             ..terminal().0

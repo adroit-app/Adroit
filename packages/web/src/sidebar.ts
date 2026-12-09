@@ -36,6 +36,7 @@ export function sidebar(
   machine = "This computer",
   openTerminal?: OpenTerminal,
   pick?: () => void,
+  draft?: () => void,
 ): Sidebar {
   const error = element("p", { className: "sidebar-error", role: "alert" });
   error.hidden = true;
@@ -103,6 +104,21 @@ export function sidebar(
     rows,
     inbox,
   );
+  panel.addEventListener("click", (event) => {
+    if (
+      !draft ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey
+    )
+      return;
+    const anchor = event.target instanceof Element ? event.target.closest("a") : null;
+    if (anchor?.getAttribute("href") !== newSessionHref()) return;
+    event.preventDefault();
+    draft();
+  });
   const turned = new Set<string>();
   let sessions: readonly Session[] = [];
   let shown: string | undefined;
@@ -244,7 +260,7 @@ function drawRow(
       drawn.append(
         mark(row.open ? "folder-open" : "folder", 14),
         element("span", { className: "list-row-name" }, row.name),
-        start(row.path, "Start a session here"),
+        start(row.scratch ? undefined : row.path, "Start a session here"),
       );
       break;
     case "group":
@@ -265,7 +281,7 @@ function drawRow(
       drawn.title = row.path;
       drawn.append(
         chevron(),
-        mark("git-branch", 14),
+        mark(row.scratch ? "folder" : "git-branch", 14),
         element("span", { className: "list-row-name" }, row.name),
         start(row.path, "Start a session here"),
       );

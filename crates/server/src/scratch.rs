@@ -63,6 +63,19 @@ impl Scratch {
     }
 }
 
+impl adroit_files::scratch::Source for Scratch {
+    fn read(&self) -> Result<adroit_files::scratch::Scratch, String> {
+        let mut temporary = vec![std::env::temp_dir(), PathBuf::from("/tmp")];
+        temporary.retain(|path| path.is_absolute());
+        temporary.sort();
+        temporary.dedup();
+        Ok(adroit_files::scratch::Scratch {
+            root: self.folder(false)?.into(),
+            temporary,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

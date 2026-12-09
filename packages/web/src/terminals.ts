@@ -1,7 +1,9 @@
 // The machine's `terminals` stream, independent of each terminal attachment.
+import type { ScratchPlace } from "./folders.ts";
 import type { JsonChannel } from "./sessions.ts";
 
 export interface Terminal {
+  scratch?: ScratchPlace;
   id: string;
   cwd: string | null;
   title: string | null;

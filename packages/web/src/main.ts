@@ -325,7 +325,10 @@ async function main(): Promise<void> {
     const linked = link;
     if (!linked) throw new Error("The machine is not linked");
     const from = location.hash;
-    const directory = cwd ?? (await chooseDirectory(linked, sessions[0]?.worktree ?? ""));
+    const directory =
+      cwd === ""
+        ? await scratchDirectory(linked, true)
+        : (cwd ?? (await chooseDirectory(linked, sessions[0]?.worktree ?? "")));
     if (directory === null) return;
     const reply = await linked.ask<TerminalsReply>("terminals", {
       op: "start",
@@ -343,6 +346,12 @@ async function main(): Promise<void> {
   frame.element.append(cloneNotices);
   let picker: ReturnType<typeof showPicker> | undefined;
   let pickerOperation = 0;
+  const scratchDraft = () => {
+    contents.each((resource, view) => {
+      if (resource.kind === "draft" && resource.id === NEW) view.draft?.scratch();
+    });
+    location.hash = newSessionHref();
+  };
   const pick = () => {
     const linked = link;
     if (!linked) return;
@@ -474,10 +483,7 @@ async function main(): Promise<void> {
       choose(row) {
         if (link !== linked) return;
         if (row.kind === "scratch") {
-          contents.each((resource, view) => {
-            if (resource.kind === "draft" && resource.id === NEW) view.draft?.scratch();
-          });
-          location.hash = newSessionHref();
+          scratchDraft();
           return;
         }
         location.hash =
@@ -494,7 +500,7 @@ async function main(): Promise<void> {
       },
     });
   };
-  const tree = sidebar(Date.now, machine, openTerminal, pick);
+  const tree = sidebar(Date.now, machine, openTerminal, pick, scratchDraft);
   frame.sidebar.append(tree.element);
   const runOnMachine: RunCommand = async (extension, id, argument) => {
     if (!link) return { op: "refused", reason: "The machine is not linked" };
@@ -591,9 +597,7 @@ async function main(): Promise<void> {
       const session = waiting[next];
       if (session) location.hash = `#/session/${encodeURIComponent(session.id)}`;
     },
-    draft() {
-      location.hash = NEW;
-    },
+    draft: scratchDraft,
     rename(id) {
       const target = id ?? shownId();
       if (target === undefined) return;

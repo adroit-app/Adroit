@@ -12,6 +12,7 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -39,6 +40,7 @@ fn pieces(frame: &[u8]) -> impl Iterator<Item = &[u8]> {
 }
 
 pub struct Terminals {
+    grouping: Option<Arc<dyn adroit_files::scratch::Source>>,
     /// The folder the terminal host's files live in.
     dir: PathBuf,
     /// The program that runs the terminal host, and the arguments before its
@@ -65,11 +67,24 @@ struct Record {
 impl Terminals {
     pub fn new(dir: PathBuf, host: Vec<String>) -> Self {
         Self {
+            grouping: None,
             dir,
             host,
             starting: Mutex::new(()),
             places: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub(crate) fn with_grouping(
+        mut self,
+        grouping: Arc<dyn adroit_files::scratch::Source>,
+    ) -> Self {
+        self.grouping = Some(grouping);
+        self
+    }
+
+    fn groups(&self) -> Option<adroit_files::scratch::Scratch> {
+        self.grouping.as_ref()?.read().ok()
     }
 
     /// The terminal host, whether or not one runs.
@@ -132,8 +147,9 @@ impl Terminals {
         let ids: HashSet<_> = terminals.iter().map(|terminal| terminal.id).collect();
         self.places.lock().await.retain(|id, _| ids.contains(id));
         let mut listed = Vec::with_capacity(terminals.len());
+        let grouping = self.groups();
         for terminal in terminals {
-            listed.push(self.listed(terminal).await);
+            listed.push(self.listed_in(terminal, grouping.as_ref()).await);
         }
         Ok(listed)
     }
@@ -182,6 +198,14 @@ impl Terminals {
     }
 
     async fn listed(&self, native: adroit_term::Terminal) -> Terminal {
+        self.listed_in(native, self.groups().as_ref()).await
+    }
+
+    async fn listed_in(
+        &self,
+        native: adroit_term::Terminal,
+        grouping: Option<&adroit_files::scratch::Scratch>,
+    ) -> Terminal {
         let known = self.places.lock().await.get(&native.id).cloned();
         let origin = match known {
             Some(origin) => origin,
@@ -210,7 +234,11 @@ impl Terminals {
                 origin
             }
         };
-        terminal(native, origin)
+        let scratch =
+            grouping.and_then(|grouping| grouping.place(Path::new(native.started_in.as_deref()?)));
+        let mut listed = terminal(native, origin);
+        listed.scratch = scratch;
+        listed
     }
 
     /// Ends the terminal `id`, hanging up its program.
@@ -409,6 +437,7 @@ impl Terminals {
 
 fn terminal(terminal: adroit_term::Terminal, origin: Option<Origin>) -> Terminal {
     Terminal {
+        scratch: None,
         id: name_of(terminal.id),
         cwd: terminal.cwd,
         workspace: origin.as_ref().map(|place| place.workspace.clone()),

@@ -417,6 +417,7 @@ mod tests {
 
     fn session(running: bool, waiting: bool) -> Session {
         Session {
+            scratch: None,
             title: None,
             code: None,
             state: None,
@@ -458,6 +459,7 @@ mod tests {
 
     fn terminal(running: bool, cwd: Option<&str>, title: Option<&str>) -> Terminal {
         Terminal {
+            scratch: None,
             id: "t1".into(),
             cwd: cwd.map(Into::into),
             workspace: None,

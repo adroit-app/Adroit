@@ -38,6 +38,170 @@ function outline(rows: readonly TreeRow[]): string[] {
 const FIX = "/src/app/.claude/worktrees/fix";
 
 describe("treeRows", () => {
+  it("keeps a scratch repository's outside linked worktree in its own project group", () => {
+    const root = "/data/scratch";
+    const inside = session({
+      id: "inside",
+      cwd: root,
+      workspace: root,
+      worktree: root,
+      running: true,
+      scratch: { root, directory: root, temporary: false },
+    });
+    const outside = session({
+      id: "outside",
+      cwd: "/work/fix",
+      workspace: root,
+      worktree: "/work/fix",
+      running: true,
+    });
+    const rows = treeRows([inside, outside], {
+      machine: "mac",
+      filter: "",
+      terminals: [
+        {
+          id: "inner-term",
+          cwd: root,
+          workspace: root,
+          worktree: root,
+          title: null,
+          running: true,
+          cols: 80,
+          rows: 24,
+          scratch: { root, directory: root, temporary: false },
+        },
+        {
+          id: "outer-term",
+          cwd: "/work/fix",
+          workspace: root,
+          worktree: "/work/fix",
+          title: null,
+          running: true,
+          cols: 80,
+          rows: 24,
+        },
+      ],
+    });
+    expect(rows.filter((row) => row.kind === "workspace").map((row) => row.key)).toEqual([
+      `workspace:${root}`,
+      `workspace:scratch:${root}`,
+    ]);
+    const scratchAt = rows.findIndex((row) => row.kind === "workspace" && row.scratch);
+    expect(
+      rows
+        .slice(0, scratchAt)
+        .filter((row) => row.kind === "session")
+        .map((row) => row.id),
+    ).toEqual(["outside"]);
+    expect(
+      rows
+        .slice(scratchAt)
+        .filter((row) => row.kind === "session")
+        .map((row) => row.id),
+    ).toEqual(["inside"]);
+    expect(
+      rows
+        .slice(0, scratchAt)
+        .filter((row) => row.kind === "terminal")
+        .map((row) => row.id),
+    ).toEqual(["outer-term"]);
+    expect(
+      rows
+        .slice(scratchAt)
+        .filter((row) => row.kind === "terminal")
+        .map((row) => row.id),
+    ).toEqual(["inner-term"]);
+  });
+  it("gathers scratch work after projects without changing repository identities", () => {
+    const root = "/data/shared";
+    const nested = session({
+      id: "nested",
+      cwd: `${root}/repo`,
+      workspace: `${root}/repo`,
+      worktree: `${root}/repo`,
+      running: true,
+      started: 50,
+      scratch: { root, directory: `${root}/repo`, temporary: false },
+    });
+    const temporary = session({
+      id: "temporary",
+      cwd: "/tmp/task",
+      workspace: "/tmp/task",
+      worktree: "/tmp/task",
+      running: true,
+      scratch: { root, directory: "/tmp/task", temporary: true },
+    });
+    const ended = session({ ...temporary, id: "ended", running: false });
+    const rows = treeRows([nested, temporary, ended, session({ id: "project", running: true })], {
+      machine: "mac",
+      filter: "",
+    });
+    expect(rows.filter((row) => row.kind === "workspace").map((row) => row.name)).toEqual([
+      "app",
+      "Scratch",
+    ]);
+    expect(rows.filter((row) => row.kind === "session").map((row) => row.id)).toEqual([
+      "project",
+      "nested",
+      "temporary",
+    ]);
+    expect(rows.filter((row) => row.kind === "worktree").map((row) => row.name)).toEqual([
+      "repo",
+      "task",
+    ]);
+    expect(nested.workspace).toBe(`${root}/repo`);
+    expect(nested.worktree).toBe(`${root}/repo`);
+    expect(sessionCrumbs("mac", nested).map((one) => one.text)).toContain("Scratch");
+    expect(
+      treeRows([nested], { machine: "mac", filter: "scratch" }).some(
+        (row) => row.kind === "session",
+      ),
+    ).toBe(true);
+  });
+  it("offers lazy scratch actions when only a throwaway terminal runs", () => {
+    const root = "/data/not-created";
+    const rows = treeRows([], {
+      machine: "mac",
+      filter: "",
+      terminals: [
+        {
+          id: "t",
+          cwd: "/tmp/task",
+          workspace: "/tmp/task",
+          worktree: "/tmp/task",
+          title: null,
+          running: true,
+          cols: 80,
+          rows: 24,
+          scratch: { root, directory: "/tmp/task", temporary: true },
+        },
+      ],
+    });
+    expect(rows.find((row) => row.kind === "workspace")).toMatchObject({
+      name: "Scratch",
+      path: root,
+      scratch: true,
+    });
+    expect(rows.find((row) => row.kind === "group" && row.name === "Terminals")).toMatchObject({
+      startTerminal: "",
+    });
+    const ended = treeRows([], {
+      machine: "mac",
+      filter: "",
+      terminals: [
+        {
+          id: "t",
+          cwd: "/tmp/task",
+          title: null,
+          running: false,
+          cols: 80,
+          rows: 24,
+          scratch: { root, directory: "/tmp/task", temporary: true },
+        },
+      ],
+    });
+    expect(ended.filter((row) => row.kind === "workspace" || row.kind === "terminal")).toEqual([]);
+  });
   it("keeps a conversation code visible and searchable beside its changing name", () => {
     const rows = treeRows([session({ id: "long-id", title: "A useful name", code: "k7f3" })], {
       machine: "mac",

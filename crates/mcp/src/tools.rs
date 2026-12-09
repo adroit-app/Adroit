@@ -286,6 +286,7 @@ pub(crate) mod tests {
 
     pub(crate) fn session(id: &str, running: bool, waiting: bool) -> Session {
         Session {
+            scratch: None,
             title: None,
             code: None,
             state: None,

@@ -21,7 +21,15 @@ export type SessionState =
 
 export type TreeRow =
   | { kind: "environment"; depth: 0; key: string; name: string; open: boolean; waiting: number }
-  | { kind: "workspace"; depth: 0; key: string; name: string; path: string; open: boolean }
+  | {
+      kind: "workspace";
+      depth: 0;
+      key: string;
+      name: string;
+      path: string;
+      open: boolean;
+      scratch?: boolean;
+    }
   | {
       kind: "group";
       depth: number;
@@ -47,6 +55,7 @@ export type TreeRow =
       path: string;
       open: boolean;
       vacant: boolean;
+      scratch?: boolean;
     }
   | {
       kind: "session";
@@ -118,6 +127,7 @@ function withinWorktree(session: Session): string {
 function finds(session: Session, words: string): boolean {
   if (words === "") return true;
   return [
+    session.scratch ? "Scratch" : "",
     session.title ?? "",
     session.code ?? "",
     session.workspace,
@@ -134,14 +144,31 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
   const turned = options.turned ?? new Set<string>();
   // While filtering, everything found is shown.
   const open = (key: string, first: boolean) => words !== "" || first !== turned.has(key);
-  const kept = sessions.filter((session) => finds(session, words));
-  const terminals = (options.terminals ?? []).filter(
-    (terminal) =>
-      words === "" ||
-      [terminal.title, terminal.cwd, terminal.workspace, terminal.worktree].some((text) =>
-        text?.toLowerCase().includes(words),
-      ),
-  );
+  const kept = sessions
+    .filter((session) => !(session.scratch?.temporary && !session.running) && finds(session, words))
+    .map((session) =>
+      session.scratch
+        ? { ...session, workspace: session.scratch.root, worktree: session.scratch.directory }
+        : session,
+    );
+  const terminals = (options.terminals ?? [])
+    .filter(
+      (terminal) =>
+        !(terminal.scratch?.temporary && !terminal.running) &&
+        (words === "" ||
+          [
+            terminal.scratch ? "Scratch" : "",
+            terminal.title,
+            terminal.cwd,
+            terminal.workspace,
+            terminal.worktree,
+          ].some((text) => text?.toLowerCase().includes(words))),
+    )
+    .map((terminal) =>
+      terminal.scratch
+        ? { ...terminal, workspace: terminal.scratch.root, worktree: terminal.scratch.directory }
+        : terminal,
+    );
   const rows: TreeRow[] = [];
   const environment = open("environment", true);
   rows.push({
@@ -208,27 +235,45 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         ),
       );
   };
-  const grouped = sessionTree(kept);
+  const grouped: (ReturnType<typeof sessionTree>[number] & { scratch?: boolean })[] = [
+    ...sessionTree(kept.filter((one) => !one.scratch)),
+    ...sessionTree(kept.filter((one) => one.scratch)).map((one) => ({ ...one, scratch: true })),
+  ];
   const unknown = terminals.filter((terminal) => !terminal.workspace || !terminal.worktree);
   if (unknown.length) terminalGroup(1, "terminals:environment", unknown, null);
   for (const terminal of terminals) {
     if (!terminal.workspace || !terminal.worktree) continue;
-    let workspace = grouped.find((group) => group.workspace === terminal.workspace);
+    let workspace = grouped.find(
+      (group) =>
+        group.workspace === terminal.workspace &&
+        Boolean(group.scratch) === Boolean(terminal.scratch),
+    );
     if (!workspace) {
-      workspace = { workspace: terminal.workspace, worktrees: [] };
+      workspace = {
+        workspace: terminal.workspace,
+        worktrees: [],
+        scratch: Boolean(terminal.scratch),
+      };
       grouped.push(workspace);
     }
     if (!workspace.worktrees.some((group) => group.worktree === terminal.worktree))
       workspace.worktrees.push({ worktree: terminal.worktree, sessions: [] });
   }
-  for (const { workspace, worktrees } of grouped) {
-    const key = `workspace:${workspace}`;
+  grouped.sort((a, b) => Number(Boolean(a.scratch)) - Number(Boolean(b.scratch)));
+  for (const { workspace, worktrees, scratch: marked } of grouped) {
+    const scratch = Boolean(marked);
+    const scope = scratch ? "scratch:" : "";
+    const here = terminals.filter(
+      (one) => one.workspace === workspace && Boolean(one.scratch) === scratch,
+    );
+    const key = `workspace:${scope}${workspace}`;
     const opened = open(key, true);
     rows.push({
       kind: "workspace",
       depth: 0,
       key,
-      name: baseName(workspace),
+      name: scratch ? "Scratch" : baseName(workspace),
+      ...(scratch ? { scratch: true } : {}),
       path: workspace,
       open: opened,
     });
@@ -236,48 +281,41 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
     const named = worktrees.some(({ worktree }) => worktree !== workspace);
     group(
       1,
-      `sessions:${workspace}`,
+      `sessions:${scope}${workspace}`,
       worktrees.flatMap(({ sessions }) => sessions),
     );
     if (options.terminals !== undefined)
-      terminalGroup(
-        1,
-        `terminals:${workspace}`,
-        terminals.filter((terminal) => terminal.workspace === workspace),
-        workspace,
-      );
+      terminalGroup(1, `terminals:${scope}${workspace}`, here, scratch ? "" : workspace);
     if (!named) continue;
     const ordered = [...worktrees].sort(
       (a, b) => Number(b.worktree === workspace) - Number(a.worktree === workspace),
     );
     for (const { worktree, sessions } of ordered) {
-      const treeKey = `worktree:${worktree}`;
+      const treeKey = `worktree:${scope}${worktree}`;
       const treeOpen = open(treeKey, false);
       rows.push({
         kind: "worktree",
         depth: 1,
         key: treeKey,
-        name: worktreeName(workspace, worktree) || baseName(workspace),
+        name: scratch
+          ? worktree === workspace
+            ? "Scratch"
+            : baseName(worktree)
+          : worktreeName(workspace, worktree) || baseName(workspace),
+        ...(scratch ? { scratch: true } : {}),
         path: worktree,
         open: treeOpen,
         vacant:
           !sessions.some((session) => session.running) &&
-          !terminals.some(
-            (terminal) =>
-              terminal.workspace === workspace &&
-              terminal.worktree === worktree &&
-              terminal.running,
-          ),
+          !here.some((terminal) => terminal.worktree === worktree && terminal.running),
       });
       if (treeOpen) {
-        group(2, `worktree-sessions:${worktree}`, sessions);
+        group(2, `worktree-sessions:${scope}${worktree}`, sessions);
         if (options.terminals !== undefined)
           terminalGroup(
             2,
-            `worktree-terminals:${worktree}`,
-            terminals.filter(
-              (terminal) => terminal.workspace === workspace && terminal.worktree === worktree,
-            ),
+            `worktree-terminals:${scope}${worktree}`,
+            here.filter((terminal) => terminal.worktree === worktree),
             worktree,
           );
       }
@@ -313,6 +351,22 @@ export function when(at: number, now: number): string {
 
 /** Where `session` is, as the header says it: the machine, its workspace, its worktree, the session. */
 export function sessionCrumbs(machine: string, session: Session): Crumb[] {
+  const scratch = session.scratch;
+  if (scratch)
+    return [
+      { icon: "device-desktop", text: machine },
+      { icon: "folder", text: "Scratch", title: scratch.root },
+      ...(scratch.directory === scratch.root
+        ? []
+        : [
+            {
+              icon: "folder" as const,
+              text: baseName(scratch.directory),
+              title: scratch.directory,
+            },
+          ]),
+      { icon: "file-text", text: sessionName(session) },
+    ];
   const named = worktreeName(session.workspace, session.worktree);
   return [
     { icon: "device-desktop", text: machine },

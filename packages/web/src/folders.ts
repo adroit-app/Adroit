@@ -1,6 +1,13 @@
 // Looking through the machine's folders on the `file` stream
 // (crates/protocol/src/file.rs), to choose the one a session works in.
 
+/** A presentation group on the machine, independent of version control. */
+export interface ScratchPlace {
+  root: string;
+  directory: string;
+  temporary: boolean;
+}
+
 export interface Entry {
   name: string;
   directory: boolean;

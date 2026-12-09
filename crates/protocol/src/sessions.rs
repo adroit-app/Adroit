@@ -151,6 +151,9 @@ pub struct SessionActivity {
 /// A session as the machine keeps it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
+    /// Where project-free work is shown, without changing its repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scratch: Option<crate::place::ScratchPlace>,
     /// What its `session/<id>` stream is named by.
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -215,6 +218,7 @@ mod tests {
     fn session() -> (Session, Value) {
         (
             Session {
+                scratch: None,
                 id: "s1".into(),
                 title: None,
                 code: None,
@@ -232,6 +236,15 @@ mod tests {
             },
             json!({"id": "s1", "cwd": "/src/adroit", "workspace": "/src/adroit", "worktree": "/src/adroit", "agent": "claude", "started": 1_700_000_000_000u64, "running": true, "waiting": false}),
         )
+    }
+
+    #[test]
+    fn scratch_grouping_does_not_replace_the_real_repository_identity() {
+        let (_, mut wire) = session();
+        wire["scratch"] =
+            json!({"root":"/data/scratch", "directory":"/data/scratch/repo", "temporary":false});
+        let parsed: Session = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), wire);
     }
 
     #[test]

@@ -107,7 +107,7 @@ pub struct Config {
 
 /// What every link is served with.
 pub(super) struct Shared {
-    scratch: crate::scratch::Scratch,
+    scratch: Arc<crate::scratch::Scratch>,
     pub(super) server: Server,
     peers: Arc<PeerFile>,
     pub(super) sessions: Sessions,
@@ -151,18 +151,24 @@ pub async fn serve(config: Config) -> io::Result<()> {
     let tcp = config.tcp.map(listener).transpose()?;
     let web = config.web.map(listener).transpose()?;
     let extensions = Arc::new(adroit_extension_host::Host::start(config.extensions));
+    let scratch = Arc::new(crate::scratch::Scratch::new(
+        config.scratch,
+        config.places.clone(),
+    ));
     let shared = Arc::new(Shared {
-        scratch: crate::scratch::Scratch::new(config.scratch, config.places.clone()),
+        scratch: scratch.clone(),
         server: Server::new(identity, peers.clone()).with_limits(config.link),
         peers,
         sessions: Sessions {
+            grouping: Some(scratch.clone()),
             dir: sessions_in(&state),
             host: config.host,
             agents: config.agents,
             max_entry: config.max_entry,
             worktrees: Arc::new(crate::worktrees::Provided::new(extensions.clone())),
         },
-        terminals: Terminals::new(terminals_in(&state), config.terminal_host),
+        terminals: Terminals::new(terminals_in(&state), config.terminal_host)
+            .with_grouping(scratch),
         clones: crate::cloning::Clones::new(state.join("clones")),
         blobs: Blobs {
             dir: sessions_in(&state),

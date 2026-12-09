@@ -2,8 +2,10 @@
 // watching the list on it.
 
 import type { DraftAgent, DraftKept } from "./draft.ts";
+import type { ScratchPlace } from "./folders.ts";
 
 export interface Session {
+  scratch?: ScratchPlace;
   id: string;
   title?: string;
   code?: string;

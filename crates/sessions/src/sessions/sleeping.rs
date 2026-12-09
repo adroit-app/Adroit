@@ -226,6 +226,7 @@ impl Sessions {
                     status(&self.socket(&id)).await,
                     &self.dir,
                     code,
+                    self.groups().as_ref(),
                 ));
             }
             return Err("the session has no valid sleeping checkpoint".into());
@@ -291,7 +292,13 @@ impl Sessions {
             if kept(&self.dir, &record).is_some() {
                 remove(&self.dir, &id, "waking.json").map_err(|e| e.to_string())?;
                 let code = crate::codes::lookup(&self.dir, &id).map_err(|e| e.to_string())?;
-                return Ok(session(record, None, &self.dir, code));
+                return Ok(session(
+                    record,
+                    None,
+                    &self.dir,
+                    code,
+                    self.groups().as_ref(),
+                ));
             }
             write_record(&path, &old)
                 .map_err(|e| format!("{error}; the sleeping record could not be restored: {e}"))?;
@@ -307,6 +314,7 @@ impl Sessions {
             status(&self.socket(&id)).await,
             &self.dir,
             code,
+            self.groups().as_ref(),
         ))
     }
 }
