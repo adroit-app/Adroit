@@ -1,7 +1,7 @@
 //! Rows for a renderer, read from felis rather than a second terminal parser.
 
 use felis_client_core::grid::{AttrFlags, Attributes, Cell, Color, Grapheme, UnderlineStyle};
-use felis_client_core::{ImageShadow, ShadowScreen};
+use felis_client_core::{ImageLayout, ImageShadow, ShadowScreen};
 use felis_protocol::{
     MessageKind, codec,
     messages::{
@@ -17,6 +17,7 @@ use crate::Frames;
 pub struct Style {
     pub fg: String,
     pub bg: String,
+    pub default_bg: bool,
     pub bold: bool,
     pub italic: bool,
     pub underline: Option<String>,
@@ -70,12 +71,15 @@ pub struct Update {
     pub background: String,
     pub mouse: bool,
     pub viewport: Viewport,
+    pub images: crate::images::Images,
 }
 
 pub struct Surface {
     frames: Frames,
     shadow: ShadowScreen,
     images: ImageShadow,
+    image_layout: ImageLayout,
+    cell_size: (f32, f32),
     full: bool,
     failed: bool,
     initial_title: Option<String>,
@@ -96,6 +100,8 @@ impl Surface {
             frames: Frames::default(),
             shadow: ShadowScreen::new(rows, cols),
             images: ImageShadow::new(),
+            image_layout: ImageLayout::new(),
+            cell_size: (1.0, 1.0),
             full: true,
             failed: false,
             initial_title: None,
@@ -151,6 +157,14 @@ impl Surface {
         Ok(())
     }
 
+    pub fn metrics(&mut self, width: f32, height: f32) -> Result<(), String> {
+        if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+            return Err("terminal cell metrics must be positive and finite".into());
+        }
+        self.cell_size = (width, height);
+        Ok(())
+    }
+
     pub fn finish(&self) -> Result<(), String> {
         if self.failed {
             return Err("the terminal attachment is invalid".into());
@@ -174,6 +188,7 @@ impl Surface {
                 cwd: None,
                 background: "#192330".into(),
                 mouse: false,
+                images: crate::images::Images::default(),
                 viewport: Viewport {
                     offset: 0,
                     max: u32::from(grid.rows()),
@@ -278,6 +293,13 @@ impl Surface {
                 .or_else(|| self.initial_cwd.clone()),
             background: "#192330".into(),
             mouse: self.shadow.mouse_protocol_active(),
+            images: crate::images::collect(
+                &mut self.images,
+                &mut self.image_layout,
+                grid,
+                self.cell_size,
+                self.shadow.viewport(),
+            )?,
             viewport: Viewport {
                 offset: self.shadow.viewport(),
                 max: self.shadow.viewport_max(),
@@ -337,6 +359,8 @@ fn style(attrs: &Attributes, reverse: bool) -> Style {
     Style {
         fg: hex(fg),
         bg: hex(bg),
+        default_bg: matches!(attrs.bg, Color::Default)
+            && attrs.flags.contains(AttrFlags::REVERSE) == reverse,
         bold: attrs.flags.contains(AttrFlags::BOLD),
         italic: attrs.flags.contains(AttrFlags::ITALIC),
         underline: attrs.flags.contains(AttrFlags::UNDERLINE).then(|| {
@@ -353,5 +377,24 @@ fn style(attrs: &Attributes, reverse: bool) -> Style {
         strike: attrs.flags.contains(AttrFlags::STRIKETHROUGH),
         overline: attrs.flags.contains(AttrFlags::OVERLINE),
         blink: attrs.flags.contains(AttrFlags::BLINK),
+    }
+}
+
+#[cfg(test)]
+mod image_background_tests {
+    use super::*;
+    #[test]
+    fn image_layers_distinguish_default_ground_from_the_same_explicit_color() {
+        let mut attrs = Attributes::default();
+        let ground = style(&attrs, false);
+        assert!(ground.default_bg);
+        attrs.bg = Color::Rgb(25, 35, 48);
+        let explicit = style(&attrs, false);
+        assert_eq!(ground.bg, explicit.bg);
+        assert!(!explicit.default_bg);
+        attrs.bg = Color::Default;
+        attrs.flags.insert(AttrFlags::REVERSE);
+        assert!(!style(&attrs, false).default_bg);
+        assert!(style(&attrs, true).default_bg);
     }
 }

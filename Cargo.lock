@@ -248,6 +248,7 @@ dependencies = [
  "felis-grid",
  "felis-protocol",
  "felis-vt",
+ "png",
  "serde",
  "serde_json",
  "ttf-parser",

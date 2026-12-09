@@ -179,7 +179,10 @@ export class TerminalComparison extends HTMLElement {
     const shadow = this.#shadow;
     if (!shadow || generation !== this.#generation) return;
     this.#busy(true);
-    await shadow.start(sample.rows, sample.cols);
+    await shadow.start(sample.rows, sample.cols, {
+      width: this.#metrics.cellWidth,
+      height: this.#metrics.cellHeight,
+    });
     const { update } = await shadow.feed(bytes(sample.initial));
     if (generation !== this.#generation) return;
     this.#model = apply(undefined, update);

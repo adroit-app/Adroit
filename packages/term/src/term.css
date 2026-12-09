@@ -92,3 +92,56 @@
     animation: none;
   }
 }
+
+.term-backgrounds,
+.term-image-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+}
+.term-backgrounds {
+  z-index: 1;
+}
+.term-background-row {
+  display: flex;
+}
+.term-background-row > span {
+  flex: none;
+  height: 100%;
+}
+.term-text {
+  position: relative;
+  z-index: 3;
+}
+.term-image-layer[data-layer="under-bg"] {
+  z-index: 0;
+}
+.term-image-layer[data-layer="under-text"] {
+  z-index: 2;
+}
+.term-image-layer[data-layer="above-text"] {
+  z-index: 4;
+}
+.term-picture,
+.term-image {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.term-picture {
+  overflow: hidden;
+}
+.term-image {
+  display: block;
+  max-width: none;
+  max-height: none;
+}
+.term-dom > .term-cursor {
+  z-index: 5;
+}
+
+.term-image-layer {
+  overflow: hidden;
+}

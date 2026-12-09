@@ -149,6 +149,7 @@ export class TerminalView {
     this.#attachment = attachTerminal(this.#channel, new Shadow(), {
       rows: 24,
       cols: 80,
+      cellSize: { width: this.#metrics.cellWidth, height: this.#metrics.cellHeight },
       draw: (update, signal) =>
         new Promise<void>((resolve) => {
           if (signal.aborted || this.#closed) {

@@ -1,10 +1,10 @@
 // Decode the borrowed terminal wire away from the page's event loop.
 import init, { input, scroll, Terminal } from "../wasm/adroit_term_view.js";
 import wasm from "../wasm/adroit_term_view_bg.wasm?url&inline";
-import type { Update } from "./model.ts";
+import type { CellSize, ImageTexture, ImageUpdate, Update } from "./model.ts";
 
 export type Job =
-  | { op: "start"; rows: number; cols: number }
+  | { op: "start"; rows: number; cols: number; cellSize?: CellSize }
   | { op: "feed"; bytes: ArrayBuffer }
   | { op: "input"; json: string }
   | { op: "scroll"; rows: number }
@@ -32,12 +32,29 @@ worker.onmessage = async ({ data }) => {
       case "start":
         screen?.free();
         screen = new Terminal(data.rows, data.cols);
+        if (data.cellSize) screen.metrics(data.cellSize.width, data.cellSize.height);
         worker.postMessage({ id: data.id, ms: performance.now() - start });
         break;
       case "feed": {
         if (!screen) throw new Error("the terminal shadow has not been started");
         screen.feed(new Uint8Array(data.bytes));
-        const update = JSON.parse(screen.update()) as Update;
+        const native = JSON.parse(screen.update()) as Omit<Update, "images"> & {
+          images?: Omit<ImageUpdate, "textures"> & {
+            textures: Array<Omit<ImageTexture, "blob"> & { png: string }>;
+          };
+        };
+        const update: Update = {
+          ...native,
+          images: native.images && {
+            ...native.images,
+            textures: native.images.textures.map(({ png, ...texture }) => ({
+              ...texture,
+              blob: new Blob([Uint8Array.from(atob(png), (char) => char.charCodeAt(0))], {
+                type: "image/png",
+              }),
+            })),
+          },
+        };
         worker.postMessage({ id: data.id, update, ms: performance.now() - start });
         break;
       }

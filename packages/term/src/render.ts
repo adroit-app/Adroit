@@ -1,4 +1,5 @@
 // Two presentations of the same rows. Neither reads terminal escape sequences.
+import { ImageLayers } from "./images.ts";
 import { RetainedSelection, type RowText } from "./selection.ts";
 import { block } from "./blocks.ts";
 import type { Cursor, Line, Model, Run, Style } from "./model.ts";
@@ -65,8 +66,11 @@ function changed(
 export class DomRenderer implements Renderer {
   readonly element = document.createElement("div");
   readonly #rows = document.createElement("div");
+  readonly #backgrounds = document.createElement("div");
+  readonly #images = new ImageLayers();
   readonly #cursor = document.createElement("div");
   readonly #selection = new RetainedSelection(this.element, this.#rows);
+  #separateBackgrounds = false;
   #model?: Model;
   #metrics?: Metrics;
   constructor() {
@@ -77,20 +81,45 @@ export class DomRenderer implements Renderer {
     this.element.setAttribute("aria-label", "DOM terminal output");
     this.#cursor.className = "term-cursor";
     this.#cursor.setAttribute("aria-hidden", "true");
-    this.element.append(this.#rows, this.#cursor);
+    this.#rows.className = "term-text";
+    this.#backgrounds.className = "term-backgrounds";
+    this.#backgrounds.setAttribute("aria-hidden", "true");
+    this.element.append(
+      this.#images.underBg,
+      this.#backgrounds,
+      this.#images.underText,
+      this.#rows,
+      this.#images.aboveText,
+      this.#cursor,
+    );
   }
   text(row: Element): RowText | undefined {
     return this.#selection.text(row);
   }
   close(): void {
     this.#selection.close();
+    this.#images.close();
   }
   draw(model: Model, metrics: Metrics): void {
-    const damage = changed(this.#model, model, this.#metrics, metrics);
+    // Text-only and above-text images keep the original single-pass row DOM.
+    const separate = model.images.underBg.length > 0 || model.images.underText.length > 0;
+    const damage =
+      separate !== this.#separateBackgrounds
+        ? model.lines
+        : changed(this.#model, model, this.#metrics, metrics);
+    this.#separateBackgrounds = separate;
     this.#selection.preserve(new Set(damage.map((line) => line.row)), model.rows);
     this.element.style.width = `${model.cols * metrics.cellWidth}px`;
     this.element.style.height = `${model.rows * metrics.cellHeight}px`;
     this.element.style.background = model.background;
+    const backgrounds = separate ? model.rows : 0;
+    while (this.#backgrounds.children.length > backgrounds)
+      this.#backgrounds.lastElementChild?.remove();
+    while (this.#backgrounds.children.length < backgrounds) {
+      const row = document.createElement("div");
+      row.className = "term-background-row";
+      this.#backgrounds.append(row);
+    }
     while (this.#rows.children.length > model.rows) this.#rows.lastElementChild?.remove();
     while (this.#rows.children.length < model.rows) {
       const row = document.createElement("div");
@@ -99,6 +128,18 @@ export class DomRenderer implements Renderer {
       this.#rows.append(row);
     }
     for (const line of damage) {
+      const background = this.#backgrounds.children[line.row] as HTMLElement | undefined;
+      if (background) {
+        background.style.height = `${metrics.cellHeight}px`;
+        background.replaceChildren(
+          ...line.runs.map((run) => {
+            const span = document.createElement("span");
+            span.style.width = `${run.width * metrics.cellWidth}px`;
+            span.style.backgroundColor = run.style.defaultBg ? "transparent" : run.style.bg;
+            return span;
+          }),
+        );
+      }
       const row = this.#rows.children[line.row] as HTMLElement;
       row.style.height = `${metrics.cellHeight}px`;
       row.style.lineHeight = `${metrics.cellHeight}px`;
@@ -108,7 +149,7 @@ export class DomRenderer implements Renderer {
           span.textContent = run.text;
           span.className = run.style.blink ? "term-run term-blink" : "term-run";
           span.style.width = `${run.width * metrics.cellWidth}px`;
-          span.style.backgroundColor = run.style.bg;
+          if (!separate) span.style.backgroundColor = run.style.bg;
           textStyle(span.style, run.style);
           sizedText(span.style, run, metrics);
           const painted = run.apart ? block(run.text) : undefined;
@@ -142,6 +183,7 @@ export class DomRenderer implements Renderer {
       const row = this.#rows.children[line.row];
       if (row) this.#selection.remember(row, line, model.lines[line.row + 1]?.continued === true);
     }
+    this.#images.draw(model.images);
     this.#cursor.hidden = model.cursor === null;
     if (model.cursor) {
       const [left, top, width, height] = cursorRect(model.cursor, metrics);

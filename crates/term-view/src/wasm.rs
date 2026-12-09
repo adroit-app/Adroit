@@ -26,6 +26,12 @@ impl Terminal {
         })
     }
 
+    pub fn metrics(&mut self, width: f32, height: f32) -> Result<(), JsValue> {
+        self.screen
+            .metrics(width, height)
+            .map_err(|error| JsValue::from_str(&error))
+    }
+
     pub fn feed(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
         self.screen
             .push(bytes)

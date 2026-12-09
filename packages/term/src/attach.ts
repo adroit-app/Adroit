@@ -1,5 +1,5 @@
 // One attachment owns its streams and worker, never the terminal program.
-import type { Update } from "./model.ts";
+import type { CellSize, Update } from "./model.ts";
 
 export interface TerminalChannel {
   recv(): Promise<Uint8Array | undefined>;
@@ -7,7 +7,7 @@ export interface TerminalChannel {
   close(): void;
 }
 export interface TerminalWorker {
-  start(rows: number, cols: number): Promise<unknown>;
+  start(rows: number, cols: number, cellSize?: CellSize): Promise<unknown>;
   feed(bytes: Uint8Array): Promise<{ update: Update; ms: number }>;
   input(json: string): Promise<Uint8Array>;
   scroll(rows: number): Promise<Uint8Array>;
@@ -17,6 +17,7 @@ export interface TerminalWorker {
 export interface AttachmentOptions {
   rows: number;
   cols: number;
+  cellSize?: CellSize;
   /** Resolve after drawing; stop waiting when the signal is aborted. */
   draw(update: Update, signal: AbortSignal): Promise<void>;
   /** JSON units retained while input waits; includes the active send. */
@@ -59,7 +60,7 @@ export function attachTerminal(
     return result;
   }
 
-  const started = work(() => worker.start(options.rows, options.cols));
+  const started = work(() => worker.start(options.rows, options.cols, options.cellSize));
   function input(message: unknown): Promise<void> {
     if (closed) return Promise.reject(new Error("the terminal attachment is closed"));
     let json: string;

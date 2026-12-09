@@ -1,6 +1,7 @@
 //! Felis owns the screen; Adroit only turns its shadow into presentation.
 
 mod font;
+mod images;
 mod input;
 mod surface;
 #[cfg(target_arch = "wasm32")]

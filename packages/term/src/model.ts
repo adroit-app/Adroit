@@ -3,6 +3,7 @@
 export interface Style {
   fg: string;
   bg: string;
+  defaultBg?: boolean;
   bold: boolean;
   italic: boolean;
   underline: "solid" | "double" | "wavy" | "dotted" | "dashed" | null;
@@ -31,8 +32,38 @@ export interface Cursor {
   shape: "block" | "underline" | "bar";
   blink: boolean;
 }
+export interface ImageTexture {
+  id: number;
+  width: number;
+  height: number;
+  blob: Blob;
+}
+export interface ImageDraw {
+  image: number;
+  imageSize: [number, number];
+  src: [number, number, number, number];
+  dst: [number, number, number, number];
+}
+export interface ImageUpdate {
+  retained: number[];
+  textures: ImageTexture[];
+  underBg: ImageDraw[];
+  underText: ImageDraw[];
+  aboveText: ImageDraw[];
+}
+export interface ImageModel {
+  textures: Map<number, ImageTexture>;
+  underBg: ImageDraw[];
+  underText: ImageDraw[];
+  aboveText: ImageDraw[];
+}
+export interface CellSize {
+  width: number;
+  height: number;
+}
 export interface Update {
   ready: boolean;
+  images?: ImageUpdate;
   rows: number;
   cols: number;
   lines: Line[];
@@ -43,7 +74,7 @@ export interface Update {
   mouse: boolean;
   viewport: { offset: number; max: number };
 }
-export type Model = Omit<Update, "ready">;
+export type Model = Omit<Update, "ready" | "images"> & { images: ImageModel };
 export interface Position {
   row: number;
   offset: number;
@@ -65,7 +96,21 @@ export function apply(previous: Model | undefined, update: Update): Model | unde
   );
   for (const line of update.lines)
     if (line.row >= 0 && line.row < lines.length) lines[line.row] = line;
+  const images: ImageModel = update.images
+    ? {
+        textures: new Map(
+          [...(previous?.images.textures ?? [])].filter(([id]) =>
+            update.images?.retained.includes(id),
+          ),
+        ),
+        underBg: update.images.underBg,
+        underText: update.images.underText,
+        aboveText: update.images.aboveText,
+      }
+    : (previous?.images ?? { textures: new Map(), underBg: [], underText: [], aboveText: [] });
+  for (const texture of update.images?.textures ?? []) images.textures.set(texture.id, texture);
   return {
+    images,
     rows: update.rows,
     cols: update.cols,
     lines,

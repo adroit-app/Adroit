@@ -106,3 +106,62 @@ describe("copying native text selections", () => {
     );
   });
 });
+
+it("keeps native image pixels through moves and incomplete retransfers, and releases deleted images", () => {
+  const texture = { id: 7, width: 2, height: 1, blob: new Blob(["old"], { type: "image/png" }) };
+  const first = apply(
+    undefined,
+    update([], {
+      images: {
+        retained: [7],
+        textures: [texture],
+        underBg: [],
+        underText: [],
+        aboveText: [],
+      },
+    }),
+  );
+  expect(first?.images.textures.get(7)).toBe(texture);
+  const moved = apply(
+    first,
+    update([], {
+      images: {
+        retained: [7],
+        textures: [],
+        underBg: [],
+        underText: [],
+        aboveText: [{ image: 7, imageSize: [2, 1], src: [0, 0, 2, 1], dst: [8, 20, 16, 20] }],
+      },
+    }),
+  );
+  expect(moved?.images.textures.get(7)).toBe(texture);
+  expect(moved?.images.aboveText[0]?.dst).toEqual([8, 20, 16, 20]);
+  const replacement = { ...texture, blob: new Blob(["new"], { type: "image/png" }) };
+  const replaced = apply(
+    moved,
+    update([], {
+      images: {
+        retained: [7],
+        textures: [replacement],
+        underBg: [],
+        underText: [],
+        aboveText: [],
+      },
+    }),
+  );
+  expect(replaced?.images.textures.get(7)).toBe(replacement);
+  expect(first?.images.textures.get(7)).toBe(texture);
+  const deleted = apply(
+    replaced,
+    update([], {
+      images: {
+        retained: [],
+        textures: [],
+        underBg: [],
+        underText: [],
+        aboveText: [],
+      },
+    }),
+  );
+  expect(deleted?.images.textures.size).toBe(0);
+});

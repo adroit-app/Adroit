@@ -1,4 +1,4 @@
-import type { Update } from "./model.ts";
+import type { CellSize, Update } from "./model.ts";
 import type { Job, Reply } from "./worker.ts";
 import Worker from "./worker.ts?worker&inline";
 
@@ -21,8 +21,8 @@ export class Shadow {
     };
     this.#worker.onerror = (error) => this.close(new Error(error.message));
   }
-  start(rows: number, cols: number): Promise<Reply> {
-    return this.#call({ op: "start", rows, cols });
+  start(rows: number, cols: number, cellSize?: CellSize): Promise<Reply> {
+    return this.#call({ op: "start", rows, cols, cellSize });
   }
   async feed(bytes: Uint8Array): Promise<{ update: Update; ms: number }> {
     const owned = new Uint8Array(bytes);
