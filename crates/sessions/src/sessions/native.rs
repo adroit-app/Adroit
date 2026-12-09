@@ -153,6 +153,17 @@ struct Request {
     terminal: CreateTerminalRequest,
 }
 
+#[derive(Serialize, Deserialize)]
+struct TerminalAssociation {
+    agent: String,
+    session: String,
+    terminal: String,
+}
+
+fn association_path(dir: &Path, source: &str) -> PathBuf {
+    dir.join(format!("{source}.native-terminal.json"))
+}
+
 fn read<T: serde::de::DeserializeOwned>(path: &Path, limit: usize) -> io::Result<T> {
     let mut bytes = Vec::new();
     File::open(path)?
@@ -348,6 +359,15 @@ impl NativeHandoff {
             &self.marker,
         )
         .map_err(|error| error.to_string())?;
+        durable(
+            &association_path(&self.dir, &self.marker.source),
+            &TerminalAssociation {
+                agent: self.marker.agent.clone(),
+                session: self.marker.session.clone(),
+                terminal: terminal.into(),
+            },
+        )
+        .map_err(|_| "the native terminal association could not be saved")?;
         self.registered = true;
         Ok(())
     }
@@ -436,6 +456,40 @@ async fn send(
 }
 
 impl Sessions {
+    /// The terminal durably associated with this source, even after it ends.
+    /// Reading status never revokes a generation or releases its writer.
+    pub fn native_terminal(&self, id: &str) -> Result<Option<String>, String> {
+        let id = self.resolve(id)?;
+        if crate::relay::socket_for(&self.dir, &format!("session/{id}")).is_none() {
+            return Err("invalid session id".into());
+        }
+        let record: Record = read(&self.dir.join(format!("{id}.json")), 16 << 20)
+            .map_err(|_| "the native source record does not read")?;
+        if record.id != id {
+            return Err("the native source record does not match".into());
+        }
+        let Some(session) = sleeping::native(&self.dir, &id) else {
+            return Ok(None);
+        };
+        let association: TerminalAssociation =
+            match read(&association_path(&self.dir, &id), 64 << 10) {
+                Ok(association) => association,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(_) => return Err("the native terminal association does not read".into()),
+            };
+        if association.agent != record.agent
+            || association.session != session
+            || association.terminal.len() != 32
+            || !association
+                .terminal
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err("the native terminal association does not match".into());
+        }
+        Ok(Some(association.terminal))
+    }
+
     /// Revokes a failed or closed terminal's generation. A live native group
     /// cannot be displaced, even if its supervising runner has already died.
     pub async fn cancel_native(&self, id: &str, terminal: &str) -> Result<(), String> {
@@ -456,10 +510,19 @@ impl Sessions {
         let _lease = self
             .resume_lock(&record.agent, &session)
             .map_err(|_| "the native conversation is busy")?;
+        if self
+            .native_terminal(&id)?
+            .is_some_and(|found| found != terminal)
+        {
+            return Err("this terminal does not own the native association".into());
+        }
         let path = marker_path(&self.dir, &record.agent, &session);
         let mut marker: Marker = match read(&path, 64 << 10) {
             Ok(marker) => marker,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return remove(&association_path(&self.dir, &id))
+                    .map_err(|error| error.to_string());
+            }
             Err(_) => return Err("the native reservation does not read".into()),
         };
         marker
@@ -478,7 +541,8 @@ impl Sessions {
             remove(&request_path(&self.dir, &marker)).map_err(|error| error.to_string())
         } else {
             touch_source(&self.dir, &id).map_err(|error| error.to_string())?;
-            revoke(&self.dir, &marker).map_err(|error| error.to_string())
+            revoke(&self.dir, &marker).map_err(|error| error.to_string())?;
+            remove(&association_path(&self.dir, &id)).map_err(|error| error.to_string())
         }
     }
 

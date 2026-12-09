@@ -243,6 +243,11 @@ impl Sessions {
 
     pub async fn answer(&self, request: SessionsRequest) -> SessionsReply {
         match request {
+            SessionsRequest::Native { .. }
+            | SessionsRequest::NativeStatus { .. }
+            | SessionsRequest::ReturnNative { .. } => SessionsReply::Refused {
+                reason: "native terminals must be opened through the machine server".into(),
+            },
             // A watch is answered first with the list; serve sends the rest.
             SessionsRequest::List => self.listing(None).await,
             SessionsRequest::Watch { viewer } => self.listing(viewer.as_deref()).await,
@@ -978,6 +983,7 @@ impl Sessions {
             "lease",
             "name.json",
             "seen.json",
+            "native-terminal.json",
             "err",
             "blobs",
         ]
@@ -1008,6 +1014,7 @@ impl Sessions {
             "lease",
             "name.json",
             "seen.json",
+            "native-terminal.json",
             "err",
         ] {
             let _ = std::fs::remove_file(self.dir.join(format!("{id}.{ext}")));

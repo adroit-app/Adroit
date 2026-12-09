@@ -130,6 +130,18 @@ impl Terminals {
         cols: u16,
         rows: u16,
     ) -> Result<Terminal, String> {
+        self.start_tagged(cwd, command, cols, rows, Vec::new())
+            .await
+    }
+
+    pub(crate) async fn start_tagged(
+        &self,
+        cwd: &str,
+        command: Vec<String>,
+        cols: u16,
+        rows: u16,
+        tags: Vec<String>,
+    ) -> Result<Terminal, String> {
         let path = Path::new(cwd);
         if !path.is_absolute() {
             return Err(format!("{cwd} is not an absolute path"));
@@ -142,7 +154,7 @@ impl Terminals {
             .start(Start {
                 command,
                 env: Vec::new(),
-                tags: Vec::new(),
+                tags,
                 cwd: path.to_path_buf(),
                 cols,
                 rows,

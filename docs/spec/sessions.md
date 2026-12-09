@@ -102,3 +102,9 @@ runner.
 Once the native writer has ended, ACP can continue the same conversation from
 its native history and saved launch profile. Old checkpoint choices are not
 restored over changes made in the native interface.
+
+A window can ask the machine to open a native terminal and later find that
+terminal again after reconnecting. The machine returns only its terminal
+identity; provider commands and account details never cross this boundary.
+Returning from an ended terminal resumes the native conversation with its
+Adroit name. A return request cannot displace a native writer that still runs.

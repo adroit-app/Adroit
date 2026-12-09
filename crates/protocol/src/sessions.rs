@@ -28,6 +28,12 @@ pub enum SessionsRequest {
     },
     /// Continues this Adroit session, keeping its name.
     Resume { id: String },
+    /// Continues this conversation in the agent's native terminal interface.
+    Native { id: String, cols: u16, rows: u16 },
+    /// The terminal associated with this conversation, including an ended one.
+    NativeStatus { id: String },
+    /// Returns from an ended native terminal to the same conversation over ACP.
+    ReturnNative { id: String, terminal: String },
     /// The sessions `agent` kept that worked in `cwd`, to continue one.
     Kept { agent: String, cwd: String },
     /// The list, then the list again each time it changes, until the client
@@ -68,6 +74,10 @@ pub enum Fetched {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum SessionsReply {
+    Native {
+        id: String,
+        terminal: Option<String>,
+    },
     Sessions {
         sessions: Vec<Session>,
     },
@@ -235,6 +245,23 @@ mod tests {
     #[test]
     fn listing_asks_for_nothing_more() {
         round_trip_request(SessionsRequest::List, json!({"op": "list"}));
+    }
+
+    #[test]
+    fn native_actions_name_the_source_and_terminal_without_provider_commands() {
+        for wire in [
+            json!({"op":"native", "id":"s1", "cols":80, "rows":24}),
+            json!({"op":"native_status", "id":"s1"}),
+            json!({"op":"return_native", "id":"s1", "terminal":"t1"}),
+        ] {
+            let request: SessionsRequest = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(serde_json::to_value(request).unwrap(), wire);
+        }
+        for terminal in [json!(null), json!("t1")] {
+            let wire = json!({"op":"native", "id":"s1", "terminal":terminal});
+            let reply: SessionsReply = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(serde_json::to_value(reply).unwrap(), wire);
+        }
     }
 
     #[test]

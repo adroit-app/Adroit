@@ -33,7 +33,7 @@ use adroit_files::{Files, Part, Tickets};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::extension::{CommandReply, CommandRequest};
 use adroit_protocol::file::{FileReply, FileRequest};
-use adroit_protocol::sessions::SessionsRequest;
+use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
 use adroit_protocol::terminals::TerminalsRequest;
 use adroit_sessions::blobs::{Blobs, Stored};
 use adroit_sessions::relay::{relay_with_sessions, socket_for};
@@ -299,7 +299,7 @@ async fn route(mut connection: Connection, shared: Arc<Shared>, origin: Origin) 
 
 async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
     match stream.name() {
-        "sessions" => answer_sessions(stream, &shared.sessions).await,
+        "sessions" => answer_sessions(stream, shared).await,
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
         "file" => answer_file(stream, &shared.files, &shared.tickets, &shared.extensions).await,
         "work" => adroit_work::serve(stream, &shared.extensions).await,
@@ -359,7 +359,8 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
 
 /// Answers a `sessions` stream: one request and its answer, or a watch that
 /// sends the list each time it changes until the client ends the stream.
-async fn answer_sessions(mut stream: Stream, sessions: &Sessions) {
+async fn answer_sessions(mut stream: Stream, shared: &Shared) {
+    let sessions = &shared.sessions;
     let Ok(Some(message)) = stream.recv().await else {
         return;
     };
@@ -368,7 +369,11 @@ async fn answer_sessions(mut stream: Stream, sessions: &Sessions) {
         return;
     };
     if !matches!(request, SessionsRequest::Watch { .. }) {
-        send(&stream, &sessions.answer(request).await).await;
+        send(
+            &stream,
+            &answer_session_action(request, sessions, &shared.terminals).await,
+        )
+        .await;
         stream.finish();
         return;
     }
@@ -376,6 +381,67 @@ async fn answer_sessions(mut stream: Stream, sessions: &Sessions) {
     // runs, is known only to the host, and a host can end with no word to
     // the server.
     watch(stream, || sessions.answer(request.clone())).await;
+}
+
+async fn answer_session_action(
+    request: SessionsRequest,
+    sessions: &Sessions,
+    terminals: &Terminals,
+) -> SessionsReply {
+    let result = match request {
+        SessionsRequest::Native { id, cols, rows } => {
+            open_native(sessions, terminals, &id, cols, rows).await
+        }
+        SessionsRequest::NativeStatus { id } => sessions
+            .native_terminal(&id)
+            .map(|terminal| SessionsReply::Native { id, terminal }),
+        SessionsRequest::ReturnNative { id, terminal } => {
+            match sessions.cancel_native(&id, &terminal).await {
+                Ok(()) => Ok(sessions.answer(SessionsRequest::Resume { id }).await),
+                Err(reason) => Err(reason),
+            }
+        }
+        other => return sessions.answer(other).await,
+    };
+    result.unwrap_or_else(|reason| SessionsReply::Refused { reason })
+}
+
+async fn open_native(
+    sessions: &Sessions,
+    terminals: &Terminals,
+    id: &str,
+    cols: u16,
+    rows: u16,
+) -> Result<SessionsReply, String> {
+    if cols == 0 || rows == 0 {
+        return Err("the native terminal must have a nonzero size".into());
+    }
+    let id = sessions.resolve(id)?;
+    let mut handoff = sessions.prepare_native(&id).await?;
+    let program =
+        std::env::current_exe().map_err(|_| "the native terminal runner could not be found")?;
+    let command = handoff.terminal_command(&program)?;
+    let terminal = terminals
+        .start_tagged(
+            handoff.cwd(),
+            command,
+            cols,
+            rows,
+            vec![handoff.tag().into()],
+        )
+        .await?;
+    if let Err(reason) = handoff.registered(&terminal.id) {
+        // Dropping the reservation first prevents a delayed spawn from ever
+        // entering the provider, even when ending its terminal fails.
+        drop(handoff);
+        let _ = terminals.stop(&terminal.id).await;
+        return Err(reason);
+    }
+    drop(handoff);
+    Ok(SessionsReply::Native {
+        id,
+        terminal: Some(terminal.id),
+    })
 }
 
 /// Answers a `blob` stream: stores the image that follows the request, or

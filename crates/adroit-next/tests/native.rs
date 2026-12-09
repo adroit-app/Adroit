@@ -15,6 +15,163 @@ use felis_protocol::messages::InputMsg;
 
 const EXE: &str = env!("CARGO_BIN_EXE_adroit-next");
 
+async fn native_link(state: &State) -> adroit_link::Connection {
+    use adroit_link::{Identity, byte_stream, connect, local};
+    for _ in 0..250 {
+        if let Ok(stream) =
+            tokio::net::UnixStream::connect(state.dir.path().join(local::SOCKET_FILE)).await
+            && let Ok(server) = local::server_in(state.dir.path())
+        {
+            let (read, write) = byte_stream(stream);
+            if let Ok(link) = connect(read, write, &Identity::generate(), server).await {
+                return link;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the native handoff server never listened");
+}
+
+async fn native_ask(link: &adroit_link::Connection, request: SessionsRequest) -> SessionsReply {
+    let mut stream = link.open("sessions").unwrap();
+    stream
+        .send(&serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    serde_json::from_slice(&stream.recv().await.unwrap().unwrap()).unwrap()
+}
+
+fn native_server(state: &State) -> Coordinator {
+    Coordinator(
+        Command::new(EXE)
+            .args(["serve", "--no-listen", "--no-listen-web", "--state"])
+            .arg(state.dir.path())
+            .arg("--settings")
+            .arg(state.dir.path().join("no-settings.toml"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap(),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_machine_opens_and_recovers_native_terminals_without_exposing_provider_commands() {
+    let state = State::new().await;
+    let source = state.session().await;
+    let original = state
+        .sessions
+        .list()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|session| session.id == source)
+        .unwrap();
+    let server = native_server(&state);
+    let link = native_link(&state).await;
+    assert_eq!(
+        native_ask(&link, SessionsRequest::NativeStatus { id: source.clone() }).await,
+        SessionsReply::Native {
+            id: source.clone(),
+            terminal: None
+        }
+    );
+    assert!(matches!(
+        native_ask(
+            &link,
+            SessionsRequest::Native {
+                id: source.clone(),
+                cols: 0,
+                rows: 24
+            }
+        )
+        .await,
+        SessionsReply::Refused { .. }
+    ));
+    let reply = native_ask(
+        &link,
+        SessionsRequest::Native {
+            id: source.clone(),
+            cols: 80,
+            rows: 24,
+        },
+    )
+    .await;
+    let SessionsReply::Native {
+        terminal: Some(terminal),
+        ..
+    } = reply
+    else {
+        panic!("{reply:?}");
+    };
+    eventually("native interface started", async || {
+        state.events().contains("native-started")
+    })
+    .await;
+    assert!(state.events().contains("account-preserved"));
+    let return_request = SessionsRequest::ReturnNative {
+        id: source.clone(),
+        terminal: terminal.clone(),
+    };
+    assert!(matches!(
+        native_ask(&link, return_request.clone()).await,
+        SessionsReply::Refused { .. }
+    ));
+    drop(link);
+    drop(server);
+    let server = native_server(&state);
+    let link = native_link(&state).await;
+    assert_eq!(
+        native_ask(&link, SessionsRequest::NativeStatus { id: source.clone() }).await,
+        SessionsReply::Native {
+            id: source.clone(),
+            terminal: Some(terminal.clone())
+        }
+    );
+    std::fs::write(state.dir.path().join("exit-native"), "exit").unwrap();
+    eventually("native interface ended", async || {
+        state.events().contains("native-ended")
+    })
+    .await;
+    drop(link);
+    drop(server);
+    let _server = native_server(&state);
+    let link = native_link(&state).await;
+    assert_eq!(
+        native_ask(&link, SessionsRequest::NativeStatus { id: source.clone() }).await,
+        SessionsReply::Native {
+            id: source.clone(),
+            terminal: Some(terminal)
+        }
+    );
+    let mut resumed = None;
+    eventually("native return", async || {
+        let reply = native_ask(&link, return_request.clone()).await;
+        if let SessionsReply::Started { session } = reply {
+            resumed = Some(session);
+            true
+        } else {
+            false
+        }
+    })
+    .await;
+    let resumed = resumed.unwrap();
+    assert_eq!(resumed.code, original.code);
+    assert!(
+        std::fs::read_to_string(state.sessions.dir.join(format!("{}.jsonl", resumed.id)))
+            .unwrap()
+            .contains("native history retained")
+    );
+    assert_eq!(
+        native_ask(&link, SessionsRequest::NativeStatus { id: source.clone() }).await,
+        SessionsReply::Native {
+            id: source,
+            terminal: None
+        }
+    );
+}
+
 fn sessions_in(dir: &Path) -> Sessions {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/native-agent.pl");
     Sessions {
