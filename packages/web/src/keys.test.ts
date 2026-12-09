@@ -149,3 +149,23 @@ it("keeps Control Shift Tab distinct from Mod on every platform", () => {
   for (const mac of [false, true])
     expect(keyName(press("Tab", { ctrl: true, shift: true }), mac)).toBe("Ctrl+Shift+Tab");
 });
+
+it("reserves pane rearrangement and vertical navigation even while typing in a terminal", () => {
+  for (const [key, action] of [
+    ["x", "pane.exchange"],
+    ["r", "pane.rotate"],
+    ["o", "pane.only"],
+    ["H", "pane.edge-left"],
+    ["J", "pane.edge-down"],
+    ["K", "pane.edge-up"],
+    ["L", "pane.edge-right"],
+    ["j", "window.down"],
+    ["k", "window.up"],
+    ["ArrowDown", "window.down"],
+    ["ArrowUp", "window.up"],
+  ]) {
+    const keys = new Keys();
+    keys.press("Ctrl+q", "terminal");
+    expect(keys.press(key as string, "terminal")).toEqual({ run: action });
+  }
+});

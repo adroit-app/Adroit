@@ -397,6 +397,7 @@ async function main(): Promise<void> {
         contents.split(action === "pane.rows" ? "rows" : "columns");
       else if (action === "pane.close") contents.closePane();
       else if (action === "pane.equalize") contents.equalize();
+      else if (action.startsWith("pane.")) contents.rearrange(action.slice("pane.".length));
     },
     move(action, area) {
       return ["content", "prompt", "terminal"].includes(area) && contents.navigate(action);

@@ -278,29 +278,159 @@ export function mergeTabs(
   };
 }
 
+export type Direction = "left" | "right" | "up" | "down";
+function axisOf(direction: Direction): SplitNode["axis"] {
+  return direction === "left" || direction === "right" ? "columns" : "rows";
+}
+function before(direction: Direction): boolean {
+  return direction === "left" || direction === "up";
+}
+export function splitParts(node: LayoutNode, axis: SplitNode["axis"]): LayoutNode[] {
+  return node.kind === "split" && node.axis === axis
+    ? [...splitParts(node.first, axis), ...splitParts(node.second, axis)]
+    : [node];
+}
+function replacePanes(node: LayoutNode, replacements: ReadonlyMap<string, PaneNode>): LayoutNode {
+  if (node.kind === "pane") return replacements.get(node.id) ?? node;
+  const first = replacePanes(node.first, replacements);
+  const second = replacePanes(node.second, replacements);
+  return first === node.first && second === node.second ? node : { ...node, first, second };
+}
 export function exchangePanes(layout: Layout, firstId: string, secondId: string): Layout {
   const all = layout.tabs.flatMap((tab) => panes(tab.root));
   const first = all.find((pane) => pane.id === firstId);
   const second = all.find((pane) => pane.id === secondId);
   if (!first || !second || first === second) return layout;
+  const replacements = new Map([
+    [firstId, second],
+    [secondId, first],
+  ]);
   return {
     ...layout,
     tabs: layout.tabs.map((tab) => ({
       ...tab,
-      root: mapNode(
-        mapNode(tab.root, firstId, (node) => ({ ...node, resource: second.resource })),
-        secondId,
-        (node) => ({ ...node, resource: first.resource }),
-      ),
+      root: replacePanes(tab.root, replacements),
+      focused: replacements.get(tab.focused)?.id ?? tab.focused,
     })),
   };
 }
 
+function group(
+  node: LayoutNode,
+  id: string,
+): { root: SplitNode; parts: LayoutNode[]; at: number } | undefined {
+  if (node.kind === "pane") return;
+  const parts = splitParts(node, node.axis);
+  const at = parts.findIndex((part) => part.kind === "pane" && part.id === id);
+  if (at >= 0) return { root: node, parts, at };
+  for (const part of parts) {
+    const found = group(part, id);
+    if (found) return found;
+  }
+}
+export function exchangeFocused(layout: Layout): Layout {
+  const tab = activeTab(layout);
+  const siblings = tab && group(tab.root, tab.focused);
+  if (!siblings) return layout;
+  const other = siblings.parts[siblings.at + 1] ?? siblings.parts[siblings.at - 1];
+  return other?.kind === "pane" ? exchangePanes(layout, tab.focused, other.id) : layout;
+}
+export function rotatePanes(layout: Layout): Layout {
+  const tab = activeTab(layout);
+  if (!tab) return layout;
+  const siblings = group(tab.root, tab.focused);
+  if (!siblings?.parts.every((part) => part.kind === "pane")) return layout;
+  const parts = siblings.parts as PaneNode[];
+  const replacements = new Map(
+    parts.map((pane, index) => [
+      pane.id,
+      parts[(index + parts.length - 1) % parts.length] as PaneNode,
+    ]),
+  );
+  const root = replacePanes(tab.root, replacements);
+  return { ...layout, tabs: layout.tabs.map((one) => (one === tab ? { ...one, root } : one)) };
+}
+export function onlyPane(layout: Layout, id: string): Layout {
+  const tab = layout.tabs.find((one) => panes(one.root).some((pane) => pane.id === id));
+  const pane = tab && panes(tab.root).find((one) => one.id === id);
+  if (!tab || !pane) return layout;
+  return focusPane(
+    {
+      ...layout,
+      tabs: layout.tabs.map((one) => (one === tab ? { ...one, root: pane, focused: id } : one)),
+    },
+    id,
+  );
+}
+export function movePane(
+  layout: Layout,
+  id: string,
+  beside: string,
+  side: Direction,
+  splitId: string,
+): Layout {
+  const pane = layout.tabs.flatMap((tab) => panes(tab.root)).find((one) => one.id === id);
+  const target = layout.tabs.find((tab) => panes(tab.root).some((one) => one.id === beside));
+  if (!pane || !target || id === beside) return layout;
+  fresh(layout, splitId);
+  const removed = closePane(layout, id);
+  const root = mapNode(
+    (removed.tabs.find((tab) => tab.id === target.id) as LayoutTab).root,
+    beside,
+    (node): SplitNode => ({
+      kind: "split",
+      id: splitId,
+      axis: axisOf(side),
+      ratio: 0.5,
+      first: before(side) ? pane : node,
+      second: before(side) ? node : pane,
+    }),
+  );
+  return focusPane(
+    {
+      ...removed,
+      tabs: removed.tabs.map((one) => (one.id === target.id ? { ...one, root } : one)),
+    },
+    id,
+  );
+}
+export function movePaneToEdge(
+  layout: Layout,
+  id: string,
+  side: Direction,
+  splitId: string,
+): Layout {
+  const tab = layout.tabs.find((one) => panes(one.root).some((pane) => pane.id === id));
+  if (!tab || tab.root.kind === "pane") return layout;
+  fresh(layout, splitId);
+  const pane = panes(tab.root).find((one) => one.id === id) as PaneNode;
+  const rest = withoutPane(tab.root, id).node as LayoutNode;
+  const axis = axisOf(side);
+  const share = 1 / (splitParts(rest, axis).length + 1);
+  const root: SplitNode = {
+    kind: "split",
+    id: splitId,
+    axis,
+    ratio: before(side) ? share : 1 - share,
+    first: before(side) ? pane : rest,
+    second: before(side) ? rest : pane,
+  };
+  return focusPane(
+    { ...layout, tabs: layout.tabs.map((one) => (one === tab ? { ...one, root } : one)) },
+    id,
+  );
+}
 export function equalize(layout: Layout): Layout {
   function balanced(node: LayoutNode): LayoutNode {
-    return node.kind === "pane"
-      ? node
-      : { ...node, ratio: 0.5, first: balanced(node.first), second: balanced(node.second) };
+    if (node.kind === "pane") return node;
+    const first = splitParts(node.first, node.axis).length;
+    const second = splitParts(node.second, node.axis).length;
+    return {
+      ...node,
+      ratio: first / (first + second),
+      first: balanced(node.first),
+      second: balanced(node.second),
+    };
   }
   const active = activeTab(layout);
   return !active
@@ -311,6 +441,63 @@ export function equalize(layout: Layout): Layout {
           tab === active ? { ...tab, root: balanced(tab.root) } : tab,
         ),
       };
+}
+
+export function neighbour(
+  layout: Layout,
+  id: string,
+  direction: Direction,
+  previous?: string,
+): string | undefined {
+  const tab = layout.tabs.find((one) => panes(one.root).some((pane) => pane.id === id));
+  if (!tab) return;
+  const rects: Array<{ id: string; left: number; top: number; right: number; bottom: number }> = [];
+  function visit(node: LayoutNode, left: number, top: number, right: number, bottom: number): void {
+    if (node.kind === "pane") {
+      rects.push({ id: node.id, left, top, right, bottom });
+      return;
+    }
+    const x = left + (right - left) * node.ratio;
+    const y = top + (bottom - top) * node.ratio;
+    visit(
+      node.first,
+      left,
+      top,
+      node.axis === "columns" ? x : right,
+      node.axis === "rows" ? y : bottom,
+    );
+    visit(
+      node.second,
+      node.axis === "columns" ? x : left,
+      node.axis === "rows" ? y : top,
+      right,
+      bottom,
+    );
+  }
+  visit(tab.root, 0, 0, 1, 1);
+  const from = rects.find((rect) => rect.id === id);
+  if (!from) return;
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  const choices = rects.flatMap((rect) => {
+    if (rect.id === id) return [];
+    const horizontal = direction === "left" || direction === "right";
+    const touches =
+      direction === "left"
+        ? near(rect.right, from.left)
+        : direction === "right"
+          ? near(rect.left, from.right)
+          : direction === "up"
+            ? near(rect.bottom, from.top)
+            : near(rect.top, from.bottom);
+    const shared = horizontal
+      ? Math.min(rect.bottom, from.bottom) - Math.max(rect.top, from.top)
+      : Math.min(rect.right, from.right) - Math.max(rect.left, from.left);
+    return touches && shared > 1e-9 ? [{ id: rect.id, shared }] : [];
+  });
+  return (
+    choices.find((choice) => choice.id === previous)?.id ??
+    choices.sort((a, b) => b.shared - a.shared)[0]?.id
+  );
 }
 
 export function pruneLayout(layout: Layout, keep: (resource: Resource) => boolean): Layout {

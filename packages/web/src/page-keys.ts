@@ -22,11 +22,14 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
     switch (action) {
       case "window.left":
       case "window.right":
+      case "window.up":
+      case "window.down":
       case "window.next":
       case "window.prev":
       case "window.top":
       case "window.bottom":
-        if (!parts.move?.(action, area)) movePane(frame, action, area);
+        if (!parts.move?.(action, area) && action !== "window.up" && action !== "window.down")
+          movePane(frame, action, area);
         return;
       case "waiting.next":
         return parts.waiting(1);

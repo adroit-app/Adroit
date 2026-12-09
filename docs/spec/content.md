@@ -4,6 +4,10 @@ A window can keep sessions, terminals, files and new-session drafts in tabs.
 Each tab can be split beside or below a view, and splits can nest. Opening
 something already shown selects its existing view. Tabs can be reordered,
 a pane moved into its own tab, and a tab merged into the previous one.
+Panes can be exchanged, rotated, moved beside another view or to the edge of
+a tab, or reduced to the focused view alone. Rearranging preserves each
+view's unsubmitted input. Equalizing gives the same share to parts along the
+same axis, including those made by repeated splits.
 
 Closing a pane or tab gives up its view, without stopping the session or
 terminal. Stopping a program is a separate action. The header and details

@@ -1,4 +1,6 @@
 import { element } from "./dom.ts";
+import { dropSide as dropDirection } from "./drop-side.ts";
+import { resizeRatio, splitTracks } from "./split-geometry.ts";
 import {
   activePane,
   activeTab,
@@ -7,6 +9,13 @@ import {
   createLayout,
   cycleTab,
   equalize,
+  exchangeFocused,
+  rotatePanes,
+  onlyPane,
+  movePane,
+  movePaneToEdge,
+  neighbour,
+  type Direction,
   focusPane,
   mergeTabs,
   moveTab,
@@ -73,6 +82,7 @@ export function content(frame: Shell, parts: ContentParts) {
   }
   let shown = true;
   const mounts = new Map<string, Mounted>();
+  const previousPanes = new Map<string, string>();
   const nodes = new Map<string, HTMLElement>();
   const tabButtons = new Map<string, HTMLButtonElement>();
   const tabs = element("div", {
@@ -136,6 +146,11 @@ export function content(frame: Shell, parts: ContentParts) {
     parts.changed?.(layout);
   };
   const update = (next: Layout, focus = false) => {
+    const oldPane = activePane(layout);
+    const oldTab = activeTab(layout);
+    const newPane = activePane(next);
+    if (oldPane && oldTab?.id === next.active && oldPane.id !== newPane?.id)
+      previousPanes.set(oldTab.id, oldPane.id);
     layout = next;
     save();
     render();
@@ -173,6 +188,39 @@ export function content(frame: Shell, parts: ContentParts) {
       center,
     );
     el.dataset.paneId = pane.id;
+    name.draggable = true;
+    name.title = "Drag pane beside another view or onto a tab";
+    name.addEventListener("dragstart", (event) =>
+      event.dataTransfer?.setData("application/x-adroit-pane", pane.id),
+    );
+    name.addEventListener("dragend", clearDrop);
+    el.addEventListener("dragover", (event) => {
+      if (!event.dataTransfer?.types.includes("application/x-adroit-pane")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      el.dataset.dropSide = dropSide(el, event);
+    });
+    el.addEventListener("dragleave", (event) => {
+      if (!(event.relatedTarget instanceof Node) || !el.contains(event.relatedTarget))
+        delete el.dataset.dropSide;
+    });
+    el.addEventListener("drop", (event) => {
+      if (!event.dataTransfer?.types.includes("application/x-adroit-pane")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const side = dropSide(el, event);
+      clearDrop();
+      update(
+        movePane(
+          layout,
+          event.dataTransfer.getData("application/x-adroit-pane"),
+          pane.id,
+          side,
+          crypto.randomUUID(),
+        ),
+        true,
+      );
+    });
     const one: Mounted = {
       pane,
       element: el,
@@ -227,6 +275,13 @@ export function content(frame: Shell, parts: ContentParts) {
     return one;
   }
 
+  function clearDrop(): void {
+    for (const pane of root.querySelectorAll<HTMLElement>("[data-drop-side]"))
+      delete pane.dataset.dropSide;
+  }
+  function dropSide(pane: HTMLElement, event: DragEvent): Direction {
+    return dropDirection(pane.getBoundingClientRect(), event.clientX, event.clientY);
+  }
   function place(parent: HTMLElement, child: HTMLElement, before: Element | null = null): void {
     if (child.parentElement === parent && (before === child || child.nextElementSibling === before))
       return;
@@ -263,14 +318,21 @@ export function content(frame: Shell, parts: ContentParts) {
         const rect = bar.parentElement?.getBoundingClientRect();
         if (!rect) return;
         const axis = bar.ariaOrientation === "vertical" ? "columns" : "rows";
+        const grip = bar.getBoundingClientRect();
+        const offset = axis === "columns" ? down.clientX - grip.left : down.clientY - grip.top;
         const drag = new AbortController();
         bar.addEventListener(
           "pointermove",
           (event) => {
-            const ratio =
-              axis === "columns"
-                ? (event.clientX - rect.left) / rect.width
-                : (event.clientY - rect.top) / rect.height;
+            const split = findSplit(activeTab(layout)?.root, node.id);
+            if (!split) return;
+            const position =
+              axis === "columns" ? event.clientX - rect.left : event.clientY - rect.top;
+            const ratio = resizeRatio(
+              split,
+              position - offset,
+              axis === "columns" ? rect.width : rect.height,
+            );
             update(resizeSplit(layout, node.id, Math.max(0.05, Math.min(0.95, ratio))));
           },
           { signal: drag.signal },
@@ -298,14 +360,9 @@ export function content(frame: Shell, parts: ContentParts) {
     }
     el.dataset.splitId = node.id;
     el.dataset.axis = node.axis;
-    el.style.gridTemplateColumns =
-      node.axis === "columns"
-        ? `minmax(0, ${node.ratio}fr) 5px minmax(0, ${1 - node.ratio}fr)`
-        : "minmax(0, 1fr)";
-    el.style.gridTemplateRows =
-      node.axis === "rows"
-        ? `minmax(0, ${node.ratio}fr) 5px minmax(0, ${1 - node.ratio}fr)`
-        : "minmax(0, 1fr)";
+    const tracks = splitTracks(node);
+    el.style.gridTemplateColumns = node.axis === "columns" ? tracks : "minmax(0, 1fr)";
+    el.style.gridTemplateRows = node.axis === "rows" ? tracks : "minmax(0, 1fr)";
     const bar = el.querySelector<HTMLElement>(":scope > .content-separator");
     if (bar) {
       bar.ariaOrientation = node.axis === "columns" ? "vertical" : "horizontal";
@@ -328,6 +385,8 @@ export function content(frame: Shell, parts: ContentParts) {
       place(frame.center, root);
     }
     const active = activeTab(layout);
+    for (const id of previousPanes.keys())
+      if (!layout.tabs.some((tab) => tab.id === id)) previousPanes.delete(id);
     const all = layout.tabs.flatMap((tab) => panes(tab.root));
     const wanted = new Set(all.map((pane) => pane.id));
     const visible = new Set(active ? panes(active.root).map((pane) => pane.id) : []);
@@ -371,11 +430,37 @@ export function content(frame: Shell, parts: ContentParts) {
           event.dataTransfer?.setData("application/x-adroit-tab", tab.id),
         );
         button.addEventListener("dragover", (event) => {
-          if (event.dataTransfer?.types.includes("application/x-adroit-tab"))
+          if (
+            event.dataTransfer?.types.some((type) =>
+              ["application/x-adroit-tab", "application/x-adroit-pane"].includes(type),
+            )
+          )
             event.preventDefault();
         });
         button.addEventListener("drop", (event) => {
+          const transfer = event.dataTransfer;
+          if (
+            !transfer?.types.some((type) =>
+              ["application/x-adroit-tab", "application/x-adroit-pane"].includes(type),
+            )
+          )
+            return;
           event.preventDefault();
+          if (transfer.types.includes("application/x-adroit-pane")) {
+            const target = layout.tabs.find((one) => one.id === tab.id);
+            if (target)
+              update(
+                movePane(
+                  layout,
+                  transfer.getData("application/x-adroit-pane"),
+                  target.focused,
+                  "right",
+                  crypto.randomUUID(),
+                ),
+                true,
+              );
+            return;
+          }
           update(
             moveTab(
               layout,
@@ -404,8 +489,10 @@ export function content(frame: Shell, parts: ContentParts) {
       }
     if (!active) tree.replaceChildren(empty);
     else empty.remove();
-    for (const button of controls.querySelectorAll<HTMLButtonElement>("button"))
-      button.disabled = !active;
+    for (const control of controls.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
+      "button, select",
+    ))
+      control.disabled = !active;
     selected();
   }
 
@@ -440,6 +527,39 @@ export function content(frame: Shell, parts: ContentParts) {
   action("Close tab", "×", () => {
     if (layout.active) update(closeTab(layout, layout.active), true);
   });
+
+  const arrange = element("select", { className: "content-arrange", ariaLabel: "Arrange panes" });
+  for (const [value, title] of [
+    ["", "Arrange panes"],
+    ["exchange", "Exchange panes"],
+    ["rotate", "Rotate panes"],
+    ["only", "Keep only this pane"],
+    ["equalize", "Equal sizes"],
+    ["edge-left", "Move to left edge"],
+    ["edge-right", "Move to right edge"],
+    ["edge-up", "Move to top edge"],
+    ["edge-down", "Move to bottom edge"],
+  ] as const)
+    arrange.append(element("option", { value }, title));
+  arrange.addEventListener("change", () => {
+    const action = arrange.value;
+    arrange.value = "";
+    rearrange(action);
+  });
+  controls.append(arrange);
+  function rearrange(action: string): void {
+    const pane = activePane(layout);
+    if (!pane) return;
+    if (action === "exchange") update(exchangeFocused(layout), true);
+    else if (action === "rotate") update(rotatePanes(layout), true);
+    else if (action === "only") update(onlyPane(layout, pane.id), true);
+    else if (action === "equalize") update(equalize(layout));
+    else if (["edge-left", "edge-right", "edge-up", "edge-down"].includes(action))
+      update(
+        movePaneToEdge(layout, pane.id, action.slice(5) as Direction, crypto.randomUUID()),
+        true,
+      );
+  }
 
   return {
     get layout() {
@@ -510,6 +630,7 @@ export function content(frame: Shell, parts: ContentParts) {
     equalize() {
       update(equalize(layout));
     },
+    rearrange,
     navigate(action: string) {
       if (!shown) return false;
       const current = activePane(layout);
@@ -522,7 +643,19 @@ export function content(frame: Shell, parts: ContentParts) {
         : [];
       const index = all.findIndex((one) => one.pane.id === current?.id);
       if (index < 0) return false;
-      const step = ["window.left", "window.prev"].includes(action) ? -1 : 1;
+      const direction = action.slice("window.".length);
+      if (["left", "right", "up", "down"].includes(direction) && current && tab) {
+        const next = neighbour(
+          layout,
+          current.id,
+          direction as Direction,
+          previousPanes.get(tab.id),
+        );
+        if (!next) return false;
+        update(focusPane(layout, next), true);
+        return true;
+      }
+      const step = action === "window.prev" ? -1 : 1;
       const next = all[index + step];
       if (!next) return false;
       update(focusPane(layout, next.pane.id), true);

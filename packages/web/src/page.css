@@ -2433,3 +2433,40 @@ kbd {
 .content-layout[hidden] {
   display: none;
 }
+
+.content-arrange {
+  max-width: 140px;
+  border: 0;
+  border-radius: 4px;
+  padding: 4px;
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
+}
+.content-pane-name[draggable="true"] {
+  cursor: grab;
+}
+.content-pane[data-drop-side] {
+  position: relative;
+}
+.content-pane[data-drop-side]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--run) 18%, transparent);
+  outline: 2px solid var(--run);
+  outline-offset: -2px;
+}
+.content-pane[data-drop-side="left"]::after {
+  right: 75%;
+}
+.content-pane[data-drop-side="right"]::after {
+  left: 75%;
+}
+.content-pane[data-drop-side="up"]::after {
+  bottom: 75%;
+}
+.content-pane[data-drop-side="down"]::after {
+  top: 75%;
+}

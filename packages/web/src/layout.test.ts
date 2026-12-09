@@ -16,6 +16,13 @@ import {
   mergeTabs,
   exchangePanes,
   equalize,
+  focusPane,
+  onlyPane,
+  movePane,
+  movePaneToEdge,
+  exchangeFocused,
+  rotatePanes,
+  neighbour,
   serializeLayout,
   parseLayout,
   pruneLayout,
@@ -114,7 +121,7 @@ describe("restoring and rearranging a layout", () => {
     expect(visible(merged).map((pane) => pane.id)).toEqual(["p1", "p3"]);
     expect(paneToTab(merged, "p2", "unused")).toBe(merged);
   });
-  it("exchanges resources and equalizes all splits while keeping the input immutable", () => {
+  it("exchanges complete views while focus stays in its physical slot", () => {
     const layout = resizeSplit(
       splitPane(two(), "p1", "columns", { split: "s1", pane: "p3" }, terminal),
       "s1",
@@ -122,7 +129,9 @@ describe("restoring and rearranging a layout", () => {
     );
     const exchanged = exchangePanes(layout, "p1", "p3");
     expect(visible(exchanged).map((pane) => pane.resource)).toEqual([terminal, session]);
-    expect(activePane(exchanged)?.id).toBe("p3");
+    expect(visible(exchanged)[0]).toBe(visible(layout)[1]);
+    expect(visible(exchanged)[1]).toBe(visible(layout)[0]);
+    expect(activePane(exchanged)?.id).toBe("p1");
     expect(activeTab(equalize(exchanged))?.root).toMatchObject({ ratio: 0.5 });
     expect(activeTab(layout)?.root).toMatchObject({ ratio: 0.25 });
   });
@@ -191,6 +200,107 @@ it("does not coerce malformed resource kinds into valid ones", () => {
   const data = JSON.parse(serializeLayout(layout));
   data.tabs[0].root.resource.kind = ["session"];
   expect(parseLayout(JSON.stringify(data))).toEqual(createLayout());
+});
+
+describe("rearranging panes without replacing their views", () => {
+  const three = () => {
+    let layout = openResource(createLayout(), session, { tab: "t1", pane: "p1" });
+    layout = splitPane(layout, "p1", "columns", { split: "s1", pane: "p2" }, terminal);
+    return splitPane(layout, "p2", "columns", { split: "s2", pane: "p3" });
+  };
+  it("gives every same-axis part an equal share even across binary branches", () => {
+    const original = three();
+    const balanced = equalize(original);
+    expect(activeTab(balanced)?.root).toMatchObject({ ratio: 1 / 3, second: { ratio: 0.5 } });
+    expect(activeTab(original)?.root).toMatchObject({ ratio: 0.5 });
+    const mixed = splitPane(original, "p3", "rows", { split: "s3", pane: "p4" });
+    expect(activeTab(equalize(mixed))?.root).toMatchObject({
+      ratio: 1 / 3,
+      second: { ratio: 0.5, second: { axis: "rows", ratio: 0.5 } },
+    });
+  });
+  it("swaps focused siblings without losing identity and rotates with focus following the view", () => {
+    const original = three();
+    const swapped = exchangeFocused(focusPane(original, "p1"));
+    expect(visible(swapped).map((pane) => pane.id)).toEqual(["p2", "p1", "p3"]);
+    expect(activePane(swapped)?.id).toBe("p2");
+    const rotated = rotatePanes(original);
+    expect(visible(rotated).map((pane) => pane.id)).toEqual(["p3", "p1", "p2"]);
+    expect(activePane(rotated)?.id).toBe("p3");
+    expect(activeTab(rotated)?.root).toMatchObject({ ratio: 0.5, second: { ratio: 0.5 } });
+    for (const pane of visible(original)) expect(visible(rotated)).toContain(pane);
+    const mixed = splitPane(original, "p3", "rows", { split: "s3", pane: "p4" });
+    expect(visible(rotatePanes(focusPane(mixed, "p1"))).map((pane) => pane.id)).toEqual([
+      "p1",
+      "p2",
+      "p3",
+      "p4",
+    ]);
+    const besideSplit = focusPane(mixed, "p2");
+    expect(exchangeFocused(besideSplit)).toBe(besideSplit);
+  });
+  it("keeps only the chosen live pane and preserves other tabs", () => {
+    const original = three();
+    const extra = openResource(original, { ...session, id: "other" }, { tab: "t2", pane: "p4" });
+    const only = onlyPane(extra, "p2");
+    expect(only.tabs).toHaveLength(2);
+    expect(only.tabs[0]?.root).toBe(visible(original)[1]);
+    expect(activePane(only)?.id).toBe("p2");
+    expect(onlyPane(extra, "missing")).toBe(extra);
+  });
+  it("moves a view beside another tab's view and removes its emptied source tab", () => {
+    const original = openResource(
+      openResource(createLayout(), session, { tab: "t1", pane: "p1" }),
+      terminal,
+      { tab: "t2", pane: "p2" },
+    );
+    const moved = movePane(original, "p1", "p2", "up", "s1");
+    expect(moved.tabs).toHaveLength(1);
+    expect(activeTab(moved)?.root).toMatchObject({
+      axis: "rows",
+      first: { id: "p1" },
+      second: { id: "p2" },
+    });
+    expect(activePane(moved)?.id).toBe("p1");
+    expect(moved.previous).toBeNull();
+    expect(parseLayout(serializeLayout(moved))).toEqual(moved);
+    const same = movePane(three(), "p3", "p1", "left", "s3");
+    expect(visible(same).map((pane) => pane.id)).toEqual(["p3", "p1", "p2"]);
+    expect(movePane(original, "p1", "p1", "left", "unused")).toBe(original);
+    expect(movePane(original, "p1", "missing", "left", "unused")).toBe(original);
+  });
+  it("moves a pane to the whole tab edge with one equal share of its axis", () => {
+    const original = three();
+    const moved = movePaneToEdge(original, "p3", "left", "s3");
+    expect(activeTab(moved)?.root).toMatchObject({
+      axis: "columns",
+      ratio: 1 / 3,
+      first: { id: "p3" },
+    });
+    expect(activePane(moved)?.id).toBe("p3");
+    expect(visible(moved)[0]).toBe(visible(original)[2]);
+    const below = movePaneToEdge(original, "p2", "down", "s3");
+    expect(activeTab(below)?.root).toMatchObject({
+      axis: "rows",
+      ratio: 0.5,
+      second: { id: "p2" },
+    });
+    expect(() => movePaneToEdge(original, "p2", "left", "p1")).toThrow();
+  });
+  it("finds a touching pane in the requested direction and prefers the previous neighbor", () => {
+    const layout = splitPane(three(), "p1", "rows", { split: "s3", pane: "p4" });
+    expect(neighbour(layout, "p1", "down")).toBe("p4");
+    expect(neighbour(layout, "p4", "right")).toBe("p2");
+    expect(neighbour(layout, "p2", "left")).toBe("p1");
+    expect(neighbour(layout, "p2", "left", "p4")).toBe("p4");
+    expect(neighbour(layout, "p1", "left")).toBeUndefined();
+    expect(neighbour(layout, "missing", "left")).toBeUndefined();
+    const otherTab = openResource(layout, { ...terminal, id: "other" }, { tab: "t2", pane: "p5" });
+    const swapped = exchangePanes(otherTab, "p1", "p5");
+    expect(swapped.tabs[0]?.focused).toBe("p4");
+    expect(swapped.tabs[1]?.focused).toBe("p1");
+    expect(parseLayout(serializeLayout(swapped))).toEqual(swapped);
+  });
 });
 
 function visible(layout: ReturnType<typeof createLayout>) {

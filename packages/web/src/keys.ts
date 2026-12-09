@@ -12,8 +12,14 @@ export type Action =
   | "pane.columns"
   | "pane.close"
   | "pane.equalize"
+  | "pane.exchange"
+  | "pane.rotate"
+  | "pane.only"
+  | `pane.edge-${"left" | "right" | "up" | "down"}`
   | "window.left"
   | "window.right"
+  | "window.up"
+  | "window.down"
   | "window.next"
   | "window.prev"
   | "window.top"
@@ -40,6 +46,17 @@ const GLOBAL: Bindings = {
   "Ctrl+q v": "pane.columns",
   "Ctrl+q c": "pane.close",
   "Ctrl+q =": "pane.equalize",
+  "Ctrl+q x": "pane.exchange",
+  "Ctrl+q r": "pane.rotate",
+  "Ctrl+q o": "pane.only",
+  "Ctrl+q H": "pane.edge-left",
+  "Ctrl+q J": "pane.edge-down",
+  "Ctrl+q K": "pane.edge-up",
+  "Ctrl+q L": "pane.edge-right",
+  "Ctrl+q j": "window.down",
+  "Ctrl+q k": "window.up",
+  "Ctrl+q ArrowDown": "window.down",
+  "Ctrl+q ArrowUp": "window.up",
   "Mod+1": "tab.1",
   "Mod+2": "tab.2",
   "Mod+3": "tab.3",
@@ -222,6 +239,15 @@ const DOES: Readonly<Record<Action, string>> = {
   "pane.columns": "Split the pane to the right",
   "pane.close": "Close the pane",
   "pane.equalize": "Equalize split sizes",
+  "pane.exchange": "Exchange panes",
+  "pane.rotate": "Rotate panes",
+  "pane.only": "Keep only this pane",
+  "pane.edge-left": "Move pane to the left edge",
+  "pane.edge-right": "Move pane to the right edge",
+  "pane.edge-up": "Move pane to the top edge",
+  "pane.edge-down": "Move pane to the bottom edge",
+  "window.up": "Move to the pane above",
+  "window.down": "Move to the pane below",
   "window.left": "Move to the pane to the left",
   "window.right": "Move to the pane to the right",
   "window.next": "Move to the next pane, going round",
