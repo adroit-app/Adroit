@@ -19,7 +19,7 @@
     "packages/chat": {
       "name": "@next-adroit/chat",
       "dependencies": {
-        "@adroit-app/chat-core": "0.2.0",
+        "@adroit-app/chat-core": "0.4.0",
       },
     },
     "packages/link": {
@@ -31,7 +31,7 @@
     "packages/web": {
       "name": "@next-adroit/web",
       "dependencies": {
-        "@adroit-app/chat-ui": "0.2.0",
+        "@adroit-app/chat-ui": "0.4.0",
         "@arto-app/markdown": "0.50.1",
         "@next-adroit/chat": "workspace:*",
         "@next-adroit/link": "workspace:*",
@@ -41,9 +41,9 @@
     },
   },
   "packages": {
-    "@adroit-app/chat-core": ["@adroit-app/chat-core@0.2.0", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.12.1" } }, "sha512-SJPtSLWV/umPa6++kQ+r19sMLZOKHrAhIHCf3rdp/ceIirJWRh0+6NtDN186gDjsaBkiRu9n8+c9I+PEioax4A=="],
+    "@adroit-app/chat-core": ["@adroit-app/chat-core@0.4.0", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.12.1" } }, "sha512-zvnZp7DChWagkhbrLQe9noLRlyego7zQXWcIPtRsMr4909233v64PeupEylxzzEb0tQjOluoL/rEmupfEjOKqA=="],
 
-    "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.2.0", "", { "dependencies": { "@adroit-app/chat-core": "0.2.0", "@agentclientprotocol/sdk": "^2.12.1", "@arto-app/markdown": "^0.50.1", "@tabler/icons": "^3.55.0", "lit": "^3.3.3" } }, "sha512-Q9H7J249s07nP9SkMpGrA4UFWvDOrqsFF0eN7GeY3EgURkX9mRaqR4/lEwKMZfTTJEI48bZFuBP7uKdINX55SQ=="],
+    "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.4.0", "", { "dependencies": { "@adroit-app/chat-core": "0.4.0", "@agentclientprotocol/sdk": "^2.12.1", "@arto-app/markdown": "^0.50.1", "@tabler/icons": "^3.55.0", "lit": "^3.3.3" } }, "sha512-ChVL+e97yP0Hzds3Nct8Prn167xAsuFyrY0nvBHqYkxJISMlEtmQEBrrgBdH60GGN7bzrYFO62KqgeTKwX6L2g=="],
 
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.12.1", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-STHv/LxeTJaJyZkEsz0HxMxNY3Vmqflh4IZiJcmn/1XdzVRtV8Mte5AKbyNycK4eNav8/B20ThkzVxi2E8jmEg=="],
 

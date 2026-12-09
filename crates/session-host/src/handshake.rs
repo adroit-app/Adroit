@@ -184,7 +184,7 @@ async fn initialize(
         json!({
             "protocolVersion": 2,
             "info": {"name": "adroit", "version": env!("CARGO_PKG_VERSION")},
-            "capabilities": {},
+            "capabilities": {"elicitation": {"form": {}}},
         }),
     )
     .await
@@ -289,6 +289,10 @@ mod tests {
         let opened = open_with(|request| match request["method"].as_str() {
             Some("initialize") => {
                 assert_eq!(request["params"]["protocolVersion"], 2);
+                assert_eq!(
+                    request["params"]["capabilities"]["elicitation"],
+                    json!({"form": {}})
+                );
                 vec![result(
                     request,
                     json!({"protocolVersion": 2, "capabilities": STDIO.clone()}),

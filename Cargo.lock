@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "acp-adapter"
 version = "0.0.0"
-source = "git+https://github.com/adroit-app/acp-adapter?rev=4f5b3f4eb390ab21df12701b2c69d7ae37b1f24d#4f5b3f4eb390ab21df12701b2c69d7ae37b1f24d"
+source = "git+https://github.com/adroit-app/acp-adapter?rev=2a29a72950672d25a7b35b5c1e9903ef4aa62bda#2a29a72950672d25a7b35b5c1e9903ef4aa62bda"
 dependencies = [
  "agent-client-protocol",
  "base64",

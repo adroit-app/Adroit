@@ -150,6 +150,56 @@ it("waits for a completion's log entries to reach the chat before marking them d
 });
 
 describe("sessionChat", () => {
+  it("keeps an asynchronous form answerable after the turn finishes and sends its structured answer", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+    const controller = new ChatController(chat);
+    const params = {
+      mode: "form",
+      sessionId: "s1",
+      message: "Choose a branch",
+      requestedSchema: {
+        type: "object",
+        properties: { branch: { type: "string" } },
+        required: ["branch"],
+      },
+    };
+    stream.reply(
+      { op: "caught_up", last: 0 },
+      {
+        op: "entry",
+        seq: 1,
+        at: 0,
+        acp: { jsonrpc: "2.0", id: "form-1", method: "elicitation/create", params },
+      },
+      {
+        op: "entry",
+        seq: 2,
+        at: 0,
+        acp: {
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            sessionId: "s1",
+            update: { sessionUpdate: "turn_complete", stopReason: "end_turn" },
+          },
+        },
+      },
+    );
+    await settle();
+    const entry = controller.state.entries.find((one) => one.kind === "ask");
+    expect(entry).toMatchObject({ ask: { type: "elicitation", request: params }, answer: null });
+    controller.answerElicitation(entry!.id, { action: "accept", content: { branch: "feature" } });
+    await settle();
+    expect(stream.acp()).toContainEqual({
+      jsonrpc: "2.0",
+      id: "form-1",
+      result: { action: "accept", content: { branch: "feature" } },
+    });
+    controller.dispose();
+    chat.close();
+  });
+
   it("subscribes from the start and opens the session the host holds", async () => {
     const stream = new FakeStream();
 
