@@ -76,6 +76,10 @@ impl Opening {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op")]
 pub enum Request {
+    #[serde(rename = "host_native_tui")]
+    NativeTui,
+    #[serde(rename = "host_native_tui_commit")]
+    CommitNativeTui { epoch: u64 },
     #[serde(rename = "host_attach")]
     Attach {
         version: u32,
@@ -100,6 +104,12 @@ pub enum Request {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op")]
 pub enum Reply {
+    #[serde(rename = "host_native_tui_ready")]
+    NativeTuiReady { epoch: u64, terminal: NativeCommand },
+    #[serde(rename = "host_native_tui_refused")]
+    NativeTuiRefused { reason: String },
+    #[serde(rename = "host_native_tui_committed")]
+    NativeTuiCommitted { epoch: u64 },
     #[serde(rename = "host_attached")]
     Attached {
         version: u32,
@@ -122,6 +132,17 @@ pub enum Reply {
     Accepted { delivery: u64 },
 }
 
+/// An opaque ACP terminal descriptor. Its arguments may contain credentials.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct NativeCommand(pub serde_json::Value);
+
+impl std::fmt::Debug for NativeCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NativeCommand(<private>)")
+    }
+}
+
 /// A private reply, separate from ordinary newline-delimited session envelopes.
 pub fn reply_line(reply: &Reply) -> serde_json::Result<Vec<u8>> {
     let mut line = vec![CONTROL];
@@ -132,6 +153,23 @@ pub fn reply_line(reply: &Reply) -> serde_json::Result<Vec<u8>> {
 #[cfg(test)]
 mod sleeping_tests {
     use super::*;
+
+    #[test]
+    fn native_descriptors_round_trip_but_their_debug_output_hides_private_values() {
+        let value =
+            serde_json::json!({"command":"agent","env":[{"name":"TOKEN","value":"private-token"}]});
+        let reply = Reply::NativeTuiReady {
+            epoch: 7,
+            terminal: NativeCommand(value.clone()),
+        };
+        let encoded = serde_json::to_value(&reply).unwrap();
+        assert_eq!(
+            encoded,
+            serde_json::json!({"op":"host_native_tui_ready","epoch":7,"terminal":value})
+        );
+        let decoded: Reply = serde_json::from_value(encoded).unwrap();
+        assert!(!format!("{decoded:?}").contains("private-token"));
+    }
 
     #[test]
     fn a_sleep_marker_binds_one_host_launch_to_a_checkpoint_position() {

@@ -110,11 +110,16 @@ impl Hub {
                     activity: Some(self.activity()),
                 },
             )]),
-            // Tokens carry grants and must never enter client replies or the log.
+            // Host-private grants and commands must never enter client replies
+            // or the conversation log.
             SessionRequest::Acp { acp }
                 if matches!(
                     acp["method"].as_str(),
-                    Some("_acp-adapter/session/checkpoint" | "_acp-adapter/session/restore")
+                    Some(
+                        "_acp-adapter/session/checkpoint"
+                            | "_acp-adapter/session/restore"
+                            | "_acp-adapter/session/tui"
+                    )
                 ) =>
             {
                 let Some(id) = acp.get("id") else {
@@ -125,7 +130,7 @@ impl Hub {
                     SessionReply::Acp {
                         acp: json!({
                             "jsonrpc":"2.0", "id":id,
-                            "error":{"code":-32601,"message":"checkpoint methods belong to the session host"}
+                            "error":{"code":-32601,"message":"this method belongs to the session host"}
                         }),
                     },
                 )])
@@ -759,12 +764,13 @@ mod tests {
         assert!(hub.checkpoint_candidate());
     }
     #[test]
-    fn checkpoint_tokens_are_never_obtained_or_logged_through_client_requests() {
+    fn private_adapter_state_is_never_obtained_or_logged_through_client_requests() {
         let (mut hub, _dir) = hub(u64::MAX);
         let client = hub.connect();
         for method in [
             "_acp-adapter/session/checkpoint",
             "_acp-adapter/session/restore",
+            "_acp-adapter/session/tui",
         ] {
             let request =
                 json!({"id":1,"method":method,"params":{"sessionId":"s1","checkpoint":"secret"}});

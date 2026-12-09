@@ -6,6 +6,8 @@
 //! and handles every event in the order it arrives, so what every client
 //! sees is in one order.
 
+mod native;
+
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -298,6 +300,8 @@ pub async fn run(config: Config) -> io::Result<End> {
     log.begin_opening(anchor, completed)?;
     let checkpoints =
         opened.initialized["_meta"]["acpAdapter"]["checkpoint"] == 1 && config.acp.protocol == 2;
+    let native_tui =
+        opened.initialized["_meta"]["acpAdapter"]["tui"] == 1 && config.acp.protocol == 2;
     let mut hub =
         Hub::new(log, config.acp, opened.session, opened.initialized).with_completed(completed);
     for acp in opened.early {
@@ -335,13 +339,14 @@ pub async fn run(config: Config) -> io::Result<End> {
         let mut managed = HashMap::<ClientId, Managed>::new();
         let mut idle = crate::idle::Idle::new(config.checkpoint_after.unwrap_or(std::time::Duration::MAX));
         let mut preparing: Option<crate::idle::Preparing> = None;
+        let mut native: Option<native::Native> = None;
         let mut epoch = 0u64;
         let mut retained = None;
         let mut ticks = tokio::time::interval(std::time::Duration::from_millis(100));
         loop {
             let event = tokio::select! {
                 event = inbox.recv() => match event { Some(event) => event, None => break },
-                _ = ticks.tick(), if config.checkpoint_after.is_some() && checkpoints => Event::Tick,
+                _ = ticks.tick(), if (config.checkpoint_after.is_some() && checkpoints) || native.is_some() => Event::Tick,
             };
             let client = match &event {
                 Event::Request(client, _) | Event::Control(client, _) => Some(*client),
@@ -355,6 +360,9 @@ pub async fn run(config: Config) -> io::Result<End> {
                 Event::Connected(sender, id) => {
                     let client = hub.connect();
                     clients.insert(client, sender);
+                    if let Some(native) = &mut native {
+                        native.fences.join(client);
+                    }
                     if let Some(preparing) = &mut preparing {
                         preparing.fences.join(client);
                     }
@@ -364,6 +372,12 @@ pub async fn run(config: Config) -> io::Result<End> {
                 Event::Gone(client) => {
                     clients.remove(&client);
                     managed.remove(&client);
+                    if native.as_ref().is_some_and(|native| native.owner == client) {
+                        native::cancel(&mut native, &mut clients, None)?;
+                    } else if let Some(native) = &mut native {
+                        native.fences.left(client);
+                        native.paused.remove(&client);
+                    }
                     if let Some(preparing) = &mut preparing {
                         preparing.fences.left(client);
                         preparing.paused.remove(&client);
@@ -377,11 +391,52 @@ pub async fn run(config: Config) -> io::Result<End> {
                         hub.disconnect(client);
                         continue;
                     }
+                    if !matches!(request, SessionRequest::Status | SessionRequest::Subscribe { .. } | SessionRequest::Stop)
+                        && !native::input(&mut native, &mut clients, client)? {
+                        hub.disconnect(client);
+                        continue;
+                    }
                     if !matches!(request, SessionRequest::Status) {
                         idle.input();
                         resume_input(&mut preparing, &mut clients)?;
                     }
                     hub.from_client(client, request, now())?
+                }
+                Event::Control(client, host::Request::NativeTui) => {
+                    if !native_tui || native.is_some() || managed.contains_key(&client)
+                        || !hub.checkpoint_candidate() || backlog.load(Ordering::Acquire) != 0
+                        || clients.keys().any(|&other| other != client && managed.get(&other).is_none_or(|relay| !relay.fence)) {
+                        native::refuse(&mut clients, client, "the session cannot prepare a native continuation now")?;
+                        continue;
+                    }
+                    resume_input(&mut preparing, &mut clients)?;
+                    idle.input();
+                    epoch = epoch.checked_add(1).ok_or_else(|| io::Error::other("too many input boundaries"))?;
+                    let mut preparation = native::Native::new(client, epoch, hub.position());
+                    for other in clients.keys().copied().filter(|other| *other != client).collect::<Vec<_>>() {
+                        preparation.join(other, &mut clients)?;
+                    }
+                    native = Some(preparation);
+                    continue;
+                }
+                Event::Control(client, host::Request::CommitNativeTui { epoch: boundary }) => {
+                    let instant = std::time::Instant::now();
+                    if native.as_ref().is_some_and(|native| native.owner == client && native.ready
+                        && native.fences.epoch == boundary && native.fences.ready(instant)
+                        && native.unchanged(&hub) && backlog.load(Ordering::Acquire) == 0) {
+                        let mut activity = hub.activity();
+                        activity.state = adroit_protocol::sessions::SessionState::Stopped;
+                        crate::metadata::remember_activity(&metadata, &activity)?;
+                        private(&mut clients, client, host::Reply::NativeTuiCommitted { epoch: boundary })?;
+                        clients.get(&client).ok_or_else(|| io::Error::other("the native controller disconnected before commit"))?.drain().await?;
+                        return Ok(End::Ended);
+                    }
+                    if native.as_ref().is_some_and(|native| native.owner == client) {
+                        native::cancel(&mut native, &mut clients, Some("the native continuation boundary is no longer ready"))?;
+                    } else {
+                        native::refuse(&mut clients, client, "there is no native continuation for this connection")?;
+                    }
+                    continue;
                 }
                 Event::Control(client, host::Request::Attach { version, fence, handoff, from }) => {
                     if version != host::VERSION || managed.contains_key(&client) || (handoff && !fence) || (from.is_some() && !handoff) {
@@ -398,6 +453,15 @@ pub async fn run(config: Config) -> io::Result<End> {
                         })?;
                         outbox.sent_at_once(line.len() as u64);
                         outbox.push(line);
+                    }
+                    if let Some(native) = &mut native {
+                        if !fence || native.owner == client {
+                            clients.remove(&client);
+                            managed.remove(&client);
+                            hub.disconnect(client);
+                            continue;
+                        }
+                        native.join(client, &mut clients)?;
                     }
                     if preparing.as_ref().is_some_and(|preparation| preparation.parking) {
                         resume_input(&mut preparing, &mut clients)?;
@@ -428,6 +492,12 @@ pub async fn run(config: Config) -> io::Result<End> {
                         continue;
                     }
                     capabilities.accepted = Some(delivery);
+                    if !matches!(request, SessionRequest::Status | SessionRequest::Subscribe { .. } | SessionRequest::Stop)
+                        && !native::input(&mut native, &mut clients, client)? {
+                        managed.remove(&client);
+                        hub.disconnect(client);
+                        continue;
+                    }
                     if !matches!(request, SessionRequest::Status) {
                         idle.input();
                         resume_input(&mut preparing, &mut clients)?;
@@ -437,6 +507,9 @@ pub async fn run(config: Config) -> io::Result<End> {
                 }
                 Event::Control(client, host::Request::Fence { epoch: boundary }) => {
                     if managed.get(&client).is_some_and(|capabilities| capabilities.fence) && boundary <= epoch {
+                        if let Some(native) = &mut native {
+                            native.fences.reached(client, boundary);
+                        }
                         // Pause and in-flight input can cross; the eventual fence
                         // still belongs to this connection after cancellation.
                         if let Some(preparing) = &mut preparing
@@ -465,6 +538,21 @@ pub async fn run(config: Config) -> io::Result<End> {
                     continue;
                 }
                 Event::Agent(acp) => {
+                    if acp.get("method").is_none() && acp["id"].as_str().is_some_and(|id| id.starts_with("adroit-host-native-")) {
+                        if let Some(preparation) = &mut native
+                            && preparation.requested.as_ref().is_some_and(|id| acp["id"] == *id) {
+                            if preparation.unchanged(&hub) && acp["result"]["terminal"].is_object() {
+                                preparation.ready = true;
+                                private(&mut clients, preparation.owner, host::Reply::NativeTuiReady {
+                                    epoch: preparation.fences.epoch,
+                                    terminal: host::NativeCommand(acp["result"]["terminal"].clone()),
+                                })?;
+                            } else {
+                                native::cancel(&mut native, &mut clients, Some("the agent could not prepare its native continuation"))?;
+                            }
+                        }
+                        continue;
+                    }
                     if acp.get("method").is_none() && acp["id"].as_str().is_some_and(|id| id.starts_with("adroit-host-checkpoint-")) {
                         if let Some(preparation) = &mut preparing
                             && preparation.requested.as_ref().is_some_and(|(id, _)| acp["id"] == *id)
@@ -478,10 +566,28 @@ pub async fn run(config: Config) -> io::Result<End> {
                         continue;
                     }
                     let _ = crate::metadata::remember_title(&metadata, &acp);
-                    agent_update(&mut hub, &mut idle, &mut preparing, &mut clients, acp, now(), std::time::Instant::now())?
+                    let out = agent_update(&mut hub, &mut idle, &mut preparing, &mut clients, acp, now(), std::time::Instant::now())?;
+                    if native.as_ref().is_some_and(|native| !native.unchanged(&hub)) {
+                        native::cancel(&mut native, &mut clients, Some("the session changed during native preparation"))?;
+                    }
+                    out
                 }
                 Event::Tick => {
                     let instant = std::time::Instant::now();
+                    if native.is_some() {
+                        if native.as_ref().is_some_and(|native| native.fences.expired(instant) || !native.unchanged(&hub)) {
+                            native::cancel(&mut native, &mut clients, Some("the native continuation did not remain ready in time"))?;
+                        } else if let Some(native) = &mut native
+                            && native.fences.ready(instant) && native.requested.is_none()
+                            && backlog.load(Ordering::Acquire) == 0 {
+                            let id = format!("adroit-host-native-{}", native.fences.epoch);
+                            let line = adroit_protocol::session::line(&serde_json::json!({"jsonrpc":"2.0","id":id,"method":"_acp-adapter/session/tui","params":{"sessionId":hub.native_session()}}))?;
+                            backlog.fetch_add(line.len() as u64, Ordering::AcqRel);
+                            let _ = to_agent.send(line);
+                            native.requested = Some(id);
+                        }
+                        continue;
+                    }
                     let candidate = hub.checkpoint_candidate() && backlog.load(Ordering::Acquire) == 0;
                     let mut due = idle.observe(candidate, instant);
                     if preparing.as_ref().is_some_and(|preparation| preparation.fences.expired(instant)
@@ -726,6 +832,24 @@ struct Outbox {
 }
 
 impl Outbox {
+    /// A commit is useful only once its confirmation is fully written. The
+    /// actor admits no more input while draining this one controller.
+    async fn drain(&self) -> io::Result<()> {
+        tokio::time::timeout(DRAIN, async {
+            while self.queued.load(Ordering::Acquire) != 0 {
+                if self.sender.is_closed() {
+                    return Err(io::Error::other(
+                        "the native controller stopped taking its commit confirmation",
+                    ));
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|_| io::Error::other("the native commit confirmation did not drain in time"))?
+    }
+
     /// Whether more than its allowance still waits to be written.
     fn behind(&self) -> bool {
         self.queued.load(Ordering::Acquire) > self.allowance

@@ -75,6 +75,56 @@ and cannot participate in a host handoff. An input half-close is the final bound
 bytes, while remaining host replies still reach the client. These controls
 do not themselves checkpoint or stop the host.
 
+## Preparing a native terminal continuation
+
+A supervising connection can provisionally obtain the adapter's native TUI
+descriptor. It does not attach as a relay and sends:
+
+```json
+{"op":"host_native_tui"}
+```
+
+The host requires explicit idle state with no outstanding work, native TUI
+support, and input fences from every other connection. It pauses the relays
+before asking the adapter. Prior input cancels preparation and is delivered
+normally. Preparation has a bounded wait; its controller disconnecting also
+resumes the relays. Ordinary checkpoint retention is suspended meanwhile.
+
+The successful private reply is provisional:
+
+```json
+{"op":"host_native_tui_ready","epoch":17,"terminal":{"sessionId":"native","command":"agent","args":["resume","native"],"cwd":"/work"}}
+```
+
+`terminal` is the adapter's opaque ACP `terminal/create` descriptor. It may
+contain credentials; it is never logged, relayed to clients or exposed to
+agent tools. New relays must also pause and reach the same input boundary.
+Once ready, input violating a pause is disconnected without an acceptance
+acknowledgment, so its relay retains it for later delivery.
+
+Only the preparing connection can commit its current boundary:
+
+```json
+{"op":"host_native_tui_commit","epoch":17}
+```
+
+The host rechecks the session and every fence atomically, sends the private
+reply below, then stops its ACP writer. The supervisor must receive this
+reply and establish that the old host's entire process group has ended before
+executing the descriptor. It must also exclude another writer while the
+native interface runs. Merely receiving the descriptor authorizes no launch.
+
+```json
+{"op":"host_native_tui_committed","epoch":17}
+```
+
+Cancelling an active preparation resumes its paused relays. Refused requests
+answer privately:
+
+```json
+{"op":"host_native_tui_refused","reason":"the session is not ready"}
+```
+
 ## Retaining an idle checkpoint
 
 A host started with `--checkpoint-after-seconds` can retain private adapter

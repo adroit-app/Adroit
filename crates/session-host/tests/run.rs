@@ -18,6 +18,22 @@ struct Client {
 }
 
 impl Client {
+    async fn control(&mut self, request: Value) {
+        self.write
+            .write_all(&adroit_protocol::session::line(&request).unwrap())
+            .await
+            .unwrap();
+    }
+
+    async fn private(&mut self) -> Value {
+        let line = tokio::time::timeout(Duration::from_secs(5), self.lines.next_line())
+            .await
+            .expect("a private reply in time")
+            .unwrap()
+            .expect("the connection stays open");
+        serde_json::from_str(line.strip_prefix('\u{1e}').expect("a private reply")).unwrap()
+    }
+
     async fn connect(socket: &Path) -> Self {
         for _ in 0..100 {
             if let Ok(stream) = UnixStream::connect(socket).await {
@@ -959,6 +975,229 @@ async fn queued_requests_from_a_rejected_connection_do_not_reach_the_hub() {
     client.send(SessionRequest::Status).await;
     assert!(matches!(client.next().await, SessionReply::Status { .. }));
     client.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_native_continuation_is_private_and_fences_all_relays_until_its_controller_leaves() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "tui");
+    args(&mut config).push("idle".into());
+    let socket = config.socket.clone();
+    let log = config.log.clone();
+    let host = tokio::spawn(run(config));
+    let mut relay = Client::connect(&socket).await;
+    relay
+        .control(json!({"op":"host_attach","version":1,"fence":true}))
+        .await;
+    assert_eq!(relay.private().await["op"], "host_attached");
+    let mut controller = Client::connect(&socket).await;
+    controller.control(json!({"op":"host_native_tui"})).await;
+    let pause = relay.private().await;
+    assert_eq!(pause["op"], "host_pause");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), controller.lines.next_line())
+            .await
+            .is_err()
+    );
+    relay
+        .control(json!({"op":"host_fence","epoch":pause["epoch"]}))
+        .await;
+    let prepared = controller.private().await;
+    assert_eq!(prepared["op"], "host_native_tui_ready");
+    assert_eq!(prepared["terminal"]["command"], "native-agent");
+    assert_eq!(
+        prepared["terminal"]["env"][0]["value"],
+        "native-private-account"
+    );
+    assert!(
+        !std::fs::read_to_string(&log)
+            .unwrap()
+            .contains("native-private-account")
+    );
+    let mut arriving = Client::connect(&socket).await;
+    arriving
+        .control(json!({"op":"host_attach","version":1,"fence":true}))
+        .await;
+    assert_eq!(arriving.private().await["op"], "host_attached");
+    assert_eq!(arriving.private().await, pause);
+    arriving
+        .control(json!({"op":"host_fence","epoch":pause["epoch"]}))
+        .await;
+    drop(controller);
+    assert_eq!(
+        relay.private().await,
+        json!({"op":"host_resume","epoch":pause["epoch"]})
+    );
+    assert_eq!(
+        arriving.private().await,
+        json!({"op":"host_resume","epoch":pause["epoch"]})
+    );
+    relay
+        .control(json!({"op":"host_forward","delivery":1,"request":{"op":"stop"}}))
+        .await;
+    host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn in_flight_input_cancels_native_preparation_without_losing_the_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "tui");
+    args(&mut config).push("idle".into());
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut relay = Client::connect(&socket).await;
+    relay
+        .control(json!({"op":"host_attach","version":1,"fence":true}))
+        .await;
+    relay.private().await;
+    let mut controller = Client::connect(&socket).await;
+    controller.control(json!({"op":"host_native_tui"})).await;
+    assert_eq!(relay.private().await["op"], "host_pause");
+    relay.control(json!({"op":"host_forward","delivery":1,"request":{"op":"acp","acp":{"id":"initialize-again","method":"initialize","params":{}}}})).await;
+    assert_eq!(controller.private().await["op"], "host_native_tui_refused");
+    assert_eq!(relay.private().await["op"], "host_resume");
+    let response = relay.next().await;
+    assert!(matches!(response, SessionReply::Acp { acp } if acp["id"] == "initialize-again"));
+    assert_eq!(relay.private().await["op"], "host_accepted");
+    relay
+        .control(json!({"op":"host_forward","delivery":2,"request":{"op":"stop"}}))
+        .await;
+    host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn only_the_controller_can_commit_its_current_idle_native_boundary() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "tui");
+    args(&mut config).push("idle".into());
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut controller = Client::connect(&socket).await;
+    controller.control(json!({"op":"host_native_tui"})).await;
+    let prepared = controller.private().await;
+    assert_eq!(prepared["op"], "host_native_tui_ready");
+    let mut intruder = Client::connect(&socket).await;
+    intruder
+        .control(json!({"op":"host_native_tui_commit","epoch":prepared["epoch"]}))
+        .await;
+    assert_eq!(intruder.private().await["op"], "host_native_tui_refused");
+    drop(intruder);
+    controller
+        .control(json!({"op":"host_native_tui_commit","epoch":0}))
+        .await;
+    assert_eq!(controller.private().await["op"], "host_native_tui_refused");
+    controller.control(json!({"op":"host_native_tui"})).await;
+    let next = controller.private().await;
+    assert_eq!(next["op"], "host_native_tui_ready");
+    assert_ne!(next["epoch"], prepared["epoch"]);
+    controller
+        .control(json!({"op":"host_native_tui_commit","epoch":next["epoch"]}))
+        .await;
+    assert_eq!(
+        controller.private().await,
+        json!({"op":"host_native_tui_committed","epoch":next["epoch"]})
+    );
+    host.await.unwrap().unwrap();
+    assert!(!socket.exists());
+}
+
+#[tokio::test]
+async fn unsupported_or_non_idle_hosts_refuse_native_preparation() {
+    for (mode, idle) in [("checkpoint", true), ("tui", false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = config_in_mode(dir.path(), mode);
+        if idle {
+            args(&mut config).push("idle".into());
+        }
+        let socket = config.socket.clone();
+        let host = tokio::spawn(run(config));
+        let mut controller = Client::connect(&socket).await;
+        controller.control(json!({"op":"host_native_tui"})).await;
+        assert_eq!(controller.private().await["op"], "host_native_tui_refused");
+        controller.send(SessionRequest::Stop).await;
+        host.await.unwrap().unwrap();
+    }
+}
+
+#[tokio::test]
+async fn native_commit_confirmation_drains_after_a_backpressured_replay_before_the_host_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "tui");
+    args(&mut config).push("idle".into());
+    let mut log = adroit_session_host::log::Log::open(config.log.clone(), u64::MAX).unwrap();
+    log.append(1, json!({"method":"session/update","params":{"sessionId":"fake-1","text":"x".repeat(4 * 1024 * 1024)}})).unwrap();
+    drop(log);
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut controller = Client::connect(&socket).await;
+    controller.control(json!({"op":"host_native_tui"})).await;
+    let prepared = controller.private().await;
+    assert_eq!(prepared["op"], "host_native_tui_ready");
+    controller.send(SessionRequest::Subscribe { from: 1 }).await;
+    controller
+        .control(json!({"op":"host_native_tui_commit","epoch":prepared["epoch"]}))
+        .await;
+    let confirmation = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let line = controller
+                .lines
+                .next_line()
+                .await
+                .unwrap()
+                .expect("commit confirmation before EOF");
+            if let Some(control) = line.strip_prefix('\u{1e}') {
+                break serde_json::from_str::<Value>(control).unwrap();
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(confirmation["op"], "host_native_tui_committed");
+    host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_relay_violating_a_ready_native_pause_gets_no_acknowledgment_or_agent_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "tui");
+    args(&mut config).push("idle".into());
+    let socket = config.socket.clone();
+    let log = config.log.clone();
+    let host = tokio::spawn(run(config));
+    let mut relay = Client::connect(&socket).await;
+    relay
+        .control(json!({"op":"host_attach","version":1,"fence":true}))
+        .await;
+    relay.private().await;
+    let mut controller = Client::connect(&socket).await;
+    controller.control(json!({"op":"host_native_tui"})).await;
+    let pause = relay.private().await;
+    relay
+        .control(json!({"op":"host_fence","epoch":pause["epoch"]}))
+        .await;
+    let prepared = controller.private().await;
+    assert_eq!(prepared["op"], "host_native_tui_ready");
+    relay.control(json!({"op":"host_forward","delivery":1,"request":{"op":"acp","acp":{"id":"must-stay-held","method":"session/prompt","params":{"sessionId":"fake-1","prompt":[]}}}})).await;
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), relay.lines.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        !std::fs::read_to_string(log)
+            .unwrap()
+            .contains("must-stay-held")
+    );
+    controller
+        .control(json!({"op":"host_native_tui_commit","epoch":prepared["epoch"]}))
+        .await;
+    assert_eq!(
+        controller.private().await["op"],
+        "host_native_tui_committed"
+    );
     host.await.unwrap().unwrap();
 }
 

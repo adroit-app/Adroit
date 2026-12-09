@@ -29,6 +29,7 @@ while (my $line = <STDIN>) {
     if ($method eq 'initialize') {
         my $initialized = {protocolVersion => 2, agentInfo => {name => 'fake', version => '0'}, capabilities => {session => {mcp => {stdio => {}}}}};
         $initialized->{_meta} = {acpAdapter => {checkpoint => 1}} if $mode{checkpoint};
+        $initialized->{_meta}{acpAdapter}{tui} = 1 if $mode{tui};
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => $initialized}), "\n";
     } elsif ($method eq 'session/new') {
         if ($mode{refuse}) {
@@ -47,6 +48,11 @@ while (my $line = <STDIN>) {
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {}}), "\n";
     } elsif ($method eq '_acp-adapter/session/checkpoint') {
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {checkpoint => 'opaque'}}), "\n";
+    } elsif ($method eq '_acp-adapter/session/tui') {
+        print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {terminal => {
+            sessionId => 'fake-1', command => 'native-agent', args => ['resume', 'fake-1'],
+            cwd => getcwd(), env => [{name => 'ACCOUNT', value => 'native-private-account'}]
+        }}}), "\n";
     } elsif ($method eq '_acp-adapter/session/restore') {
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => {sessionUpdate => 'state_update', state => 'idle', background => []}}}), "\n" if $mode{'restore-notify'};
         die "invalid checkpoint" unless $msg->{params}{checkpoint} eq 'opaque' && $msg->{params}{sessionId} eq 'fake-1';
