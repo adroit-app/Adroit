@@ -132,6 +132,7 @@ dependencies = [
  "acp-adapter",
  "adroit-extension",
  "adroit-extension-host",
+ "adroit-files",
  "adroit-github",
  "adroit-link",
  "adroit-mcp",

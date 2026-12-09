@@ -41,6 +41,9 @@ export class DaemonCase {
   get worktree() {
     return join(this.folder, "worktree");
   }
+  get settings() {
+    return join(this.folder, "settings.toml");
+  }
 
   async run(args: string[]) {
     return execute(this.binary, args, { env: this.env, timeout: 20000, maxBuffer: 1024 * 1024 });
@@ -56,6 +59,9 @@ export class DaemonCase {
     name = "daemon-shell",
     options: {
       agent?: { name: string; command: (folder: string) => readonly string[]; acpSdk: string };
+      picker?: (
+        folder: string,
+      ) => Promise<{ roots: string[]; ghq: boolean }> | { roots: string[]; ghq: boolean };
     } = {},
   ): Promise<DaemonCase> {
     expect(process.platform).toBe("linux");
@@ -70,7 +76,8 @@ export class DaemonCase {
           (_, index) => `${String(index + 1).padStart(5, "0")} 日本語 café UTF8 terminal flow\n`,
         ).join(""),
       );
-      const settings = join(test.folder, "settings.toml");
+      const settings = test.settings;
+      const picker = await options.picker?.(test.folder);
       await writeFile(
         settings,
         "keep_awake = false\n[agents]\n" +
@@ -79,7 +86,10 @@ export class DaemonCase {
             : "") +
           ["adroit.resources", "adroit.git", "adroit.jj", "adroit.github", "adroit.usage-limits"]
             .map((name) => `[extensions."${name}"]\nenabled = false\n`)
-            .join(""),
+            .join("") +
+          (picker
+            ? `\n[picker]\nroots = ${JSON.stringify(picker.roots)}\nghq = ${picker.ghq}\n`
+            : ""),
       );
       const listener = createServer();
       await new Promise<void>((resolve, reject) => {

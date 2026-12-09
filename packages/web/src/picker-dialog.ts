@@ -1,4 +1,5 @@
 import { element } from "./dom.ts";
+import type { FolderOffers } from "./folders.ts";
 import { icon } from "./icons.ts";
 import { keyName } from "./keys.ts";
 import { type PickerRow, pickerRows } from "./picker.ts";
@@ -6,7 +7,8 @@ import type { Session } from "./sessions.ts";
 
 export interface PickerParts {
   sessions(): readonly Session[];
-  folders(): Promise<readonly string[]>;
+  folders(): Promise<FolderOffers>;
+  browse(): void;
   choose(row: PickerRow): void;
   terminal(cwd: string, command: string[]): Promise<void>;
   closed(): void;
@@ -51,6 +53,16 @@ export function showPicker(parts: PickerParts) {
     element("span", {}, element("kbd", {}, "Ctrl+s"), " Shell"),
     element("span", {}, element("kbd", {}, "Ctrl+e"), " Neovim"),
   );
+  const browse = element(
+    "button",
+    { type: "button", className: "picker-browse" },
+    "Browse folders…",
+  );
+  browse.addEventListener("click", () => {
+    close(false);
+    parts.browse();
+  });
+  help.append(browse);
   dialog.append(
     element("header", { className: "picker-search" }, icon("search", 18), input, closeButton),
     list,
@@ -61,6 +73,7 @@ export function showPicker(parts: PickerParts) {
   let busy = false;
   let loading = true;
   let problem = "";
+  let truncated = false;
   let folders: readonly string[] = [];
   let rows: PickerRow[] = [];
   let selected = 0;
@@ -165,11 +178,15 @@ export function showPicker(parts: PickerParts) {
     count.textContent =
       matched.length > rows.length
         ? `${rows.length} of ${matched.length} matches`
-        : `${rows.length} matches`;
+        : `${rows.length} ${rows.length === 1 ? "match" : "matches"}`;
     message.textContent = busy
       ? "Opening terminal…"
       : problem ||
-        (loading ? "Reading repositories…" : "Filter sessions with @waiting, @running or @idle");
+        (loading
+          ? "Reading work folders…"
+          : truncated
+            ? "Some work folders are omitted. Browse folders to reach them."
+            : "Filter sessions with @waiting, @running or @idle");
     message.classList.toggle("problem", problem !== "");
     input.disabled = busy;
     highlight();
@@ -222,8 +239,9 @@ export function showPicker(parts: PickerParts) {
   input.focus();
   void parts
     .folders()
-    .then((paths) => {
-      folders = paths;
+    .then((offered) => {
+      folders = offered.paths;
+      truncated = offered.truncated;
     })
     .catch((error) => {
       problem = error instanceof Error ? error.message : String(error);

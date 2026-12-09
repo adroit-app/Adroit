@@ -26,6 +26,17 @@ impl SettingsFile {
     }
 }
 
+impl adroit_server::places::Source for SettingsFile {
+    fn read(&self) -> Result<adroit_server::places::Places, String> {
+        let _writing = self.writing.lock().map_err(|error| error.to_string())?;
+        let picker = crate::settings::load(&self.path)?.picker;
+        Ok(adroit_server::places::Places {
+            roots: picker.root_paths(std::env::home_dir().as_deref())?,
+            ghq: picker.ghq,
+        })
+    }
+}
+
 impl KeepSettings for SettingsFile {
     fn keep(&self, extension: &str, key: &str, value: &Value) -> Result<(), String> {
         let _writing = self.writing.lock().map_err(|e| e.to_string())?;
@@ -106,6 +117,21 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn picker_sources_read_the_current_file_without_rewriting_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let file = SettingsFile::new(&path);
+        for root in ["/work/first", "/work/second"] {
+            let text = format!("# User's comment\n[picker]\nghq = false\nroots = [{root:?}]\n");
+            std::fs::write(&path, &text).unwrap();
+            let sources = adroit_server::places::Source::read(&file).unwrap();
+            assert_eq!(sources.roots, [PathBuf::from(root)]);
+            assert!(!sources.ghq);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        }
+    }
 
     #[test]
     fn a_setting_is_written_into_its_extension_s_table_leaving_the_rest_as_it_was() {

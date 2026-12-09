@@ -23,6 +23,8 @@ pub enum FileRequest {
     Open { path: String },
     /// The repositories ghq keeps, to choose a session's folder among.
     Repositories,
+    /// The roots and directories offered when choosing where to work.
+    Places,
     /// The files of the repository holding the folder `path`, to find one
     /// by name: those git tracks or would track.
     Find { path: String },
@@ -64,6 +66,13 @@ pub enum FileReply {
     Repositories {
         paths: Vec<String>,
     },
+    Places {
+        roots: Vec<String>,
+        folders: Vec<String>,
+        repositories: Vec<String>,
+        clones: bool,
+        truncated: bool,
+    },
     /// The files found, relative to the repository's `root`, as many as are
     /// listed at once.
     Found {
@@ -84,6 +93,17 @@ pub const MAX_ENTRIES: usize = 2000;
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn picker_sources_name_the_roots_and_the_folders_they_offer() {
+        let request = json!({"op":"places"});
+        let parsed: FileRequest = serde_json::from_value(request.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+        let reply = json!({"op":"places", "roots":["/work"], "folders":["/work/api"],
+            "repositories":["/ghq/github.com/o/r"], "clones":true, "truncated":false});
+        let parsed: FileReply = serde_json::from_value(reply.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), reply);
+    }
 
     #[test]
     fn the_files_of_a_folder_s_repository_are_found_relative_to_its_root() {

@@ -48,6 +48,8 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
 pub struct Settings {
+    #[serde(default)]
+    pub picker: PickerSettings,
     /// Inhibit idle system sleep while new session hosts run.
     #[serde(default = "keep_awake")]
     pub keep_awake: bool,
@@ -67,12 +69,63 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            picker: PickerSettings::default(),
             keep_awake: keep_awake(),
             agents: agents(),
             sessions: SessionSettings::default(),
             link: LinkSettings::default(),
             extensions: BTreeMap::new(),
         }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+pub struct PickerSettings {
+    pub ghq: bool,
+    pub roots: Vec<String>,
+}
+impl Default for PickerSettings {
+    fn default() -> Self {
+        Self {
+            ghq: true,
+            roots: Vec::new(),
+        }
+    }
+}
+impl PickerSettings {
+    pub fn root_paths(&self, home: Option<&Path>) -> Result<Vec<PathBuf>, String> {
+        let mut paths = Vec::new();
+        for root in self
+            .roots
+            .iter()
+            .map(|root| root.trim())
+            .filter(|root| !root.is_empty())
+        {
+            if root.contains('\0') {
+                return Err("picker.roots must not contain NUL".into());
+            }
+            let path = if root == "~" || root.starts_with("~/") {
+                home.ok_or("picker.roots uses ~ but this machine names no home folder")?
+                    .join(
+                        root.strip_prefix("~/")
+                            .unwrap_or("")
+                            .trim_start_matches('/'),
+                    )
+            } else {
+                PathBuf::from(root)
+            };
+            if !path.is_absolute() {
+                return Err(format!(
+                    "picker.roots: {root} is not an absolute path or a path under ~/"
+                ));
+            }
+            let path = adroit_files::normalize(path);
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+        Ok(paths)
     }
 }
 
@@ -200,6 +253,40 @@ mod tests {
     use adroit_sessions::sessions::{Adapter, AdapterAgent, Agent};
 
     use super::*;
+
+    #[test]
+    fn picker_sources_expand_home_and_keep_the_configured_order_without_duplicates() {
+        let settings: Settings = toml::from_str(
+            "[picker]\nghq = false\nroots = ['~/projects', '/work/a/..', '', '~//projects']",
+        )
+        .unwrap();
+        assert!(!settings.picker.ghq);
+        assert_eq!(
+            settings
+                .picker
+                .root_paths(Some(Path::new("/home/me")))
+                .unwrap(),
+            [PathBuf::from("/home/me/projects"), PathBuf::from("/work")]
+        );
+        assert!(Settings::default().picker.ghq);
+        assert!(Settings::default().picker.roots.is_empty());
+    }
+
+    #[test]
+    fn picker_roots_do_not_guess_a_working_directory_or_another_users_home() {
+        for root in ["relative", "~somebody", "/bad\0path"] {
+            let picker = PickerSettings {
+                ghq: false,
+                roots: vec![root.into()],
+            };
+            assert!(picker.root_paths(Some(Path::new("/home/me"))).is_err());
+        }
+        let picker = PickerSettings {
+            ghq: false,
+            roots: vec!["~".into()],
+        };
+        assert!(picker.root_paths(None).is_err());
+    }
 
     #[test]
     fn idle_hibernation_defaults_to_thirty_minutes_and_can_be_disabled() {

@@ -1240,7 +1240,8 @@ dialog.folders .path {
   font: 12px var(--mono);
   word-break: break-all;
 }
-dialog.folders .problem:empty {
+dialog.folders .problem:empty,
+dialog.folders .source-limit:empty {
   display: none;
 }
 dialog.folders ul {
@@ -1279,6 +1280,20 @@ dialog.folders .entry {
 }
 dialog.folders .entry:hover {
   background: var(--select);
+}
+dialog.folders .places li:has(> .browse) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+dialog.folders .places li > .entry:first-child {
+  flex: 1;
+  min-width: 0;
+}
+dialog.folders .places .entry.browse {
+  width: auto;
+  color: var(--text-2);
+  font-family: inherit;
 }
 dialog.folders .actions {
   display: flex;
@@ -2609,4 +2624,17 @@ adroit-chat[hidden] {
 .picker-count {
   flex: 1;
   min-width: 90px;
+}
+.picker-browse {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.picker-browse:hover {
+  background: var(--select);
+  color: var(--text);
 }

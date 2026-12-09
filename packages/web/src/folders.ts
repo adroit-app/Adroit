@@ -6,7 +6,21 @@ export interface Entry {
   directory: boolean;
 }
 
+export interface FilePlaces {
+  roots: string[];
+  folders: string[];
+  repositories: string[];
+  clones: boolean;
+  truncated: boolean;
+}
+
+export interface FolderOffers {
+  paths: string[];
+  truncated: boolean;
+}
+
 export type FileReply =
+  | ({ op: "places" } & FilePlaces)
   | { op: "listed"; path: string; parent?: string; entries: Entry[]; truncated: boolean }
   | { op: "repositories"; paths: string[] }
   | { op: "found"; root: string; files: string[]; truncated: boolean }

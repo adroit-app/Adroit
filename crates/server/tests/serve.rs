@@ -64,6 +64,7 @@ fn config(state: &Path) -> Config {
         page: None,
         extensions: Vec::new(),
         keep_settings: None,
+        places: None,
     }
 }
 
@@ -667,6 +668,56 @@ async fn the_repositories_ghq_keeps_are_answered_on_the_file_stream() {
         matches!(reply, FileReply::Repositories { .. }),
         "expected the repositories, got {reply:?}"
     );
+}
+
+#[tokio::test]
+async fn picker_roots_are_read_again_and_offer_their_current_child_directories() {
+    struct Configured(std::sync::Mutex<Vec<PathBuf>>);
+    impl adroit_server::places::Source for Configured {
+        fn read(&self) -> Result<adroit_server::places::Places, String> {
+            Ok(adroit_server::places::Places {
+                roots: self.0.lock().unwrap().clone(),
+                ghq: false,
+            })
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let first = dir.path().join("projects");
+    let second = dir.path().join("other");
+    for path in [
+        first.join("api"),
+        first.join(".private"),
+        second.join("web"),
+    ] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    let source = std::sync::Arc::new(Configured(std::sync::Mutex::new(vec![first.clone()])));
+    let mut configuration = config(&state);
+    configuration.places = Some(source.clone());
+    tokio::spawn(serve(configuration));
+    let connection = link(&state).await;
+    for (root, name) in [(&first, "api"), (&second, "web")] {
+        *source.0.lock().unwrap() = vec![root.clone()];
+        let mut stream = connection.open("file").unwrap();
+        stream
+            .send(serde_json::to_vec(&FileRequest::Places).unwrap())
+            .await
+            .unwrap();
+        let reply: FileReply =
+            serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            reply,
+            FileReply::Places {
+                roots: vec![root.display().to_string()],
+                folders: vec![root.join(name).display().to_string()],
+                repositories: Vec::new(),
+                clones: false,
+                truncated: false,
+            }
+        );
+        assert!(recv(&mut stream).await.unwrap().is_none());
+    }
 }
 
 #[tokio::test]

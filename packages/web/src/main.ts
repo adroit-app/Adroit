@@ -12,7 +12,7 @@ import { element } from "./dom.ts";
 import { draftPlace, draftScreen } from "./draft.ts";
 import { fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
-import type { FileReply } from "./folders.ts";
+import type { FilePlaces, FileReply } from "./folders.ts";
 import { InitialPrompts } from "./initial-prompts.ts";
 import { keepLinked } from "./linked.ts";
 import { machineView } from "./machine-view.ts";
@@ -342,11 +342,16 @@ async function main(): Promise<void> {
     picker = showPicker({
       sessions: () => sessions,
       folders: async () => {
-        const reply = await linked.ask<FileReply>("file", { op: "repositories" });
-        if (reply.op === "refused") throw new Error(reply.reason);
-        if (reply.op !== "repositories")
-          throw new Error("The machine did not list its repositories");
-        return reply.paths;
+        const offered = await machinePlaces(linked);
+        return {
+          paths: [...offered.folders, ...offered.repositories],
+          truncated: offered.truncated,
+        };
+      },
+      browse() {
+        void chooseDirectory(linked, sessions[0]?.cwd ?? "").then((path) => {
+          if (path !== null && link === linked) location.hash = newSessionHref(path);
+        });
       },
       choose(row) {
         if (link !== linked) return;
@@ -634,6 +639,7 @@ async function showDraft(
 }
 
 function chooseDirectory(link: Link, from: string): Promise<string | null> {
+  const offered = machinePlaces(link);
   return chooseFolder(
     {
       list: (path, hidden) =>
@@ -643,12 +649,22 @@ function chooseDirectory(link: Link, from: string): Promise<string | null> {
         ),
       sessions,
       repositories: async () => {
-        const reply = await link.ask<FileReply>("file", { op: "repositories" });
-        return reply.op === "repositories" ? reply.paths : [];
+        return (await offered).repositories;
+      },
+      folders: async () => {
+        const places = await offered;
+        return { paths: [...places.roots, ...places.folders], truncated: places.truncated };
       },
     },
     from,
   );
+}
+
+async function machinePlaces(link: Link): Promise<FilePlaces> {
+  const reply = await link.ask<FileReply>("file", { op: "places" });
+  if (reply.op === "refused") throw new Error(reply.reason);
+  if (reply.op !== "places") throw new Error("The machine did not list its work folders");
+  return reply;
 }
 
 async function showSession(

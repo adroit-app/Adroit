@@ -99,6 +99,8 @@ pub struct Config {
     pub extensions: Vec<adroit_extension_host::Extension>,
     /// What keeps the settings a window changes, if anything does.
     pub keep_settings: Option<Arc<dyn crate::settings::KeepSettings>>,
+    /// Reads the configured directory sources each time they are requested.
+    pub places: Option<Arc<dyn crate::places::Source>>,
 }
 
 /// What every link is served with.
@@ -112,6 +114,7 @@ pub(super) struct Shared {
     tickets: Arc<Tickets>,
     extensions: Arc<adroit_extension_host::Host>,
     keep_settings: Option<Arc<dyn crate::settings::KeepSettings>>,
+    places: Option<Arc<dyn crate::places::Source>>,
     /// Told each time a device may have been forgotten, so the links it holds
     /// are cut rather than kept until it goes.
     forgotten: tokio::sync::watch::Sender<()>,
@@ -164,6 +167,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
         tickets: Arc::default(),
         extensions,
         keep_settings: config.keep_settings,
+        places: config.places,
         forgotten: tokio::sync::watch::Sender::new(()),
     });
     // Copies no running host uses and that will start no new one go; the
@@ -301,7 +305,16 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
     match stream.name() {
         "sessions" => answer_sessions(stream, shared).await,
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
-        "file" => answer_file(stream, &shared.files, &shared.tickets, &shared.extensions).await,
+        "file" => {
+            answer_file(
+                stream,
+                &shared.files,
+                &shared.tickets,
+                &shared.extensions,
+                &shared.places,
+            )
+            .await
+        }
         "work" => adroit_work::serve(stream, &shared.extensions).await,
         "terminals" => answer_terminals(stream, &shared.terminals).await,
         "settings" => {
@@ -604,6 +617,7 @@ async fn answer_file(
     files: &Arc<Files>,
     tickets: &Arc<Tickets>,
     extensions: &adroit_extension_host::Host,
+    places: &Option<Arc<dyn crate::places::Source>>,
 ) {
     let Ok(Some(message)) = stream.recv().await else {
         return;
@@ -613,6 +627,9 @@ async fn answer_file(
         return;
     };
     match request {
+        FileRequest::Places => {
+            send(&stream, &crate::places::read(places.clone()).await).await;
+        }
         FileRequest::List { path, hidden } => {
             let files = files.clone();
             let reply = tokio::task::spawn_blocking(move || files.list(path, hidden))

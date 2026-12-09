@@ -420,6 +420,7 @@ fn run(command: Command) -> Result<(), String> {
                     web,
                     page,
                     extensions: extensions::turned_on(&settings.extensions, &folder, &program)?,
+                    places: Some(keep_settings.clone()),
                     keep_settings: Some(keep_settings),
                 }))
                 .map_err(|e| e.to_string())

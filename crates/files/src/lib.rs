@@ -41,6 +41,31 @@ impl Files {
     }
 }
 
+/// Visible child directories of configured roots, with the same listing bound.
+pub fn folders_in(roots: &[PathBuf]) -> (Vec<String>, bool) {
+    let mut paths = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut truncated = false;
+    'roots: for root in roots {
+        let Ok((listed, more)) = read_entries(root, false, true) else {
+            continue;
+        };
+        truncated |= more;
+        for entry in listed.into_iter().filter(|entry| entry.directory) {
+            let path = root.join(entry.name).display().to_string();
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+            if paths.len() == MAX_ENTRIES {
+                truncated = true;
+                break 'roots;
+            }
+            paths.push(path);
+        }
+    }
+    (paths, truncated)
+}
+
 /// A folder's entries as the work stream shows them, hidden ones included.
 /// Reading it blocks.
 pub fn folder(path: impl AsRef<Path>) -> Folder {
@@ -53,6 +78,14 @@ pub fn folder(path: impl AsRef<Path>) -> Folder {
 /// The entries of `folder`, folders first and then by name, and whether more
 /// lay in it than were listed.
 fn entries(folder: &Path, hidden: bool) -> Result<(Vec<Entry>, bool), String> {
+    read_entries(folder, hidden, false)
+}
+
+fn read_entries(
+    folder: &Path,
+    hidden: bool,
+    directories_only: bool,
+) -> Result<(Vec<Entry>, bool), String> {
     let read =
         std::fs::read_dir(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let mut entries = Vec::new();
@@ -64,12 +97,15 @@ fn entries(folder: &Path, hidden: bool) -> Result<(Vec<Entry>, bool), String> {
         if !hidden && name.starts_with('.') {
             continue;
         }
+        // `Path::is_dir` follows a link, so a link to a folder is one.
+        let directory = entry.path().is_dir();
+        if directories_only && !directory {
+            continue;
+        }
         if entries.len() == MAX_ENTRIES {
             truncated = true;
             break;
         }
-        // `Path::is_dir` follows a link, so a link to a folder is one.
-        let directory = entry.path().is_dir();
         entries.push(Entry { name, directory });
     }
     entries.sort_by(|a, b| {
@@ -105,6 +141,40 @@ fn refused(reason: impl Into<String>) -> FileReply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_do_not_use_the_configured_roots_directory_limit() {
+        let root = tempfile::tempdir().unwrap();
+        for index in 0..MAX_ENTRIES + 1 {
+            std::fs::write(root.path().join(format!("file-{index}")), "").unwrap();
+        }
+        let folder = root.path().join("project");
+        std::fs::create_dir(&folder).unwrap();
+        let (paths, truncated) = folders_in(&[root.path().to_path_buf()]);
+        assert_eq!(paths, [folder.display().to_string()]);
+        assert!(!truncated);
+    }
+
+    #[test]
+    fn configured_roots_offer_visible_child_folders_and_links_once() {
+        let root = tempfile::tempdir().unwrap();
+        for name in ["b", "a", ".private"] {
+            std::fs::create_dir(root.path().join(name)).unwrap();
+        }
+        std::fs::write(root.path().join("file"), "").unwrap();
+        std::os::unix::fs::symlink(root.path().join("a"), root.path().join("linked")).unwrap();
+        let roots = [
+            root.path().to_path_buf(),
+            root.path().join("missing"),
+            root.path().to_path_buf(),
+        ];
+        let (paths, truncated) = folders_in(&roots);
+        assert_eq!(
+            paths,
+            ["a", "b", "linked"].map(|name| root.path().join(name).display().to_string())
+        );
+        assert!(!truncated);
+    }
 
     fn names(reply: &FileReply) -> Vec<(&str, bool)> {
         match reply {
