@@ -132,3 +132,8 @@ For a new worktree, the provider of version control resolves its future folder
 before Adroit reads the agent's choices. This creates no worktree or
 destination directories. If its destination changes before starting, Adroit refuses the
 changed selections, takes back the worktree it just made and keeps the draft.
+
+A draft for a new worktree lets the user keep the current work as its base,
+keep the base offered by an extension, or enter a different revision in the
+owning version-control provider's syntax. An invalid base refuses the start
+and keeps the draft; it never falls back to the current work.

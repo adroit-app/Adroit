@@ -33,7 +33,7 @@ pub enum Request {
         from: Option<Fetched>,
     },
     /// Makes a worktree named `name` of the repository the folder `path`
-    /// belongs to, once links in it are followed, on what `from` fetched, or
+    /// belongs to, once links in it are followed, on what `from` names, or
     /// else from what is being worked on there; answered with [`Made`].
     CreateWorktree {
         path: String,

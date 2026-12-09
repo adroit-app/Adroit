@@ -197,6 +197,9 @@ impl Provider {
                 let (backend, path) = (self.vcs.backend(), absolute(&path)?);
                 let made = match from {
                     None => worktree::create_as(backend, path, &name, None, &name).await,
+                    Some(Fetched::Revision { revision }) => {
+                        worktree::create_as(backend, path, &name, Some(&revision), &name).await
+                    }
                     Some(Fetched::Branch { remote, branch }) => {
                         worktree::create_on_branch(Some(backend), path, branch, remote, &name).await
                     }
@@ -564,5 +567,68 @@ mod tests {
         .unwrap();
         assert!(Path::new(plan["path"].as_str().unwrap()).ends_with("topic"));
         assert!(!dir.path().join("future").exists());
+    }
+    #[tokio::test]
+    async fn a_local_base_is_resolved_by_each_provider_before_a_worktree_is_made() {
+        for vcs in [Vcs::Git, Vcs::Jj] {
+            let dir = tempfile::tempdir().unwrap();
+            repository(dir.path());
+            std::fs::write(dir.path().join("later.txt"), "later\n").unwrap();
+            git(dir.path(), &["add", "."]);
+            git(dir.path(), &["commit", "-q", "-m", "later"]);
+            let revision = match vcs {
+                Vcs::Git => "HEAD~1",
+                Vcs::Jj => {
+                    let output = std::process::Command::new("jj")
+                        .args(["git", "init", "--colocate", "."])
+                        .current_dir(dir.path())
+                        .output()
+                        .unwrap();
+                    assert!(
+                        output.status.success(),
+                        "{}",
+                        String::from_utf8_lossy(&output.stderr)
+                    );
+                    "@--"
+                }
+            };
+            let provider = Provider { vcs };
+            let made = provider
+                .answer(json!({
+                    "call": "create_worktree", "path": dir.path(), "name": "earlier",
+                    "from": {"kind": "revision", "revision": revision}
+                }))
+                .await
+                .unwrap();
+            let made: Made = serde_json::from_value(made).unwrap();
+            assert!(Path::new(&made.path).join("a.txt").exists(), "{vcs:?}");
+            assert!(!Path::new(&made.path).join("later.txt").exists(), "{vcs:?}");
+            ask(
+                provider,
+                Request::RemoveWorktree {
+                    worktree: made.worktree,
+                },
+            )
+            .await
+            .unwrap();
+            let invalid = provider
+                .answer(json!({
+                    "call": "create_worktree", "path": dir.path(), "name": "invalid",
+                    "from": {"kind": "revision", "revision": "does-not-exist"}
+                }))
+                .await;
+            assert!(invalid.is_err(), "{vcs:?}");
+            let plan = ask(
+                provider,
+                Request::PlanWorktree {
+                    path: dir.path().display().to_string(),
+                    name: "invalid".into(),
+                    from: None,
+                },
+            )
+            .await
+            .unwrap();
+            assert!(!Path::new(plan["path"].as_str().unwrap()).exists());
+        }
     }
 }

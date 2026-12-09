@@ -2080,6 +2080,7 @@ mod tests {
                 let on = match from {
                     Some(Fetched::Reference { reference, .. }) => format!("@{reference}"),
                     Some(Fetched::Branch { branch, .. }) => format!("@{branch}"),
+                    Some(Fetched::Revision { revision }) => format!("@{revision}"),
                     None => String::new(),
                 };
                 let made = format!("{cwd}-{}{}", name.replace(' ', "-"), on.replace('/', "-"));

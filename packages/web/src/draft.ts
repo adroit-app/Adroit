@@ -7,6 +7,8 @@ import { element } from "./dom.ts";
 import { icon } from "./icons.ts";
 import type { Shell } from "./shell.ts";
 import { baseName } from "./tree-rows.ts";
+import type { Fetched } from "./work.ts";
+import { worktreeBase, type WorktreeBase } from "./worktree-base.ts";
 
 /** The folder a new session's address, `#/new/<folder>`, names. */
 export function draftPlace(hash: string): string | undefined {
@@ -40,6 +42,7 @@ export interface DraftChoice {
   /** Opaque ACP values selected before the session starts. */
   configOptions?: unknown[];
   optionsCwd?: string;
+  from?: Fetched;
 }
 
 export interface DraftOptions {
@@ -53,10 +56,17 @@ export interface DraftParts {
   agents: readonly DraftAgent[];
   cwd: string;
   worktree?: string;
+  from?: Fetched;
   /** The sessions `agent` kept in `cwd`, to continue one. */
   kept(agent: string, cwd: string): Promise<DraftKept[]>;
   /** The agent's ACP snapshot; null when the capability is unavailable. */
-  options?(agent: string, cwd: string, resume?: string, worktree?: string): Promise<DraftOptions>;
+  options?(
+    agent: string,
+    cwd: string,
+    resume?: string,
+    worktree?: string,
+    from?: Fetched,
+  ): Promise<DraftOptions>;
   /** Asks the user for another folder, from `from`; none if they chose none. */
   choose(from: string): Promise<string | null>;
   /** Starts the session; a refusal's reason, if it was refused. */
@@ -94,6 +104,47 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     value: parts.worktree ?? "",
     disabled: !cwd,
   });
+  const base = element("select", { className: "launch-input", ariaLabel: "Worktree base" });
+  const revision = element("input", {
+    className: "launch-input",
+    ariaLabel: "Base revision",
+    type: "text",
+    spellcheck: false,
+    placeholder: "Branch, bookmark, commit or revision",
+  });
+  const revisionFields = element(
+    "div",
+    { className: "launch-base-fields", hidden: true },
+    label("Base revision"),
+    revision,
+  );
+  const baseFields = element(
+    "div",
+    { className: "launch-base-fields", hidden: true },
+    label("Worktree base"),
+    base,
+    revisionFields,
+  );
+  const offeredFrom = () =>
+    cwd === parts.cwd && worktree.value.trim() === parts.worktree ? parts.from : undefined;
+  let baseChoice: WorktreeBase = offeredFrom() ? "offered" : "current";
+  const updateBase = () => {
+    const offered = offeredFrom();
+    if (baseChoice === "offered" && !offered) baseChoice = "current";
+    base.replaceChildren(
+      element("option", { value: "current" }, "Current work"),
+      ...(offered ? [element("option", { value: "offered" }, "Offered revision")] : []),
+      element("option", { value: "revision" }, "Another revision…"),
+    );
+    base.value = baseChoice;
+    baseFields.hidden = !cwd || !worktree.value.trim();
+    revisionFields.hidden = baseChoice !== "revision";
+  };
+  const from = () =>
+    cwd && worktree.value.trim()
+      ? worktreeBase(baseChoice, revision.value, offeredFrom())
+      : undefined;
+  updateBase();
   const resume = element("select", { className: "launch-input", ariaLabel: "Continues" });
   const optionFields = element("div", { className: "launch-option-fields" });
   const optionStatus = element("span", { className: "launch-option-status", role: "status" });
@@ -118,6 +169,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     agent,
     label("New worktree"),
     worktree,
+    baseFields,
     label("Continues"),
     resume,
     optionFields,
@@ -188,19 +240,35 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   let sending = false;
   let loadingOptions = false;
   let optionsEpoch = 0;
+  let revisionDirty = false;
   let controls: StartupControl[] = [];
   let optionsCwd: string | undefined;
   const changes = new Map<string, string | boolean>();
   const updateSend = () => {
-    send.disabled = sending || loadingOptions;
+    send.disabled =
+      sending ||
+      loadingOptions ||
+      (!baseFields.hidden && baseChoice === "revision" && !revision.value.trim());
   };
   const loadOptions = async () => {
+    revisionDirty = false;
     const epoch = ++optionsEpoch;
     controls = [];
     optionsCwd = undefined;
     changes.clear();
     optionFields.replaceChildren();
     retryOptions.hidden = true;
+    loadingOptions = false;
+    let chosenBase: Fetched | undefined;
+    try {
+      chosenBase = from();
+    } catch (error) {
+      optionStatus.textContent = String(error instanceof Error ? error.message : error);
+      updateSend();
+      return;
+    }
+    updateSend();
+    optionStatus.textContent = "";
     if (!parts.options) return;
     loadingOptions = true;
     updateSend();
@@ -214,6 +282,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
         folder,
         resume.value || undefined,
         cwd ? worktree.value.trim() || undefined : undefined,
+        chosenBase,
       );
       if (epoch !== optionsEpoch) return;
       controls = startupControls(read.options);
@@ -262,7 +331,28 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   };
   retryOptions.addEventListener("click", () => void loadOptions());
   resume.addEventListener("change", () => void loadOptions());
-  worktree.addEventListener("change", () => void loadOptions());
+  worktree.addEventListener("change", () => {
+    updateBase();
+    void loadOptions();
+  });
+  base.addEventListener("change", () => {
+    baseChoice = base.value as WorktreeBase;
+    updateBase();
+    void loadOptions();
+  });
+  revision.addEventListener("input", () => {
+    revisionDirty = true;
+    ++optionsEpoch;
+    loadingOptions = false;
+    controls = [];
+    changes.clear();
+    optionsCwd = undefined;
+    optionFields.replaceChildren();
+    optionStatus.textContent = "";
+    retryOptions.hidden = true;
+    updateSend();
+  });
+  revision.addEventListener("change", () => void loadOptions());
   let asked = 0;
   let keptChoices: DraftKept[] = [];
   const listKept = async () => {
@@ -280,6 +370,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     path.textContent = folder || "Scratch";
     worktree.disabled = !folder;
     where.value = folder;
+    updateBase();
     crumbs();
     void listKept();
   };
@@ -294,6 +385,18 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   });
   const started = async () => {
     if (sending || loadingOptions) return;
+    if (revisionDirty) {
+      await loadOptions();
+      if (sending || loadingOptions || revisionDirty) return;
+    }
+    let chosenBase: Fetched | undefined;
+    try {
+      chosenBase = from();
+    } catch (error) {
+      problem.textContent = String(error instanceof Error ? error.message : error);
+      problem.hidden = false;
+      return;
+    }
     sending = true;
     updateSend();
     prompt.classList.add("answering");
@@ -308,6 +411,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
         prompt: submitted.trim(),
         configOptions: startupValues(controls, changes),
         optionsCwd,
+        from: chosenBase,
       })
       .catch((error: unknown) => String(error));
     sending = false;

@@ -840,6 +840,25 @@ mod tests {
 
     #[tokio::test]
     #[cfg_attr(windows, ignore = "runs jj")]
+    async fn an_explicit_jj_working_revision_includes_unsnapshotted_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("api");
+        std::fs::create_dir(&source).unwrap();
+        run(&source, "jj", &["git", "init", "--colocate"]);
+        std::fs::write(source.join("draft.txt"), "unfinished").unwrap();
+
+        let made = create_as(Backend::Jj, &source, "take-over", Some("@"), "take over")
+            .await
+            .unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(made.path.join("draft.txt")).unwrap(),
+            "unfinished"
+        );
+    }
+
+    #[tokio::test]
+    #[cfg_attr(windows, ignore = "runs jj")]
     async fn a_jj_repository_gets_a_workspace_holding_the_current_change() {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("api");

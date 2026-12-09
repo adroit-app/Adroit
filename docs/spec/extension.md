@@ -278,7 +278,7 @@ name their `call`:
 | `files` | `root` | `{"paths": […], "truncated": false}` |
 | `remotes` | `root` | `[{"name": "origin", "url": "…"}]`, each remote once |
 | `plan_worktree` | `path`, `name`, and optional `from`, as for creation | `{"path": "…"}` |
-| `create_worktree` | `path`, `name`, and `from` when the worktree is made on what a remote has | `{"path": "…", "worktree": …}` |
+| `create_worktree` | `path`, `name`, and optional `from` naming its base | `{"path": "…", "worktree": …}` |
 | `remove_worktree` | `worktree` | `null` |
 
 - Paths are absolute; the paths of `files` are relative to the root.
@@ -292,7 +292,9 @@ name their `call`:
   `{"kind": "branch", "remote": "origin", "branch": "fix"}`, a branch the
   worktree is then on, or `{"kind": "reference", "remote": "origin",
   "reference": "refs/pull/12/head"}`, where it starts; with none it is made
-  from what is being worked on there. What it says of the worktree,
+  from what is being worked on there. A local base is
+  `{"kind": "revision", "revision": "…"}`, interpreted by the provider
+  without fetching; an invalid revision refuses creation. What it says of the worktree,
   `worktree`, is kept by the core and handed back as it was to
   `remove_worktree`.
 - A provider answers each request on its own; a slow one holds no other up.

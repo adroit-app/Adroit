@@ -2685,3 +2685,10 @@ adroit-chat[hidden] {
   font: inherit;
   cursor: pointer;
 }
+
+.launch-base-fields {
+  display: contents;
+}
+.launch-base-fields[hidden] {
+  display: none;
+}

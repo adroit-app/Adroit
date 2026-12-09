@@ -76,8 +76,7 @@ pub enum SessionsRequest {
     Rename { id: String, title: String },
 }
 
-/// What a new worktree is made on, fetched from a remote of the repository
-/// first.
+/// What a new worktree is made on, resolved by its version-control provider.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Fetched {
@@ -86,6 +85,8 @@ pub enum Fetched {
     /// What the remote names `reference`, such as a pull request's head on
     /// GitHub, `refs/pull/12/head`: the worktree starts there.
     Reference { remote: String, reference: String },
+    /// A local revision expression in the owning provider's syntax.
+    Revision { revision: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

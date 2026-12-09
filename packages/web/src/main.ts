@@ -731,25 +731,21 @@ async function showDraft(
 ): Promise<import("./draft.ts").DraftScreen | undefined> {
   const agents = await link.ask<SessionsReply>("sessions", { op: "agents" });
   if (!current()) return;
-  const fromFor = (cwd: string, worktree: string) =>
-    offer?.from !== undefined && cwd === offer.cwd && worktree === offer.worktree
-      ? offer.from
-      : undefined;
   return draftScreen(frame, {
     focus: focused(),
     machine,
     agents: startAgents(agents.op === "agents" ? agents.agents : []),
     cwd: offer?.cwd ?? draftPlace(hash) ?? "",
     worktree: offer?.worktree ?? "",
+    from: offer?.from,
     kept: async (agent, cwd) => {
       const folder = cwd || (await scratchDirectory(link, false));
       return keptChoices(
         await link.ask<SessionsReply>("sessions", { op: "kept", agent, cwd: folder }),
       ).map((one) => ({ ...one, cwd: folder }));
     },
-    options: async (agent, cwd, resume, worktree) => {
+    options: async (agent, cwd, resume, worktree, from) => {
       const folder = cwd || (await scratchDirectory(link, false));
-      const from = fromFor(folder, worktree ?? "");
       const reply = await link.ask<SessionsReply>("sessions", {
         op: "options",
         agent,
@@ -763,7 +759,7 @@ async function showDraft(
       return { cwd: reply.cwd, options: reply.options };
     },
     choose: (from) => chooseDirectory(link, from),
-    start: async ({ cwd, agent, worktree, resume, prompt, configOptions, optionsCwd }) => {
+    start: async ({ cwd, agent, worktree, resume, prompt, configOptions, optionsCwd, from }) => {
       if (!cwd && worktree) return "Choose a project before creating a worktree";
       if (!cwd) cwd = await scratchDirectory(link, true);
       const started = await link.ask<SessionsReply>("sessions", {
@@ -775,7 +771,7 @@ async function showDraft(
           ? { config_options: configOptions, options_cwd: optionsCwd }
           : {}),
         ...(worktree === "" ? {} : { worktree }),
-        ...(fromFor(cwd, worktree) === undefined ? {} : { from: fromFor(cwd, worktree) }),
+        ...(from === undefined ? {} : { from }),
       });
       if (started.op === "refused") return started.reason;
       if (started.op !== "started") return "The machine answered something else";

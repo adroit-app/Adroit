@@ -77,6 +77,24 @@ export const Start: StoryObj = {
   },
 };
 
+export const WorktreeStart: StoryObj = {
+  render: () => {
+    const frame = framed(undefined);
+    draftScreen(frame, {
+      focus: false,
+      machine: "mac-studio",
+      agents: [{ id: "claude", label: "Claude Code" }],
+      cwd: "/Users/me/src/next-Adroit",
+      worktree: "pr-12",
+      from: { kind: "reference", remote: "origin", reference: "refs/pull/12/head" },
+      kept: async () => [],
+      choose: async () => null,
+      start: async () => undefined,
+    });
+    return frame.element;
+  },
+};
+
 /** A session shown, with `tab` chosen in the details. */
 function session(
   tab: "overview" | "files" | "changes" | "added",

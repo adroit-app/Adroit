@@ -101,14 +101,15 @@ export type CommandReply =
   | { op: "done"; message?: string; view?: View; start?: StartOffer }
   | { op: "refused"; reason: string };
 
-/** What a new worktree is made on, fetched from a remote of the repository first. */
+/** What a new worktree is made on, resolved by its version-control provider. */
 export type Fetched =
   | { kind: "branch"; remote: string; branch: string }
-  | { kind: "reference"; remote: string; reference: string };
+  | { kind: "reference"; remote: string; reference: string }
+  | { kind: "revision"; revision: string };
 
 /**
  * A session an extension offers to start: in a new worktree named
- * `worktree` of the repository `cwd` lies in, made on what `from` fetched.
+ * `worktree` of the repository `cwd` lies in, made on what `from` names.
  */
 export interface StartOffer {
   cwd: string;
