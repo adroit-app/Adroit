@@ -30,3 +30,7 @@ Programs can display kitty graphics alongside their text. Images follow the
 native terminal's placement, scrolling and layering; they do not prevent
 selecting and copying the text beneath them. Reopening a view restores its
 images along with its screen.
+
+The terminal follows a program's palette and default-color changes and its
+cursor shape, color and blink requests. Reduced-motion preferences keep a
+blinking cursor steady.

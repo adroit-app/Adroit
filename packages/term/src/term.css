@@ -145,3 +145,27 @@
 .term-image-layer {
   overflow: hidden;
 }
+
+.term-dom > .term-cursor {
+  mix-blend-mode: normal;
+  opacity: 1;
+  overflow: hidden;
+}
+.term-cursor-glyph {
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+.term-cursor-blinking {
+  animation: term-cursor-blink 1s steps(2, jump-none) infinite;
+}
+@keyframes term-cursor-blink {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .term-cursor-blinking {
+    animation: none;
+  }
+}

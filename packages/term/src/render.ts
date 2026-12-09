@@ -36,6 +36,39 @@ function sizedText(style: CSSStyleDeclaration, run: Run, metrics: Metrics): void
   style.textAlign = run.apart ? "center" : "left";
 }
 
+function domRun(run: Run, metrics: Metrics, background: boolean): HTMLSpanElement {
+  const span = document.createElement("span");
+  span.textContent = run.text;
+  span.className = run.style.blink ? "term-run term-blink" : "term-run";
+  span.style.width = `${run.width * metrics.cellWidth}px`;
+  if (background) span.style.backgroundColor = run.style.bg;
+  textStyle(span.style, run.style);
+  sizedText(span.style, run, metrics);
+  const painted = run.apart ? block(run.text) : undefined;
+  if (painted) {
+    span.style.color = "transparent";
+    const fill = `${run.style.fg}${Math.round(painted.alpha * 255)
+      .toString(16)
+      .padStart(2, "0")}`;
+    span.style.backgroundImage = painted.parts
+      .map(() => `linear-gradient(${fill},${fill})`)
+      .join(",");
+    span.style.backgroundRepeat = "no-repeat";
+    span.style.backgroundPosition = painted.parts
+      .map(
+        ([left, top]) => `${left * run.width * metrics.cellWidth}px ${top * metrics.cellHeight}px`,
+      )
+      .join(",");
+    span.style.backgroundSize = painted.parts
+      .map(
+        ([left, top, right, bottom]) =>
+          `${(right - left) * run.width * metrics.cellWidth}px ${(bottom - top) * metrics.cellHeight}px`,
+      )
+      .join(",");
+  }
+  return span;
+}
+
 function cursorRect(cursor: Cursor, metrics: Metrics): [number, number, number, number] {
   const width = cursor.shape === "bar" ? 2 : cursor.width * metrics.cellWidth;
   const height = cursor.shape === "underline" ? 2 : metrics.cellHeight;
@@ -71,6 +104,7 @@ export class DomRenderer implements Renderer {
   readonly #cursor = document.createElement("div");
   readonly #selection = new RetainedSelection(this.element, this.#rows);
   #separateBackgrounds = false;
+  #cursorGlyph = "";
   #model?: Model;
   #metrics?: Metrics;
   constructor() {
@@ -143,41 +177,7 @@ export class DomRenderer implements Renderer {
       const row = this.#rows.children[line.row] as HTMLElement;
       row.style.height = `${metrics.cellHeight}px`;
       row.style.lineHeight = `${metrics.cellHeight}px`;
-      row.replaceChildren(
-        ...line.runs.map((run) => {
-          const span = document.createElement("span");
-          span.textContent = run.text;
-          span.className = run.style.blink ? "term-run term-blink" : "term-run";
-          span.style.width = `${run.width * metrics.cellWidth}px`;
-          if (!separate) span.style.backgroundColor = run.style.bg;
-          textStyle(span.style, run.style);
-          sizedText(span.style, run, metrics);
-          const painted = run.apart ? block(run.text) : undefined;
-          if (painted) {
-            span.style.color = "transparent";
-            const fill = `${run.style.fg}${Math.round(painted.alpha * 255)
-              .toString(16)
-              .padStart(2, "0")}`;
-            span.style.backgroundImage = painted.parts
-              .map(() => `linear-gradient(${fill},${fill})`)
-              .join(",");
-            span.style.backgroundRepeat = "no-repeat";
-            span.style.backgroundPosition = painted.parts
-              .map(
-                ([left, top]) =>
-                  `${left * run.width * metrics.cellWidth}px ${top * metrics.cellHeight}px`,
-              )
-              .join(",");
-            span.style.backgroundSize = painted.parts
-              .map(
-                ([left, top, right, bottom]) =>
-                  `${(right - left) * run.width * metrics.cellWidth}px ${(bottom - top) * metrics.cellHeight}px`,
-              )
-              .join(",");
-          }
-          return span;
-        }),
-      );
+      row.replaceChildren(...line.runs.map((run) => domRun(run, metrics, !separate)));
     }
     for (const line of model.lines) {
       const row = this.#rows.children[line.row];
@@ -185,7 +185,32 @@ export class DomRenderer implements Renderer {
     }
     this.#images.draw(model.images);
     this.#cursor.hidden = model.cursor === null;
+    this.#cursor.classList.toggle("term-cursor-blinking", model.cursor?.blink === true);
     if (model.cursor) {
+      const cursor = model.cursor;
+      this.#cursor.dataset.shape = cursor.shape;
+      this.#cursor.style.lineHeight = `${metrics.cellHeight}px`;
+      this.#cursor.style.backgroundColor = cursor.color ?? "#cdcecf";
+      if (cursor.shape === "block" && cursor.glyphStyle && cursor.glyph !== undefined) {
+        const run: Run = {
+          text: cursor.glyph,
+          width: cursor.width,
+          wide: cursor.width > 1,
+          apart: cursor.apart ?? false,
+          style: cursor.glyphStyle,
+        };
+        const signature = JSON.stringify([run, metrics]);
+        if (signature !== this.#cursorGlyph) {
+          const glyph = domRun(run, metrics, false);
+          glyph.classList.add("term-cursor-glyph");
+          glyph.setAttribute("aria-hidden", "true");
+          this.#cursor.replaceChildren(glyph);
+          this.#cursorGlyph = signature;
+        }
+      } else {
+        this.#cursor.replaceChildren();
+        this.#cursorGlyph = "";
+      }
       const [left, top, width, height] = cursorRect(model.cursor, metrics);
       Object.assign(this.#cursor.style, {
         left: `${left}px`,

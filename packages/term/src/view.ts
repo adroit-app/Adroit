@@ -165,6 +165,7 @@ export class TerminalView {
             if (!signal.aborted && !this.#closed) {
               this.#model = apply(this.#model, update);
               if (this.#model) {
+                this.element.style.backgroundColor = this.#model.background;
                 this.element.dataset.mouseReporting = String(this.#model.mouse);
                 const viewport = this.#model.viewport;
                 this.element.dataset.viewportOffset = String(viewport.offset);

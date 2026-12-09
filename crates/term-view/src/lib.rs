@@ -1,5 +1,6 @@
 //! Felis owns the screen; Adroit only turns its shadow into presentation.
 
+mod colors;
 mod font;
 mod images;
 mod input;

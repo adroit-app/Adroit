@@ -31,6 +31,10 @@ export interface Cursor {
   width: number;
   shape: "block" | "underline" | "bar";
   blink: boolean;
+  color?: string;
+  glyph?: string;
+  glyphStyle?: Style;
+  apart?: boolean;
 }
 export interface ImageTexture {
   id: number;

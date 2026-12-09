@@ -1,5 +1,6 @@
 //! Rows for a renderer, read from felis rather than a second terminal parser.
 
+use crate::colors::{Colors, css, hex};
 use felis_client_core::grid::{AttrFlags, Attributes, Cell, Color, Grapheme, UnderlineStyle};
 use felis_client_core::{ImageLayout, ImageShadow, ShadowScreen};
 use felis_protocol::{
@@ -7,6 +8,10 @@ use felis_protocol::{
     messages::{
         CursorStyle, GridMsg, ImageMsg, MAX_GRID_COLS, MAX_GRID_ROWS, PushMsg, SessionToClientMsg,
     },
+};
+use felis_render_core::{
+    appearance::{self, RowCells, RowCursor, RowFrame},
+    palette::{ResolvedTheme, linear_rgba_to_srgb8, resolve_bg, resolve_fg},
 };
 use serde::Serialize;
 
@@ -45,12 +50,17 @@ pub struct Line {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Cursor {
     pub row: u16,
     pub col: u16,
     pub width: u16,
     pub shape: &'static str,
     pub blink: bool,
+    pub color: String,
+    pub glyph: String,
+    pub glyph_style: Style,
+    pub apart: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -79,6 +89,7 @@ pub struct Surface {
     shadow: ShadowScreen,
     images: ImageShadow,
     image_layout: ImageLayout,
+    colors: Colors,
     cell_size: (f32, f32),
     full: bool,
     failed: bool,
@@ -101,6 +112,7 @@ impl Surface {
             shadow: ShadowScreen::new(rows, cols),
             images: ImageShadow::new(),
             image_layout: ImageLayout::new(),
+            colors: Colors::new(),
             cell_size: (1.0, 1.0),
             full: true,
             failed: false,
@@ -123,10 +135,11 @@ impl Surface {
     fn apply(&mut self, bytes: &[u8]) -> Result<(), String> {
         for (kind, body) in self.frames.push(bytes).map_err(|e| e.to_string())? {
             match MessageKind::from_u16(kind) {
-                Some(MessageKind::Grid) => self
-                    .shadow
-                    .apply(&codec::decode::<GridMsg>(&body).map_err(|e| e.to_string())?)
-                    .map_err(|e| e.to_string())?,
+                Some(MessageKind::Grid) => {
+                    let message = codec::decode::<GridMsg>(&body).map_err(|e| e.to_string())?;
+                    self.full |= self.colors.apply(&message);
+                    self.shadow.apply(&message).map_err(|e| e.to_string())?;
+                }
                 Some(MessageKind::Image) => self
                     .images
                     .apply(&codec::decode::<ImageMsg>(&body).map_err(|e| e.to_string())?)
@@ -138,6 +151,7 @@ impl Surface {
                             geometry(info.dims.rows, info.dims.cols)?;
                             self.shadow = ShadowScreen::new(info.dims.rows, info.dims.cols);
                             self.images = ImageShadow::new();
+                            self.colors = Colors::new();
                             self.initial_title = info.title;
                             self.initial_cwd = info.cwd;
                             self.full = true;
@@ -186,7 +200,7 @@ impl Surface {
                 cursor: None,
                 title: None,
                 cwd: None,
-                background: "#192330".into(),
+                background: self.colors.background(self.shadow.reverse_video()),
                 mouse: false,
                 images: crate::images::Images::default(),
                 viewport: Viewport {
@@ -200,6 +214,7 @@ impl Surface {
         } else {
             grid.damage().dirty_rows().map(|row| row as u16).collect()
         };
+        let mut styles = std::collections::HashMap::new();
         let lines = dirty
             .into_iter()
             .map(|row| {
@@ -228,7 +243,12 @@ impl Surface {
                         text = " ".repeat(usize::from(width));
                     }
                     let apart = wide || text.chars().next().is_some_and(crate::font::apart);
-                    let style = style(attrs, self.shadow.reverse_video());
+                    let style = styles
+                        .entry(cell.style)
+                        .or_insert_with(|| {
+                            style(attrs, self.shadow.reverse_video(), self.colors.resolved())
+                        })
+                        .clone();
                     match runs.last_mut() {
                         Some(last) if !apart && !last.apart && last.style == style => {
                             last.text.push_str(&text);
@@ -256,24 +276,48 @@ impl Surface {
             })
             .collect();
         let c = grid.cursor();
-        let cursor = c.visible.then(|| Cursor {
-            row: c.row,
-            col: c.col,
-            width: if c.col + 1 < grid.cols()
-                && grid
-                    .cell(c.row, c.col + 1)
-                    .is_some_and(|c| matches!(c.grapheme, Grapheme::Spacer))
-            {
-                2
+        let cursor = c.visible.then(|| {
+            let row =
+                RowCells::of_screen(grid, c.row).expect("a visible cursor lies in its screen");
+            let (first, last) = row.char_span(c.col);
+            let cell = row.cell(first);
+            let attrs = grid.style(cell.style);
+            let mut frame = RowFrame::plain(self.shadow.reverse_video());
+            frame.cursor = Some(RowCursor {
+                first,
+                last,
+                style: grid.cursor_style(),
+            });
+            let look = appearance::resolve_cell(&row, &frame, self.colors.resolved(), first);
+            let mut glyph_style = style(attrs, self.shadow.reverse_video(), self.colors.resolved());
+            glyph_style.fg = css(look.fg);
+            glyph_style.bg = css(look.bg);
+            glyph_style.default_bg = look.bg_is_ground;
+            if let Some((_, color)) = look.underline {
+                glyph_style.underline_color = css(color);
+            }
+            let glyph = if !look.glyph_visible {
+                " ".to_owned()
+            } else if look.bidi_warning {
+                "�".to_owned()
             } else {
-                1
-            },
-            shape: match grid.cursor_style() {
-                CursorStyle::Block => "block",
-                CursorStyle::Underline => "underline",
-                CursorStyle::Bar => "bar",
-            },
-            blink: grid.cursor_blink(),
+                cell_text(*cell, &self.shadow)
+            };
+            Cursor {
+                row: c.row,
+                col: first,
+                width: last - first + 1,
+                shape: match grid.cursor_style() {
+                    CursorStyle::Block => "block",
+                    CursorStyle::Underline => "underline",
+                    CursorStyle::Bar => "bar",
+                },
+                blink: grid.cursor_blink(),
+                color: css(look.cursor_marker.map_or(look.bg, |(_, color)| color)),
+                apart: last > first || glyph.chars().next().is_some_and(crate::font::apart),
+                glyph,
+                glyph_style,
+            }
         });
         let update = Update {
             ready: true,
@@ -291,7 +335,7 @@ impl Surface {
                 .cwd()
                 .map(str::to_string)
                 .or_else(|| self.initial_cwd.clone()),
-            background: "#192330".into(),
+            background: self.colors.background(self.shadow.reverse_video()),
             mouse: self.shadow.mouse_protocol_active(),
             images: crate::images::collect(
                 &mut self.images,
@@ -311,43 +355,19 @@ impl Surface {
     }
 }
 
-fn color(color: Color, default: [u8; 3]) -> [u8; 3] {
-    const ANSI: [[u8; 3]; 16] = [
-        [57, 59, 68],
-        [201, 79, 109],
-        [129, 178, 154],
-        [219, 192, 116],
-        [113, 156, 214],
-        [157, 121, 214],
-        [99, 205, 207],
-        [223, 223, 224],
-        [87, 88, 96],
-        [209, 105, 131],
-        [142, 186, 164],
-        [224, 201, 137],
-        [134, 171, 220],
-        [186, 161, 226],
-        [122, 213, 214],
-        [228, 228, 229],
-    ];
-    match color {
-        Color::Default => default,
-        Color::Rgb(r, g, b) => [r, g, b],
-        Color::Indexed(index @ 0..=15) => ANSI[usize::from(index)],
-        Color::Indexed(index @ 16..=231) => {
-            let index = index - 16;
-            let level = |n| if n == 0 { 0 } else { 55 + 40 * n };
-            [level(index / 36), level(index / 6 % 6), level(index % 6)]
-        }
-        Color::Indexed(index) => [8 + 10 * (index - 232); 3],
+fn cell_text(cell: Cell, shadow: &ShadowScreen) -> String {
+    match cell.grapheme {
+        Grapheme::Ascii(byte) => char::from(byte).to_string(),
+        Grapheme::Char(character) => character.to_string(),
+        Grapheme::Cluster(id) => shadow.cluster_str(id).unwrap_or(" ").to_owned(),
+        _ => " ".to_owned(),
     }
 }
-fn hex([r, g, b]: [u8; 3]) -> String {
-    format!("#{r:02x}{g:02x}{b:02x}")
-}
-fn style(attrs: &Attributes, reverse: bool) -> Style {
-    let mut fg = color(attrs.fg, [205, 206, 207]);
-    let mut bg = color(attrs.bg, [25, 35, 48]);
+fn style(attrs: &Attributes, reverse: bool, theme: &ResolvedTheme) -> Style {
+    let [r, g, b, _] = linear_rgba_to_srgb8(resolve_fg(attrs.fg, theme));
+    let mut fg = [r, g, b];
+    let [r, g, b, _] = linear_rgba_to_srgb8(resolve_bg(attrs.bg, theme));
+    let mut bg = [r, g, b];
     if attrs.flags.contains(AttrFlags::REVERSE) ^ reverse {
         std::mem::swap(&mut fg, &mut bg);
     }
@@ -360,7 +380,8 @@ fn style(attrs: &Attributes, reverse: bool) -> Style {
         fg: hex(fg),
         bg: hex(bg),
         default_bg: matches!(attrs.bg, Color::Default)
-            && attrs.flags.contains(AttrFlags::REVERSE) == reverse,
+            && attrs.flags.contains(AttrFlags::REVERSE) == reverse
+            && hex(bg) == css(theme.clear_color(reverse)),
         bold: attrs.flags.contains(AttrFlags::BOLD),
         italic: attrs.flags.contains(AttrFlags::ITALIC),
         underline: attrs.flags.contains(AttrFlags::UNDERLINE).then(|| {
@@ -373,7 +394,11 @@ fn style(attrs: &Attributes, reverse: bool) -> Style {
             }
             .to_string()
         }),
-        underline_color: hex(color(attrs.underline_color, fg)),
+        underline_color: if matches!(attrs.underline_color, Color::Default) {
+            hex(fg)
+        } else {
+            css(resolve_fg(attrs.underline_color, theme))
+        },
         strike: attrs.flags.contains(AttrFlags::STRIKETHROUGH),
         overline: attrs.flags.contains(AttrFlags::OVERLINE),
         blink: attrs.flags.contains(AttrFlags::BLINK),
@@ -383,6 +408,9 @@ fn style(attrs: &Attributes, reverse: bool) -> Style {
 #[cfg(test)]
 mod image_background_tests {
     use super::*;
+    fn style(attrs: &Attributes, reverse: bool) -> Style {
+        super::style(attrs, reverse, Colors::new().resolved())
+    }
     #[test]
     fn image_layers_distinguish_default_ground_from_the_same_explicit_color() {
         let mut attrs = Attributes::default();
@@ -395,6 +423,9 @@ mod image_background_tests {
         attrs.bg = Color::Default;
         attrs.flags.insert(AttrFlags::REVERSE);
         assert!(!style(&attrs, false).default_bg);
-        assert!(style(&attrs, true).default_bg);
+        let canceled = style(&attrs, true);
+        assert_eq!(canceled.bg, "#192330");
+        assert_ne!(canceled.bg, Colors::new().background(true));
+        assert!(!canceled.default_bg);
     }
 }
