@@ -150,6 +150,8 @@ impl Adroit for Machine {
         worktree: Option<&str>,
     ) -> Result<String, String> {
         let request = SessionsRequest::Start {
+            options_cwd: None,
+            config_options: Vec::new(),
             cwd: cwd.into(),
             agent: agent.into(),
             resume: None,

@@ -51,6 +51,8 @@ pub struct Config {
     pub cwd: Option<PathBuf>,
     /// The session the agent kept to continue; a new one when `None`.
     pub resume: Option<String>,
+    /// Opaque ACP values applied on this launch before the first prompt.
+    pub config_options: Vec<Value>,
     /// A private checkpoint of this session at the current log position.
     pub checkpoint: Option<PathBuf>,
     /// The revision of ACP the agent speaks, named to every client.
@@ -189,6 +191,44 @@ pub async fn kept(agent: Agent, cwd: &Path) -> io::Result<Vec<serde_json::Value>
     crate::handshake::kept(&mut agent_in, &mut agent_out, cwd).await
 }
 
+/// Read the agent's opaque startup snapshot and stop the probe afterward.
+pub async fn options(agent: Agent, cwd: &Path, resume: Option<&str>) -> io::Result<Option<Value>> {
+    if !cwd.is_absolute() {
+        return Err(io::Error::other("the options folder must be absolute"));
+    }
+    let mut directory = None;
+    for parent in cwd.ancestors() {
+        match std::fs::metadata(parent) {
+            Ok(metadata) if metadata.is_dir() => {
+                directory = Some(parent);
+                break;
+            }
+            Ok(_) => return Err(io::Error::other("the options folder is not a directory")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let directory =
+        directory.ok_or_else(|| io::Error::other("the options folder has no existing parent"))?;
+    let (mut input, output, running) = start(agent, Some(directory))?;
+    let mut output = crate::line::Lines::new(
+        BufReader::new(output),
+        usize::try_from(MAX_ENTRY).unwrap_or(usize::MAX),
+    );
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        crate::handshake::options(&mut input, &mut output, cwd, resume),
+    )
+    .await
+    .unwrap_or_else(|_| {
+        Err(io::Error::other(
+            "the agent did not report its options in time",
+        ))
+    });
+    running.stop().await;
+    result
+}
+
 /// Runs the session until its agent ends or a client stops it; the agent is
 /// stopped with it.
 pub async fn run(config: Config) -> io::Result<End> {
@@ -276,12 +316,13 @@ pub async fn run(config: Config) -> io::Result<End> {
         )
         .await?
     } else {
-        crate::handshake::open(
+        crate::handshake::open_with_options(
             &mut agent_in,
             &mut agent_out,
             &cwd,
             config.resume.as_deref(),
             &config.mcp_servers,
+            &config.config_options,
         )
         .await?
     };

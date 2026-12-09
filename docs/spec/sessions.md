@@ -112,3 +112,23 @@ Adroit name. A return request cannot displace a native writer that still runs.
 Switching to the native interface and back keeps the current window's unsent
 prompt and attached images. Closing that view detaches from its terminal;
 the native program runs on and can be reached again after reconnecting.
+
+## Starting a conversation
+
+A draft offers the startup settings its agent reports for the chosen folder
+and conversation, including model and permission choices when available. An
+agent that does not offer startup options remains usable with its own defaults.
+Reading the choices creates neither a conversation nor the working folder.
+Changing the agent, folder or retained conversation replaces the choices;
+answers for an earlier selection cannot change the current draft.
+
+Selected values reach the agent at session setup, before the first prompt.
+The agent's setup response supplies the configuration the conversation actually
+starts with. Adroit transports these ACP values without defining its own model
+or permission vocabulary. A conversation already running or sleeping in
+Adroit must have its settings changed after opening that conversation.
+
+For a new worktree, the provider of version control resolves its future folder
+before Adroit reads the agent's choices. This creates no worktree or
+destination directories. If its destination changes before starting, Adroit refuses the
+changed selections, takes back the worktree it just made and keeps the draft.

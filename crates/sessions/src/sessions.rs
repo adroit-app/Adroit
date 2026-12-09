@@ -158,6 +158,12 @@ pub struct Sessions {
     pub worktrees: Arc<dyn Worktrees>,
 }
 
+#[derive(Clone, Copy, Default)]
+struct Initial<'a> {
+    values: &'a [serde_json::Value],
+    cwd: Option<&'a str>,
+}
+
 /// A session as `<id>.json` records it.
 #[derive(Clone, Serialize, Deserialize)]
 struct Record {
@@ -267,19 +273,35 @@ impl Sessions {
                 Err(reason) => SessionsReply::Refused { reason },
             },
             SessionsRequest::Start {
+                options_cwd,
+                config_options,
                 cwd,
                 agent,
                 resume,
                 worktree,
                 from,
             } => {
+                let initial = Initial {
+                    values: &config_options,
+                    cwd: options_cwd.as_deref(),
+                };
                 let started = match worktree {
                     Some(name) => {
                         let from = from.as_ref();
-                        self.start_in_worktree(&cwd, &name, from, &agent, resume.as_deref())
+                        self.start_in_worktree_selected(
+                            &cwd,
+                            &name,
+                            from,
+                            &agent,
+                            resume.as_deref(),
+                            initial,
+                        )
+                        .await
+                    }
+                    None => {
+                        self.start_named(&cwd, &agent, resume.as_deref(), None, None, initial)
                             .await
                     }
-                    None => self.start(&cwd, &agent, resume.as_deref()).await,
                 };
                 match started {
                     Ok(session) => SessionsReply::Started { session },
@@ -293,6 +315,27 @@ impl Sessions {
             SessionsRequest::Agents => SessionsReply::Agents {
                 agents: self.agents.keys().cloned().collect(),
             },
+            SessionsRequest::Options {
+                agent,
+                cwd,
+                resume,
+                worktree,
+                from,
+            } => {
+                match self
+                    .options_in(
+                        &agent,
+                        &cwd,
+                        resume.as_deref(),
+                        worktree.as_deref(),
+                        from.as_ref(),
+                    )
+                    .await
+                {
+                    Ok((cwd, options)) => SessionsReply::Options { cwd, options },
+                    Err(reason) => SessionsReply::Refused { reason },
+                }
+            }
             SessionsRequest::Kept { agent, cwd } => match self.kept(&agent, &cwd).await {
                 Ok(sessions) => SessionsReply::Kept { sessions },
                 Err(reason) => SessionsReply::Refused { reason },
@@ -451,7 +494,29 @@ impl Sessions {
         agent: &str,
         resume: Option<&str>,
     ) -> Result<Session, String> {
-        self.start_named(cwd, agent, resume, None, None).await
+        self.start_with_options(cwd, agent, resume, &[]).await
+    }
+
+    /// Apply the selected opaque ACP values before the session accepts a prompt.
+    pub async fn start_with_options(
+        &self,
+        cwd: &str,
+        agent: &str,
+        resume: Option<&str>,
+        options: &[serde_json::Value],
+    ) -> Result<Session, String> {
+        self.start_named(
+            cwd,
+            agent,
+            resume,
+            None,
+            None,
+            Initial {
+                values: options,
+                cwd: None,
+            },
+        )
+        .await
     }
 
     async fn resume(&self, id: &str) -> Result<Session, String> {
@@ -486,6 +551,7 @@ impl Sessions {
             Some(&resume),
             Some(id),
             record.launch.as_ref(),
+            Initial::default(),
         )
         .await
     }
@@ -497,7 +563,14 @@ impl Sessions {
         resume: Option<&str>,
         name_source: Option<&str>,
         launch: Option<&Agent>,
+        options: Initial<'_>,
     ) -> Result<Session, String> {
+        if !options.values.is_empty() && options.cwd.is_some_and(|expected| expected != cwd) {
+            return Err(
+                "the startup options were read for another folder; refresh them before starting"
+                    .into(),
+            );
+        }
         let found = match launch {
             Some(saved) => {
                 directory(cwd)?;
@@ -517,6 +590,9 @@ impl Sessions {
                     .await
                     .map_err(|error| error.to_string())?
                 {
+                    if !options.values.is_empty() {
+                        return Err("the conversation is already running; change its options in the open session".into());
+                    }
                     return Ok(session);
                 }
                 for entry in std::fs::read_dir(&self.dir).map_err(|e| e.to_string())? {
@@ -534,6 +610,12 @@ impl Sessions {
                         && sleeping::retained(&self.dir, &record)
                             .is_some_and(|marker| marker.session == resume)
                     {
+                        if !options.values.is_empty() {
+                            return Err(
+                                "the conversation is sleeping; open it before changing its options"
+                                    .into(),
+                            );
+                        }
                         drop(guard);
                         return self.wake(&record.id).await;
                     }
@@ -602,7 +684,9 @@ impl Sessions {
             resume.map(|resume| (agent, resume)),
         )
         .map_err(|error| error.to_string())?;
-        let result = self.launch(&mut record, found, resume, None).await;
+        let result = self
+            .launch(&mut record, found, resume, None, options.values)
+            .await;
         if let Err(reason) = result {
             let _ = crate::codes::failed(&self.dir, &record.id);
             self.forget(&record.id);
@@ -646,11 +730,49 @@ impl Sessions {
         agent: &str,
         resume: Option<&str>,
     ) -> Result<Session, String> {
+        self.start_in_worktree_with_options(cwd, name, from, agent, resume, &[])
+            .await
+    }
+
+    pub async fn start_in_worktree_with_options(
+        &self,
+        cwd: &str,
+        name: &str,
+        from: Option<&Fetched>,
+        agent: &str,
+        resume: Option<&str>,
+        options: &[serde_json::Value],
+    ) -> Result<Session, String> {
+        self.start_in_worktree_selected(
+            cwd,
+            name,
+            from,
+            agent,
+            resume,
+            Initial {
+                values: options,
+                cwd: None,
+            },
+        )
+        .await
+    }
+
+    async fn start_in_worktree_selected(
+        &self,
+        cwd: &str,
+        name: &str,
+        from: Option<&Fetched>,
+        agent: &str,
+        resume: Option<&str>,
+        options: Initial<'_>,
+    ) -> Result<Session, String> {
         if !Path::new(cwd).is_absolute() {
             return Err(format!("{cwd} is not an absolute path"));
         }
         let worktree = self.worktrees.create(cwd, name, from).await?;
-        let started = self.start(&worktree, agent, resume).await;
+        let started = self
+            .start_named(&worktree, agent, resume, None, None, options)
+            .await;
         if started.is_err()
             || started
                 .as_ref()
@@ -715,6 +837,7 @@ impl Sessions {
         agent: &Agent,
         resume: Option<&str>,
         checkpoint: Option<(&Path, &str)>,
+        options: &[serde_json::Value],
     ) -> Result<(), String> {
         let file = |ext: &str| self.dir.join(format!("{}.{ext}", record.id));
         let failed = |e: io::Error| format!("the session could not be started: {e}");
@@ -723,7 +846,7 @@ impl Sessions {
         record.host = self.host.first().cloned().unwrap_or_default();
         record.pid = None;
         record.pid_identity = None;
-        record.start_timeout_ms = checkpoint.map(|_| 45_000);
+        record.start_timeout_ms = (checkpoint.is_some() || !options.is_empty()).then_some(45_000);
         record.host_instance = Some(
             checkpoint
                 .map(|(_, instance)| instance.to_string())
@@ -766,6 +889,11 @@ impl Sessions {
         }
         if let Some((checkpoint, _)) = checkpoint {
             command.arg("--checkpoint").arg(checkpoint);
+        }
+        if !options.is_empty() {
+            command
+                .arg("--config-options")
+                .arg(serde_json::to_string(options).map_err(|error| error.to_string())?);
         }
         command.args(agent.host_args());
         #[cfg(unix)]
@@ -950,8 +1078,76 @@ impl Sessions {
             .collect())
     }
 
-    /// The agent named `agent`, to run in `cwd`; why not, in words for the
-    /// user.
+    /// Read options in the intended folder, including a not-yet-created Scratch.
+    pub async fn options(
+        &self,
+        agent: &str,
+        cwd: &str,
+        resume: Option<&str>,
+    ) -> Result<Option<serde_json::Value>, String> {
+        self.options_in(agent, cwd, resume, None, None)
+            .await
+            .map(|(_, options)| options)
+    }
+
+    async fn options_in(
+        &self,
+        agent: &str,
+        cwd: &str,
+        resume: Option<&str>,
+        worktree: Option<&str>,
+        from: Option<&Fetched>,
+    ) -> Result<(String, Option<serde_json::Value>), String> {
+        if !Path::new(cwd).is_absolute() {
+            return Err(format!("{cwd} is not an absolute path"));
+        }
+        let target = match worktree.filter(|name| !name.is_empty()) {
+            Some(name) => self.worktrees.plan(cwd, name, from).await?,
+            None => cwd.to_string(),
+        };
+        if !Path::new(&target).is_absolute() {
+            return Err("the version control returned a relative worktree folder".into());
+        }
+        let found = self
+            .agents
+            .get(agent)
+            .ok_or_else(|| format!("no agent named {agent} is set up on this machine"))?;
+        let (program, args) = self
+            .host
+            .split_first()
+            .ok_or("no program to run a session host with")?;
+        let mut command = Command::new(program);
+        command
+            .args(args)
+            .arg("--options")
+            .arg("--cwd")
+            .arg(&target);
+        if let Some(resume) = resume {
+            command.arg("--resume").arg(resume);
+        }
+        command
+            .args(found.host_args())
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        #[cfg(unix)]
+        command.process_group(0);
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let child = command
+            .spawn()
+            .map_err(|error| format!("the options could not be read: {error}"))?;
+        let _group = ProbeGroup(child.id());
+        let result = tokio::time::timeout(LIST, child.wait_with_output())
+            .await
+            .map_err(|_| "the agent did not report its options in time".to_string())?
+            .map_err(|error| format!("the options could not be read: {error}"))?;
+        if !result.status.success() {
+            return Err(String::from_utf8_lossy(&result.stderr).trim().to_string());
+        }
+        serde_json::from_slice(&result.stdout)
+            .map(|options| (target, options))
+            .map_err(|error| format!("the agent's options did not read: {error}"))
+    }
+
     fn agent_in(&self, agent: &str, cwd: &str) -> Result<&Agent, String> {
         let Some(found) = self.agents.get(agent) else {
             return Err(format!("no agent named {agent} is set up on this machine"));
@@ -1338,6 +1534,17 @@ pub fn end_own_host_group() -> io::Result<()> {
 fn end_group(pid: u32) {
     if let Ok(group) = libc::pid_t::try_from(pid) {
         unsafe { libc::killpg(group, libc::SIGKILL) };
+    }
+}
+
+/// A one-off host can leave descendants behind even after its own stdout ends.
+struct ProbeGroup(Option<u32>);
+
+impl Drop for ProbeGroup {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            end_group(pid);
+        }
     }
 }
 
@@ -1823,6 +2030,8 @@ mod tests {
 
         let started = sessions
             .answer(SessionsRequest::Start {
+                options_cwd: None,
+                config_options: Vec::new(),
                 cwd,
                 agent: "claude".into(),
                 resume: None,
@@ -1841,6 +2050,8 @@ mod tests {
         );
         let refused = sessions
             .answer(SessionsRequest::Start {
+                options_cwd: None,
+                config_options: Vec::new(),
                 cwd: "relative".into(),
                 agent: "claude".into(),
                 resume: None,
@@ -1892,6 +2103,8 @@ mod tests {
 
         let started = sessions
             .answer(SessionsRequest::Start {
+                options_cwd: None,
+                config_options: Vec::new(),
                 cwd: cwd.clone(),
                 agent: "claude".into(),
                 resume: None,
@@ -1913,6 +2126,8 @@ mod tests {
 
         let started = sessions
             .answer(SessionsRequest::Start {
+                options_cwd: None,
+                config_options: Vec::new(),
                 cwd: cwd.clone(),
                 agent: "claude".into(),
                 resume: None,
@@ -1939,6 +2154,8 @@ mod tests {
 
         let refused = sessions
             .answer(SessionsRequest::Start {
+                options_cwd: None,
+                config_options: Vec::new(),
                 cwd: cwd.clone(),
                 agent: "nobody".into(),
                 resume: None,
@@ -2286,6 +2503,55 @@ mod tests {
             0,
             "the failed host's child is still running"
         );
+        assert!(sessions.list().await.unwrap().is_empty());
+    }
+    #[tokio::test]
+    async fn selected_options_do_not_disappear_when_a_retained_conversation_is_sleeping() {
+        let (sessions, dir) = sessions(fake_host());
+        let cwd = workspace(&dir);
+        let old = sessions.start(&cwd, "claude", None).await.unwrap();
+        parked(&sessions, &old).await;
+        let native = sleeping::native(&sessions.dir, &old.id).unwrap();
+        let answer = sessions
+            .start_with_options(
+                &cwd,
+                "claude",
+                Some(&native),
+                &[serde_json::json!({"configId":"model", "type":"id", "value":"chosen"})],
+            )
+            .await;
+        let unchanged = sessions.is_sleeping(&old.id);
+        sessions.end(&old.id, false).await.unwrap();
+        assert!(
+            answer.is_err(),
+            "changed options must not be silently lost: {answer:?}"
+        );
+        assert!(
+            unchanged,
+            "a refused changed resume must leave the checkpoint asleep"
+        );
+    }
+    #[tokio::test]
+    async fn a_worktree_that_moved_since_its_options_were_read_is_taken_back_without_starting() {
+        let (mut sessions, dir) = sessions(fake_host());
+        let made = Arc::new(Made::default());
+        sessions.worktrees = made.clone();
+        let cwd = workspace(&dir);
+        let request = serde_json::from_value(serde_json::json!({
+            "op":"start", "cwd":cwd, "agent":"claude", "worktree":"fix",
+            "options_cwd":format!("{cwd}-previous"),
+            "config_options":[{"configId":"model", "type":"id", "value":"chosen"}],
+        }))
+        .unwrap();
+        let answer = sessions.answer(request).await;
+        if let SessionsReply::Started { session } = &answer {
+            sessions.end(&session.id, false).await.unwrap();
+        }
+        assert!(
+            matches!(answer, SessionsReply::Refused { .. }),
+            "a different query context must not be ignored: {answer:?}"
+        );
+        assert_eq!(*made.removed.lock().unwrap(), [format!("{cwd}-fix")]);
         assert!(sessions.list().await.unwrap().is_empty());
     }
 }

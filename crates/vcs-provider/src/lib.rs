@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use adroit_extension::vcs::{Files, KIND, Made, Remote, Request, Rooted};
+use adroit_extension::vcs::{Files, KIND, Made, Planned, Remote, Request, Rooted};
 use adroit_extension::{Event, Link, RpcError};
 use adroit_protocol::sessions::Fetched;
 use adroit_vcs::worktree::{self, Worktree};
@@ -180,6 +180,18 @@ impl Provider {
                     })
                     .collect();
                 serde_json::to_value(remotes)
+            }
+            Request::PlanWorktree { path, name, from } => {
+                let name = match &from {
+                    Some(Fetched::Branch { branch, .. }) => branch,
+                    _ => &name,
+                };
+                let path = worktree::planned_as(self.vcs.backend(), absolute(&path)?, name)
+                    .await
+                    .map_err(failed)?;
+                serde_json::to_value(Planned {
+                    path: path.display().to_string(),
+                })
             }
             Request::CreateWorktree { path, name, from } => {
                 let (backend, path) = (self.vcs.backend(), absolute(&path)?);
@@ -531,5 +543,26 @@ mod tests {
 
         assert_eq!(relative.unwrap_err().code, RpcError::INVALID_PARAMS);
         assert_eq!(unknown.unwrap_err().code, RpcError::INVALID_PARAMS);
+    }
+    #[tokio::test]
+    async fn planning_a_remote_branch_uses_its_name_without_fetching_or_creating_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        repository(dir.path());
+        git(dir.path(), &["config", "wt.basedir", "future/trees"]);
+        let plan = ask(
+            Provider { vcs: Vcs::Git },
+            Request::PlanWorktree {
+                path: dir.path().display().to_string(),
+                name: "different-display-name".into(),
+                from: Some(Fetched::Branch {
+                    remote: "not-configured".into(),
+                    branch: "topic".into(),
+                }),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(Path::new(plan["path"].as_str().unwrap()).ends_with("topic"));
+        assert!(!dir.path().join("future").exists());
     }
 }

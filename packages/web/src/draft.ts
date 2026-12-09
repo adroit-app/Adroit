@@ -2,6 +2,7 @@
 // with which agent in a card, and its first prompt written below; sending
 // the prompt starts it.
 
+import { startupControls, startupValues, type StartupControl } from "@next-adroit/chat";
 import { element } from "./dom.ts";
 import { icon } from "./icons.ts";
 import type { Shell } from "./shell.ts";
@@ -36,6 +37,14 @@ export interface DraftChoice {
   resume?: string;
   /** The first prompt; empty to start with none. */
   prompt: string;
+  /** Opaque ACP values selected before the session starts. */
+  configOptions?: unknown[];
+  optionsCwd?: string;
+}
+
+export interface DraftOptions {
+  cwd: string;
+  options: unknown;
 }
 
 export interface DraftParts {
@@ -46,6 +55,8 @@ export interface DraftParts {
   worktree?: string;
   /** The sessions `agent` kept in `cwd`, to continue one. */
   kept(agent: string, cwd: string): Promise<DraftKept[]>;
+  /** The agent's ACP snapshot; null when the capability is unavailable. */
+  options?(agent: string, cwd: string, resume?: string, worktree?: string): Promise<DraftOptions>;
   /** Asks the user for another folder, from `from`; none if they chose none. */
   choose(from: string): Promise<string | null>;
   /** Starts the session; a refusal's reason, if it was refused. */
@@ -84,6 +95,18 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     disabled: !cwd,
   });
   const resume = element("select", { className: "launch-input", ariaLabel: "Continues" });
+  const optionFields = element("div", { className: "launch-option-fields" });
+  const optionStatus = element("span", { className: "launch-option-status", role: "status" });
+  const retryOptions = element(
+    "button",
+    {
+      type: "button",
+      className: "button launch-options-retry",
+      ariaLabel: "Refresh agent options",
+      hidden: true,
+    },
+    "Retry",
+  );
   const form = element(
     "div",
     { className: "launch-form" },
@@ -97,6 +120,9 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     worktree,
     label("Continues"),
     resume,
+    optionFields,
+    optionStatus,
+    retryOptions,
   );
   const text = element("textarea", {
     className: "draft-input",
@@ -159,12 +185,91 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     ]);
   crumbs();
 
+  let sending = false;
+  let loadingOptions = false;
+  let optionsEpoch = 0;
+  let controls: StartupControl[] = [];
+  let optionsCwd: string | undefined;
+  const changes = new Map<string, string | boolean>();
+  const updateSend = () => {
+    send.disabled = sending || loadingOptions;
+  };
+  const loadOptions = async () => {
+    const epoch = ++optionsEpoch;
+    controls = [];
+    optionsCwd = undefined;
+    changes.clear();
+    optionFields.replaceChildren();
+    retryOptions.hidden = true;
+    if (!parts.options) return;
+    loadingOptions = true;
+    updateSend();
+    optionStatus.textContent = "Reading agent options…";
+    try {
+      const folder = resume.value
+        ? (keptChoices.find((one) => one.id === resume.value)?.cwd ?? cwd)
+        : cwd;
+      const read = await parts.options(
+        agent.value,
+        folder,
+        resume.value || undefined,
+        cwd ? worktree.value.trim() || undefined : undefined,
+      );
+      if (epoch !== optionsEpoch) return;
+      controls = startupControls(read.options);
+      optionsCwd = read.cwd;
+      for (const control of controls) {
+        if (typeof control.value === "boolean") {
+          const input = element("input", {
+            type: "checkbox",
+            ariaLabel: control.name,
+            checked: control.value,
+          });
+          input.addEventListener("change", () => changes.set(control.id, input.checked));
+          optionFields.append(label(control.name), input);
+        } else {
+          const input = element("select", { className: "launch-input", ariaLabel: control.name });
+          let group: HTMLOptGroupElement | undefined;
+          for (const choice of control.choices ?? []) {
+            const option = element("option", { value: choice.value }, choice.name);
+            if (choice.group) {
+              if (!group || group.label !== choice.group) {
+                group = element("optgroup", { label: choice.group });
+                input.append(group);
+              }
+              group.append(option);
+            } else {
+              group = undefined;
+              input.append(option);
+            }
+          }
+          input.value = control.value;
+          input.addEventListener("change", () => changes.set(control.id, input.value));
+          optionFields.append(label(control.name), input);
+        }
+      }
+      optionStatus.textContent = "";
+    } catch (error) {
+      if (epoch !== optionsEpoch) return;
+      optionStatus.textContent = `Could not read agent options: ${String(error)}`;
+      retryOptions.hidden = false;
+    } finally {
+      if (epoch === optionsEpoch) {
+        loadingOptions = false;
+        updateSend();
+      }
+    }
+  };
+  retryOptions.addEventListener("click", () => void loadOptions());
+  resume.addEventListener("change", () => void loadOptions());
+  worktree.addEventListener("change", () => void loadOptions());
   let asked = 0;
   let keptChoices: DraftKept[] = [];
   const listKept = async () => {
     const ask = ++asked;
     keptChoices = [];
     resume.replaceChildren(element("option", { value: "" }, "A new conversation"));
+    void loadOptions();
     const kept = await parts.kept(agent.value, cwd).catch(() => []);
     if (ask !== asked) return;
     keptChoices = kept;
@@ -187,11 +292,10 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     const chosen = await parts.choose(cwd);
     if (chosen !== null) place(chosen);
   });
-  let sending = false;
   const started = async () => {
-    if (sending) return;
+    if (sending || loadingOptions) return;
     sending = true;
-    send.disabled = true;
+    updateSend();
     prompt.classList.add("answering");
     problem.hidden = true;
     const submitted = text.value;
@@ -202,10 +306,12 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
         worktree: cwd ? worktree.value.trim() : "",
         ...(resume.value === "" ? {} : { resume: resume.value }),
         prompt: submitted.trim(),
+        configOptions: startupValues(controls, changes),
+        optionsCwd,
       })
       .catch((error: unknown) => String(error));
     sending = false;
-    send.disabled = false;
+    updateSend();
     prompt.classList.remove("answering");
     if (refused === undefined) {
       if (text.value === submitted) text.value = "";

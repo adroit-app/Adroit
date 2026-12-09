@@ -286,6 +286,7 @@ impl Sessions {
                 agent,
                 Some(&marker.session),
                 Some((&checkpoint, &replacement)),
+                &[],
             )
             .await
         {

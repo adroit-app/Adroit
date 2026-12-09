@@ -116,6 +116,7 @@ fn config(dir: &Path) -> Config {
             sdk: "test".into(),
         },
         mcp_servers: Vec::new(),
+        config_options: Vec::new(),
         keep_awake: false,
         hibernate: false,
         instance: None,

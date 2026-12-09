@@ -202,10 +202,10 @@ enum Command {
         #[arg(long, requires = "checkpoint_after_seconds")]
         hibernate: bool,
         /// Where clients connect.
-        #[arg(long, required_unless_present = "list")]
+        #[arg(long, required_unless_present_any = ["list", "options"])]
         socket: Option<PathBuf>,
         /// The session's log.
-        #[arg(long, required_unless_present = "list")]
+        #[arg(long, required_unless_present_any = ["list", "options"])]
         log: Option<PathBuf>,
         /// About how many bytes the log keeps.
         #[arg(long, default_value_t = 64 << 20)]
@@ -227,6 +227,12 @@ enum Command {
         /// of running one.
         #[arg(long, conflicts_with_all = ["socket", "log", "resume"])]
         list: bool,
+        /// Print the agent's opaque startup options, without opening a session.
+        #[arg(long, conflicts_with_all = ["list", "socket", "log", "checkpoint", "config_options"])]
+        options: bool,
+        /// Initial ACP option entries as a JSON array.
+        #[arg(long, conflicts_with_all = ["list", "options", "checkpoint"])]
+        config_options: Option<String>,
         /// The agent acp-adapter serves, run inside the session host.
         #[arg(long, value_enum, conflicts_with_all = ["acp_sdk", "agent"])]
         adapter: Option<AdapterArg>,
@@ -469,6 +475,8 @@ fn run(command: Command) -> Result<(), String> {
             cwd,
             resume,
             list,
+            options,
+            config_options,
             adapter,
             run_as,
             acp_protocol,
@@ -488,6 +496,32 @@ fn run(command: Command) -> Result<(), String> {
                     },
                 ),
             };
+            if options {
+                let cwd = cwd
+                    .as_deref()
+                    .map(std::path::absolute)
+                    .transpose()
+                    .map_err(|error| error.to_string())?
+                    .unwrap_or(std::env::current_dir().map_err(|error| error.to_string())?);
+                let options = runtime
+                    .block_on(adroit_session_host::run::options(
+                        agent,
+                        &cwd,
+                        resume.as_deref(),
+                    ))
+                    .map_err(|error| error.to_string())?;
+                println!(
+                    "{}",
+                    serde_json::to_string(&options).map_err(|error| error.to_string())?
+                );
+                return Ok(());
+            }
+            let config_options: Vec<serde_json::Value> = config_options
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()
+                .map_err(|error| format!("invalid initial options: {error}"))?
+                .unwrap_or_default();
             if list {
                 let cwd = match cwd {
                     Some(cwd) => std::path::absolute(cwd).map_err(|e| e.to_string())?,
@@ -535,6 +569,7 @@ fn run(command: Command) -> Result<(), String> {
                         agent,
                         cwd,
                         resume,
+                        config_options,
                         acp,
                         mcp_servers,
                     },

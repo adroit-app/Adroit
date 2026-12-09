@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use adroit_extension::vcs::{Made, Request};
+use adroit_extension::vcs::{Made, Planned, Request};
 use adroit_extension_host::Host;
 use adroit_protocol::sessions::Fetched;
 use adroit_sessions::worktrees::{Boxed, Worktrees};
@@ -24,9 +24,44 @@ impl Provided {
             made: Mutex::default(),
         }
     }
+    async fn provider(&self, cwd: &str) -> Result<(String, String), String> {
+        let folder = tokio::fs::canonicalize(cwd)
+            .await
+            .map_or_else(|_| cwd.to_string(), |real| real.display().to_string());
+        let kept = self
+            .extensions
+            .vcs_root(&folder)
+            .await
+            .ok_or_else(|| format!("{cwd} is in no repository a version control keeps"))?;
+        Ok((folder, kept.provider))
+    }
 }
 
 impl Worktrees for Provided {
+    fn plan<'a>(
+        &'a self,
+        cwd: &'a str,
+        name: &'a str,
+        from: Option<&'a Fetched>,
+    ) -> Boxed<'a, Result<String, String>> {
+        Box::pin(async move {
+            let (folder, provider) = self.provider(cwd).await?;
+            let planned: Planned = self
+                .extensions
+                .ask_vcs(
+                    &provider,
+                    &Request::PlanWorktree {
+                        path: folder,
+                        name: name.into(),
+                        from: from.cloned(),
+                    },
+                )
+                .await
+                .map_err(|error| format!("the worktree folder could not be resolved: {error}"))?;
+            Ok(planned.path)
+        })
+    }
+
     fn create<'a>(
         &'a self,
         cwd: &'a str,
@@ -34,16 +69,7 @@ impl Worktrees for Provided {
         from: Option<&'a Fetched>,
     ) -> Boxed<'a, Result<String, String>> {
         Box::pin(async move {
-            // The repository is the one the folder is, its links followed,
-            // as a link can lead out of one repository or into one.
-            let folder = tokio::fs::canonicalize(cwd)
-                .await
-                .map_or_else(|_| cwd.to_string(), |real| real.display().to_string());
-            let kept = self
-                .extensions
-                .vcs_root(&folder)
-                .await
-                .ok_or_else(|| format!("{cwd} is in no repository a version control keeps"))?;
+            let (folder, provider) = self.provider(cwd).await?;
             let asked = Request::CreateWorktree {
                 path: folder,
                 name: name.into(),
@@ -51,13 +77,13 @@ impl Worktrees for Provided {
             };
             let made: Made = self
                 .extensions
-                .ask_vcs(&kept.provider, &asked)
+                .ask_vcs(&provider, &asked)
                 .await
                 .map_err(|e| format!("the worktree could not be made: {e}"))?;
             self.made
                 .lock()
                 .await
-                .push((made.path.clone(), kept.provider, made.worktree));
+                .push((made.path.clone(), provider, made.worktree));
             Ok(made.path)
         })
     }

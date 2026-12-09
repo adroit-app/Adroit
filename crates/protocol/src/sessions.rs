@@ -25,6 +25,12 @@ pub enum SessionsRequest {
         /// What the new worktree is made on, when not what `cwd` works on.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<Fetched>,
+        /// Initial ACP values, passed unchanged to session setup.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        config_options: Vec<serde_json::Value>,
+        /// The folder those selected options were read for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        options_cwd: Option<String>,
     },
     /// Continues this Adroit session, keeping its name.
     Resume { id: String },
@@ -36,6 +42,17 @@ pub enum SessionsRequest {
     ReturnNative { id: String, terminal: String },
     /// The sessions `agent` kept that worked in `cwd`, to continue one.
     Kept { agent: String, cwd: String },
+    /// The opaque ACP startup snapshot, without creating a conversation.
+    Options {
+        agent: String,
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resume: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<Fetched>,
+    },
     /// The list, then the list again each time it changes, until the client
     /// ends the stream.
     Watch {
@@ -74,6 +91,11 @@ pub enum Fetched {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum SessionsReply {
+    Options {
+        cwd: String,
+        /// `None` when the agent does not offer the ACP capability.
+        options: Option<serde_json::Value>,
+    },
     Native {
         id: String,
         terminal: Option<String>,
@@ -281,6 +303,8 @@ mod tests {
     fn starting_names_the_workspace_and_the_agent() {
         round_trip_request(
             SessionsRequest::Start {
+                options_cwd: None,
+                config_options: Vec::new(),
                 cwd: "/src/adroit".into(),
                 agent: "claude".into(),
                 resume: None,
@@ -295,6 +319,8 @@ mod tests {
     fn a_start_may_ask_for_a_new_worktree_by_name() {
         round_trip_request(
             SessionsRequest::Start {
+                options_cwd: None,
+                config_options: Vec::new(),
                 cwd: "/src/adroit".into(),
                 agent: "claude".into(),
                 resume: None,
@@ -309,6 +335,8 @@ mod tests {
     fn a_new_worktree_may_be_made_on_what_a_remote_has() {
         round_trip_request(
             SessionsRequest::Start {
+                options_cwd: None,
+                config_options: Vec::new(),
                 cwd: "/src/adroit".into(),
                 agent: "claude".into(),
                 resume: None,
@@ -323,6 +351,8 @@ mod tests {
         );
         round_trip_request(
             SessionsRequest::Start {
+                options_cwd: None,
+                config_options: Vec::new(),
                 cwd: "/src/adroit".into(),
                 agent: "claude".into(),
                 resume: None,
@@ -361,6 +391,8 @@ mod tests {
     fn a_start_names_the_session_to_continue_when_it_continues_one() {
         round_trip_request(
             SessionsRequest::Start {
+                options_cwd: None,
+                config_options: Vec::new(),
                 cwd: "/src/adroit".into(),
                 agent: "claude".into(),
                 resume: Some("kept-1".into()),
@@ -460,5 +492,31 @@ mod tests {
             },
             json!({"op": "refused", "reason": "no agent named x"}),
         );
+    }
+    #[test]
+    fn startup_options_keep_the_opaque_acp_response_and_values() {
+        round_trip_request(
+            SessionsRequest::Options {
+                worktree: None,
+                from: None,
+                agent: "native".into(),
+                cwd: "/future".into(),
+                resume: Some("kept".into()),
+            },
+            json!({"op":"options", "agent":"native", "cwd":"/future", "resume":"kept"}),
+        );
+        let values = json!([{"configId":"future", "type":"_native", "value":{"one":true}}]);
+        let wire = json!({"op":"start", "agent":"native", "cwd":"/work", "config_options":values, "options_cwd":"/work"});
+        let request: SessionsRequest = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(request).unwrap(), wire);
+        let wire = json!({"op":"options", "cwd":"/future", "options":{"configOptions":[{"native":"opaque"}], "_meta":{"extra":17}}});
+        let reply: SessionsReply = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(reply).unwrap(), wire);
+    }
+    #[test]
+    fn startup_options_can_resolve_a_future_worktree_on_the_offered_base() {
+        let wire = json!({"op":"options", "agent":"native", "cwd":"/repo", "worktree":"pr-12", "from":{"kind":"reference", "remote":"origin", "reference":"refs/pull/12/head"}});
+        let request: SessionsRequest = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(request).unwrap(), wire);
     }
 }

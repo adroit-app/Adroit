@@ -1903,6 +1903,20 @@ dialog.view-dialog h2 {
   text-align: left;
   line-height: normal;
 }
+.launch-option-fields {
+  display: contents;
+}
+.launch-option-status {
+  grid-column: 1 / -1;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.launch-option-status:empty {
+  display: none;
+}
+.launch-options-retry[hidden] {
+  display: none;
+}
 .launch-form-label {
   color: var(--text-3);
   font-size: 12px;

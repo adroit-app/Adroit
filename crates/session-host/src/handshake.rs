@@ -37,7 +37,35 @@ pub async fn open(
     resume: Option<&str>,
     mcp: &[Value],
 ) -> io::Result<Opened> {
-    open_inner(to, from, cwd, resume, mcp, None).await
+    open_with_options(to, from, cwd, resume, mcp, &[]).await
+}
+
+/// Apply opaque initial ACP choices before setup is acknowledged.
+pub async fn open_with_options(
+    to: &mut (impl AsyncWrite + Unpin),
+    from: &mut Lines<impl AsyncBufRead + Unpin>,
+    cwd: &Path,
+    resume: Option<&str>,
+    mcp: &[Value],
+    options: &[Value],
+) -> io::Result<Opened> {
+    open_inner(
+        to,
+        from,
+        cwd,
+        resume,
+        mcp,
+        Setup {
+            checkpoint: None,
+            options,
+        },
+    )
+    .await
+}
+
+struct Setup<'a> {
+    checkpoint: Option<&'a str>,
+    options: &'a [Value],
 }
 
 /// Reopens the same native session without replay and reapplies opaque adapter
@@ -50,7 +78,18 @@ pub async fn restore(
     mcp: &[Value],
     checkpoint: &str,
 ) -> io::Result<Opened> {
-    open_inner(to, from, cwd, Some(session), mcp, Some(checkpoint)).await
+    open_inner(
+        to,
+        from,
+        cwd,
+        Some(session),
+        mcp,
+        Setup {
+            checkpoint: Some(checkpoint),
+            options: &[],
+        },
+    )
+    .await
 }
 
 async fn open_inner(
@@ -59,8 +98,12 @@ async fn open_inner(
     cwd: &Path,
     resume: Option<&str>,
     mcp: &[Value],
-    checkpoint: Option<&str>,
+    setup: Setup<'_>,
 ) -> io::Result<Opened> {
+    let Setup {
+        checkpoint,
+        options,
+    } = setup;
     let mut early = Vec::new();
     let initialized = initialize(to, from, &mut early).await?;
     if checkpoint.is_some()
@@ -69,16 +112,26 @@ async fn open_inner(
     {
         return Err(io::Error::other("the agent cannot restore this checkpoint"));
     }
+    if !options.is_empty() && !initialized["capabilities"]["session"]["options"].is_object() {
+        return Err(io::Error::other(
+            "the agent does not support initial options",
+        ));
+    }
+    let mut params = json!({"cwd": cwd});
+    if !options.is_empty() {
+        params["configOptions"] = json!(options);
+    }
     // An agent refuses a session with servers of a kind it does not run.
     let runs_stdio = initialized["capabilities"]["session"]["mcp"]["stdio"].is_object();
     let mcp_servers = if runs_stdio { mcp } else { &[] };
-    let session = match resume {
+    params["mcpServers"] = json!(mcp_servers);
+    let (session, configured) = match resume {
         Some(resume) => {
-            let mut params = json!({"sessionId": resume, "cwd": cwd, "mcpServers": mcp_servers});
+            params["sessionId"] = json!(resume);
             if checkpoint.is_none() {
                 params["replayFrom"] = json!({"type":"start"});
             }
-            ask(
+            let configured = ask(
                 to,
                 from,
                 &mut early,
@@ -87,26 +140,33 @@ async fn open_inner(
                 params,
             )
             .await?;
-            resume.to_string()
+            (resume.to_string(), configured)
         }
         None => {
-            let opened = ask(
-                to,
-                from,
-                &mut early,
-                NEW_SESSION,
-                "session/new",
-                json!({"cwd": cwd, "mcpServers": mcp_servers}),
-            )
-            .await?;
-            opened["sessionId"]
+            let opened = ask(to, from, &mut early, NEW_SESSION, "session/new", params).await?;
+            let session = opened["sessionId"]
                 .as_str()
                 .ok_or_else(|| {
                     io::Error::other(format!("session/new answered no sessionId: {opened}"))
                 })?
-                .to_string()
+                .to_string();
+            (session, opened)
         }
     };
+    if !options.is_empty() {
+        let final_options = configured
+            .get("configOptions")
+            .cloned()
+            .unwrap_or_else(|| json!([]));
+        if !final_options.is_array() {
+            return Err(io::Error::other(
+                "the session setup has an invalid configuration snapshot",
+            ));
+        }
+        early.push(json!({"jsonrpc":"2.0", "method":"session/update", "params":{
+            "sessionId":session, "update":{"sessionUpdate":"config_option_update", "configOptions":final_options}
+        }}));
+    }
     if let Some(checkpoint) = checkpoint {
         let restored = ask(
             to,
@@ -167,6 +227,35 @@ pub async fn kept(
         }
     }
     Ok(sessions)
+}
+
+/// Resolve opaque ACP options without opening a conversation. Unsupported agents
+/// return no snapshot and are never sent the unstable request.
+pub async fn options(
+    to: &mut (impl AsyncWrite + Unpin),
+    from: &mut Lines<impl AsyncBufRead + Unpin>,
+    cwd: &Path,
+    resume: Option<&str>,
+) -> io::Result<Option<Value>> {
+    let mut early = Vec::new();
+    let initialized = initialize(to, from, &mut early).await?;
+    if !initialized["capabilities"]["session"]["options"].is_object() {
+        return Ok(None);
+    }
+    let mut params = json!({"cwd":cwd});
+    if let Some(resume) = resume {
+        params["sessionId"] = json!(resume);
+    }
+    ask(
+        to,
+        from,
+        &mut early,
+        "adroit-host-session-options",
+        "session/options",
+        params,
+    )
+    .await
+    .map(Some)
 }
 
 /// Initializes the agent over ACP v2; what it answered.
@@ -567,5 +656,230 @@ mod tests {
                 ]
             );
         }
+    }
+    #[tokio::test]
+    async fn startup_options_are_queried_only_when_the_agent_offers_them() {
+        for supported in [false, true] {
+            let (host, agent) = duplex(1 << 16);
+            let (host_read, mut host_write) = tokio::io::split(host);
+            let (agent_read, mut agent_write) = tokio::io::split(agent);
+            let options = json!({"configOptions":[{"id":"native-setting", "type":"boolean", "currentValue":true, "_meta":{"native":17}}]});
+            let expected = options.clone();
+            let task = tokio::spawn(async move {
+                let mut requests = BufReader::new(agent_read).lines();
+                let mut methods = Vec::new();
+                while let Ok(Some(line)) = requests.next_line().await {
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    let method = request["method"].as_str().unwrap();
+                    methods.push(method.to_owned());
+                    let reply = match method {
+                        "initialize" => result(
+                            &request,
+                            if supported {
+                                json!({"protocolVersion":2,"capabilities":{"session":{"options":{}}}})
+                            } else {
+                                json!({"protocolVersion":2})
+                            },
+                        ),
+                        "session/options" => {
+                            assert!(supported);
+                            assert_eq!(
+                                request["params"],
+                                json!({"cwd":"/future/scratch", "sessionId":"kept"})
+                            );
+                            result(&request, options.clone())
+                        }
+                        _ => panic!("query must not open a conversation: {request}"),
+                    };
+                    agent_write
+                        .write_all(&adroit_protocol::session::line(&reply).unwrap())
+                        .await
+                        .unwrap();
+                }
+                methods
+            });
+            let mut lines = Lines::new(BufReader::new(host_read), 4096);
+            let read = self::options(
+                &mut host_write,
+                &mut lines,
+                Path::new("/future/scratch"),
+                Some("kept"),
+            )
+            .await
+            .unwrap();
+            assert_eq!(read, supported.then_some(expected));
+            drop(lines);
+            drop(host_write);
+            assert_eq!(
+                tokio::time::timeout(std::time::Duration::from_secs(2), task)
+                    .await
+                    .unwrap()
+                    .unwrap(),
+                if supported {
+                    vec!["initialize", "session/options"]
+                } else {
+                    vec!["initialize"]
+                }
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn initial_choices_reach_setup_unchanged_and_its_final_snapshot_is_kept() {
+        for resume in [None, Some("kept")] {
+            let (host, agent) = duplex(1 << 16);
+            let (host_read, mut host_write) = tokio::io::split(host);
+            let (agent_read, mut agent_write) = tokio::io::split(agent);
+            let values = vec![
+                json!({"configId":"native-mode", "type":"id", "value":"careful"}),
+                json!({"configId":"native-toggle", "type":"boolean", "value":true}),
+            ];
+            let expected = values.clone();
+            let task = tokio::spawn(async move {
+                let mut requests = BufReader::new(agent_read).lines();
+                while let Ok(Some(line)) = requests.next_line().await {
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    let reply = match request["method"].as_str().unwrap() {
+                        "initialize" => result(
+                            &request,
+                            json!({"protocolVersion":2,"capabilities":{"session":{"options":{}}}}),
+                        ),
+                        method => {
+                            assert_eq!(
+                                method,
+                                if resume.is_some() {
+                                    "session/resume"
+                                } else {
+                                    "session/new"
+                                }
+                            );
+                            assert_eq!(request["params"]["configOptions"], json!(expected));
+                            result(
+                                &request,
+                                json!({"sessionId":"kept", "configOptions":[{"id":"native-mode", "currentValue":"actual"}]}),
+                            )
+                        }
+                    };
+                    agent_write
+                        .write_all(&adroit_protocol::session::line(&reply).unwrap())
+                        .await
+                        .unwrap();
+                }
+            });
+            let mut lines = Lines::new(BufReader::new(host_read), 4096);
+            let opened = open_with_options(
+                &mut host_write,
+                &mut lines,
+                Path::new("/work"),
+                resume,
+                &[],
+                &values,
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                opened.early.last().unwrap()["params"]["update"]["configOptions"][0]["currentValue"],
+                "actual"
+            );
+            drop(lines);
+            drop(host_write);
+            tokio::time::timeout(std::time::Duration::from_secs(2), task)
+                .await
+                .unwrap()
+                .unwrap();
+        }
+    }
+    #[tokio::test]
+    async fn selected_initial_values_cannot_be_silently_sent_to_an_unsupported_agent() {
+        let (host, agent) = duplex(1 << 16);
+        let (host_read, mut host_write) = tokio::io::split(host);
+        let (agent_read, mut agent_write) = tokio::io::split(agent);
+        let task = tokio::spawn(async move {
+            let mut requests = BufReader::new(agent_read).lines();
+            let request: Value =
+                serde_json::from_str(&requests.next_line().await.unwrap().unwrap()).unwrap();
+            assert_eq!(request["method"], "initialize");
+            agent_write
+                .write_all(
+                    &adroit_protocol::session::line(&result(
+                        &request,
+                        json!({"protocolVersion":2}),
+                    ))
+                    .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert!(
+                requests.next_line().await.unwrap().is_none(),
+                "unsupported setup must not open a conversation"
+            );
+        });
+        let mut lines = Lines::new(BufReader::new(host_read), 4096);
+        let error = open_with_options(
+            &mut host_write,
+            &mut lines,
+            Path::new("/work"),
+            None,
+            &[],
+            &[json!({"configId":"mode", "type":"id", "value":"careful"})],
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("does not support initial options")
+        );
+        drop(lines);
+        drop(host_write);
+        tokio::time::timeout(std::time::Duration::from_secs(2), task)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    #[tokio::test]
+    async fn initial_setup_can_report_no_options_when_the_advertised_choices_disappear() {
+        let (host, agent) = duplex(1 << 16);
+        let (host_read, mut host_write) = tokio::io::split(host);
+        let (agent_read, mut agent_write) = tokio::io::split(agent);
+        let task = tokio::spawn(async move {
+            let mut requests = BufReader::new(agent_read).lines();
+            while let Ok(Some(line)) = requests.next_line().await {
+                let request: Value = serde_json::from_str(&line).unwrap();
+                let reply = match request["method"].as_str().unwrap() {
+                    "initialize" => result(
+                        &request,
+                        json!({"protocolVersion":2,"capabilities":{"session":{"options":{}}}}),
+                    ),
+                    "session/new" => result(&request, json!({"sessionId":"created"})),
+                    _ => panic!("unexpected request: {request}"),
+                };
+                agent_write
+                    .write_all(&adroit_protocol::session::line(&reply).unwrap())
+                    .await
+                    .unwrap();
+            }
+        });
+        let mut lines = Lines::new(BufReader::new(host_read), 4096);
+        let opened = open_with_options(
+            &mut host_write,
+            &mut lines,
+            Path::new("/work"),
+            None,
+            &[],
+            &[json!({"configId":"retired", "type":"id", "value":"old"})],
+        )
+        .await;
+        drop(lines);
+        drop(host_write);
+        tokio::time::timeout(std::time::Duration::from_secs(2), task)
+            .await
+            .unwrap()
+            .unwrap();
+        let opened = opened.expect("omitting the options is a valid empty configuration");
+        assert_eq!(
+            opened.early.last().unwrap()["params"]["update"]["configOptions"],
+            json!([])
+        );
     }
 }

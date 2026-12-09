@@ -9,6 +9,16 @@ use adroit_protocol::sessions::Fetched;
 pub type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 pub trait Worktrees: Send + Sync {
+    /// The folder a new worktree would use, without creating or reserving it.
+    fn plan<'a>(
+        &'a self,
+        _cwd: &'a str,
+        _name: &'a str,
+        _from: Option<&'a Fetched>,
+    ) -> Boxed<'a, Result<String, String>> {
+        Box::pin(async { Err("this version control cannot preview a worktree folder".into()) })
+    }
+
     /// Makes a worktree named `name` of the repository holding the absolute
     /// `cwd`, on what `from` fetched when it is given, and gives its root.
     fn create<'a>(

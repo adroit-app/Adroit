@@ -24,6 +24,14 @@ pub enum Request {
     /// The remotes of the repository the worktree at `root` belongs to;
     /// answered with a list of [`Remote`].
     Remotes { root: String },
+    /// The future worktree folder, without creating or reserving it;
+    /// answered with [`Planned`].
+    PlanWorktree {
+        path: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<Fetched>,
+    },
     /// Makes a worktree named `name` of the repository the folder `path`
     /// belongs to, once links in it are followed, on what `from` fetched, or
     /// else from what is being worked on there; answered with [`Made`].
@@ -82,6 +90,12 @@ pub struct Repository {
     pub remotes: Vec<Remote>,
 }
 
+/// The folder a worktree would use now; the name is not reserved.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Planned {
+    pub path: String,
+}
+
 /// A worktree made.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Made {
@@ -131,6 +145,19 @@ mod tests {
                 revision: None,
                 shown: Shown::None,
             }
+        );
+    }
+    #[test]
+    fn a_worktree_plan_names_the_same_source_and_base_without_a_made_handle() {
+        let wire = json!({"call":"plan_worktree", "path":"/repo", "name":"fix", "from":{"kind":"branch", "remote":"origin", "branch":"topic"}});
+        let request: Request = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(request).unwrap(), wire);
+        assert_eq!(
+            serde_json::to_value(Planned {
+                path: "/future/topic".into()
+            })
+            .unwrap(),
+            json!({"path":"/future/topic"})
         );
     }
 }

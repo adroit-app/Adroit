@@ -42,6 +42,7 @@ fn start_host(sessions: &Path, id: &str) {
             sdk: "test".into(),
         },
         mcp_servers: Vec::new(),
+        config_options: Vec::new(),
         keep_awake: false,
         hibernate: false,
         instance: None,
@@ -206,6 +207,8 @@ async fn a_client_starts_a_session_then_finds_it_in_the_list() {
     let started = ask(
         &connection,
         SessionsRequest::Start {
+            options_cwd: None,
+            config_options: Vec::new(),
             cwd: dir.path().display().to_string(),
             agent: "claude".into(),
             resume: None,
@@ -285,6 +288,8 @@ async fn a_watching_client_is_sent_the_list_then_each_change_to_it() {
     let SessionsReply::Started { session } = ask(
         &connection,
         SessionsRequest::Start {
+            options_cwd: None,
+            config_options: Vec::new(),
             cwd: dir.path().display().to_string(),
             agent: "claude".into(),
             resume: None,
@@ -347,6 +352,8 @@ async fn a_host_that_does_not_start_in_time_is_stopped_with_what_it_started() {
     stream
         .send(
             serde_json::to_vec(&SessionsRequest::Start {
+                options_cwd: None,
+                config_options: Vec::new(),
                 cwd: dir.path().display().to_string(),
                 agent: "claude".into(),
                 resume: None,

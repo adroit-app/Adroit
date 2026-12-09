@@ -24,6 +24,17 @@ pub struct Worktree {
     branch: Option<String>,
 }
 
+/// The folder a worktree would use, without creating or reserving it.
+pub async fn planned_as(
+    backend: Backend,
+    source: impl AsRef<Path>,
+    name: impl AsRef<str>,
+) -> Result<PathBuf> {
+    Ok(Spot::find(source.as_ref(), name.as_ref(), Some(backend))
+        .await?
+        .path)
+}
+
 /// Makes a worktree named `name` of the repository holding `source`, starting
 /// from `base`, or from `source`'s current change or commit when none is given.
 pub async fn create(
@@ -274,8 +285,6 @@ impl Spot {
                 break (path, native);
             }
         };
-        std::fs::create_dir_all(&parent)
-            .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
         Ok(Self {
             source,
             backend,
@@ -285,7 +294,14 @@ impl Spot {
         })
     }
 
+    fn prepare(&self) -> Result<()> {
+        let parent = self.path.parent().ok_or("the worktree has no parent")?;
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("cannot create {}: {error}", parent.display()))
+    }
+
     async fn workspace(&self, base: &str, description: &str) -> Result<()> {
+        self.prepare()?;
         command(
             &self.root,
             "jj",
@@ -351,6 +367,7 @@ impl Spot {
     }
 
     async fn git(&self, args: &[&OsStr]) -> Result<()> {
+        self.prepare()?;
         let all: Vec<&OsStr> = ["worktree".as_ref(), "add".as_ref()]
             .into_iter()
             .chain(args.iter().copied())
@@ -1092,5 +1109,21 @@ mod tests {
     fn a_name_in_words_becomes_a_directory_name() {
         assert_eq!(slug("Review the API!"), "review-the-api");
         assert_eq!(slug("ログイン修正"), "session");
+    }
+    #[tokio::test]
+    async fn planning_a_worktree_uses_the_same_path_without_creating_its_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = git_repository(dir.path());
+        run(&source, "git", &["config", "wt.basedir", "../future/trees"]);
+        let planned = planned_as(Backend::Git, &source, "Fix login")
+            .await
+            .unwrap();
+        assert!(!planned.exists());
+        assert!(!dir.path().join("future").exists());
+        let made = create_as(Backend::Git, &source, "Fix login", None, "fix")
+            .await
+            .unwrap();
+        assert_eq!(made.path, planned);
+        remove(&made).await.unwrap();
     }
 }

@@ -42,6 +42,7 @@ export interface KeptSession {
 }
 
 export type SessionsReply =
+  | { op: "options"; cwd: string; options: unknown | null }
   | { op: "native"; id: string; terminal: string | null }
   | { op: "sessions"; sessions: Session[] }
   | { op: "started"; session: Session }
