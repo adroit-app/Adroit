@@ -59,6 +59,7 @@ export class DaemonCase {
     name = "daemon-shell",
     options: {
       agent?: { name: string; command: (folder: string) => readonly string[]; acpSdk: string };
+      prepare?: (test: DaemonCase) => Promise<void>;
       picker?: (
         folder: string,
       ) => Promise<{ roots: string[]; ghq: boolean }> | { roots: string[]; ghq: boolean };
@@ -76,6 +77,7 @@ export class DaemonCase {
           (_, index) => `${String(index + 1).padStart(5, "0")} 日本語 café UTF8 terminal flow\n`,
         ).join(""),
       );
+      await options.prepare?.(test);
       const settings = test.settings;
       const picker = await options.picker?.(test.folder);
       await writeFile(

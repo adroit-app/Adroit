@@ -310,7 +310,17 @@ async function main(): Promise<void> {
   addEventListener("resize", markShownRead);
   frame.element.addEventListener("contentvisibilitychange", markShownRead);
 
-  const openTerminal = async (cwd: string | null, command: string[]): Promise<void> => {
+  const showTerminal = (terminal: Terminal, from: string, focus = true) => {
+    terminals = [...terminals.filter((one) => one.id !== terminal.id), terminal];
+    tree.update(sessions, shownId(), terminals, terminalId(location.hash));
+    if (focus && location.hash === from)
+      location.hash = `#/terminal/${encodeURIComponent(terminal.id)}`;
+  };
+  const openTerminal = async (
+    cwd: string | null,
+    command: string[],
+    focus: () => boolean = () => true,
+  ): Promise<void> => {
     const linked = link;
     if (!linked) throw new Error("The machine is not linked");
     const from = location.hash;
@@ -326,18 +336,16 @@ async function main(): Promise<void> {
     if (reply.op === "refused") throw new Error(reply.reason);
     if (reply.op !== "started")
       throw new Error("The machine did not answer with the started terminal");
-    terminals = [
-      ...terminals.filter((terminal) => terminal.id !== reply.terminal.id),
-      reply.terminal,
-    ];
-    tree.update(sessions, shownId(), terminals, terminalId(location.hash));
-    if (location.hash === from)
-      location.hash = `#/terminal/${encodeURIComponent(reply.terminal.id)}`;
+    if (link === linked) showTerminal(reply.terminal, from, focus());
   };
+  const cloneNotices = element("div", { className: "clone-notices" });
+  frame.element.append(cloneNotices);
   let picker: ReturnType<typeof showPicker> | undefined;
+  let pickerOperation = 0;
   const pick = () => {
     const linked = link;
     if (!linked) return;
+    const operation = ++pickerOperation;
     picker?.close();
     picker = showPicker({
       sessions: () => sessions,
@@ -351,6 +359,106 @@ async function main(): Promise<void> {
       browse() {
         void chooseDirectory(linked, sessions[0]?.cwd ?? "").then((path) => {
           if (path !== null && link === linked) location.hash = newSessionHref(path);
+        });
+      },
+      async repository(target) {
+        if (link !== linked) return null;
+        const reply = await linked.ask<FileReply>("file", { op: "clone_offer", target });
+        if (reply.op === "refused") throw new Error(reply.reason);
+        if (reply.op !== "clone_offer")
+          throw new Error("The machine did not answer with a repository");
+        return reply.repository;
+      },
+      async clone(target, command, current) {
+        if (link !== linked) throw new Error("The machine is no longer linked");
+        const from = location.hash;
+        const reply = await linked.ask<FileReply>("file", {
+          op: "clone",
+          target,
+          cols: 80,
+          rows: 24,
+        });
+        if (reply.op === "refused") throw new Error(reply.reason);
+        if (reply.op === "cloned" && reply.path) {
+          if (
+            current() &&
+            operation === pickerOperation &&
+            link === linked &&
+            location.hash === from
+          ) {
+            if (command === null) location.hash = newSessionHref(reply.path);
+            else
+              await openTerminal(
+                reply.path,
+                command,
+                () => current() && operation === pickerOperation && link === linked,
+              );
+          }
+          return;
+        }
+        if (reply.op !== "cloning") throw new Error("The machine did not start the clone");
+        const permitted = current() && operation === pickerOperation;
+        if (link === linked) showTerminal(reply.terminal, from, permitted);
+        const href = `#/terminal/${encodeURIComponent(reply.terminal.id)}`;
+        const text = element("span", {}, `Cloning ${target}…`);
+        const dismiss = element(
+          "button",
+          { type: "button", className: "clone-dismiss", ariaLabel: "Dismiss clone status" },
+          "Dismiss",
+        );
+        const notice = element(
+          "aside",
+          { className: "clone-notice", role: "status" },
+          text,
+          dismiss,
+        );
+        dismiss.addEventListener("click", () => notice.remove());
+        cloneNotices.append(notice);
+        void (async () => {
+          while (link === linked) {
+            const status = await linked.ask<FileReply>("file", {
+              op: "cloned",
+              target,
+              after: reply.terminal.id,
+            });
+            if (status.op === "refused") throw new Error(status.reason);
+            if (status.op !== "cloned")
+              throw new Error("The machine did not answer with the clone status");
+            if (status.running) {
+              await new Promise((resolve) => setTimeout(resolve, 750));
+              continue;
+            }
+            if (!status.path) {
+              text.textContent =
+                "The clone ended without a repository. Its output remains in the terminal.";
+              return;
+            }
+            notice.remove();
+            if (
+              permitted &&
+              operation === pickerOperation &&
+              link === linked &&
+              location.hash === href &&
+              !document.querySelector("dialog[open]")
+            ) {
+              if (command === null) location.hash = newSessionHref(status.path);
+              else
+                await openTerminal(
+                  status.path,
+                  command,
+                  () =>
+                    permitted &&
+                    operation === pickerOperation &&
+                    link === linked &&
+                    !document.querySelector("dialog[open]"),
+                );
+            }
+            return;
+          }
+          text.textContent =
+            "The machine disconnected. The clone can still be running in its terminal.";
+        })().catch((error) => {
+          text.textContent = `The clone could not be checked: ${error instanceof Error ? error.message : String(error)}`;
         });
       },
       choose(row) {

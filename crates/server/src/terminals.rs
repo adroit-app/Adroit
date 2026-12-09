@@ -77,6 +77,23 @@ impl Terminals {
         Host::new(self.dir.join("host.sock"))
     }
 
+    /// Unlike the sidebar listing, an unavailable host cannot establish that
+    /// a program has ended.
+    pub(crate) async fn confirmed(&self, id: &str) -> Result<Option<Terminal>, String> {
+        let listed = self
+            .host()
+            .terminals()
+            .await
+            .map_err(|error| error.to_string())?;
+        match listed
+            .into_iter()
+            .find(|terminal| name_of(terminal.id) == id)
+        {
+            Some(terminal) => Ok(Some(self.listed(terminal).await)),
+            None => Ok(None),
+        }
+    }
+
     pub async fn answer(&self, request: TerminalsRequest) -> TerminalsReply {
         match request {
             // A watch is answered first with the list; serve sends the rest.

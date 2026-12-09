@@ -1,5 +1,5 @@
 import { element } from "./dom.ts";
-import type { FolderOffers } from "./folders.ts";
+import type { CloneOffer, FolderOffers } from "./folders.ts";
 import { icon } from "./icons.ts";
 import { keyName } from "./keys.ts";
 import { type PickerRow, pickerRows } from "./picker.ts";
@@ -9,6 +9,8 @@ export interface PickerParts {
   sessions(): readonly Session[];
   folders(): Promise<FolderOffers>;
   browse(): void;
+  repository(target: string): Promise<CloneOffer | null>;
+  clone(target: string, command: string[] | null, current: () => boolean): Promise<void>;
   choose(row: PickerRow): void;
   terminal(cwd: string, command: string[]): Promise<void>;
   closed(): void;
@@ -75,28 +77,38 @@ export function showPicker(parts: PickerParts) {
   let problem = "";
   let truncated = false;
   let folders: readonly string[] = [];
+  let repository: CloneOffer | null = null;
+  let searches = 0;
+  let searching = false;
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let rows: PickerRow[] = [];
   let selected = 0;
   const close = (restore = true) => {
     if (closed) return;
     closed = true;
+    searches++;
+    clearTimeout(searchTimer);
     dialog.close();
     dialog.remove();
     parts.closed();
     if (restore && previous instanceof HTMLElement && previous.isConnected) previous.focus();
   };
   const choose = (row: PickerRow) => {
+    if (row.kind === "clone") {
+      void openTerminal(row, null);
+      return;
+    }
     close();
     parts.choose(row);
   };
-  const terminal = async (command: string[]) => {
-    const row = rows[selected];
+  const openTerminal = async (row: PickerRow | undefined, command: string[] | null) => {
     if (!row || busy) return;
     busy = true;
     problem = "";
     draw();
     try {
-      await parts.terminal(row.cwd, command);
+      if (row.kind === "clone") await parts.clone(row.target, command, () => !closed);
+      else await parts.terminal(row.cwd, command ?? []);
       close(false);
     } catch (error) {
       if (!closed) problem = error instanceof Error ? error.message : String(error);
@@ -122,7 +134,7 @@ export function showPicker(parts: PickerParts) {
   const draw = (reset = false) => {
     if (closed) return;
     const key = reset ? undefined : rows[selected]?.key;
-    const matched = pickerRows(parts.sessions(), folders, input.value);
+    const matched = pickerRows(parts.sessions(), folders, input.value, repository);
     rows = matched.slice(0, 100);
     selected = Math.max(
       0,
@@ -131,7 +143,13 @@ export function showPicker(parts: PickerParts) {
     list.replaceChildren();
     let group = "";
     rows.forEach((row, index) => {
-      const section = row.waiting ? "Waiting" : row.kind === "session" ? "Sessions" : "Folders";
+      const section = row.waiting
+        ? "Waiting"
+        : row.kind === "session"
+          ? "Sessions"
+          : row.kind === "clone"
+            ? "Clone"
+            : "Folders";
       if (section !== group) {
         group = section;
         list.append(element("div", { className: "picker-group", role: "presentation" }, section));
@@ -146,7 +164,7 @@ export function showPicker(parts: PickerParts) {
           tabIndex: -1,
           disabled: busy,
         },
-        icon(row.waiting ? "bell" : row.kind === "folder" ? "folder" : "circle", 16),
+        icon(row.waiting ? "bell" : row.kind === "session" ? "circle" : "folder", 16),
         element(
           "span",
           { className: "picker-copy" },
@@ -189,9 +207,39 @@ export function showPicker(parts: PickerParts) {
             : "Filter sessions with @waiting, @running or @idle");
     message.classList.toggle("problem", problem !== "");
     input.disabled = busy;
+    browse.disabled = busy;
+    list.setAttribute("aria-busy", String(loading || searching));
     highlight();
   };
-  input.addEventListener("input", () => draw(true));
+  input.addEventListener("input", () => {
+    repository = null;
+    problem = "";
+    const search = ++searches;
+    clearTimeout(searchTimer);
+    const typed = input.value;
+    searching = typed.trim() !== "";
+    draw(true);
+    if (!typed.trim()) return;
+    searchTimer = setTimeout(() => {
+      void parts
+        .repository(typed)
+        .then((offered) => {
+          if (closed || search !== searches) return;
+          repository = offered;
+          draw();
+        })
+        .catch((error) => {
+          if (closed || search !== searches) return;
+          problem = error instanceof Error ? error.message : String(error);
+          draw();
+        })
+        .finally(() => {
+          if (closed || search !== searches) return;
+          searching = false;
+          draw();
+        });
+    }, 150);
+  });
   closeButton.addEventListener("click", () => close());
   dialog.addEventListener("cancel", (event) => {
     event.preventDefault();
@@ -213,7 +261,7 @@ export function showPicker(parts: PickerParts) {
       ["s", "e"].includes(event.key.toLowerCase())
     ) {
       event.preventDefault();
-      void terminal(event.key.toLowerCase() === "e" ? ["nvim"] : []);
+      void openTerminal(rows[selected], event.key.toLowerCase() === "e" ? ["nvim"] : []);
       return;
     }
     const step =

@@ -109,6 +109,7 @@ pub(super) struct Shared {
     peers: Arc<PeerFile>,
     pub(super) sessions: Sessions,
     terminals: Terminals,
+    clones: crate::cloning::Clones,
     blobs: Blobs,
     files: Arc<Files>,
     tickets: Arc<Tickets>,
@@ -158,6 +159,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
             worktrees: Arc::new(crate::worktrees::Provided::new(extensions.clone())),
         },
         terminals: Terminals::new(terminals_in(&state), config.terminal_host),
+        clones: crate::cloning::Clones::new(state.join("clones")),
         blobs: Blobs {
             dir: sessions_in(&state),
         },
@@ -305,16 +307,7 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
     match stream.name() {
         "sessions" => answer_sessions(stream, shared).await,
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
-        "file" => {
-            answer_file(
-                stream,
-                &shared.files,
-                &shared.tickets,
-                &shared.extensions,
-                &shared.places,
-            )
-            .await
-        }
+        "file" => answer_file(stream, shared).await,
         "work" => adroit_work::serve(stream, &shared.extensions).await,
         "terminals" => answer_terminals(stream, &shared.terminals).await,
         "settings" => {
@@ -612,13 +605,12 @@ async fn found(path: &str, extensions: &adroit_extension_host::Host) -> FileRepl
     }
 }
 
-async fn answer_file(
-    mut stream: Stream,
-    files: &Arc<Files>,
-    tickets: &Arc<Tickets>,
-    extensions: &adroit_extension_host::Host,
-    places: &Option<Arc<dyn crate::places::Source>>,
-) {
+async fn answer_file(mut stream: Stream, shared: &Shared) {
+    let files = &shared.files;
+    let tickets = &shared.tickets;
+    let extensions = shared.extensions.as_ref();
+    let places = &shared.places;
+    let terminals = &shared.terminals;
     let Ok(Some(message)) = stream.recv().await else {
         return;
     };
@@ -627,8 +619,44 @@ async fn answer_file(
         return;
     };
     match request {
+        FileRequest::CloneOffer { target } => {
+            let reply = crate::cloning::offer(&shared.clones, places.clone(), &target).await;
+            send(
+                &stream,
+                &reply.unwrap_or_else(|reason| FileReply::Refused { reason }),
+            )
+            .await;
+        }
+        FileRequest::Clone { target, cols, rows } => {
+            let reply = shared
+                .clones
+                .start(
+                    places.clone(),
+                    terminals,
+                    files.home.as_deref(),
+                    &target,
+                    (cols, rows),
+                )
+                .await;
+            send(
+                &stream,
+                &reply.unwrap_or_else(|reason| FileReply::Refused { reason }),
+            )
+            .await;
+        }
+        FileRequest::Cloned { target, after } => {
+            let reply = shared.clones.finished(terminals, &target, &after).await;
+            send(
+                &stream,
+                &reply.unwrap_or_else(|reason| FileReply::Refused { reason }),
+            )
+            .await;
+        }
         FileRequest::Places => {
-            send(&stream, &crate::places::read(places.clone()).await).await;
+            let reply = shared
+                .clones
+                .filter_reply(crate::places::read(places.clone()).await);
+            send(&stream, &reply).await;
         }
         FileRequest::List { path, hidden } => {
             let files = files.clone();
@@ -655,7 +683,13 @@ async fn answer_file(
                 .into_iter()
                 .map(|path| path.display().to_string())
                 .collect();
-            send(&stream, &FileReply::Repositories { paths }).await;
+            send(
+                &stream,
+                &shared
+                    .clones
+                    .filter_reply(FileReply::Repositories { paths }),
+            )
+            .await;
         }
         FileRequest::Open { path } => {
             let tickets = tickets.clone();

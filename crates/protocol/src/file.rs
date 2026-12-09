@@ -25,6 +25,16 @@ pub enum FileRequest {
     Repositories,
     /// The roots and directories offered when choosing where to work.
     Places,
+    /// A repository that can be cloned, when ghq is offered and does not keep it.
+    CloneOffer { target: String },
+    /// Starts an interactive ghq clone in a terminal on this machine.
+    Clone {
+        target: String,
+        cols: u16,
+        rows: u16,
+    },
+    /// Checks whether the clone still runs and where ghq kept it.
+    Cloned { target: String, after: String },
     /// The files of the repository holding the folder `path`, to find one
     /// by name: those git tracks or would track.
     Find { path: String },
@@ -36,6 +46,14 @@ pub struct Entry {
     pub name: String,
     /// A folder, or a link to one.
     pub directory: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloneOffer {
+    /// The exact address ghq receives, preserving its transport.
+    pub target: String,
+    /// The repository's name under a ghq root.
+    pub path: String,
 }
 
 /// What the machine answers on a `file` stream.
@@ -73,6 +91,16 @@ pub enum FileReply {
         clones: bool,
         truncated: bool,
     },
+    CloneOffer {
+        repository: Option<CloneOffer>,
+    },
+    Cloning {
+        terminal: crate::terminals::Terminal,
+    },
+    Cloned {
+        running: bool,
+        path: Option<String>,
+    },
     /// The files found, relative to the repository's `root`, as many as are
     /// listed at once.
     Found {
@@ -93,6 +121,27 @@ pub const MAX_ENTRIES: usize = 2000;
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn cloning_names_the_repository_and_the_terminal_to_wait_for() {
+        for request in [
+            json!({"op":"clone_offer", "target":"https://github.com/o/r"}),
+            json!({"op":"clone", "target":"github.com/o/r", "cols":80, "rows":24}),
+            json!({"op":"cloned", "target":"github.com/o/r", "after":"t1"}),
+        ] {
+            let parsed: FileRequest = serde_json::from_value(request.clone()).unwrap();
+            assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+        }
+        for reply in [
+            json!({"op":"clone_offer", "repository":null}),
+            json!({"op":"clone_offer", "repository":{"target":"https://github.com/o/r", "path":"github.com/o/r"}}),
+            json!({"op":"cloned", "running":true, "path":null}),
+            json!({"op":"cloned", "running":false, "path":"/ghq/github.com/o/r"}),
+        ] {
+            let parsed: FileReply = serde_json::from_value(reply.clone()).unwrap();
+            assert_eq!(serde_json::to_value(parsed).unwrap(), reply);
+        }
+    }
 
     #[test]
     fn picker_sources_name_the_roots_and_the_folders_they_offer() {

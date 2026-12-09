@@ -16,6 +16,16 @@ const session = (id: string, fields: Partial<Session> = {}): Session => ({
   ...fields,
 });
 describe("the command picker", () => {
+  it("offers a clone after matching folders while state filters offer none", () => {
+    const repository = { target: "https://github.com/o/api", path: "github.com/o/api" };
+    const rows = pickerRows([], ["/ghq/github.com/o/api-copy"], "github.com/o/api", repository);
+    expect(rows.map((row) => row.kind)).toEqual(["folder", "clone"]);
+    expect(rows.at(-1)).toMatchObject({
+      target: repository.target,
+      title: "Clone github.com/o/api",
+    });
+    expect(pickerRows([], [], "@waiting", repository)).toEqual([]);
+  });
   it("puts waiting conversations before newer work, and known folders after conversations", () => {
     const rows = pickerRows(
       [

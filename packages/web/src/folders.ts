@@ -19,7 +19,15 @@ export interface FolderOffers {
   truncated: boolean;
 }
 
+export interface CloneOffer {
+  target: string;
+  path: string;
+}
+
 export type FileReply =
+  | { op: "clone_offer"; repository: CloneOffer | null }
+  | { op: "cloning"; terminal: import("./terminals.ts").Terminal }
+  | { op: "cloned"; running: boolean; path: string | null }
   | ({ op: "places" } & FilePlaces)
   | { op: "listed"; path: string; parent?: string; entries: Entry[]; truncated: boolean }
   | { op: "repositories"; paths: string[] }

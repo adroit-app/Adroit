@@ -721,6 +721,58 @@ async fn picker_roots_are_read_again_and_offer_their_current_child_directories()
 }
 
 #[tokio::test]
+async fn disabling_ghq_leaves_no_clone_offer_and_refuses_direct_clone_requests() {
+    struct Off;
+    impl adroit_server::places::Source for Off {
+        fn read(&self) -> Result<adroit_server::places::Places, String> {
+            Ok(adroit_server::places::Places {
+                roots: Vec::new(),
+                ghq: false,
+            })
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let mut configuration = config(&state);
+    configuration.places = Some(std::sync::Arc::new(Off));
+    tokio::spawn(serve(configuration));
+    let connection = link(&state).await;
+    for request in [
+        FileRequest::CloneOffer {
+            target: "github.com/o/r".into(),
+        },
+        FileRequest::Clone {
+            target: "github.com/o/r".into(),
+            cols: 80,
+            rows: 24,
+        },
+    ] {
+        let mut stream = connection.open("file").unwrap();
+        let offering = matches!(request, FileRequest::CloneOffer { .. });
+        stream
+            .send(serde_json::to_vec(&request).unwrap())
+            .await
+            .unwrap();
+        let reply: FileReply =
+            serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+        if offering {
+            assert_eq!(reply, FileReply::CloneOffer { repository: None });
+        } else {
+            assert!(
+                matches!(reply, FileReply::Refused { reason } if reason.contains("does not offer"))
+            );
+        }
+        assert!(recv(&mut stream).await.unwrap().is_none());
+    }
+    assert!(!state.join("clones").exists());
+    assert!(
+        !adroit_server::serve::terminals_in(&state)
+            .join("host.sock")
+            .exists()
+    );
+}
+
+#[tokio::test]
 async fn a_session_stopped_long_ago_is_gone_once_the_server_starts() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");

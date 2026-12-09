@@ -1,3 +1,4 @@
+import type { CloneOffer } from "./folders.ts";
 import type { Session } from "./sessions.ts";
 
 interface Place {
@@ -7,7 +8,8 @@ interface Place {
   detail: string;
   waiting: boolean;
 }
-export type PickerRow = Place & ({ kind: "session"; id: string } | { kind: "folder" });
+export type PickerRow = Place &
+  ({ kind: "session"; id: string } | { kind: "folder" } | { kind: "clone"; target: string });
 
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase();
 
@@ -53,6 +55,7 @@ export function pickerRows(
   sessions: readonly Session[],
   folders: readonly string[],
   query: string,
+  repository?: CloneOffer | null,
 ): PickerRow[] {
   const tokens = normalize(query).trim().split(/\s+/).filter(Boolean);
   const filters = tokens.filter((token) => token.startsWith("@")).map((token) => token.slice(1));
@@ -120,10 +123,22 @@ export function pickerRows(
       });
     }
   }
-  return rows
+  const found = rows
     .sort(
       (a, b) =>
         a.group - b.group || a.score - b.score || b.started - a.started || a.order - b.order,
     )
     .map(({ row }) => row);
+  if (filters.length === 0 && repository) {
+    found.push({
+      kind: "clone",
+      key: `clone:${repository.target}`,
+      target: repository.target,
+      title: `Clone ${repository.path}`,
+      cwd: "",
+      detail: "Clone with ghq in a terminal",
+      waiting: false,
+    });
+  }
+  return found;
 }
