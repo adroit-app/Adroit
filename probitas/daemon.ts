@@ -52,7 +52,12 @@ export class DaemonCase {
     return (await this.terminal("list")).stdout;
   }
 
-  static async open(name = "daemon-shell"): Promise<DaemonCase> {
+  static async open(
+    name = "daemon-shell",
+    options: {
+      agent?: { name: string; command: (folder: string) => readonly string[]; acpSdk: string };
+    } = {},
+  ): Promise<DaemonCase> {
     expect(process.platform).toBe("linux");
     expect(process.env.ADROIT_BROWSER_TEST_VM).toBe("next-adroit-plan");
     const test = new DaemonCase(await mkdtemp(join(tmpdir(), "adroit-terminal-browser-")), name);
@@ -69,6 +74,9 @@ export class DaemonCase {
       await writeFile(
         settings,
         "keep_awake = false\n[agents]\n" +
+          (options.agent
+            ? `[agents.${JSON.stringify(options.agent.name)}]\ncommand = ${JSON.stringify(options.agent.command(test.folder))}\nacp_sdk = ${JSON.stringify(options.agent.acpSdk)}\n`
+            : "") +
           ["adroit.resources", "adroit.git", "adroit.jj", "adroit.github", "adroit.usage-limits"]
             .map((name) => `[extensions."${name}"]\nenabled = false\n`)
             .join(""),

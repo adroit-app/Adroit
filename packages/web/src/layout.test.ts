@@ -3,30 +3,31 @@ import {
   activePane,
   activeTab,
   closePane,
-  createLayout,
-  openResource,
-  panes,
-  resizeSplit,
-  splitPane,
   closeTab,
-  selectTab,
+  createLayout,
   cycleTab,
-  moveTab,
-  paneToTab,
-  mergeTabs,
-  exchangePanes,
   equalize,
+  exchangeFocused,
+  exchangePanes,
   focusPane,
-  onlyPane,
+  mergeTabs,
   movePane,
   movePaneToEdge,
-  exchangeFocused,
-  rotatePanes,
+  moveTab,
   neighbour,
-  serializeLayout,
+  onlyPane,
+  openResource,
+  panes,
+  paneToTab,
   parseLayout,
   pruneLayout,
   type Resource,
+  replaceResource,
+  resizeSplit,
+  rotatePanes,
+  selectTab,
+  serializeLayout,
+  splitPane,
 } from "./layout.ts";
 
 const session: Resource = { kind: "session", machine: "local", id: "session-a" };
@@ -308,3 +309,23 @@ function visible(layout: ReturnType<typeof createLayout>) {
   assert(tab);
   return panes(tab.root);
 }
+
+it("rebinds one pane to a continued execution without changing its identity or siblings", () => {
+  const source: Resource = { kind: "session", machine: "m", id: "old" };
+  const next: Resource = { ...source, id: "new" };
+  const layout = splitPane(
+    openResource(createLayout(), source, { tab: "t", pane: "p1" }),
+    "p1",
+    "columns",
+    { split: "s", pane: "p2" },
+  );
+  const rebound = replaceResource(layout, "p1", next);
+  expect(visible(rebound).map((pane) => [pane.id, pane.resource])).toEqual([
+    ["p1", next],
+    ["p2", source],
+  ]);
+  expect(rebound.active).toBe(layout.active);
+  expect(activeTab(rebound)?.focused).toBe(activeTab(layout)?.focused);
+  expect(replaceResource(rebound, "missing", source)).toBe(rebound);
+  expect(parseLayout(serializeLayout(rebound))).toEqual(rebound);
+});

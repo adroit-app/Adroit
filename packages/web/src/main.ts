@@ -5,17 +5,18 @@ import "@adroit-app/chat-ui";
 import "./page.css";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
-import { InitialPrompts } from "./initial-prompts.ts";
-import { content, type ContentView } from "./content.ts";
 import type { RunCommand, ShowView } from "./added-view.ts";
+import { type ContentView, content } from "./content.ts";
 import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { element } from "./dom.ts";
 import { draftPlace, draftScreen } from "./draft.ts";
 import { fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FileReply } from "./folders.ts";
+import { InitialPrompts } from "./initial-prompts.ts";
 import { keepLinked } from "./linked.ts";
 import { machineView } from "./machine-view.ts";
+import { nativeSession } from "./native-session.ts";
 import { bindKeys } from "./page-keys.ts";
 import { pairScreen } from "./pair-screen.ts";
 import { namePrompts } from "./session-names.ts";
@@ -227,8 +228,20 @@ async function main(): Promise<void> {
       }
       const current = () => alive() && link === linked;
       if (resource.kind === "session")
-        return showSession(pane, linked, resource.id, current, markShownRead, focused, (path) =>
-          contents.open({ kind: "file", machine: device.server, path }),
+        return showSession(
+          pane,
+          linked,
+          resource.id,
+          current,
+          markShownRead,
+          focused,
+          (path) => contents.open({ kind: "file", machine: device.server, path }),
+          (session) =>
+            contents.retarget(pane.center, {
+              kind: "session",
+              machine: device.server,
+              id: session.id,
+            }),
         );
       if (resource.kind === "terminal") {
         const { terminalScreen } = await import("./terminal-screen.ts");
@@ -611,6 +624,7 @@ async function showSession(
   shown: () => void,
   focused: () => boolean,
   showFile: (path: string) => void,
+  retarget: (session: Session) => void,
 ): Promise<ContentView | undefined> {
   let session = sessions.find((one) => one.id === id);
   if (session === undefined) {
@@ -633,7 +647,7 @@ async function showSession(
     );
     return { waiting: true, close() {} };
   }
-  const connection = await sessionChat(
+  let connection = await sessionChat(
     link.open(`session/${id}`),
     linkBlobs(() => link.open("blob"), id),
   );
@@ -657,9 +671,55 @@ async function showSession(
   const theme = chatTheme();
   if (theme !== undefined) chat.theme = theme;
   const cwd = session.cwd;
-  const screen = sessionScreen(frame, machine, {
+  let screen: SessionScreen | undefined;
+  let wasNative = false;
+  const native = nativeSession(
+    link,
+    session,
+    connection.nativeTui,
+    focused,
+    () => {
+      const active = native.active();
+      const returned = wasNative && !active;
+      wasNative = active;
+      if (session) screen?.update(session);
+      if (returned && screen?.conversationVisible() && focused())
+        void chat.updateComplete.then(() => {
+          if (current() && !native.active() && screen?.conversationVisible() && focused())
+            chat.focusInput();
+        });
+    },
+    async (next) => {
+      const replacement = await sessionChat(
+        link.open(`session/${next.id}`),
+        linkBlobs(() => link.open("blob"), next.id),
+      );
+      if (!current()) {
+        replacement.close();
+        return;
+      }
+      connection.close();
+      connection = replacement;
+      id = next.id;
+      session = next;
+      chat.connection = {
+        ...connection,
+        prompt: namePrompts(connection.prompt, renameSession, (error) => {
+          if (current()) show("Could not save the session name", element("p", {}, String(error)));
+        }),
+      };
+      sessions = [next, ...sessions.filter((one) => one.id !== next.id)];
+      native.update(next, connection.nativeTui);
+      screen?.update(next);
+      retarget(next);
+      await chat.updateComplete;
+      if (current() && focused()) chat.focusInput();
+    },
+  );
+  screen = sessionScreen(frame, machine, {
     session,
     chat,
+    native,
     work: () => watchWork(link.open("work")),
     find: () => link.ask<FileReply>("file", { op: "find", path: cwd }),
     showFile,
@@ -685,13 +745,25 @@ async function showSession(
   });
   if (narrow.matches) frame.toggle("details", false, false);
   const view: ContentView = {
-    session: screen,
+    session: {
+      ...screen,
+      update(next) {
+        session = next;
+        native.update(next, connection.nativeTui);
+        screen?.update(next);
+      },
+    },
     close() {
+      native.close();
       connection.close();
-      screen.close();
+      screen?.close();
     },
     focus() {
-      if (!connection.readOnly) chat.focusInput();
+      if (native.active()) native.focus();
+      else if (!connection.readOnly) chat.focusInput();
+    },
+    active(on) {
+      native.resize(on);
     },
     displayed: async (through) => {
       await connection.displayed(through);

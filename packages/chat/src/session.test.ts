@@ -1,10 +1,10 @@
-import { ChatController } from "@adroit-app/chat-core";
 import type {
   ChatClient,
   RequestPermissionRequest,
   RequestPermissionResponse,
   UpdateSessionNotification,
 } from "@adroit-app/chat-core";
+import { ChatController } from "@adroit-app/chat-core";
 import { assert, describe, expect, it } from "vitest";
 import { type Blobs, type Channel, sessionChat } from "./session.ts";
 
@@ -223,6 +223,30 @@ describe("sessionChat", () => {
     expect(stream.sent[0]).toEqual({ op: "subscribe", from: 1 });
     expect(chat.sessionId).toBe("s1");
     expect(chat.promptCapabilities).toEqual({ image: true });
+    expect(chat.nativeTui).toBe(false);
+  });
+
+  it("offers native takeover only when the adapter advertises its supported version", async () => {
+    for (const capability of [undefined, 0, 1, 2, true]) {
+      const stream = new FakeStream();
+      const opening = sessionChat(stream);
+      stream.reply({ op: "hello", acp: { protocol: 2, sdk: "test" }, session: "s1" });
+      while (!stream.acp().some((message) => message.method === "initialize")) await settle();
+      stream.reply({
+        op: "acp",
+        acp: {
+          jsonrpc: "2.0",
+          id: "adroit-initialize",
+          result: {
+            protocolVersion: 2,
+            _meta: { acpAdapter: { tui: capability } },
+          },
+        },
+      });
+      const chat = await opening;
+      expect(chat.nativeTui).toBe(capability === 1);
+      chat.close();
+    }
   });
 
   it("replays the log through the chat, however the lines were cut", async () => {

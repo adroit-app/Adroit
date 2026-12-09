@@ -2,27 +2,27 @@
 // the content; an overview of it, its files, its changes and what extensions add about its
 // worktree in the details.
 
+import type { ShowView } from "./added-view.ts";
 import { changesView } from "./changes-view.ts";
 import { details } from "./details.ts";
 import { element } from "./dom.ts";
 import { fileTree } from "./file-tree.ts";
 import type { FileView } from "./file-view.ts";
 import type { FileReply } from "./folders.ts";
-import type { ShowView } from "./added-view.ts";
-import type { CommandReply, Subject } from "./work.ts";
-import { worktreeAdded } from "./worktree-added.ts";
-import { type OverviewView, overviewView } from "./overview.ts";
 import { icon } from "./icons.ts";
+import { type OverviewView, overviewView } from "./overview.ts";
 import type { Session } from "./sessions.ts";
 import { glyph, type Shell } from "./shell.ts";
 import { baseName, sessionCrumbs, sessionName, sessionState } from "./tree-rows.ts";
-import type { WorkWatch } from "./work.ts";
+import type { CommandReply, Subject, WorkWatch } from "./work.ts";
+import { worktreeAdded } from "./worktree-added.ts";
 
 /** What a session's screen is made of, given by the page or by a story. */
 export interface SessionParts {
   session: Session;
   /** The session's conversation: an `<adroit-chat>`. */
   chat: HTMLElement;
+  native?: { element: HTMLElement; controls: HTMLElement; active(): boolean };
   /** The work stream, opened the first time the files or the changes are shown. */
   work(): WorkWatch;
   /** Lists the files of the session's repository, to find one by name. */
@@ -122,12 +122,17 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     sessionTab.focus();
   });
   const tabsRow = element("div", { className: "tabs-row" }, sessionTab, editor, action, problem);
+  if (parts.native) tabsRow.append(parts.native.controls);
   const content = element("div", { className: "center-content" }, parts.chat);
+  if (parts.native) content.append(parts.native.element);
   // A file opened from the details is shown in a tab of its own beside the
   // session's, until it is closed; opening another closes the one shown.
   let view: { tab: HTMLElement; file: FileView } | undefined;
+  let fileShown = false;
   const choose = (onFile: boolean) => {
-    parts.chat.hidden = onFile;
+    fileShown = onFile;
+    parts.chat.hidden = onFile || (parts.native?.active() ?? false);
+    if (parts.native) parts.native.element.hidden = onFile || !parts.native.active();
     if (!onFile) parts.shown?.();
     sessionTab.classList.toggle("active", !onFile);
     if (view !== undefined) {
@@ -180,6 +185,8 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     "This session is stopped. Continue it to send another prompt.",
   );
   const draw = () => {
+    parts.chat.hidden = fileShown || (parts.native?.active() ?? false);
+    if (parts.native) parts.native.element.hidden = fileShown || !parts.native.active();
     if (!session.running && session.state !== "sleeping") parts.chat.append(stoppedPrompt);
     else stoppedPrompt.remove();
     sessionTab.replaceChildren(
@@ -199,6 +206,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         ? parts.stop === undefined
         : parts.resume === undefined;
     action.disabled = acting || session.state === "starting";
+    if (parts.native?.active()) action.hidden = true;
     frame.crumbs(sessionCrumbs(machine, session));
   };
   draw();

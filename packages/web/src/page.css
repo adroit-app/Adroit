@@ -2217,6 +2217,16 @@ kbd {
   height: 100%;
   min-height: 0;
 }
+.native-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.native-controls[hidden],
+.native-conversation[hidden],
+adroit-chat[hidden] {
+  display: none;
+}
 .terminal-toolbar {
   display: flex;
   align-items: center;
@@ -2224,6 +2234,9 @@ kbd {
   padding: 12px 20px;
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
+}
+.native-conversation .terminal-toolbar {
+  justify-content: space-between;
 }
 .terminal-name {
   margin: 0;

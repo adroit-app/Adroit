@@ -23,9 +23,10 @@ export class BrowserCase {
     expect(process.platform).toBe("linux");
     expect(process.env.ADROIT_BROWSER_TEST_VM).toBe("next-adroit-plan");
     const browser = await chromium.launch({ args: ["--allow-file-access-from-files"] });
-    const page = await browser.newPage({
+    const context = await browser.newContext({
       viewport: narrow ? { width: 390, height: 844 } : { width: 1440, height: 1100 },
     });
+    const page = await context.newPage();
     const test = new BrowserCase(browser, page, name);
     page.on("pageerror", (error) => test.errors.push(error.message));
     page.on("console", (message) => {

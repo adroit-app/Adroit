@@ -108,3 +108,7 @@ terminal again after reconnecting. The machine returns only its terminal
 identity; provider commands and account details never cross this boundary.
 Returning from an ended terminal resumes the native conversation with its
 Adroit name. A return request cannot displace a native writer that still runs.
+
+Switching to the native interface and back keeps the current window's unsent
+prompt and attached images. Closing that view detaches from its terminal;
+the native program runs on and can be reached again after reconnecting.

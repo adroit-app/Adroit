@@ -69,6 +69,8 @@ export interface Blobs {
 /** A session's chat connection, held until the page gives it up. */
 export interface SessionChat extends ChatConnection {
   readonly readOnly: boolean;
+  /** The adapter can prepare a native terminal continuation. */
+  readonly nativeTui: boolean;
   /** Resolves after entries through this sequence have reached the chat client. */
   displayed(through: number): Promise<void>;
   /** Gives the stream up; the chat is told nothing more. */
@@ -141,6 +143,7 @@ class Session {
     return {
       sessionId: this.#sessionId,
       readOnly: this.#readOnly,
+      nativeTui: initialized._meta?.acpAdapter?.tui === 1,
       displayed: async (through) => {
         while (this.#received < through) {
           if (this.#ended !== undefined)
@@ -451,7 +454,7 @@ function cancelledRequest(message: Message): string | number | undefined {
 /** What `initialize` answers, as far as the chat reads it. */
 interface Initialized {
   capabilities?: { session?: { prompt?: { image?: unknown }; title?: unknown } };
-  _meta?: { acpAdapter?: unknown };
+  _meta?: { acpAdapter?: { tui?: unknown } };
 }
 
 function fromBase64(data: string): Uint8Array {

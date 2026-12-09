@@ -1,6 +1,5 @@
 import { element } from "./dom.ts";
 import { dropSide as dropDirection } from "./drop-side.ts";
-import { resizeRatio, splitTracks } from "./split-geometry.ts";
 import {
   activePane,
   activeTab,
@@ -8,33 +7,35 @@ import {
   closeTab,
   createLayout,
   cycleTab,
+  type Direction,
   equalize,
   exchangeFocused,
-  rotatePanes,
-  onlyPane,
+  focusPane,
+  type Layout,
+  type LayoutNode,
+  mergeTabs,
   movePane,
   movePaneToEdge,
-  neighbour,
-  type Direction,
-  focusPane,
-  mergeTabs,
   moveTab,
+  neighbour,
+  onlyPane,
   openResource,
+  type PaneNode,
+  panes,
   paneToTab,
   parseLayout,
-  panes,
-  resourceKey,
+  type Resource,
+  replaceResource,
   resizeSplit,
+  resourceKey,
+  rotatePanes,
   selectTab,
   serializeLayout,
   splitPane,
-  type Layout,
-  type LayoutNode,
-  type PaneNode,
-  type Resource,
 } from "./layout.ts";
 import type { SessionScreen } from "./session-screen.ts";
 import type { Crumb, Keep, Shell } from "./shell.ts";
+import { resizeRatio, splitTracks } from "./split-geometry.ts";
 import type { TerminalScreen } from "./terminal-screen.ts";
 
 export interface ContentView {
@@ -598,6 +599,18 @@ export function content(frame: Shell, parts: ContentParts) {
       tree.replaceChildren();
     },
     replace(next: Layout) {
+      update(next);
+    },
+    retarget(center: HTMLElement, resource: Resource) {
+      const one = [...mounts.values()].find((one) => one.center === center);
+      if (!one) return;
+      const next = replaceResource(layout, one.pane.id, resource);
+      const pane = next.tabs
+        .flatMap((tab) => panes(tab.root))
+        .find((pane) => pane.id === one.pane.id);
+      if (!pane) return;
+      // Rebinding keeps the live chat element and its unsent input in place.
+      one.pane = pane;
       update(next);
     },
     refresh() {

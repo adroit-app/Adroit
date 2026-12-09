@@ -53,6 +53,20 @@ export function resourceKey(resource: Resource): string {
   ]);
 }
 
+/** Rebinds one mounted pane when a conversation gets a new execution. */
+export function replaceResource(layout: Layout, id: string, resource: Resource): Layout {
+  let changed = false;
+  const tabs = layout.tabs.map((tab) => {
+    const root = mapNode(tab.root, id, (node) => {
+      if (node.kind !== "pane") return node;
+      changed = true;
+      return { ...node, resource };
+    });
+    return root === tab.root ? tab : { ...tab, root };
+  });
+  return changed ? { ...layout, tabs } : layout;
+}
+
 function ids(node: LayoutNode): string[] {
   return node.kind === "pane" ? [node.id] : [node.id, ...ids(node.first), ...ids(node.second)];
 }
