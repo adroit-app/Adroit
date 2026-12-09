@@ -99,9 +99,10 @@ impl Router {
         let id = acp.get("id").cloned();
         if id.is_none()
             && let Some(cancelled) = cancellation(&mut acp)
-            && let Some(public) = self.questions.get(&key(cancelled))
+            && let Some(public) = self.questions.remove(&key(cancelled))
         {
-            *cancelled = public.clone();
+            self.open.remove(&key(&public));
+            *cancelled = public;
         }
         let is_request = acp.get("method").is_some();
         match (id, is_request) {

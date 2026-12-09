@@ -181,7 +181,8 @@ export function closePane(layout: Layout, id: string): Layout {
       layout.active !== tab.id
         ? layout.active
         : (tabs.find((one) => one.id === layout.previous)?.id ??
-          tabs[Math.min(layout.tabs.indexOf(tab), tabs.length - 1)]!.id);
+          tabs[Math.min(layout.tabs.indexOf(tab), tabs.length - 1)]?.id ??
+          null);
     const previous =
       layout.previous !== active && tabs.some((one) => one.id === layout.previous)
         ? layout.previous
@@ -189,7 +190,8 @@ export function closePane(layout: Layout, id: string): Layout {
     return { ...layout, tabs, active, previous };
   }
   const root = removed.node;
-  const focused = tab.focused === id ? (removed.neighbor ?? panes(root)[0]!.id) : tab.focused;
+  const focused =
+    tab.focused === id ? (removed.neighbor ?? panes(root)[0]?.id ?? tab.focused) : tab.focused;
   return {
     ...layout,
     tabs: layout.tabs.map((one) => (one === tab ? { ...one, root, focused } : one)),
@@ -205,7 +207,8 @@ export function cycleTab(layout: Layout, offset: number): Layout {
   const count = layout.tabs.length;
   if (!count || !Number.isSafeInteger(offset)) return layout;
   const index = layout.tabs.findIndex((tab) => tab.id === layout.active);
-  return selectTab(layout, layout.tabs[(((index + offset) % count) + count) % count]!.id);
+  const tab = layout.tabs[(((index + offset) % count) + count) % count];
+  return tab ? selectTab(layout, tab.id) : layout;
 }
 
 export function closeTab(layout: Layout, id: string): Layout {
@@ -220,7 +223,9 @@ export function moveTab(layout: Layout, id: string, index: number): Layout {
   const to = Math.max(0, Math.min(layout.tabs.length - 1, index));
   if (from === to) return layout;
   const tabs = [...layout.tabs];
-  tabs.splice(to, 0, tabs.splice(from, 1)[0]!);
+  const moved = tabs.splice(from, 1)[0];
+  if (!moved) return layout;
+  tabs.splice(to, 0, moved);
   return { ...layout, tabs };
 }
 
@@ -228,7 +233,8 @@ export function paneToTab(layout: Layout, id: string, tabId: string): Layout {
   const source = layout.tabs.find((tab) => panes(tab.root).some((pane) => pane.id === id));
   if (!source || source.root.kind === "pane") return layout;
   fresh(layout, tabId);
-  const pane = panes(source.root).find((pane) => pane.id === id)!;
+  const pane = panes(source.root).find((pane) => pane.id === id);
+  if (!pane) return layout;
   const removed = closePane(layout, id);
   const tabs = [...removed.tabs];
   tabs.splice(tabs.findIndex((tab) => tab.id === source.id) + 1, 0, {
@@ -265,7 +271,10 @@ export function mergeTabs(
     ...layout,
     tabs,
     active: targetId,
-    previous: layout.active !== targetId && layout.active !== sourceId ? layout.active : null,
+    previous:
+      [layout.active, layout.previous].find(
+        (id) => id !== targetId && tabs.some((tab) => tab.id === id),
+      ) ?? null,
   };
 }
 
@@ -333,7 +342,8 @@ export function parseLayout(text: string | null): Layout {
       nonempty(one.machine) &&
       (one.kind === "file"
         ? nonempty(one.path)
-        : ["session", "terminal", "draft"].includes(String(one.kind)) && nonempty(one.id));
+        : (one.kind === "session" || one.kind === "terminal" || one.kind === "draft") &&
+          nonempty(one.id));
     // Bound recursion before walking untrusted local storage.
     const node = (one: unknown, depth: number): boolean => {
       if (depth > 128 || !object(one) || !id(one.id)) return false;

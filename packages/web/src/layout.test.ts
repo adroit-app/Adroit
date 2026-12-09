@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import {
   activePane,
   activeTab,
@@ -30,12 +30,12 @@ describe("the content's tabs and split windows", () => {
     const first = openResource(createLayout(), session, { tab: "t1", pane: "p1" });
     const beside = splitPane(first, "p1", "columns", { split: "s1", pane: "p2" });
     expect(activeTab(beside)?.root).toMatchObject({ kind: "split", axis: "columns", ratio: 0.5 });
-    expect(panes(activeTab(beside)!.root).map((pane) => pane.resource)).toEqual([session, session]);
+    expect(visible(beside).map((pane) => pane.resource)).toEqual([session, session]);
     expect(activePane(beside)?.id).toBe("p2");
     const below = splitPane(beside, "p2", "rows", { split: "s2", pane: "p3" }, terminal);
     expect(activeTab(below)?.root).toMatchObject({ second: { kind: "split", axis: "rows" } });
     expect(activePane(below)?.resource).toEqual(terminal);
-    expect(panes(activeTab(below)!.root).map((pane) => pane.id)).toEqual(["p1", "p2", "p3"]);
+    expect(visible(below).map((pane) => pane.id)).toEqual(["p1", "p2", "p3"]);
     expect(activeTab(first)?.root.kind).toBe("pane");
     const resized = resizeSplit(below, "s1", 0.3);
     expect(activeTab(resized)?.root).toMatchObject({ ratio: 0.3 });
@@ -48,7 +48,7 @@ describe("the content's tabs and split windows", () => {
     layout = splitPane(layout, "p1", "columns", { split: "s1", pane: "p2" });
     layout = splitPane(layout, "p2", "rows", { split: "s2", pane: "p3" }, terminal);
     const closed = closePane(layout, "p3");
-    expect(panes(activeTab(closed)!.root).map((pane) => pane.id)).toEqual(["p1", "p2"]);
+    expect(visible(closed).map((pane) => pane.id)).toEqual(["p1", "p2"]);
     expect(activePane(closed)?.id).toBe("p2");
     expect(activeTab(closed)?.root).toMatchObject({
       kind: "split",
@@ -111,7 +111,7 @@ describe("restoring and rearranging a layout", () => {
     expect(merged.tabs.map((tab) => tab.id)).toEqual(["t1", "t2"]);
     expect(activeTab(merged)?.id).toBe("t1");
     expect(activePane(merged)?.id).toBe("p3");
-    expect(panes(activeTab(merged)!.root).map((pane) => pane.id)).toEqual(["p1", "p3"]);
+    expect(visible(merged).map((pane) => pane.id)).toEqual(["p1", "p3"]);
     expect(paneToTab(merged, "p2", "unused")).toBe(merged);
   });
   it("exchanges resources and equalizes all splits while keeping the input immutable", () => {
@@ -121,10 +121,7 @@ describe("restoring and rearranging a layout", () => {
       0.25,
     );
     const exchanged = exchangePanes(layout, "p1", "p3");
-    expect(panes(activeTab(exchanged)!.root).map((pane) => pane.resource)).toEqual([
-      terminal,
-      session,
-    ]);
+    expect(visible(exchanged).map((pane) => pane.resource)).toEqual([terminal, session]);
     expect(activePane(exchanged)?.id).toBe("p3");
     expect(activeTab(equalize(exchanged))?.root).toMatchObject({ ratio: 0.5 });
     expect(activeTab(layout)?.root).toMatchObject({ ratio: 0.25 });
@@ -178,3 +175,26 @@ describe("restoring and rearranging a layout", () => {
     expect(() => splitPane(layout, "p1", "rows", { split: "p2", pane: "p3" })).toThrow();
   });
 });
+
+it("preserves a surviving previous tab when the active tab is merged", () => {
+  let layout = createLayout();
+  for (const id of ["a", "b", "c", "d"])
+    layout = openResource(layout, { ...session, id }, { tab: id, pane: `p-${id}` });
+  layout = selectTab(layout, "a");
+  const merged = mergeTabs(layout, "a", "b", "s1");
+  expect(merged.previous).toBe("d");
+  expect(activeTab(closeTab(merged, "b"))?.id).toBe("d");
+});
+
+it("does not coerce malformed resource kinds into valid ones", () => {
+  const layout = openResource(createLayout(), session, { tab: "t1", pane: "p1" });
+  const data = JSON.parse(serializeLayout(layout));
+  data.tabs[0].root.resource.kind = ["session"];
+  expect(parseLayout(JSON.stringify(data))).toEqual(createLayout());
+});
+
+function visible(layout: ReturnType<typeof createLayout>) {
+  const tab = activeTab(layout);
+  assert(tab);
+  return panes(tab.root);
+}

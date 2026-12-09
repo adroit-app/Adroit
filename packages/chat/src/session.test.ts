@@ -5,7 +5,7 @@ import type {
   RequestPermissionResponse,
   UpdateSessionNotification,
 } from "@adroit-app/chat-core";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { type Blobs, type Channel, sessionChat } from "./session.ts";
 
 /** A session stream whose host's side the test plays. */
@@ -203,7 +203,8 @@ describe("sessionChat", () => {
     });
     const entry = controller.state.entries.find((one) => one.kind === "ask");
     expect(entry).toMatchObject({ ask: { type: "elicitation", request: params }, answer: null });
-    controller.answerElicitation(entry!.id, { action: "accept", content: { branch: "feature" } });
+    assert(entry);
+    controller.answerElicitation(entry.id, { action: "accept", content: { branch: "feature" } });
     await settle();
     expect(stream.acp()).toContainEqual({
       jsonrpc: "2.0",
