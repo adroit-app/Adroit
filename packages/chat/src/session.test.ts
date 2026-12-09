@@ -168,6 +168,16 @@ describe("sessionChat", () => {
       { op: "caught_up", last: 0 },
       {
         op: "entry",
+        seq: 0,
+        at: 0,
+        acp: {
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: { sessionId: "s1", update: { sessionUpdate: "state_update", state: "running" } },
+        },
+      },
+      {
+        op: "entry",
         seq: 1,
         at: 0,
         acp: { jsonrpc: "2.0", id: "form-1", method: "elicitation/create", params },
@@ -181,12 +191,16 @@ describe("sessionChat", () => {
           method: "session/update",
           params: {
             sessionId: "s1",
-            update: { sessionUpdate: "turn_complete", stopReason: "end_turn" },
+            update: { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" },
           },
         },
       },
     );
     await settle();
+    expect(controller.state.entries.find((one) => one.kind === "turn")).toMatchObject({
+      outcome: "ended",
+      stopReason: "end_turn",
+    });
     const entry = controller.state.entries.find((one) => one.kind === "ask");
     expect(entry).toMatchObject({ ask: { type: "elicitation", request: params }, answer: null });
     controller.answerElicitation(entry!.id, { action: "accept", content: { branch: "feature" } });
@@ -636,3 +650,52 @@ it("finishes the activity of a stopped replay after its saved running update", a
   controller.dispose();
   chat.close();
 });
+
+it.each([false, true])(
+  "withdraws a cancelled question without replying or replaying it (successor: %s)",
+  async (successor) => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+    const { client } = recorder();
+    let aborted = false;
+    let resolve: (response: RequestPermissionResponse) => void = () => {};
+    let asked = 0;
+    const connected: ChatClient = {
+      ...client,
+      requestPermission: (_request, signal) => {
+        asked++;
+        signal?.addEventListener("abort", () => {
+          aborted = true;
+        });
+        return new Promise((done) => {
+          resolve = done;
+        });
+      },
+    };
+    chat.connect(connected);
+    stream.reply({ op: "caught_up", last: 0 }, ask(1, "cancel-me"));
+    await settle();
+    const cancel = {
+      jsonrpc: "2.0",
+      method: "$/cancel_request",
+      params: { requestId: "cancel-me" },
+    };
+    stream.reply({
+      op: "entry",
+      seq: 2,
+      at: 0,
+      acp: successor
+        ? { jsonrpc: "2.0", method: "proxy/successor", params: { protocolVersion: 2, ...cancel } }
+        : cancel,
+    });
+    await settle();
+    expect(aborted).toBe(true);
+    resolve({ outcome: { outcome: "selected", optionId: "allow" } });
+    await settle();
+    expect(stream.acp().some((one) => one.id === "cancel-me")).toBe(false);
+    chat.connect(connected);
+    await settle();
+    expect(asked).toBe(1);
+    chat.close();
+  },
+);

@@ -250,7 +250,12 @@ class Session {
 
   #entry(message: Message): void {
     this.#log.push(message);
-    if (message.method === "session/update") {
+    const cancelled = cancelledRequest(message);
+    if (cancelled !== undefined) {
+      this.#open.delete(cancelled);
+      this.#asked.get(cancelled)?.abort();
+      this.#asked.delete(cancelled);
+    } else if (message.method === "session/update") {
       this.#update(message);
     } else if (message.method !== undefined && QUESTIONS.has(message.method)) {
       if (message.id === undefined) return;
@@ -433,6 +438,14 @@ class Session {
     this.#sending = sent.catch(() => {});
     return sent;
   }
+}
+
+function cancelledRequest(message: Message): string | number | undefined {
+  if (message.id !== undefined) return;
+  if (message.method === "proxy/successor") return cancelledRequest(message.params as Message);
+  if (message.method !== "$/cancel_request") return;
+  const id = (message.params as { requestId?: unknown } | undefined)?.requestId;
+  return typeof id === "string" || typeof id === "number" ? id : undefined;
 }
 
 /** What `initialize` answers, as far as the chat reads it. */

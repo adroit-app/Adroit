@@ -380,6 +380,14 @@ mod incarnation_tests {
         let mut expected = note;
         expected["params"]["params"]["requestId"] = public;
         assert_eq!(acp, expected);
+        assert!(!router.is_waiting());
+        assert!(matches!(
+            router.from_client(
+                1,
+                json!({"id":expected["params"]["params"]["requestId"],"result":{}})
+            ),
+            Route::AlreadyClosed { .. }
+        ));
         router.from_client(1, json!({"id":99,"method":"session/prompt"}));
         let Route::ToAgent { acp: second, .. } =
             router.from_client(2, json!({"id":99,"method":"session/prompt"}))
