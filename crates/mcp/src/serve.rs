@@ -62,7 +62,11 @@ pub async fn answer(line: &str, adroit: &impl Adroit, caller: &str) -> Option<Va
                 return Some(error(id, -32602, &format!("there is no tool named {name}")));
             }
             let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
-            let (text, failed) = match call(adroit, caller, name, &arguments).await {
+            let result = match authorize(adroit, name, params).await {
+                Ok(()) => call(adroit, caller, name, &arguments).await,
+                Err(reason) => Err(reason),
+            };
+            let (text, failed) = match result {
                 Ok(text) => (text, false),
                 Err(reason) => (reason, true),
             };
@@ -72,6 +76,17 @@ pub async fn answer(line: &str, adroit: &impl Adroit, caller: &str) -> Option<Va
         None => return Some(error(id, -32600, "the request names no method")),
     };
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+}
+
+async fn authorize(adroit: &impl Adroit, name: &str, params: &Value) -> Result<(), String> {
+    if matches!(name, "sessions" | "read_session") {
+        return Ok(());
+    }
+    match params.get("_meta").and_then(|meta| meta.get("threadId")) {
+        None => Ok(()),
+        Some(Value::String(thread)) if !thread.is_empty() => adroit.authorize_thread(thread).await,
+        Some(_) => Err("`_meta.threadId` is a nonempty string".into()),
+    }
 }
 
 fn error(id: Value, code: i64, message: &str) -> Value {
@@ -205,5 +220,64 @@ mod tests {
         assert_eq!(answers[0]["error"]["code"], -32601);
         assert_eq!(answers[1]["result"], json!({}));
         assert_eq!(answers[2]["error"]["code"], -32602);
+    }
+    #[tokio::test]
+    async fn a_subagent_cannot_act_for_its_parent_even_when_the_arguments_name_the_parent() {
+        for (name, arguments) in [
+            (
+                "send",
+                json!({"to": "other", "body": "do it", "_meta": {"threadId": "me"}}),
+            ),
+            (
+                "start_session",
+                json!({"cwd": "/work", "agent": "codex", "prompt": "do it"}),
+            ),
+            ("stop_session", json!({"id": "other"})),
+        ] {
+            let fake = Fake::default();
+            let answer = answer(
+                &json!({"jsonrpc":"2.0", "id":1,"method":"tools/call", "params":{
+                    "name":name,"arguments":arguments,"_meta":{"threadId":"child"}
+                }})
+                .to_string(),
+                &fake,
+                "me",
+            )
+            .await
+            .unwrap();
+            assert_eq!(answer["result"]["isError"], true, "{name}: {answer}");
+            assert!(fake.asked.borrow().is_empty(), "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_child_can_read_but_only_the_parent_or_an_older_client_can_act() {
+        for (name, arguments, thread) in [
+            ("sessions", json!({}), Some("child")),
+            ("read_session", json!({"id":"other"}), Some("child")),
+            ("send", json!({"to":"other", "body":"parent"}), Some("me")),
+            ("send", json!({"to":"other", "body":"older client"}), None),
+        ] {
+            let fake = Fake::default();
+            let mut request =
+                json!({"id":1,"method":"tools/call", "params":{"name":name,"arguments":arguments}});
+            if let Some(thread) = thread {
+                request["params"]["_meta"] = json!({"threadId":thread});
+            }
+            let answer = answer(&request.to_string(), &fake, "me").await.unwrap();
+            assert_eq!(answer["result"]["isError"], false, "{name}: {answer}");
+        }
+    }
+
+    #[tokio::test]
+    async fn malformed_thread_metadata_never_downgrades_an_action_to_an_older_client() {
+        for thread in [json!(null), json!(""), json!(42), json!(["me"])] {
+            let fake = Fake::default();
+            let answer = answer(&json!({"id":1,"method":"tools/call", "params":{
+                "name":"send","arguments":{"to":"other","body":"do it"},"_meta":{"threadId":thread}
+            }}).to_string(), &fake, "me").await.unwrap();
+            assert_eq!(answer["result"]["isError"], true, "{thread}: {answer}");
+            assert!(fake.asked.borrow().is_empty());
+        }
     }
 }

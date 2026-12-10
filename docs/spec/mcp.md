@@ -29,6 +29,11 @@ the calling session itself; a session id alone grants no authority. Stopping
 or releasing a session invalidates its credential. Session connections accept
 only MCP tools, never pairing, settings, arbitrary ACP messages or file access.
 
+When a native client identifies the thread of a tool call, only the session
+host's own conversation may act for the session. Subagents may read sessions
+and conversations but cannot start, message or stop sessions as their parent.
+Clients that supply no thread metadata keep their existing behaviour.
+
 The MCP process survives a machine server restart. An operation that loses
 its connection is reported as failed and is never retried automatically;
 later calls connect to the restarted server. A session host run on its own,

@@ -10,6 +10,8 @@ use crate::conversation::messages;
 /// What the tools ask of the machine. Errors are told to the agent as they
 /// are.
 pub trait Adroit {
+    /// Whether a native thread is the conversation this session host opened.
+    fn authorize_thread(&self, thread: &str) -> impl Future<Output = Result<(), String>>;
     /// The machine's sessions.
     fn sessions(&self) -> impl Future<Output = Result<Vec<Session>, String>>;
     /// Starts a session running `agent` in `cwd`, in a new worktree named
@@ -252,6 +254,13 @@ pub(crate) mod tests {
     }
 
     impl Adroit for Fake {
+        async fn authorize_thread(&self, thread: &str) -> Result<(), String> {
+            if thread == "me" {
+                Ok(())
+            } else {
+                Err("only the session's own conversation can act for it".into())
+            }
+        }
         async fn sessions(&self) -> Result<Vec<Session>, String> {
             Ok(self.sessions.clone())
         }

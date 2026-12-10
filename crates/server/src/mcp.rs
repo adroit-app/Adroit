@@ -136,6 +136,20 @@ impl Machine {
 }
 
 impl Adroit for Machine {
+    async fn authorize_thread(&self, thread: &str) -> Result<(), String> {
+        let (_, own) =
+            tokio::time::timeout(Duration::from_secs(5), self.subscribe(&self.own, 0, false))
+                .await
+                .map_err(|_| {
+                    "the session host did not identify its conversation in time".to_string()
+                })??;
+        if thread == own {
+            Ok(())
+        } else {
+            Err("only the session's own conversation can act for it; subagents return their results to it".into())
+        }
+    }
+
     async fn sessions(&self) -> Result<Vec<Session>, String> {
         match ask_sessions(&self.shared, SessionsRequest::List).await? {
             SessionsReply::Sessions { sessions } => Ok(sessions),

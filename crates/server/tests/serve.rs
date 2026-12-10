@@ -946,6 +946,77 @@ async fn an_agent_proves_its_session_and_cannot_open_window_streams() {
 }
 
 #[tokio::test]
+async fn an_authenticated_subagent_cannot_act_as_the_native_parent_conversation() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let operator = link(&state).await;
+    for id in ["calling", "recipient"] {
+        start_host(&state.join("sessions"), id);
+        wait_for(&state.join(format!("sessions/{id}.sock"))).await;
+    }
+    let identity = Identity::generate();
+    let secret: String = identity
+        .secret()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    std::fs::write(
+        state.join("sessions/calling.json"),
+        serde_json::json!({
+            "id":"calling", "cwd":"/work", "agent":"codex", "started":0,
+            "mcp_secret":secret, "pid":std::process::id()
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let connection = agent_link(&state, &identity).await.unwrap();
+    for (thread, allowed) in [
+        (Some("child"), false),
+        (Some("calling"), false),
+        (Some("fake-1"), true),
+        (None, true),
+    ] {
+        let body = format!("message-{}", thread.unwrap_or("older"));
+        let mut request = serde_json::json!({"id":1, "method":"tools/call", "params":{
+            "name":"send", "arguments":{"to":"recipient", "body":body,"_meta":{"threadId":"fake-1"}}
+        }});
+        if let Some(thread) = thread {
+            request["params"]["_meta"] = serde_json::json!({"threadId":thread});
+        }
+        let mut stream = connection.open("mcp").unwrap();
+        stream.send(request.to_string()).await.unwrap();
+        stream.finish();
+        let answer: serde_json::Value =
+            serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            answer["result"]["isError"], !allowed,
+            "{thread:?}: {answer}"
+        );
+        if !allowed {
+            assert!(
+                answer["result"]["content"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("own conversation")
+            );
+        }
+        let logged =
+            std::fs::read_to_string(state.join("sessions/recipient.jsonl")).unwrap_or_default();
+        assert_eq!(logged.contains(&body), allowed, "{thread:?}: {logged}");
+    }
+    for id in ["calling", "recipient"] {
+        let mut stream = operator.open(format!("session/{id}")).unwrap();
+        stream
+            .send(line(&SessionRequest::Stop).unwrap())
+            .await
+            .unwrap();
+        stream.finish();
+        while recv(&mut stream).await.unwrap().is_some() {}
+    }
+}
+
+#[tokio::test]
 async fn a_stopped_sessions_conversation_is_replayed_and_refuses_new_prompts() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
