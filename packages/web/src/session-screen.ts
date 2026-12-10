@@ -14,6 +14,7 @@ import { details } from "./details.ts";
 import { element } from "./dom.ts";
 import { fileTree } from "./file-tree.ts";
 import type { CreateEntry } from "./file-creation.ts";
+import type { EntryOperations } from "./file-operations.ts";
 import type { FileView } from "./file-view.ts";
 import type { FileReply } from "./folders.ts";
 import { icon } from "./icons.ts";
@@ -50,6 +51,8 @@ export interface SessionParts {
   /** Lists the files of the session's repository, to find one by name. */
   find(): Promise<FileReply>;
   createEntry?: CreateEntry;
+  /** Copies, moves and trashes what the files tree chose. */
+  operateEntries?: EntryOperations;
   /** Opens `path` in a view; `closed` is told when its close button is pressed. */
   openFile(path: string, closed: () => void): FileView;
   /** Opens a file in the window's global content layout when provided. */
@@ -274,7 +277,8 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
             name: "files",
             label: "Files",
             icon: "files",
-            make: () => fileTree(watch(), cwd, openFile, parts.find, parts.createEntry),
+            make: () =>
+              fileTree(watch(), cwd, openFile, parts.find, parts.createEntry, parts.operateEntries),
           },
           {
             name: "changes",

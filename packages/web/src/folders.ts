@@ -44,6 +44,13 @@ export interface RepositoryChoices {
 
 export type FileReply =
   | { op: "created"; path: string; directory: boolean }
+  | {
+      op: "transferred";
+      paths: string[];
+      skipped: string[];
+      failed?: { path: string; reason: string }[];
+    }
+  | { op: "trashed"; paths: string[]; failed?: { path: string; reason: string }[] }
   | { op: "scratch"; path: string }
   | ({ op: "repository_choices" } & RepositoryChoices)
   | { op: "clone_offer"; repository: CloneOffer | null }

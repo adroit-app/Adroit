@@ -1,6 +1,7 @@
 import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import type { CreateEntry } from "../src/file-creation.ts";
+import type { EntryOperations } from "../src/file-operations.ts";
 import { type FileTree, fileTree } from "../src/file-tree.ts";
 import { shell } from "../src/shell.ts";
 import { type Folder, MAX_FOLDERS, type Sight, type Work, type WorkWatch } from "../src/work.ts";
@@ -40,6 +41,7 @@ type Fixture = {
   work: SnapshotWork;
   tree: FileTree;
   calls: { folder: string; name: string; directory: boolean; path: string }[];
+  operations: unknown[][];
 };
 const fixtures = new WeakMap<HTMLElement, Fixture>();
 function fixture(mode: Mode): HTMLElement {
@@ -47,6 +49,23 @@ function fixture(mode: Mode): HTMLElement {
   frame.element.classList.add("file-create-fixture");
   const work = new SnapshotWork();
   const calls: Fixture["calls"] = [];
+  const operations: Fixture["operations"] = [];
+  const operate: EntryOperations = {
+    held: {},
+    transfer: async (paths, folder, moving) => {
+      operations.push(["transfer", paths, folder, moving]);
+      const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+      return {
+        op: "transferred",
+        paths: paths.map((path) => `${folder}/${name(path)}`),
+        skipped: [],
+      };
+    },
+    trash: async (paths) => {
+      operations.push(["trash", paths]);
+      return { op: "trashed", paths };
+    },
+  };
   if (mode === "capacity") {
     const entries = Array.from({ length: MAX_FOLDERS - 1 }, (_, index) => ({
       name: `folder-${String(index).padStart(2, "0")}`,
@@ -77,12 +96,13 @@ function fixture(mode: Mode): HTMLElement {
     () => {},
     async () => ({ op: "found", root: ROOT, files: [], truncated: false }),
     create,
+    operate,
   );
   frame.details.append(tree.element);
   frame.describes(true);
   frame.center.textContent = "File creation in an owned worktree";
   frame.sidebar.textContent = "Owned fixture";
-  fixtures.set(frame.element, { element: frame.element, work, tree, calls });
+  fixtures.set(frame.element, { element: frame.element, work, tree, calls, operations });
   return frame.element;
 }
 function mounted(canvas: HTMLElement): Fixture {
@@ -266,6 +286,43 @@ export const HiddenViewRetainsCreatedAncestors: StoryObj = {
       0,
     );
     expect(state.work.looks.some((paths) => paths.includes(`${ROOT}/hidden-parent`))).toBe(true);
+    complete(state);
+  },
+};
+
+export const MarkCopyPasteAndTrash: StoryObj = {
+  name: "Marked files are copied, pasted and trashed together",
+  render: () => fixture("normal"),
+  play: async (context) => {
+    const state = mounted(context.canvasElement);
+    const canvas = within(context.canvasElement);
+    const seed = `${ROOT}/seed.txt`;
+    const clicked = `${ROOT}/clicked`;
+    await waitFor(() => expect(row(state, seed)).not.toBeNull());
+    await userEvent.click(row(state, seed) as HTMLButtonElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Mark" }));
+    await waitFor(() => expect(row(state, seed)?.classList.contains("marked")).toBe(true));
+    await userEvent.click(canvas.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(row(state, seed)?.classList.contains("marked")).toBe(false));
+    await userEvent.click(row(state, clicked) as HTMLButtonElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Paste" }));
+    await waitFor(() =>
+      expect(state.operations).toContainEqual(["transfer", [seed], clicked, false]),
+    );
+    await waitFor(() =>
+      expect(state.element.querySelector(".files .list-row.note")?.textContent).toBe(
+        `Copied seed.txt into ${clicked}`,
+      ),
+    );
+
+    await userEvent.click(row(state, seed) as HTMLButtonElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Trash" }));
+    const asking = state.element.querySelector(".file-ask") as HTMLElement;
+    expect(within(asking).getByText("Move seed.txt to the trash?")).toBeVisible();
+    expect(state.operations).toHaveLength(1);
+    await userEvent.click(within(asking).getByRole("button", { name: "Trash" }));
+    await waitFor(() => expect(state.operations).toContainEqual(["trash", [seed]]));
+    await waitFor(() => expect(asking.hidden).toBe(true));
     complete(state);
   },
 };

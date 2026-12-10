@@ -28,6 +28,8 @@ describe("file creation keys", () => {
   it("keeps the legacy named actions in the file tree and leaves typed text alone", () => {
     expect(new Keys().press("N", "files")).toEqual({ run: "file.new" });
     expect(new Keys().press("K", "files")).toEqual({ run: "directory.new" });
+    expect(new Keys().press("D", "files")).toEqual({ run: "file.trash" });
+    expect(new Keys().press("-", "files")).toEqual({ run: "file.mark" });
     expect(new Keys().press("N", "prompt")).toEqual({});
     expect(new Keys().press("K", "terminal")).toEqual({});
   });

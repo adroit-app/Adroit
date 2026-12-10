@@ -33,6 +33,16 @@ pub enum FileRequest {
         #[serde(default)]
         directory: bool,
     },
+    /// Copies each of `paths` into `folder`, or moves it with `moving`, under
+    /// its own name; a name taken there is skipped.
+    Transfer {
+        paths: Vec<String>,
+        folder: String,
+        #[serde(default)]
+        moving: bool,
+    },
+    /// Moves each of `paths` to the machine's trash.
+    Trash { paths: Vec<String> },
     /// The repositories ghq keeps, to choose a session's folder among.
     Repositories,
     /// The roots and directories offered when choosing where to work.
@@ -108,6 +118,20 @@ pub enum FileReply {
     Scratch {
         path: String,
     },
+    /// Where each was put, those skipped as their name was taken, and those
+    /// that could not be: the rest still went.
+    Transferred {
+        paths: Vec<String>,
+        skipped: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        failed: Vec<Failure>,
+    },
+    /// Those moved to the trash, and those that could not be.
+    Trashed {
+        paths: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        failed: Vec<Failure>,
+    },
     /// The folder listed, folders first and then by name.
     Listed {
         /// The folder, absolute and with no `.` or `..` in it.
@@ -164,6 +188,13 @@ pub enum FileReply {
     Refused {
         reason: String,
     },
+}
+
+/// One of what was asked that could not be done, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Failure {
+    pub path: String,
+    pub reason: String,
 }
 
 /// The most entries one listing carries.
@@ -250,6 +281,52 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&reply).unwrap(),
             json!({"op": "found", "root": "/src/api", "files": ["docs/a.md"], "truncated": false})
+        );
+    }
+
+    #[test]
+    fn copies_moves_and_trashing_name_what_they_take_and_where_it_went() {
+        let copy: FileRequest = serde_json::from_value(
+            json!({"op": "transfer", "paths": ["/w/a.md"], "folder": "/w/docs"}),
+        )
+        .unwrap();
+        let trash: FileRequest =
+            serde_json::from_value(json!({"op": "trash", "paths": ["/w/a.md"]})).unwrap();
+
+        assert_eq!(
+            copy,
+            FileRequest::Transfer {
+                paths: vec!["/w/a.md".into()],
+                folder: "/w/docs".into(),
+                moving: false,
+            }
+        );
+        assert_eq!(
+            trash,
+            FileRequest::Trash {
+                paths: vec!["/w/a.md".into()]
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(FileReply::Transferred {
+                paths: vec!["/w/docs/a.md".into()],
+                skipped: vec!["/w/b.md".into()],
+                failed: vec![Failure {
+                    path: "/w/pipe".into(),
+                    reason: "not a file".into(),
+                }],
+            })
+            .unwrap(),
+            json!({"op": "transferred", "paths": ["/w/docs/a.md"], "skipped": ["/w/b.md"],
+                "failed": [{"path": "/w/pipe", "reason": "not a file"}]})
+        );
+        assert_eq!(
+            serde_json::to_value(FileReply::Trashed {
+                paths: vec!["/w/a.md".into()],
+                failed: Vec::new(),
+            })
+            .unwrap(),
+            json!({"op": "trashed", "paths": ["/w/a.md"]})
         );
     }
 

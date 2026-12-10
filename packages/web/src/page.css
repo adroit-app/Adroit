@@ -935,6 +935,13 @@ adroit-chat {
 .files .list-row.hidden {
   opacity: 0.55;
 }
+.files .list-row.marked {
+  box-shadow: inset 3px 0 0 var(--run);
+}
+.files .list-row.marked .list-row-name {
+  color: var(--run);
+  font-weight: 600;
+}
 
 /* Changes. */
 .changes,

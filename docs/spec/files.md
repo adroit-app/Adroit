@@ -12,3 +12,23 @@ The machine's `file` stream accepts
 `folder` is an absolute path; `directory` defaults to false. The answer is
 `{"op":"created","path":"/work/docs/note.md","directory":false}`, or
 `{"op":"refused","reason":"…"}`. Each stream carries one request and answer.
+
+# Copying, moving and trashing files
+
+Files and directories are marked in a file tree, or unmarked, one at a
+time; copying, cutting and trashing take every one marked, or the one
+selected when none is. What was copied or cut is pasted where a new file
+would be created, on the machine it came from. A paste of what was cut
+moves it, after asking; trashing asks first and puts it in the machine's
+trash. A name taken where it is pasted is skipped and said so; nothing
+there is overwritten. One that cannot be done is said so with why, and the
+rest still go; what was cut and did not move stays to be pasted elsewhere.
+A directory is never pasted inside itself, and a link is copied as a link.
+
+The `file` stream accepts
+`{"op":"transfer","paths":["/work/a.md"],"folder":"/work/docs","moving":false}`,
+answered with `{"op":"transferred","paths":["/work/docs/a.md"],"skipped":[]}`,
+and `{"op":"trash","paths":["/work/a.md"]}`, answered with
+`{"op":"trashed","paths":["/work/a.md"]}`. Either answer carries
+`"failed":[{"path":"…","reason":"…"}]` when some could not be done, and
+either request may be answered with `{"op":"refused","reason":"…"}`.

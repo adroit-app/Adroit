@@ -10,9 +10,11 @@ use adroit_protocol::work::Folder;
 mod create;
 pub mod scratch;
 mod tickets;
+mod transfer;
 
 pub use create::create;
 pub use tickets::*;
+pub use transfer::*;
 
 /// Resolves links through the nearest existing ancestor and normalizes the
 /// remaining path without creating it.

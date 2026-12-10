@@ -7,6 +7,11 @@ export type Area = "tree" | "content" | "details" | "files" | "prompt" | "termin
 export type Action =
   | "file.new"
   | "directory.new"
+  | "file.mark"
+  | "file.copy"
+  | "file.move"
+  | "file.paste"
+  | "file.trash"
   | "keys.help"
   | "picker.open"
   | "tab.next"
@@ -101,7 +106,15 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
   },
   content: { i: "prompt.write", a: "prompt.write", R: "session.rename" },
   details: {},
-  files: { N: "file.new", K: "directory.new" },
+  files: {
+    N: "file.new",
+    K: "directory.new",
+    "-": "file.mark",
+    C: "file.copy",
+    M: "file.move",
+    P: "file.paste",
+    D: "file.trash",
+  },
   prompt: { Escape: "prompt.leave" },
   terminal: {},
 };
@@ -215,6 +228,8 @@ const HINTS: Readonly<Record<Area, readonly Hint[]>> = {
   files: [
     { keys: "N", does: "new file" },
     { keys: "K", does: "new directory" },
+    { keys: "C M P", does: "copy, cut, paste" },
+    { keys: "D", does: "trash" },
     { keys: "Esc", does: "unselect" },
   ],
   prompt: [{ keys: "Esc", does: "leave" }],
@@ -239,6 +254,11 @@ export function hints(area: Area, mac = true): Hint[] {
 const DOES: Readonly<Record<Action, string>> = {
   "file.new": "Create a file in the selected folder",
   "directory.new": "Create a directory in the selected folder",
+  "file.mark": "Mark the selected file or directory, or unmark it",
+  "file.copy": "Copy the marked or selected files, to paste them",
+  "file.move": "Cut the marked or selected files, to move them where they are pasted",
+  "file.paste": "Paste what was copied or cut into the selected folder",
+  "file.trash": "Move the marked or selected files to the trash, after asking",
   "keys.help": "Show the key list",
   "picker.open": "Find a session or folder",
   "tab.next": "Show the next tab",

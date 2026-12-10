@@ -17,6 +17,7 @@ import { draftPlace, draftScreen } from "./draft.ts";
 import { fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FilePlaces, FileReply } from "./folders.ts";
+import type { ClipHolder } from "./file-operations.ts";
 import { InitialPrompts } from "./initial-prompts.ts";
 import { keepLinked } from "./linked.ts";
 import { machineView } from "./machine-view.ts";
@@ -845,6 +846,18 @@ async function showDraft(
   });
 }
 
+// What was copied or cut is a machine's paths: kept for each link, so it pastes
+// only among the trees of the machine it came from.
+const heldByLink = new WeakMap<Link, ClipHolder>();
+function heldFiles(link: Link): ClipHolder {
+  let held = heldByLink.get(link);
+  if (held === undefined) {
+    held = {};
+    heldByLink.set(link, held);
+  }
+  return held;
+}
+
 function chooseDirectory(link: Link, from: string): Promise<string | null> {
   const offered = machinePlaces(link);
   return chooseFolder(
@@ -1022,6 +1035,12 @@ async function showSession(
     find: () => link.ask<FileReply>("file", { op: "find", path: cwd }),
     createEntry: (folder, name, directory) =>
       link.ask<FileReply>("file", { op: "create", folder, name, directory }),
+    operateEntries: {
+      transfer: (paths, folder, moving) =>
+        link.ask<FileReply>("file", { op: "transfer", paths, folder, moving }),
+      trash: (paths) => link.ask<FileReply>("file", { op: "trash", paths }),
+      held: heldFiles(link),
+    },
     showFile,
     openFile: (path, closed) => fileView((name) => link.open(name), path, closed),
     run: (subject, extension, id, argument) =>

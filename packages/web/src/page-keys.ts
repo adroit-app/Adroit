@@ -32,6 +32,17 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
             }),
           );
         return;
+      case "file.mark":
+      case "file.copy":
+      case "file.move":
+      case "file.paste":
+      case "file.trash":
+        deepActive()
+          ?.closest(".files")
+          ?.dispatchEvent(
+            new CustomEvent("adroit-file-operation", { detail: action.slice("file.".length) }),
+          );
+        return;
       case "keys.help":
         return showKeyList(area);
       case "picker.open":

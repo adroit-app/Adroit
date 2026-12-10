@@ -757,6 +757,32 @@ async fn answer_file(mut stream: Stream, shared: &Shared) {
             });
             send(&stream, &reply).await;
         }
+        FileRequest::Transfer {
+            paths,
+            folder,
+            moving,
+        } => {
+            let reply = tokio::task::spawn_blocking(move || {
+                let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+                adroit_files::transfer(&paths, Path::new(&folder), moving)
+            })
+            .await
+            .unwrap_or_else(|error| FileReply::Refused {
+                reason: error.to_string(),
+            });
+            send(&stream, &reply).await;
+        }
+        FileRequest::Trash { paths } => {
+            let reply = tokio::task::spawn_blocking(move || {
+                let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+                adroit_files::trash(&paths)
+            })
+            .await
+            .unwrap_or_else(|error| FileReply::Refused {
+                reason: error.to_string(),
+            });
+            send(&stream, &reply).await;
+        }
         FileRequest::Find { path } => {
             let reply = if Path::new(&path).is_absolute() {
                 found(&path, extensions).await

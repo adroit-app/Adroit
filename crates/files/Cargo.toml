@@ -13,6 +13,7 @@ getrandom.workspace = true
 hex.workspace = true
 libc.workspace = true
 tokio = { workspace = true, features = ["sync"] }
+trash.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
