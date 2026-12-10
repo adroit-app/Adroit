@@ -1,5 +1,15 @@
 # Profiles
 
+Claude Code, Codex, Pi and OpenCode are available as built-in profiles, through
+acp-adapter over ACP v2. Each can override its native program and pass additional
+literal arguments. Pi can also choose its initial model. OpenCode's model is
+chosen through the startup options it advertises over ACP.
+
+Pi and OpenCode currently use their native environments. Their account status,
+sign-in terminal and separate account directories are not available in Settings;
+a separate `home` is refused rather than silently ignored. An OpenCode profile's
+static `model` is likewise refused in favour of its ACP startup options.
+
 An admitted window can list, create, edit and remove the machine's named
 profiles and choose the default used by peer launches. Edits preserve unrelated
 settings and comments. Creating the first explicit profile keeps the implicit

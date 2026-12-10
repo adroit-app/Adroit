@@ -37,7 +37,7 @@ export function askProfiles(stream: JsonChannel, request: ProfilesRequest): Prom
 
 export interface ProfileFields {
   name: string;
-  kind: "claude" | "codex" | "command" | "unsupported";
+  kind: "claude" | "codex" | "pi" | "opencode" | "command" | "unsupported";
   program: string;
   home: string;
   model: string;
@@ -51,7 +51,12 @@ const strings = (value: unknown): value is string[] =>
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 function kind(definition?: Record<string, unknown>): ProfileFields["kind"] {
   if (!definition) return "claude";
-  if (definition.adapter === "claude" || definition.adapter === "codex") {
+  if (
+    definition.adapter === "claude" ||
+    definition.adapter === "codex" ||
+    definition.adapter === "pi" ||
+    definition.adapter === "opencode"
+  ) {
     if (
       [definition.program, definition.home, definition.model].some(
         (one) => one != null && typeof one !== "string",
@@ -129,6 +134,10 @@ export function profileDefinition(
   }
   const parsed = argv(fields.args, "Additional arguments");
   if ("problem" in parsed) return parsed;
+  if ((fields.kind === "pi" || fields.kind === "opencode") && fields.home)
+    return { problem: "Account directory is unavailable for this adapter" };
+  if (fields.kind === "opencode" && fields.model)
+    return { problem: "Choose OpenCode's model through its startup options" };
   if (
     [fields.program, fields.home, fields.model, fields.permissionMode].some((one) =>
       one.includes("\0"),

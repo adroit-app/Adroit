@@ -88,6 +88,10 @@ pub enum Agent {
     Claude(acp_adapter::ClaudeConfig),
     /// Codex, through acp-adapter run inside the host.
     Codex(acp_adapter::CodexConfig),
+    /// Pi, through acp-adapter run inside the host.
+    Pi(acp_adapter::PiConfig),
+    /// OpenCode, through acp-adapter run inside the host.
+    Opencode(acp_adapter::OpenCodeConfig),
 }
 
 /// How many bytes may pass between the host and an adapter inside it before
@@ -127,11 +131,20 @@ type AgentIn = Box<dyn AsyncWrite + Send + Unpin>;
 type AgentOut = Box<dyn AsyncRead + Send + Unpin>;
 
 /// Starts the agent, and the two ends of the ACP it speaks.
-fn start(agent: Agent, cwd: Option<&Path>) -> io::Result<(AgentIn, AgentOut, Running)> {
+async fn start(agent: Agent, cwd: Option<&Path>) -> io::Result<(AgentIn, AgentOut, Running)> {
     let command = match agent {
         Agent::Program(command) => command,
         Agent::Claude(config) => return Ok(in_process(acp_adapter::claude::adapter(config))),
         Agent::Codex(config) => return Ok(in_process(acp_adapter::codex::adapter(config))),
+        Agent::Pi(config) => return Ok(in_process(acp_adapter::pi::adapter(config))),
+        Agent::Opencode(config) => {
+            let adapter = acp_adapter::opencode::adapter(config)
+                .await
+                .map_err(|error| {
+                    io::Error::other(format!("OpenCode could not initialize: {error}"))
+                })?;
+            return Ok(in_process(adapter));
+        }
     };
     let Some((program, args)) = command.split_first() else {
         return Err(io::Error::other("no agent program to run"));
@@ -196,7 +209,7 @@ enum Event {
 /// The sessions `agent` kept that worked in `cwd`, as ACP's `session/list`
 /// names them; the agent is stopped once it has said.
 pub async fn kept(agent: Agent, cwd: &Path) -> io::Result<Vec<serde_json::Value>> {
-    let (mut agent_in, agent_out, _running) = start(agent, Some(cwd))?;
+    let (mut agent_in, agent_out, _running) = start(agent, Some(cwd)).await?;
     let max_entry = usize::try_from(MAX_ENTRY).unwrap_or(usize::MAX);
     let mut agent_out = crate::line::Lines::new(BufReader::new(agent_out), max_entry);
     crate::handshake::kept(&mut agent_in, &mut agent_out, cwd).await
@@ -231,7 +244,7 @@ pub async fn options_with_meta(
     }
     let directory =
         directory.ok_or_else(|| io::Error::other("the options folder has no existing parent"))?;
-    let (mut input, output, running) = start(agent, Some(directory))?;
+    let (mut input, output, running) = start(agent, Some(directory)).await?;
     let mut output = crate::line::Lines::new(
         BufReader::new(output),
         usize::try_from(MAX_ENTRY).unwrap_or(usize::MAX),
@@ -325,7 +338,7 @@ pub async fn run(config: Config) -> io::Result<End> {
     // that listens.
     let _unlink = Unlink(config.socket.clone());
 
-    let (mut agent_in, agent_out, running) = start(config.agent, config.cwd.as_deref())?;
+    let (mut agent_in, agent_out, running) = start(config.agent, config.cwd.as_deref()).await?;
     let max_entry = usize::try_from(config.max_entry).unwrap_or(usize::MAX);
     let mut agent_out = crate::line::Lines::new(BufReader::new(agent_out), max_entry);
 

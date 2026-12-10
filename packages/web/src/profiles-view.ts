@@ -147,7 +147,9 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
         ? "Custom ACP commands manage their own sign-in."
         : fields.kind === "unsupported"
           ? "A newer client is needed to edit this profile."
-          : "These actions use the saved profile on this machine.";
+          : fields.kind === "pi" || fields.kind === "opencode"
+            ? "Account checks and sign-in are not yet available here for this adapter. It uses its native environment."
+            : "These actions use the saved profile on this machine.";
     if (edited || !saved) {
       accountState.textContent = edited ? "Unsaved changes" : "Not checked";
       accountState.dataset.state = "";
@@ -162,6 +164,8 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
       { ariaLabel: "Agent type", className: "launch-input profiles-input" },
       element("option", { value: "claude" }, "Claude Code"),
       element("option", { value: "codex" }, "Codex"),
+      element("option", { value: "pi" }, "Pi"),
+      element("option", { value: "opencode" }, "OpenCode"),
       element("option", { value: "command" }, "Custom ACP command"),
     );
     if (fields.kind === "unsupported")
@@ -214,11 +218,15 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
           input("Native program", "program"),
           "Optional. A program name on PATH or its path, entered literally without shell quoting.",
         ),
-        label(
-          "Account directory",
-          input("Account directory", "home"),
-          "Optional. An absolute path or ~/ path on this machine. Empty uses the provider's normal account.",
-        ),
+        ...(fields.kind === "claude" || fields.kind === "codex"
+          ? [
+              label(
+                "Account directory",
+                input("Account directory", "home"),
+                "Optional. An absolute path or ~/ path on this machine. Empty uses the provider's normal account.",
+              ),
+            ]
+          : []),
         label(
           "Additional arguments",
           area("Additional arguments", "args"),
@@ -228,11 +236,15 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
       const launch = element(
         "div",
         { className: fields.kind === "claude" ? "profiles-two-fields" : "" },
-        label(
-          "Initial model",
-          input("Initial model", "model"),
-          "Optional. The provider's model name; empty uses its default.",
-        ),
+        ...(fields.kind !== "opencode"
+          ? [
+              label(
+                "Initial model",
+                input("Initial model", "model"),
+                "Optional. The provider's model name; empty uses its default.",
+              ),
+            ]
+          : []),
       );
       if (fields.kind === "claude")
         launch.append(

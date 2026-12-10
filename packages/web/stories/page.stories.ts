@@ -349,7 +349,9 @@ export const SettingsOfAnExtension: StoryObj = {
   render: () => settings("extension:adroit.resources"),
 };
 
-function profileSettings(state: "native" | "command" | "empty" | "unknown" | "unsupported") {
+function profileSettings(
+  state: "native" | "command" | "empty" | "unknown" | "unsupported" | "pi" | "opencode",
+) {
   const frame = framed(undefined);
   let serial = 0;
   let catalog: ProfileCatalog = {
@@ -367,14 +369,21 @@ function profileSettings(state: "native" | "command" | "empty" | "unknown" | "un
                   ? { command: ["my-acp-v2-agent", "--profile", "work account"], acp_sdk: "5.6.1" }
                   : state === "unsupported"
                     ? { adapter: "future-provider", policy: { scope: "work" } }
-                    : {
-                        adapter: "claude",
-                        home: "~/accounts/work-claude",
-                        program: "/opt/homebrew/bin/claude",
-                        args: ["--verbose"],
-                        model: null,
-                        permission_mode: "plan",
-                      },
+                    : state === "pi" || state === "opencode"
+                      ? {
+                          adapter: state,
+                          program: `/opt/homebrew/bin/${state}`,
+                          args: [],
+                          model: state === "pi" ? "provider/model" : null,
+                        }
+                      : {
+                          adapter: "claude",
+                          home: "~/accounts/work-claude",
+                          program: "/opt/homebrew/bin/claude",
+                          args: ["--verbose"],
+                          model: null,
+                          permission_mode: "plan",
+                        },
             },
           ],
   };
@@ -454,6 +463,8 @@ export const SettingsProfilesNative: StoryObj = {
   play: checkProfileStory,
 };
 export const SettingsProfilesCustomCommand: StoryObj = { render: () => profileSettings("command") };
+export const SettingsProfilesPi: StoryObj = { render: () => profileSettings("pi") };
+export const SettingsProfilesOpenCode: StoryObj = { render: () => profileSettings("opencode") };
 export const SettingsProfilesEmpty: StoryObj = { render: () => profileSettings("empty") };
 export const SettingsProfilesUnknownAccount: StoryObj = {
   render: () => profileSettings("unknown"),

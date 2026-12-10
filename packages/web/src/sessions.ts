@@ -107,7 +107,12 @@ export function watchSessions(
   };
 }
 
-const LABELS: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
+const LABELS: Record<string, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  pi: "Pi",
+  opencode: "OpenCode",
+};
 
 /** The name the page calls `agent` by. */
 export function agentLabel(agent: string): string {

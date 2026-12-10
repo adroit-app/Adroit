@@ -241,14 +241,21 @@ mod tests {
         std::fs::write(&path, "# initial defaults\n").unwrap();
         let settings = SettingsFile::new(&path);
         let before = Store::read(&settings).unwrap();
-        assert_eq!(before.profiles.len(), 2);
+        assert_eq!(
+            before
+                .profiles
+                .iter()
+                .map(|profile| profile.id.as_str())
+                .collect::<Vec<_>>(),
+            ["claude", "codex", "opencode", "pi"]
+        );
         let made = Store::edit(
             &settings,
             &before.revision,
             save("work", json!({"adapter":"claude", "home":"/accounts/work"})),
         )
         .unwrap();
-        assert_eq!(made.profiles.len(), 3);
+        assert_eq!(made.profiles.len(), 5);
         let chosen = Store::edit(
             &settings,
             &made.revision,
@@ -265,7 +272,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(removed.default_profile, None);
-        assert_eq!(removed.profiles.len(), 2);
+        assert_eq!(removed.profiles.len(), 4);
         assert!(
             !adroit_sessions::profiles::Source::read(&settings)
                 .unwrap()

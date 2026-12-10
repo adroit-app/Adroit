@@ -135,6 +135,8 @@ impl AdapterAgent {
 pub enum Adapter {
     Claude,
     Codex,
+    Pi,
+    Opencode,
 }
 
 impl Adapter {
@@ -143,6 +145,8 @@ impl Adapter {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Pi => "pi",
+            Self::Opencode => "opencode",
         }
     }
 }

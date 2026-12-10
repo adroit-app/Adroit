@@ -182,15 +182,20 @@ fn keep_awake() -> bool {
 /// The agents a machine whose settings name none has: those acp-adapter
 /// serves, under the names of their programs.
 fn agents() -> BTreeMap<String, Agent> {
-    [Adapter::Claude, Adapter::Codex]
-        .into_iter()
-        .map(|adapter| {
-            (
-                adapter.name().to_string(),
-                Agent::Adapter(AdapterAgent::new(adapter)),
-            )
-        })
-        .collect()
+    [
+        Adapter::Claude,
+        Adapter::Codex,
+        Adapter::Pi,
+        Adapter::Opencode,
+    ]
+    .into_iter()
+    .map(|adapter| {
+        (
+            adapter.name().to_string(),
+            Agent::Adapter(AdapterAgent::new(adapter)),
+        )
+    })
+    .collect()
 }
 
 #[derive(Debug, Deserialize)]
@@ -284,6 +289,20 @@ pub(crate) fn parse(text: &str, path: &Path) -> Result<Settings, String> {
     }
     let home = std::env::var_os("HOME").map(PathBuf::from);
     for (name, agent) in &mut settings.agents {
+        if let Agent::Adapter(agent) = agent {
+            if matches!(agent.adapter, Adapter::Pi | Adapter::Opencode) && agent.home.is_some() {
+                return Err(format!(
+                    "{}: agents.{name}: home is unavailable for this adapter",
+                    path.display()
+                ));
+            }
+            if agent.adapter == Adapter::Opencode && agent.model.is_some() {
+                return Err(format!(
+                    "{}: agents.{name}: choose OpenCode's model through its ACP startup options",
+                    path.display()
+                ));
+            }
+        }
         if let Agent::Adapter(agent) = agent
             && let Some(value) = &agent.home
         {
@@ -517,6 +536,14 @@ mod tests {
                 "codex".to_string(),
                 Agent::Adapter(AdapterAgent::new(Adapter::Codex)),
             ),
+            (
+                "pi".to_string(),
+                Agent::Adapter(AdapterAgent::new(Adapter::Pi)),
+            ),
+            (
+                "opencode".to_string(),
+                Agent::Adapter(AdapterAgent::new(Adapter::Opencode)),
+            ),
         ]
         .into()
     }
@@ -593,7 +620,51 @@ mod tests {
     }
 
     #[test]
-    fn with_no_settings_file_claude_and_codex_run_through_acp_adapter() {
+    fn unsupported_pi_and_opencode_settings_are_refused_before_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        for (provider, field, value) in [
+            ("pi", "home", "/private/account"),
+            ("opencode", "home", "/private/account"),
+            ("opencode", "model", "provider/model"),
+        ] {
+            std::fs::write(
+                &path,
+                format!("[agents.work]\nadapter='{provider}'\n{field}='{value}'\n"),
+            )
+            .unwrap();
+            let error = load(&path).unwrap_err();
+            assert!(error.contains(field), "{error}");
+        }
+    }
+
+    #[test]
+    fn pi_and_opencode_are_available_without_a_custom_acp_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let settings = load(&path).unwrap();
+        assert_eq!(
+            settings
+                .agents
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["claude", "codex", "opencode", "pi"]
+        );
+        for provider in ["pi", "opencode"] {
+            std::fs::write(&path, format!("[agents.work]\nadapter='{provider}'\nprogram='/native program'\nargs=['one value', '$HOME; literal']\n")).unwrap();
+            let settings = load(&path).unwrap();
+            let Agent::Adapter(agent) = &settings.agents["work"] else {
+                panic!("expected a managed adapter");
+            };
+            assert_eq!(agent.adapter.name(), provider);
+            assert_eq!(agent.program.as_deref(), Some("/native program"));
+            assert_eq!(agent.args, ["one value", "$HOME; literal"]);
+        }
+    }
+
+    #[test]
+    fn with_no_settings_file_the_four_builtin_agents_run_through_acp_adapter() {
         let dir = tempfile::tempdir().unwrap();
 
         let settings = load(&dir.path().join("settings.toml")).unwrap();

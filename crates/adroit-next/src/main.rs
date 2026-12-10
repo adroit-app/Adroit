@@ -53,12 +53,23 @@ impl State {
 enum AdapterArg {
     Claude,
     Codex,
+    Pi,
+    Opencode,
 }
 
 impl AdapterArg {
     /// The agent acp-adapter serves, with Claude Code asking permission
     /// through this program.
     fn agent(self, run_as: RunAs) -> Result<Agent, String> {
+        if matches!(self, Self::Pi | Self::Opencode) && run_as.agent_home.is_some() {
+            return Err("--agent-home is unavailable for this adapter".into());
+        }
+        if matches!(self, Self::Opencode) && run_as.model.is_some() {
+            return Err("choose OpenCode's model through its ACP startup options".into());
+        }
+        if !matches!(self, Self::Claude) && run_as.permission_mode.is_some() {
+            return Err("--permission-mode is Claude Code's alone".into());
+        }
         if run_as
             .agent_home
             .as_ref()
@@ -83,9 +94,6 @@ impl AdapterArg {
                 Agent::Claude(config)
             }
             Self::Codex => {
-                if run_as.permission_mode.is_some() {
-                    return Err("--permission-mode is Claude Code's alone".into());
-                }
                 let mut config = acp_adapter::CodexConfig::new();
                 if let Some(program) = run_as.program {
                     config.program = program;
@@ -94,6 +102,23 @@ impl AdapterArg {
                 config.home = run_as.agent_home;
                 config.args = args;
                 Agent::Codex(config)
+            }
+            Self::Pi => {
+                let mut config = acp_adapter::PiConfig::new();
+                if let Some(program) = run_as.program {
+                    config.program = program;
+                }
+                config.model = run_as.model;
+                config.args = args;
+                Agent::Pi(config)
+            }
+            Self::Opencode => {
+                let mut config = acp_adapter::OpenCodeConfig::default();
+                if let Some(program) = run_as.program {
+                    config.program = program;
+                }
+                config.args = args;
+                Agent::Opencode(config)
             }
         })
     }
@@ -990,6 +1015,44 @@ mod tests {
         assert_eq!(config.model.as_deref(), Some("opus"));
         assert_eq!(config.permission_mode.as_deref(), Some("plan"));
         assert_eq!(config.args, [OsString::from("--verbose")]);
+    }
+
+    #[test]
+    fn pi_and_opencode_have_managed_adapter_launches() {
+        for name in ["pi", "opencode"] {
+            let cli = Cli::try_parse_from([
+                "adroit-next",
+                "session-host",
+                "--list",
+                "--adapter",
+                name,
+                "--program=/native program",
+                "--agent-arg=one value",
+                "--agent-arg=$HOME; literal",
+            ])
+            .unwrap();
+            let Command::SessionHost {
+                adapter: Some(adapter),
+                run_as,
+                ..
+            } = cli.command
+            else {
+                panic!("expected an adapter host");
+            };
+            let (program, args) = match (name, adapter.agent(*run_as).unwrap()) {
+                ("pi", Agent::Pi(config)) => (config.program, config.args),
+                ("opencode", Agent::Opencode(config)) => (config.program, config.args),
+                _ => panic!("the selected native adapter must not change"),
+            };
+            assert_eq!(program, PathBuf::from("/native program"));
+            assert_eq!(
+                args,
+                [
+                    OsString::from("one value"),
+                    OsString::from("$HOME; literal")
+                ]
+            );
+        }
     }
 
     #[test]

@@ -15,6 +15,24 @@ const work: MachineProfile = {
   },
 };
 describe("profile form values", () => {
+  it("edits Pi and OpenCode as managed native profiles", () => {
+    for (const adapter of ["pi", "opencode"]) {
+      const profile: MachineProfile = {
+        id: "work",
+        revision: "selected",
+        definition: {
+          adapter,
+          program: "/native program",
+          args: ["one value", "$HOME; literal"],
+        },
+      };
+      const fields = profileFields(profile);
+      expect(fields.kind).toBe(adapter);
+      expect(profileDefinition(fields, profile.definition)).toMatchObject({
+        definition: profile.definition,
+      });
+    }
+  });
   it("keeps machine paths, literal argument boundaries and fields owned by a newer server", () => {
     const fields = profileFields(work);
     expect(fields.name).toBe("work");
