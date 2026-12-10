@@ -156,6 +156,7 @@ dependencies = [
  "adroit-sessions",
  "adroit-term",
  "adroit-usage-limits",
+ "adroit-vcs",
  "adroit-vcs-provider",
  "clap",
  "felis-client-core",

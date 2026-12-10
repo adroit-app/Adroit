@@ -270,10 +270,25 @@ async fn a_program_follows_how_sessions_stand_from_where_it_left_off() {
     let next = first["next"].as_u64().unwrap().to_string();
 
     json(&session(&state, &["end", &id, "--json"]));
-    let after = json(&session(&state, &["watch", "--since", &next, "--once"]));
-    let events = after["events"].as_array().unwrap();
-    assert_eq!(events.last().unwrap()["state"], "ended", "{after}");
-    assert!(events[0]["seq"].as_u64().unwrap() > next.parse().unwrap());
+    // How it came to stand idle may come first: each watch takes up after
+    // the last, until the end is told.
+    let mut since: u64 = next.parse().unwrap();
+    let mut told = Vec::new();
+    while !told.iter().any(|one: &Value| one["state"] == "ended") {
+        assert!(told.len() < 10, "{told:?}");
+        let after = json(&session(
+            &state,
+            &["watch", "--since", &since.to_string(), "--once"],
+        ));
+        let events = after["events"].as_array().unwrap().clone();
+        assert!(
+            events
+                .iter()
+                .all(|one| one["seq"].as_u64().unwrap() > since)
+        );
+        since = after["next"].as_u64().unwrap();
+        told.extend(events);
+    }
 }
 
 #[tokio::test]
@@ -343,4 +358,14 @@ async fn a_program_reads_a_sessions_log_and_is_told_why_it_cannot_continue_it_na
     let refused = session(&state, &["tui", &id, "--json"]);
     assert_eq!(refused.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&refused.stderr).contains("native"));
+}
+
+#[tokio::test]
+async fn what_a_session_outside_version_control_changed_is_told_as_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, _server) = serve(dir.path());
+    let id = start(&state, dir.path()).await;
+    let changes = json(&session(&state, &["changes", &id, "--json"]));
+    assert_eq!(changes["vcs"], Value::Null, "{changes}");
+    assert_eq!(changes["files"], Value::Array(vec![]));
 }

@@ -616,6 +616,15 @@ enum SessionCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Tell what the worktree a session works in changed over the branch
+    /// it goes back to.
+    Changes {
+        #[command(flatten)]
+        state: State,
+        session: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// End a session, keeping its conversation to resume.
     End {
         #[command(flatten)]
@@ -837,6 +846,14 @@ fn session(command: SessionCommand) -> Result<(), session_cli::Failure> {
         } => {
             let state = state.resolve()?;
             runtime.block_on(session_cli::tui(&state, &session, cols, rows, json))
+        }
+        SessionCommand::Changes {
+            state,
+            session,
+            json,
+        } => {
+            let state = state.resolve()?;
+            runtime.block_on(session_cli::changes(&state, &session, json))
         }
         SessionCommand::End {
             state,

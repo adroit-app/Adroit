@@ -23,6 +23,7 @@ $ adroit-next session rename <session> <name> [--json]
 $ adroit-next session resume <session> [--json]
 $ adroit-next session forget <session> [--json]
 $ adroit-next session tui <session> [--cols <n>] [--rows <n>] [--json]
+$ adroit-next session changes <session> [--json]
 ```
 
 A session is named by its id or its code, or while it runs by a name no
@@ -71,6 +72,17 @@ reads, one JSON object on a line with its `seq`, `at_ms` and `acp`, from
 `--from` on; with `--follow` it goes on printing each as it is logged. When
 those asked for are no longer kept, a line with `truncated` and the `first`
 that is says so.
+
+`changes` tells what the worktree the session works in changed since it
+left the branch it goes back to: since where it forked from trunk in a jj
+workspace, or from the remote's default branch in a git worktree,
+untracked files included; what that branch gained since is not counted. `--json`
+prints its `dir`, `vcs` (`git`, `jj`, or null outside both), the `base`
+revision, the `commits` since, newest first, and the `files`, each with its
+`status`, `path`, the `from` of a rename, and the lines `added` and
+`removed`, null where they are not counted, as of a binary file; `added`
+and `removed` sum those counted, and `truncated` tells that a very long
+diff was not counted whole.
 
 `wait` returns when the session's turn ends, it waits on the user, or it
 ends, and prints it as it then stands. A turn asked for just before is
