@@ -37,3 +37,15 @@ it gets a new code while its old code and correspondence remain unchanged.
 A retained launch keeps its resolved home across continuation, sleep and
 native terminal handoff, even after the named profile is changed. Specifying
 a home does not copy credentials or sign the account in.
+
+The session host can inspect a built-in profile with `--account-status` or sign
+in with `--account-login`, together with its usual `--adapter` and native profile
+arguments. Both use the provider's configured program, account directory and
+additional arguments. Status prints the adapter's sign-in state as JSON without
+opening a conversation. It describes configured credentials; an unavailable
+program or unreadable state is unknown rather than signed out.
+
+Login replaces the helper with the provider's login command, keeping its terminal
+input, output and exit status. The user completes the provider's interaction in
+that terminal. Account operations do not accept session files, startup metadata
+on standard input or session continuation options.

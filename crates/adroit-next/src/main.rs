@@ -229,10 +229,10 @@ enum Command {
         #[arg(long, requires = "checkpoint_after_seconds")]
         hibernate: bool,
         /// Where clients connect.
-        #[arg(long, required_unless_present_any = ["list", "options"])]
+        #[arg(long, required_unless_present_any = ["list", "options", "account_status", "account_login"])]
         socket: Option<PathBuf>,
         /// The session's log.
-        #[arg(long, required_unless_present_any = ["list", "options"])]
+        #[arg(long, required_unless_present_any = ["list", "options", "account_status", "account_login"])]
         log: Option<PathBuf>,
         /// About how many bytes the log keeps.
         #[arg(long, default_value_t = 64 << 20)]
@@ -257,6 +257,12 @@ enum Command {
         /// Print the agent's opaque startup options, without opening a session.
         #[arg(long, conflicts_with_all = ["list", "socket", "log", "checkpoint", "config_options"])]
         options: bool,
+        /// Print the configured native account's sign-in state without a session.
+        #[arg(long, requires = "adapter", conflicts_with_all = ["account_login", "list", "options", "socket", "log", "cwd", "resume", "checkpoint", "config_options", "startup_meta_stdin", "hibernate", "checkpoint_after_seconds", "keep_awake"])]
+        account_status: bool,
+        /// Sign in interactively using this terminal and the configured native account.
+        #[arg(long, requires = "adapter", conflicts_with_all = ["account_status", "list", "options", "socket", "log", "cwd", "resume", "checkpoint", "config_options", "startup_meta_stdin", "hibernate", "checkpoint_after_seconds", "keep_awake"])]
+        account_login: bool,
         /// Initial ACP option entries as a JSON array.
         #[arg(long, conflicts_with_all = ["list", "options", "checkpoint"])]
         config_options: Option<String>,
@@ -523,6 +529,8 @@ fn run(command: Command) -> Result<(), String> {
             resume,
             list,
             options,
+            account_status,
+            account_login,
             config_options,
             startup_meta_stdin,
             adapter,
@@ -564,6 +572,31 @@ fn run(command: Command) -> Result<(), String> {
                     },
                 ),
             };
+            if account_status {
+                let status = runtime.block_on(async {
+                    match &agent {
+                        Agent::Claude(config) => Ok(config.auth_status().await),
+                        Agent::Codex(config) => Ok(config.auth_status().await),
+                        _ => Err("this profile has no native account status"),
+                    }
+                })?;
+                println!(
+                    "{}",
+                    serde_json::to_string(&status).map_err(|error| error.to_string())?
+                );
+                return Ok(());
+            }
+            if account_login {
+                use std::os::unix::process::CommandExt;
+                let login = match &agent {
+                    Agent::Claude(config) => config.configured_login_command(false),
+                    Agent::Codex(config) => config.configured_login_command(false),
+                    _ => return Err("this profile has no native sign-in command".into()),
+                }
+                .map_err(|_| "the configured native sign-in command is unavailable")?;
+                let error = login.command().exec();
+                return Err(format!("native sign-in could not start: {error}"));
+            }
             if options {
                 let cwd = cwd
                     .as_deref()
@@ -761,6 +794,64 @@ enum Bundled {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn account_operations_use_native_configuration_without_session_files_or_private_input() {
+        for operation in ["--account-status", "--account-login"] {
+            for provider in ["claude", "codex"] {
+                let base = [
+                    "adroit-next",
+                    "session-host",
+                    operation,
+                    "--adapter",
+                    provider,
+                    "--agent-home=/profiles/account with spaces",
+                    "--program=/program with spaces",
+                    "--agent-arg=--native-setting",
+                    "--agent-arg=one value",
+                ];
+                let parsed = Cli::try_parse_from(base);
+                assert!(parsed.is_ok(), "{operation}: {}", parsed.err().unwrap());
+                let Command::SessionHost {
+                    adapter: Some(adapter),
+                    run_as,
+                    ..
+                } = parsed.unwrap().command
+                else {
+                    panic!("expected native account configuration");
+                };
+                let (home, program, args) = match adapter.agent(*run_as).unwrap() {
+                    Agent::Claude(config) => (config.config_dir, config.program, config.args),
+                    Agent::Codex(config) => (config.home, config.program, config.args),
+                    _ => panic!("expected native account configuration"),
+                };
+                assert_eq!(home, Some(PathBuf::from("/profiles/account with spaces")));
+                assert_eq!(program, PathBuf::from("/program with spaces"));
+                assert_eq!(
+                    args,
+                    [
+                        OsString::from("--native-setting"),
+                        OsString::from("one value")
+                    ]
+                );
+                for incompatible in [
+                    "--startup-meta-stdin",
+                    "--options",
+                    "--list",
+                    "--account-status",
+                    "--account-login",
+                ] {
+                    if incompatible != operation {
+                        assert!(
+                            Cli::try_parse_from(base.into_iter().chain([incompatible])).is_err(),
+                            "{operation} accepted {incompatible}"
+                        );
+                    }
+                }
+            }
+            assert!(Cli::try_parse_from(["adroit-next", "session-host", operation]).is_err());
+        }
+    }
 
     #[test]
     fn a_profile_home_reaches_each_published_native_backend_configuration() {
