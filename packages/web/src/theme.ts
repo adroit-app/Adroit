@@ -1,6 +1,7 @@
 // Which theme this browser draws the page in: the system's, or light or dark
 // as the user chose, kept in the browser.
 
+import type { Palette } from "@next-adroit/term";
 import { DEFAULT_THEMES, namedTheme, pageColours, type ThemeKind } from "./themes.ts";
 
 export type ThemeChoice = "system" | "light" | "dark";
@@ -65,6 +66,21 @@ export function applyTheme(choice: ThemeChoice): void {
 const dark = () => matchMedia("(prefers-color-scheme: dark)");
 let following = false;
 
+/** A terminal, drawn in the theme in force until it is done. */
+export interface Themed {
+  palette: Palette;
+  readonly done: Promise<unknown>;
+}
+const themed = new Set<Themed>();
+let inForce: Palette | undefined;
+
+/** Draws `view` in the theme in force, and in each one after it. */
+export function followTheme(view: Themed): void {
+  themed.add(view);
+  if (inForce !== undefined) view.palette = inForce;
+  void view.done.finally(() => themed.delete(view));
+}
+
 // The page's stylesheet holds the default themes' colours; another theme's
 // are set on the root, over them.
 function drawNamed(choice: ThemeChoice): void {
@@ -74,6 +90,12 @@ function drawNamed(choice: ThemeChoice): void {
   }
   const kind: ThemeKind = choice === "system" ? (dark().matches ? "dark" : "light") : choice;
   const name = keptThemes()[kind];
+  const drawn = namedTheme(name) ?? namedTheme(DEFAULT_THEMES[kind]);
+  if (drawn !== undefined) {
+    const { palette, foreground, background } = drawn;
+    inForce = { palette, foreground, background };
+    for (const view of themed) view.palette = inForce;
+  }
   const style = document.documentElement.style;
   for (const property of [...style])
     if (property.startsWith("--") || property === "color-scheme") style.removeProperty(property);

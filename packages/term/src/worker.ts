@@ -1,10 +1,12 @@
 // Decode the borrowed terminal wire away from the page's event loop.
 import init, { input, scroll, Terminal } from "../wasm/adroit_term_view.js";
 import wasm from "../wasm/adroit_term_view_bg.wasm?url&inline";
+import type { Palette } from "./attach.ts";
 import type { CellSize, ImageTexture, ImageUpdate, Update } from "./model.ts";
 
 export type Job =
-  | { op: "start"; rows: number; cols: number; cellSize?: CellSize }
+  | { op: "start"; rows: number; cols: number; cellSize?: CellSize; palette?: Palette }
+  | { op: "theme"; palette: Palette }
   | { op: "feed"; bytes: ArrayBuffer }
   | { op: "input"; json: string }
   | { op: "scroll"; rows: number }
@@ -33,11 +35,14 @@ worker.onmessage = async ({ data }) => {
         screen?.free();
         screen = new Terminal(data.rows, data.cols);
         if (data.cellSize) screen.metrics(data.cellSize.width, data.cellSize.height);
+        if (data.palette) screen.theme(JSON.stringify(data.palette));
         worker.postMessage({ id: data.id, ms: performance.now() - start });
         break;
+      case "theme":
       case "feed": {
         if (!screen) throw new Error("the terminal shadow has not been started");
-        screen.feed(new Uint8Array(data.bytes));
+        if (data.op === "feed") screen.feed(new Uint8Array(data.bytes));
+        else screen.theme(JSON.stringify(data.palette));
         const native = JSON.parse(screen.update()) as Omit<Update, "images"> & {
           images?: Omit<ImageUpdate, "textures"> & {
             textures: Array<Omit<ImageTexture, "blob"> & { png: string }>;

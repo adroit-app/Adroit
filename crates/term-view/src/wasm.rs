@@ -32,6 +32,14 @@ impl Terminal {
             .map_err(|error| JsValue::from_str(&error))
     }
 
+    pub fn theme(&mut self, json: &str) -> Result<(), JsValue> {
+        let palette =
+            serde_json::from_str(json).map_err(|error| JsValue::from_str(&error.to_string()))?;
+        self.screen
+            .theme(palette)
+            .map_err(|error| JsValue::from_str(&error))
+    }
+
     pub fn feed(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
         self.screen
             .push(bytes)

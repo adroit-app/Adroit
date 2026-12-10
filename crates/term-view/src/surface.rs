@@ -121,6 +121,13 @@ impl Surface {
         })
     }
 
+    /// Draws the terminal in `palette` from now on, the whole screen again.
+    pub fn theme(&mut self, palette: crate::Palette) -> Result<(), String> {
+        self.colors.set(&palette)?;
+        self.full = true;
+        Ok(())
+    }
+
     pub fn push(&mut self, bytes: &[u8]) -> Result<(), String> {
         if self.failed {
             return Err("the terminal attachment is invalid".into());
@@ -151,7 +158,7 @@ impl Surface {
                             geometry(info.dims.rows, info.dims.cols)?;
                             self.shadow = ShadowScreen::new(info.dims.rows, info.dims.cols);
                             self.images = ImageShadow::new();
-                            self.colors = Colors::new();
+                            self.colors.reset();
                             self.initial_title = info.title;
                             self.initial_cwd = info.cwd;
                             self.full = true;

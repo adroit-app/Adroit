@@ -1,3 +1,4 @@
+import type { Palette } from "./attach.ts";
 import type { CellSize, Update } from "./model.ts";
 import type { Job, Reply } from "./worker.ts";
 import Worker from "./worker.ts?worker&inline";
@@ -21,8 +22,13 @@ export class Shadow {
     };
     this.#worker.onerror = (error) => this.close(new Error(error.message));
   }
-  start(rows: number, cols: number, cellSize?: CellSize): Promise<Reply> {
-    return this.#call({ op: "start", rows, cols, cellSize });
+  start(rows: number, cols: number, cellSize?: CellSize, palette?: Palette): Promise<Reply> {
+    return this.#call({ op: "start", rows, cols, cellSize, palette });
+  }
+  async theme(palette: Palette): Promise<{ update: Update; ms: number }> {
+    const reply = await this.#call({ op: "theme", palette });
+    if (!reply.update) throw new Error("the terminal worker returned no screen update");
+    return { update: reply.update, ms: reply.ms };
   }
   async feed(bytes: Uint8Array): Promise<{ update: Update; ms: number }> {
     const owned = new Uint8Array(bytes);

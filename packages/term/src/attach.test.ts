@@ -45,8 +45,15 @@ function fixture() {
       for (const next of incoming) next.resolve(undefined);
     },
   };
+  const themed: string[] = [];
   const worker: TerminalWorker = {
-    async start() {},
+    async start(_rows, _cols, _cellSize, palette) {
+      if (palette) themed.push(palette.background);
+    },
+    async theme(palette) {
+      themed.push(palette.background);
+      return { update: { ...update, background: palette.background }, ms: 0 };
+    },
     async feed(bytes) {
       fed.push([...bytes]);
       return { update, ms: 0 };
@@ -66,6 +73,7 @@ function fixture() {
   return {
     channel,
     worker,
+    themed,
     incoming,
     fed,
     encoded,
@@ -247,5 +255,33 @@ describe("a live terminal byte stream", () => {
     await first.catch(() => {});
     expect(await view.done).toContain("queue");
     expect(f.closed).toBe(1);
+  });
+});
+
+describe("a terminal's theme", () => {
+  const palette = {
+    palette: Array.from({ length: 16 }, () => "#000000"),
+    foreground: "#202020",
+    background: "#fafafa",
+  };
+
+  it("starts in the theme given, and draws the screen again in one given later", async () => {
+    const f = fixture();
+    const drawn: string[] = [];
+    const view = attachTerminal(f.channel, f.worker, {
+      rows: 24,
+      cols: 80,
+      palette,
+      async draw(next) {
+        drawn.push(next.background);
+      },
+    });
+    await tick();
+    expect(f.themed).toEqual(["#fafafa"]);
+    await view.theme({ ...palette, background: "#101010" });
+    expect(f.themed).toEqual(["#fafafa", "#101010"]);
+    expect(drawn).toEqual(["#101010"]);
+    view.close();
+    await view.done;
   });
 });

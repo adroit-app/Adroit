@@ -4,6 +4,7 @@ import expected from "../../term/fixtures/input.json";
 import trace from "../../term/fixtures/rendering.json";
 import type { TerminalChannel } from "../../term/src/attach.ts";
 import { TerminalView } from "../../term/src/view.ts";
+import { namedTheme } from "../src/themes.ts";
 
 function button(name: string, words: string, act: () => void) {
   const node = document.createElement("button");
@@ -24,6 +25,15 @@ function encode(bytes: Uint8Array): string {
 
 class LiveFixture extends HTMLElement {
   #view?: TerminalView;
+  /** Draws the terminal in the named theme, from its start when it has not started. */
+  theme(name: string) {
+    const theme = namedTheme(name);
+    if (theme === undefined) throw new Error(`no theme ${name}`);
+    const { palette, foreground, background } = theme;
+    this.#palette = { palette, foreground, background };
+    if (this.#view) this.#view.palette = this.#palette;
+  }
+  #palette?: { palette: string[]; foreground: string; background: string };
   #stage = document.createElement("div");
   #frames = document.createElement("ol");
   #state = document.createElement("output");
@@ -125,6 +135,7 @@ class LiveFixture extends HTMLElement {
       },
     };
     const view = new TerminalView(channel);
+    if (this.#palette) view.palette = this.#palette;
     this.#view = view;
     this.#stage.replaceChildren(view.element);
     view.focus();

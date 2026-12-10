@@ -31,6 +31,8 @@ native terminal's placement, scrolling and layering; they do not prevent
 selecting and copying the text beneath them. Reopening a view restores its
 images along with its screen.
 
-The terminal follows a program's palette and default-color changes and its
-cursor shape, color and blink requests. Reduced-motion preferences keep a
-blinking cursor steady.
+A terminal is drawn in the page's named theme of the kind in force, its
+sixteen colours, text and ground; one already open is drawn again in a new
+theme at once. The terminal follows a program's palette and default-color
+changes over the theme, and its cursor shape, color and blink requests.
+Reduced-motion preferences keep a blinking cursor steady.

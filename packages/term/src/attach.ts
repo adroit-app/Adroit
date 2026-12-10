@@ -6,8 +6,15 @@ export interface TerminalChannel {
   send(bytes: Uint8Array): Promise<void>;
   close(): void;
 }
+/** A theme's colours, `#rrggbb`: the sixteen, the text's and the ground's. */
+export interface Palette {
+  palette: string[];
+  foreground: string;
+  background: string;
+}
 export interface TerminalWorker {
-  start(rows: number, cols: number, cellSize?: CellSize): Promise<unknown>;
+  start(rows: number, cols: number, cellSize?: CellSize, palette?: Palette): Promise<unknown>;
+  theme(palette: Palette): Promise<{ update: Update; ms: number }>;
   feed(bytes: Uint8Array): Promise<{ update: Update; ms: number }>;
   input(json: string): Promise<Uint8Array>;
   scroll(rows: number): Promise<Uint8Array>;
@@ -18,6 +25,8 @@ export interface AttachmentOptions {
   rows: number;
   cols: number;
   cellSize?: CellSize;
+  /** The theme it starts in. */
+  palette?: Palette;
   /** Resolve after drawing; stop waiting when the signal is aborted. */
   draw(update: Update, signal: AbortSignal): Promise<void>;
   /** JSON units retained while input waits; includes the active send. */
@@ -60,7 +69,14 @@ export function attachTerminal(
     return result;
   }
 
-  const started = work(() => worker.start(options.rows, options.cols, options.cellSize));
+  const started = work(() =>
+    worker.start(options.rows, options.cols, options.cellSize, options.palette),
+  );
+
+  async function theme(palette: Palette): Promise<void> {
+    const { update } = await work(() => worker.theme(palette));
+    if (!closed) await options.draw(update, abort.signal);
+  }
   function input(message: unknown): Promise<void> {
     if (closed) return Promise.reject(new Error("the terminal attachment is closed"));
     let json: string;
@@ -130,5 +146,5 @@ export function attachTerminal(
     return failure;
   })();
 
-  return { input, scroll, close, done, idle: () => inputQueue };
+  return { input, scroll, theme, close, done, idle: () => inputQueue };
 }

@@ -1,6 +1,6 @@
 import "./term.css";
 import "./view.css";
-import { attachTerminal, type TerminalChannel } from "./attach.ts";
+import { attachTerminal, type Palette, type TerminalChannel } from "./attach.ts";
 import { clipboardShortcut, keyInput, textInput, submits } from "./input.ts";
 import { apply, type Model } from "./model.ts";
 import { DomRenderer, type Metrics } from "./render.ts";
@@ -41,6 +41,7 @@ export class TerminalView {
   // Wheel input may be queued before the host has reported its new viewport.
   #historyIntent = false;
   #uncopy: () => void;
+  #palette?: Palette;
 
   constructor(channel: TerminalChannel, fontSize = 14, resizeEnabled = true) {
     this.#channel = channel;
@@ -87,6 +88,12 @@ export class TerminalView {
           return error instanceof Error ? error.message : String(error);
         },
       );
+  }
+
+  /** Draws the terminal in `palette`, from its start when it has not started yet. */
+  set palette(palette: Palette) {
+    this.#palette = palette;
+    void this.#attachment?.theme(palette).catch(() => {});
   }
 
   focus(): void {
@@ -149,6 +156,7 @@ export class TerminalView {
     measure.remove();
     if (this.#metrics.cellWidth <= 0) throw new Error("the terminal font could not be measured");
     this.#attachment = attachTerminal(this.#channel, new Shadow(), {
+      palette: this.#palette,
       rows: 24,
       cols: 80,
       cellSize: { width: this.#metrics.cellWidth, height: this.#metrics.cellHeight },

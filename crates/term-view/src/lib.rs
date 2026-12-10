@@ -7,6 +7,7 @@ mod input;
 mod surface;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
+pub use colors::Palette;
 pub use input::{input_frame, scroll_frame};
 pub use surface::{Surface, Update};
 
@@ -241,6 +242,43 @@ mod shadow_tests {
                 .map(|run| run.text.as_str())
                 .collect::<String>(),
             "native  "
+        );
+    }
+
+    #[test]
+    fn a_theme_draws_the_whole_screen_again_in_its_colours_and_outlasts_a_rehydrate() {
+        let mut screen = Surface::new(2, 8).unwrap();
+        screen.take_update().unwrap();
+        let mut palette: [String; 16] = std::array::from_fn(|_| "#000000".to_string());
+        palette[1] = "#ff0000".into();
+        screen
+            .theme(Palette {
+                palette,
+                foreground: "#202020".into(),
+                background: "#fafafa".into(),
+            })
+            .unwrap();
+        let update = screen.take_update().unwrap();
+        assert_eq!(update.background, "#fafafa");
+        assert_eq!(update.lines.len(), 2, "every line is drawn again");
+
+        screen.push(&framed(&GridMsg::RehydrateBegin)).unwrap();
+        screen.push(&framed(&GridMsg::RehydrateEnd)).unwrap();
+        assert_eq!(screen.take_update().unwrap().background, "#fafafa");
+    }
+
+    #[test]
+    fn a_theme_missing_a_colour_is_refused() {
+        let mut screen = Surface::new(2, 8).unwrap();
+        let palette: [String; 16] = std::array::from_fn(|_| "#00000".to_string());
+        assert!(
+            screen
+                .theme(Palette {
+                    palette,
+                    foreground: "#202020".into(),
+                    background: "#fafafa".into(),
+                })
+                .is_err()
         );
     }
 

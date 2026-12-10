@@ -1,4 +1,4 @@
-export type { AttachmentOptions, TerminalChannel, TerminalWorker } from "./attach.ts";
+export type { AttachmentOptions, Palette, TerminalChannel, TerminalWorker } from "./attach.ts";
 export { attachTerminal } from "./attach.ts";
 export type { BrowserKey } from "./input.ts";
 export { keyInput, textInput } from "./input.ts";
