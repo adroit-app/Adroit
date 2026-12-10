@@ -169,10 +169,16 @@ it restarts the service with what it now names. What the server reports is
 written to `serve.log` in its state folder. It runs in the folder `enable`
 was run in, so a path given to `serve` means what it meant there, and with
 the `PATH` and `XDG_CONFIG_HOME` `enable` was run with, where agents and
-the programs they run are found and its settings are read. It runs the program as it was called, so a link a package
-manager moves on an update runs the updated one.
+the programs they run are found and its settings are read. It runs the
+program as it was called, so a link a package manager moves on an update
+runs the updated one.
 
 Restarting or disabling the service stops the server alone: sessions and
 terminals go on, and the server finds them again when it starts. `restart`
 is what runs an updated program. `disable` removes the service; `status`
 tells whether it is written and whether it runs.
+
+A window shows the version of the program the machine's server runs. When
+the server runs as the service, the window can restart it too, as
+`restart` does; a server started in a terminal is not restarted from a
+window, since nothing would start it again.

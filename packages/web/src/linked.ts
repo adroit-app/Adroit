@@ -13,6 +13,8 @@ export interface Linking<Link extends Closable> {
   linked(link: Link): void;
   /** Told why a link closed, before another is tried. */
   lost(reason: string): void;
+  /** Told why a try to link failed, before the next. */
+  failed?(reason: string): void;
   wait(ms: number): Promise<void>;
 }
 
@@ -29,7 +31,8 @@ export async function keepLinked<Link extends Closable>(linking: Linking<Link>):
       try {
         link = await linking.connect();
         break;
-      } catch {
+      } catch (error) {
+        linking.failed?.(error instanceof Error ? error.message : String(error));
         await linking.wait(wait);
         wait = Math.min(wait * 2, LONGEST);
       }

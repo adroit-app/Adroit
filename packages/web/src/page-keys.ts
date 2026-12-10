@@ -1,8 +1,8 @@
 // The page's keys: where they are, and what each action does there.
 
+import { showKeyList } from "./key-list.ts";
 import { type Action, type Area, Keys, keyName } from "./keys.ts";
 import type { Shell } from "./shell.ts";
-import { showKeyList } from "./key-list.ts";
 
 /** The tree row the keys are on: a session, a folder to start terminals in, or neither. */
 export interface Row {
@@ -10,6 +10,8 @@ export interface Row {
   terminal?: string;
   /** Empty for a scratch folder, null to ask for one. */
   cwd?: string | null;
+  /** The fingerprint of the machine the row is of. */
+  machine?: string;
 }
 
 export interface KeyParts {
@@ -22,7 +24,7 @@ export interface KeyParts {
   draft(): void;
   /** Starts drafting a new session that continues a kept conversation. */
   resume?(): void;
-  rename?(id?: string): void;
+  rename?(id?: string, machine?: string): void;
   /** Opens `command` in a terminal in the folder of the tree row selected, or of what is shown. */
   terminal?(command: string[], row: Row | undefined): void;
   /** Stops the session of the tree row selected, or the one shown. */
@@ -106,9 +108,11 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
       case "session.new":
         return parts.draft();
       case "session.rename": {
-        const key = deepActive()?.dataset.key;
+        const active = deepActive();
+        const key = active?.dataset.key;
         return parts.rename?.(
           key?.startsWith("session:") ? key.slice("session:".length) : undefined,
+          active?.closest<HTMLElement>("[data-machine]")?.dataset.machine,
         );
       }
       case "cursor.down":
@@ -222,7 +226,9 @@ function selectedRow(frame: Shell): Row | undefined {
   if (!row || !frame.sidebar.contains(row)) return undefined;
   const key = row.dataset.key ?? "";
   const cwd = row.dataset.terminalChoose === undefined ? row.dataset.terminalCwd : null;
+  const machine = row.closest<HTMLElement>("[data-machine]")?.dataset.machine;
   return {
+    ...(machine === undefined ? {} : { machine }),
     ...(key.startsWith("session:") ? { session: key.slice("session:".length) } : {}),
     ...(key.startsWith("terminal:") ? { terminal: key.slice("terminal:".length) } : {}),
     ...(cwd === undefined ? {} : { cwd }),

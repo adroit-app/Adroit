@@ -19,6 +19,20 @@ export interface Sidebar {
     shownTerminal?: string,
   ): void;
   error(reason?: string): void;
+  /** Says whether the machine is linked; why not, when it is not. */
+  linked(reason?: string): void;
+  /** Names the machine anew. */
+  rename(name: string): void;
+}
+
+/** What a machine's part of the tree does besides drawing it. */
+export interface SidebarMachine {
+  /** The page's place `hash` as a place on this machine. */
+  at(hash: string): string;
+  /** Asks to rename it, for a machine the window added. */
+  rename?(): void;
+  /** Asks to remove it, for a machine the window added. */
+  remove?(): void;
 }
 
 export type OpenTerminal = (cwd: string | null, command: string[]) => Promise<void>;
@@ -37,7 +51,11 @@ export function sidebar(
   openTerminal?: OpenTerminal,
   pick?: () => void,
   draft?: () => void,
+  place: SidebarMachine = { at: (hash) => hash },
 ): Sidebar {
+  const at = place.at;
+  let name = machine;
+  let standing: string | undefined;
   const error = element("p", { className: "sidebar-error", role: "alert" });
   error.hidden = true;
   const listError = element("p", { className: "sidebar-error", role: "alert" });
@@ -73,7 +91,7 @@ export function sidebar(
     { className: "sidebar-tools" },
     element(
       "a",
-      { className: "sidebar-tool", href: newSessionHref(), title: "Start a session" },
+      { className: "sidebar-tool", href: at(newSessionHref()), title: "Start a session" },
       icon("plus", 15),
     ),
   );
@@ -115,7 +133,7 @@ export function sidebar(
     )
       return;
     const anchor = event.target instanceof Element ? event.target.closest("a") : null;
-    if (anchor?.getAttribute("href") !== newSessionHref()) return;
+    if (anchor?.getAttribute("href") !== at(newSessionHref())) return;
     event.preventDefault();
     draft();
   });
@@ -125,9 +143,10 @@ export function sidebar(
   let terminals: readonly Terminal[] = [];
   let shownTerminal: string | undefined;
   const draw = () => {
-    const made = treeRows(sessions, { machine, filter: input.value, turned, terminals }).map(
+    const made = treeRows(sessions, { machine: name, filter: input.value, turned, terminals }).map(
       (row) =>
         drawRow(
+          { at, standing, place },
           row,
           (row.kind === "session" && row.id === shown) ||
             (row.kind === "terminal" && row.id === shownTerminal),
@@ -150,7 +169,7 @@ export function sidebar(
     const focused =
       active instanceof HTMLElement && panel.contains(active) ? active.dataset.key : undefined;
     rows.replaceChildren(...made);
-    inbox.replaceChildren(...waiting(sessions, shown));
+    inbox.replaceChildren(...waiting(sessions, shown, at));
     if (focused !== undefined)
       focusedIn.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
   };
@@ -172,6 +191,14 @@ export function sidebar(
       listError.textContent = reason ?? "";
       listError.hidden = !reason;
     },
+    linked(reason) {
+      standing = reason;
+      draw();
+    },
+    rename(next) {
+      name = next;
+      draw();
+    },
     update(listed, current, listedTerminals = [], currentTerminal) {
       sessions = listed;
       shown = current;
@@ -183,6 +210,7 @@ export function sidebar(
 }
 
 function drawRow(
+  { at, standing, place }: { at(hash: string): string; standing?: string; place: SidebarMachine },
   row: TreeRow,
   shown: boolean,
   now: number,
@@ -194,7 +222,7 @@ function drawRow(
       "a",
       {
         className: `list-row terminal${shown ? " shown" : ""}`,
-        href: `#/terminal/${encodeURIComponent(row.id)}`,
+        href: at(`#/terminal/${encodeURIComponent(row.id)}`),
         title: row.cwd ?? row.id,
       },
       icon("terminal", 13),
@@ -211,7 +239,7 @@ function drawRow(
       "a",
       {
         className: `list-row session${shown ? " shown" : ""}`,
-        href: `#/session/${encodeURIComponent(row.id)}`,
+        href: at(`#/session/${encodeURIComponent(row.id)}`),
         title: row.id,
       },
       glyph(row.state, 13),
@@ -246,13 +274,18 @@ function drawRow(
       drawn.classList.add("environment");
       drawn.append(
         chevron(),
-        element("span", { className: "standing-dot ok", title: "Linked" }),
+        element("span", {
+          className: `standing-dot ${standing === undefined ? "ok" : "off"}`,
+          title: standing === undefined ? "Linked" : `Not linked: ${standing}`,
+        }),
         element("span", { className: "kind-mark" }, icon("device-desktop", 14)),
         element("span", { className: "list-row-name" }, row.name),
       );
       if (!row.open && row.waiting > 0)
         drawn.append(element("span", { className: "waiting-count" }, String(row.waiting)));
-      drawn.append(start(undefined, "Start work here"));
+      drawn.append(start(at, undefined, "Start work here"));
+      if (place.rename) drawn.append(action("pencil", "Rename this machine", place.rename));
+      if (place.remove) drawn.append(action("x", "Remove this machine", place.remove));
       break;
     case "workspace":
       drawn.classList.add("head");
@@ -260,7 +293,7 @@ function drawRow(
       drawn.append(
         mark(row.open ? "folder-open" : "folder", 14),
         element("span", { className: "list-row-name" }, row.name),
-        start(row.scratch ? undefined : row.path, "Start a session here"),
+        start(at, row.scratch ? undefined : row.path, "Start a session here"),
       );
       break;
     case "group":
@@ -286,7 +319,7 @@ function drawRow(
         chevron(),
         mark(row.scratch ? "folder" : "git-branch", 14),
         element("span", { className: "list-row-name" }, row.name),
-        start(row.path, "Start a session here"),
+        start(at, row.path, "Start a session here"),
       );
       break;
   }
@@ -324,16 +357,30 @@ function mark(name: IconName, size: number): HTMLElement {
   return element("span", { className: "place-mark" }, icon(name, size));
 }
 
-function start(cwd: string | undefined, title: string): HTMLElement {
+function action(name: IconName, title: string, act: () => void): HTMLElement {
+  const button = element(
+    "button",
+    { type: "button", className: "icon-button list-row-start", title, ariaLabel: title },
+    icon(name, 13),
+  );
+  button.addEventListener("click", act);
+  return button;
+}
+
+function start(at: (hash: string) => string, cwd: string | undefined, title: string): HTMLElement {
   return element(
     "a",
-    { className: "icon-button list-row-start", href: newSessionHref(cwd), title },
+    { className: "icon-button list-row-start", href: at(newSessionHref(cwd)), title },
     icon("plus", 13),
   );
 }
 
 /** The sessions waiting on the user, under a heading of their own; none, nothing. */
-function waiting(sessions: readonly Session[], shown: string | undefined): HTMLElement[] {
+function waiting(
+  sessions: readonly Session[],
+  shown: string | undefined,
+  at: (hash: string) => string,
+): HTMLElement[] {
   const waits = sessions.filter((session) => sessionState(session) === "wait");
   if (waits.length === 0) return [];
   return [
@@ -347,7 +394,7 @@ function waiting(sessions: readonly Session[], shown: string | undefined): HTMLE
           "a",
           {
             className: `list-row session${session.id === shown ? " shown" : ""}`,
-            href: `#/session/${encodeURIComponent(session.id)}`,
+            href: at(`#/session/${encodeURIComponent(session.id)}`),
           },
           glyph("wait", 13),
           element(

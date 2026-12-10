@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepLinked, type Closable } from "./linked.ts";
+import { type Closable, keepLinked } from "./linked.ts";
 
 /** A link that closes when the test says so. */
 class FakeLink implements Closable {
@@ -59,5 +59,26 @@ describe("keeping linked", () => {
     while (linked.length === 0) await settle();
 
     expect(waits).toEqual([500, 1000, 2000, 4000, 5000]);
+  });
+});
+
+describe("a machine that cannot be reached", () => {
+  it("is told why each try failed, so the window can say so meanwhile", async () => {
+    let tries = 0;
+    const failed: string[] = [];
+    const linked: FakeLink[] = [];
+    void keepLinked<FakeLink>({
+      connect: async () => {
+        tries += 1;
+        if (tries < 3) throw new Error(`refused ${tries}`);
+        return new FakeLink();
+      },
+      linked: (link) => linked.push(link),
+      lost: () => {},
+      failed: (reason) => failed.push(reason),
+      wait: async () => {},
+    });
+    while (linked.length === 0) await settle();
+    expect(failed).toEqual(["refused 1", "refused 2"]);
   });
 });

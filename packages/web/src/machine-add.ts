@@ -1,0 +1,162 @@
+// Adding another machine to the window, renaming one and removing one, each
+// asked in a dialog over the page.
+
+import { generateCode, pair } from "@next-adroit/link";
+import { element } from "./dom.ts";
+import { linkAddress, type Machine } from "./machines.ts";
+
+export interface MachineAdding {
+  /** The browser's key, the one it links to every machine with. */
+  secret: Uint8Array;
+  added(machine: Machine): void;
+}
+
+/** The button below the tree that adds a machine. */
+export function addMachinePrompt(adding: MachineAdding): { element: HTMLElement } {
+  const button = element(
+    "button",
+    { type: "button", className: "settings-button sidebar-add-machine" },
+    "Add a machine",
+  );
+  button.addEventListener("click", () => addDialog(adding));
+  return { element: element("div", { className: "sidebar-foot" }, button) };
+}
+
+function dialog(title: string, ...body: Array<Node | string>): HTMLDialogElement {
+  const shown = element(
+    "dialog",
+    { className: "view-dialog", ariaLabel: title },
+    element("h2", {}, title),
+    ...body,
+  );
+  shown.addEventListener("close", () => shown.remove());
+  document.body.append(shown);
+  shown.showModal();
+  return shown;
+}
+
+function addDialog(adding: MachineAdding): void {
+  const address = element("input", {
+    type: "text",
+    className: "settings-input",
+    placeholder: "https://machine.tailnet.ts.net",
+    autofocus: true,
+    spellcheck: false,
+  });
+  const told = element("div", { className: "view-body" });
+  const go = element("button", { type: "submit", className: "view-action" }, "Pair");
+  const cancel = element("button", { type: "button", className: "view-close" }, "Cancel");
+  const form = element(
+    "form",
+    { method: "dialog" },
+    element(
+      "label",
+      { className: "view-body" },
+      "The address of the machine's page, which it serves over HTTPS:",
+      address,
+    ),
+    told,
+    element("div", { className: "view-buttons" }, go, cancel),
+  );
+  const shown = dialog("Add a machine", form);
+  let pairing = false;
+  cancel.addEventListener("click", () => {
+    pairing = false;
+    shown.close();
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (pairing) return;
+    const url = linkAddress(address.value);
+    if (url === undefined) {
+      told.replaceChildren(
+        element("p", { className: "problem" }, "Give the HTTPS address of the machine's page."),
+      );
+      return;
+    }
+    const code = generateCode();
+    pairing = true;
+    address.disabled = go.disabled = true;
+    told.replaceChildren(
+      element("p", {}, "On that machine, run the command below and type this code:"),
+      element("p", { className: "code" }, code),
+      element("pre", {}, "adroit-next pair"),
+    );
+    void (async () => {
+      const name = navigator.userAgent.includes("iPhone") ? "iPhone" : "browser";
+      for (;;) {
+        try {
+          const server = await pair(url, adding.secret, name, code);
+          if (!pairing) return;
+          shown.close();
+          adding.added({ server, address: url, name: new URL(url).hostname });
+          return;
+        } catch (error) {
+          if (!pairing) return;
+          // Asked again until the user pairs on the machine or gives up.
+          if (String(error).includes("not accepting pairing")) {
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            continue;
+          }
+          pairing = false;
+          address.disabled = go.disabled = false;
+          told.replaceChildren(
+            element("p", { className: "problem" }, `Could not pair: ${String(error)}`),
+          );
+          return;
+        }
+      }
+    })();
+  });
+}
+
+/** Asks for a new name for the machine called `name`. */
+export function renameDialog(name: string, renamed: (name: string) => void): void {
+  const field = element("input", {
+    type: "text",
+    className: "settings-input",
+    value: name,
+    autofocus: true,
+  });
+  const go = element("button", { type: "submit", className: "view-action" }, "Rename");
+  const cancel = element("button", { type: "button", className: "view-close" }, "Cancel");
+  const form = element(
+    "form",
+    { method: "dialog" },
+    element("label", { className: "view-body" }, "What this window calls it:", field),
+    element("div", { className: "view-buttons" }, go, cancel),
+  );
+  const shown = dialog(`Rename ${name}`, form);
+  cancel.addEventListener("click", () => shown.close());
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const next = field.value.trim();
+    if (!next) return;
+    shown.close();
+    renamed(next);
+  });
+}
+
+/** Asks whether to take the machine called `name` out of the window. */
+export function removeDialog(name: string, removed: () => void): void {
+  const go = element("button", { type: "button", className: "view-action" }, "Remove");
+  const cancel = element(
+    "button",
+    { type: "button", className: "view-close", autofocus: true },
+    "Cancel",
+  );
+  const shown = dialog(
+    `Remove ${name}`,
+    element(
+      "p",
+      { className: "view-body" },
+      "The window stops listing it. Its sessions and terminals go on there, and pairing again lists it again.",
+    ),
+    element("div", { className: "view-buttons" }, go, cancel),
+  );
+  cancel.addEventListener("click", () => shown.close());
+  go.addEventListener("click", () => {
+    shown.close();
+    removed();
+  });
+}

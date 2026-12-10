@@ -38,6 +38,7 @@ import message from "@tabler/icons/outline/message.svg?raw";
 import messagePlus from "@tabler/icons/outline/message-plus.svg?raw";
 import moon from "@tabler/icons/outline/moon.svg?raw";
 import palette from "@tabler/icons/outline/palette.svg?raw";
+import pencil from "@tabler/icons/outline/pencil.svg?raw";
 import playerSkipForward from "@tabler/icons/outline/player-skip-forward.svg?raw";
 import plus from "@tabler/icons/outline/plus.svg?raw";
 import puzzle from "@tabler/icons/outline/puzzle.svg?raw";
@@ -89,6 +90,7 @@ const SVGS = {
   "player-skip-forward": playerSkipForward,
   plus,
   palette,
+  pencil,
   puzzle,
   refresh,
   search,

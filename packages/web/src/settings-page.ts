@@ -50,6 +50,8 @@ export interface SettingsParts {
   profileAsk?: AskProfiles;
   profileKey?: string;
   openTerminal?: (terminal: Terminal) => void;
+  /** A settings place as a place on the machine they are of. */
+  at?: (hash: string) => string;
 }
 
 const refreshers = new WeakMap<Shell, () => void>();
@@ -63,7 +65,10 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
   const item = (to: SettingsPlace, name: IconName, label: string) => {
     const link = element(
       "a",
-      { className: `settings-nav-item${to === place ? " on" : ""}`, href: href(to) },
+      {
+        className: `settings-nav-item${to === place ? " on" : ""}`,
+        href: parts.at?.(href(to)) ?? href(to),
+      },
       icon(name, 14),
       element("span", { className: "settings-nav-label" }, label),
     );

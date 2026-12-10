@@ -3580,3 +3580,28 @@ adroit-chat[hidden] {
   font-family: var(--mono);
   font-size: 11px;
 }
+.machine-server {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 16px 8px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.machine-server > .machine-restart {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.machine-server [hidden] {
+  display: none;
+}
+.standing-dot.off {
+  background: var(--text-3);
+}
+.machine-details[hidden] {
+  display: none;
+}

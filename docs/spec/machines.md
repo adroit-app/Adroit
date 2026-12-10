@@ -1,0 +1,35 @@
+# Machines in one window
+
+The browser page lists, besides the machine that served it, every other
+machine the browser was paired with from it. Each machine's sessions and
+terminals are under a heading of its own in the tree, and the window works
+with each as it does with its own: starting sessions and terminals, reading
+and answering them, its settings and its details.
+
+## Adding a machine
+
+Adding a machine asks for the address of that machine's page, which it serves
+over HTTPS (`tailscale serve` in front of its server); the page's own machine
+may be given as a `localhost` address. The window then shows a code to type
+on that machine with `adroit-next pair`, and lists the machine once it has
+paired. Pairing again with a machine already listed keeps it, at the address
+given.
+
+## Keeping the list
+
+The list is kept in the browser, for the address the page was opened at, and
+comes back when the page is opened again there. Each machine's heading tells
+whether it is linked, and why not when it is not. A machine that cannot be
+reached stays listed with what it last told, the window keeps trying it, and
+the other machines stay usable.
+
+A machine the window added can be renamed and removed from its heading. The
+name is the window's own. Removing it only stops the window listing it: its
+sessions and terminals go on there, and it is listed again once paired again.
+The machine that served the page is always listed.
+
+## Places in the window
+
+A place on the page's own machine keeps its address. A place on another
+machine is addressed under that machine's fingerprint, so an address opened
+again shows the same thing on the same machine.

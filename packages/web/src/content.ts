@@ -619,6 +619,16 @@ export function content(frame: Shell, parts: ContentParts) {
     refresh() {
       render();
     },
+    /** Mounts again whatever shows `machine`, as its link came or went. */
+    remount(machine: string) {
+      for (const [id, one] of mounts) {
+        if (one.pane.resource.machine !== machine) continue;
+        mounts.delete(id);
+        one.view?.close();
+        one.element.remove();
+      }
+      render();
+    },
     retry(id: string) {
       const one = mounts.get(id);
       if (!one) return;

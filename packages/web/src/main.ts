@@ -1,31 +1,47 @@
 // The browser page: pairs with the machine that serves it, then shows its
-// sessions in a tree beside the one chosen, as Adroit's window does.
+// sessions, and those of every other machine the browser paired with, in a
+// tree beside the one chosen, as Adroit's window does.
 
 import "@adroit-app/chat-ui";
 import "./page.css";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import type { RunCommand, ShowView } from "./added-view.ts";
-import { noteTerminalInput, relayReply } from "./relays.ts";
-import { relayReview } from "./relay-review.ts";
-import { requestPolicy } from "./requests.ts";
-import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
 import { type ContentView, content } from "./content.ts";
+import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
 import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
+import { ConversationWatch } from "./digest.ts";
 import { element } from "./dom.ts";
 import { draftPlace, draftScreen } from "./draft.ts";
+import type { ClipHolder } from "./file-operations.ts";
 import { fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FilePlaces, FileReply } from "./folders.ts";
-import type { ClipHolder } from "./file-operations.ts";
 import { InitialPrompts } from "./initial-prompts.ts";
+import { useKeys } from "./kept-keys.ts";
 import { keepLinked } from "./linked.ts";
+import { addMachinePrompt, removeDialog, renameDialog } from "./machine-add.ts";
 import { machineView } from "./machine-view.ts";
+import {
+  addMachine,
+  at,
+  loadMachines,
+  type Machine,
+  removeMachine,
+  renameMachine,
+  routed,
+} from "./machines.ts";
 import { nativeSession } from "./native-session.ts";
 import { bindKeys } from "./page-keys.ts";
 import { pairScreen } from "./pair-screen.ts";
 import { PeerStarts } from "./peer-starts.ts";
 import { showPicker } from "./picker-dialog.ts";
+import { askProfiles } from "./profiles.ts";
+import { bindPromptDraft, PromptDrafts } from "./prompt-drafts.ts";
+import { relayReview } from "./relay-review.ts";
+import { noteTerminalInput, relayReply } from "./relays.ts";
+import { requestPolicy } from "./requests.ts";
+import type { ServerReply } from "./server.ts";
 import { namePrompts } from "./session-names.ts";
 import { readTarget } from "./session-reading.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
@@ -38,12 +54,9 @@ import {
   watchSessions,
 } from "./sessions.ts";
 import { askSettings } from "./settings.ts";
-import { settingsPlace, settingsScreen, refreshSettings } from "./settings-page.ts";
-import { askProfiles } from "./profiles.ts";
-import { bindPromptDraft, PromptDrafts } from "./prompt-drafts.ts";
-import { ConversationWatch } from "./digest.ts";
+import { refreshSettings, settingsPlace, settingsScreen } from "./settings-page.ts";
 import { type Shell, shell } from "./shell.ts";
-import { newSessionHref, sidebar } from "./sidebar.ts";
+import { newSessionHref, type Sidebar, sidebar } from "./sidebar.ts";
 import {
   keepTerminals,
   type Terminal,
@@ -52,21 +65,20 @@ import {
   terminalId,
 } from "./terminals.ts";
 import { applyFont, applyTheme, chatTheme, keptTheme } from "./theme.ts";
-import { useKeys } from "./kept-keys.ts";
+import { readTimeline } from "./timeline.ts";
 import { machineName, standing } from "./tree-rows.ts";
 import { showView } from "./view-dialog.ts";
-import { readTimeline } from "./timeline.ts";
 import { WindowReadings } from "./window-readings.ts";
 import { addedAbout, runCommand, type StartOffer, type WorkWatch, watchWork } from "./work.ts";
 
 const app = document.getElementById("app") as HTMLElement;
 
-/** What the header calls the machine: the host that served the page. */
-const machine = machineName(location.hostname);
+/** What the header calls the machine that served the page: its host. */
+const homeName = machineName(location.hostname);
 const promptDrafts = new PromptDrafts(localStorage);
 
 /** Where this page's machine links browsers: the origin that served it. */
-const linkUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
+const homeUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
 
 /** A screen too narrow for the sides beside the content shows one at a time. */
 const narrow = matchMedia("(max-width: 760px)");
@@ -77,9 +89,6 @@ let moves = 0;
 let shownSession: SessionScreen | undefined;
 
 let pendingRename: string | undefined;
-/** The machine's sessions, as last told. */
-let sessions: Session[] = [];
-let terminals: Terminal[] = [];
 /** A session an extension offered, for the start screen to fill its form with once. */
 let offered: StartOffer | undefined;
 const draftOffers = new Map<string, StartOffer>();
@@ -90,42 +99,96 @@ const firstPrompts = new InitialPrompts();
 /** The route to the start screen, where `offered` is taken. */
 const NEW = "#/new";
 
-/** Shows what a command answered, the session it offered starting on the start screen. */
-const show: ShowView = (title, drawn, start) =>
-  showView(
-    title,
-    drawn,
-    start && {
-      label: "Start a session on it",
-      act() {
-        offered = start;
-        if (location.hash === NEW) dispatchEvent(new HashChangeEvent("hashchange"));
-        else location.hash = NEW;
+/** One machine in this window: its link, and what it last told. */
+interface Place {
+  /** The fingerprint of the machine's key. */
+  server: string;
+  name: string;
+  /** What its prompt drafts are kept under. */
+  drafts: string;
+  url: string;
+  link?: Link;
+  sessions: Session[];
+  terminals: Terminal[];
+  tree: Sidebar;
+  details: ReturnType<typeof machineView>;
+  relayNotices?: ReturnType<typeof relayReview>;
+  watch?: SessionsWatch;
+  terminalWatch?: TerminalsWatch;
+  work?: WorkWatch;
+}
+
+/** The fingerprint of the machine that served the page. */
+let home = "";
+const places = new Map<string, Place>();
+
+/** The machine the page's address is on, and the place there. */
+function here(): { place: Place | undefined; hash: string } {
+  const { machine, hash } = routed(location.hash, home);
+  return { place: places.get(machine), hash };
+}
+
+/** `hash`, a place on `place`'s machine, as the page's address. */
+function on(place: Place, hash: string): string {
+  return at(place.server, home, hash);
+}
+
+/** The session the page shows on `place`, if it is there. */
+function shownId(place?: Place): string | undefined {
+  const { place: current, hash } = here();
+  if (place !== undefined && current !== place) return undefined;
+  const id = /^#\/session\/(.+)$/.exec(hash)?.[1];
+  return id === undefined ? undefined : decodeURIComponent(id);
+}
+
+function shownTerminal(place?: Place): string | undefined {
+  const { place: current, hash } = here();
+  if (place !== undefined && current !== place) return undefined;
+  return terminalId(hash);
+}
+
+function everySession(): Session[] {
+  return [...places.values()].flatMap((place) => place.sessions);
+}
+
+/** Shows what a command answered, the session it offered starting on `place`'s start screen. */
+function showOn(place: Place): ShowView {
+  return (title, drawn, start) =>
+    showView(
+      title,
+      drawn,
+      start && {
+        label: "Start a session on it",
+        act() {
+          offered = start;
+          const fresh = on(place, NEW);
+          if (location.hash === fresh) dispatchEvent(new HashChangeEvent("hashchange"));
+          else location.hash = fresh;
+        },
       },
-    },
-  );
+    );
+}
 
 // How much of its split a step of `window.wider` and its kind gives the window.
 const RESIZE_STEP = 0.05;
-
-function shownId(): string | undefined {
-  const id = /^#\/session\/(.+)$/.exec(location.hash)?.[1];
-  return id === undefined ? undefined : decodeURIComponent(id);
-}
 
 async function main(): Promise<void> {
   await init();
   const given = pairingCode(location.hash);
   if (given !== undefined) history.replaceState(null, "", location.pathname + location.search);
   const device = loadDevice(localStorage) ?? (await pairDevice(given));
+  home = device.server;
   applyTheme(keptTheme());
   applyFont();
   useKeys();
   const frame = shell(localStorage);
-  let link: Link | undefined;
-  let relayNotices: ReturnType<typeof relayReview> | undefined;
-  const sendInitial = (listed: Session[]) => {
-    const linked = link;
+  const drawTrees = () => {
+    for (const place of places.values())
+      place.tree.update(place.sessions, shownId(place), place.terminals, shownTerminal(place));
+    frame.standing(standing(everySession()));
+  };
+  const sendInitial = (place: Place, listed: Session[]) => {
+    const linked = place.link;
     if (!linked) return;
     void firstPrompts.flush(
       listed.filter((one) => one.state !== "starting").map((one) => one.id),
@@ -142,14 +205,14 @@ async function main(): Promise<void> {
               });
               if (reply.op === "refused") throw new Error(reply.reason);
             },
-            (error) => tree.error(String(error)),
+            (error) => place.tree.error(String(error)),
           );
           await send({ prompt: [{ type: "text", text }], idempotencyKey: key });
         } finally {
           chat.close();
         }
       },
-      (error) => tree.error(`Could not send the first prompt: ${String(error)}`),
+      (error) => place.tree.error(`Could not send the first prompt: ${String(error)}`),
     );
   };
   const readings = new WindowReadings(sessionStorage);
@@ -160,13 +223,15 @@ async function main(): Promise<void> {
     requestAnimationFrame(() =>
       contents.each((resource, view) => {
         if (resource.kind !== "session" || !view.displayed) return;
+        const place = places.get(resource.machine);
+        if (!place) return;
         const target = readTarget(
-          sessions.find((one) => one.id === resource.id),
+          place.sessions.find((one) => one.id === resource.id),
           view.session?.conversationVisible() ?? false,
           document.visibilityState === "visible",
           document.hasFocus(),
         );
-        const linked = link;
+        const linked = place.link;
         if (!target || !linked) return;
         const key = `${target.id}:${target.through}`;
         if (reading.has(key)) return;
@@ -180,7 +245,7 @@ async function main(): Promise<void> {
             });
             if (
               !mounted ||
-              link !== linked ||
+              place.link !== linked ||
               !view.session?.conversationVisible() ||
               document.visibilityState !== "visible" ||
               !document.hasFocus()
@@ -203,12 +268,13 @@ async function main(): Promise<void> {
     keep: localStorage,
     key: `adroit.layout.${device.server}`,
     label(resource) {
+      const place = places.get(resource.machine);
       if (resource.kind === "session") {
-        const one = sessions.find((session) => session.id === resource.id);
+        const one = place?.sessions.find((session) => session.id === resource.id);
         return one?.title ?? one?.code ?? "Session";
       }
       if (resource.kind === "terminal") {
-        const one = terminals.find((terminal) => terminal.id === resource.id);
+        const one = place?.terminals.find((terminal) => terminal.id === resource.id);
         return one?.title ?? "Terminal";
       }
       return resource.kind === "file"
@@ -217,10 +283,11 @@ async function main(): Promise<void> {
     },
     selected(resource, view) {
       shownSession = view?.session;
+      const place = resource && places.get(resource.machine);
       if (
         view?.waiting &&
         resource?.kind === "session" &&
-        sessions.some((one) => one.id === resource.id && one.state !== "starting")
+        place?.sessions.some((one) => one.id === resource.id && one.state !== "starting")
       )
         queueMicrotask(() => {
           contents.each((one, current, paneId) => {
@@ -236,42 +303,55 @@ async function main(): Promise<void> {
             : resource?.kind === "draft"
               ? resource.id
               : "#/";
-      if (hash && location.hash !== hash) history.replaceState(null, "", hash);
-      tree.update(sessions, shownId(), terminals, terminalId(location.hash));
+      const address = place ? on(place, hash) : hash;
+      if (location.hash !== address) history.replaceState(null, "", address);
+      showDetails();
+      drawTrees();
       markShownRead();
     },
     async mount(resource, pane, alive, focused) {
-      const linked = link;
-      if (!linked) return;
-      if (resource.machine !== device.server) {
-        failed(pane, "This resource belongs to another machine");
+      const place = places.get(resource.machine);
+      if (!place) {
+        failed(pane, "This machine is no longer in this window");
         return;
       }
-      const current = () => alive() && link === linked;
+      const linked = place.link;
+      if (!linked) {
+        pane.center.replaceChildren(
+          element(
+            "div",
+            { className: "center-content note-page", role: "status" },
+            `Linking to ${place.name}…`,
+          ),
+        );
+        return;
+      }
+      const current = () => alive() && place.link === linked;
       if (resource.kind === "session")
         return showSession(
           pane,
+          place,
           linked,
           resource.id,
           current,
           markShownRead,
           focused,
-          (path) => contents.open({ kind: "file", machine: device.server, path }),
+          (path) => contents.open({ kind: "file", machine: place.server, path }),
           (session) =>
             contents.retarget(pane.center, {
               kind: "session",
-              machine: device.server,
+              machine: place.server,
               id: session.id,
             }),
-          (id) => relayNotices?.review(id),
+          (id) => place.relayNotices?.review(id),
         );
       if (resource.kind === "terminal") {
         const { terminalScreen } = await import("./terminal-screen.ts");
         if (!current()) return;
         const screen = terminalScreen(
           pane,
-          machine,
-          terminals.find((one) => one.id === resource.id) ?? {
+          place.name,
+          place.terminals.find((one) => one.id === resource.id) ?? {
             id: resource.id,
             title: null,
             cwd: null,
@@ -311,6 +391,7 @@ async function main(): Promise<void> {
       }
       const draft = await showDraft(
         pane,
+        place,
         linked,
         current,
         resource.id,
@@ -340,24 +421,25 @@ async function main(): Promise<void> {
   addEventListener("resize", markShownRead);
   frame.element.addEventListener("contentvisibilitychange", markShownRead);
 
-  const showTerminal = (terminal: Terminal, from: string, focus = true) => {
-    terminals = [...terminals.filter((one) => one.id !== terminal.id), terminal];
-    tree.update(sessions, shownId(), terminals, terminalId(location.hash));
+  const showTerminal = (place: Place, terminal: Terminal, from: string, focus = true) => {
+    place.terminals = [...place.terminals.filter((one) => one.id !== terminal.id), terminal];
+    drawTrees();
     if (focus && location.hash === from)
-      location.hash = `#/terminal/${encodeURIComponent(terminal.id)}`;
+      location.hash = on(place, `#/terminal/${encodeURIComponent(terminal.id)}`);
   };
   const openTerminal = async (
+    place: Place,
     cwd: string | null,
     command: string[],
     focus: () => boolean = () => true,
   ): Promise<void> => {
-    const linked = link;
-    if (!linked) throw new Error("The machine is not linked");
+    const linked = place.link;
+    if (!linked) throw new Error(`${place.name} is not linked`);
     const from = location.hash;
     const directory =
       cwd === ""
         ? await scratchDirectory(linked, true)
-        : (cwd ?? (await chooseDirectory(linked, sessions[0]?.worktree ?? "")));
+        : (cwd ?? (await chooseDirectory(place, linked, place.sessions[0]?.worktree ?? "")));
     if (directory === null) return;
     const reply = await linked.ask<TerminalsReply>("terminals", {
       op: "start",
@@ -369,38 +451,41 @@ async function main(): Promise<void> {
     if (reply.op === "refused") throw new Error(reply.reason);
     if (reply.op !== "started")
       throw new Error("The machine did not answer with the started terminal");
-    if (link === linked) showTerminal(reply.terminal, from, focus());
+    if (place.link === linked) showTerminal(place, reply.terminal, from, focus());
   };
   const cloneNotices = element("div", { className: "clone-notices" });
   frame.element.append(cloneNotices);
   let picker: ReturnType<typeof showPicker> | undefined;
   let pickerOperation = 0;
-  const scratchDraft = () => {
+  const scratchDraft = (place: Place) => {
     contents.each((resource, view) => {
-      if (resource.kind === "draft" && resource.id === NEW) view.draft?.scratch();
+      if (resource.kind === "draft" && resource.id === NEW && resource.machine === place.server)
+        view.draft?.scratch();
     });
-    location.hash = newSessionHref();
+    location.hash = on(place, newSessionHref());
   };
-  const resumeDraft = () => {
-    if (location.hash !== newSessionHref()) {
+  const resumeDraft = (place: Place) => {
+    const fresh = on(place, newSessionHref());
+    if (location.hash !== fresh) {
       // The draft takes it when it is drawn or shown again.
       resuming = true;
-      location.hash = newSessionHref();
+      location.hash = fresh;
       return;
     }
     // On a narrow screen the tree would cover it, as routing would put it away.
     if (narrow.matches) frame.toggle("sidebar", false, false);
     contents.each((resource, view) => {
-      if (resource.kind === "draft" && resource.id === NEW) view.draft?.resume();
+      if (resource.kind === "draft" && resource.id === NEW && resource.machine === place.server)
+        view.draft?.resume();
     });
   };
-  const pick = () => {
-    const linked = link;
+  const pick = (place: Place) => {
+    const linked = place.link;
     if (!linked) return;
     const operation = ++pickerOperation;
     picker?.close();
     picker = showPicker({
-      sessions: () => sessions,
+      sessions: () => place.sessions,
       folders: async () => {
         const offered = await machinePlaces(linked);
         return {
@@ -409,12 +494,13 @@ async function main(): Promise<void> {
         };
       },
       browse() {
-        void chooseDirectory(linked, sessions[0]?.cwd ?? "").then((path) => {
-          if (path !== null && link === linked) location.hash = newSessionHref(path);
+        void chooseDirectory(place, linked, place.sessions[0]?.cwd ?? "").then((path) => {
+          if (path !== null && place.link === linked)
+            location.hash = on(place, newSessionHref(path));
         });
       },
       async repositories(query) {
-        if (link !== linked) return { handled: false, choices: [], truncated: false };
+        if (place.link !== linked) return { handled: false, choices: [], truncated: false };
         const reply = await linked.ask<FileReply>("file", { op: "repository_choices", query });
         if (reply.op === "refused") throw new Error(reply.reason);
         if (reply.op !== "repository_choices")
@@ -422,16 +508,19 @@ async function main(): Promise<void> {
         return reply;
       },
       async scratch(command, current) {
-        if (link !== linked) throw new Error("The machine is no longer linked");
+        if (place.link !== linked) throw new Error("The machine is no longer linked");
         const from = location.hash;
         const cwd = await scratchDirectory(linked, true);
         const active = () =>
-          current() && link === linked && operation === pickerOperation && location.hash === from;
+          current() &&
+          place.link === linked &&
+          operation === pickerOperation &&
+          location.hash === from;
         if (!active()) return;
-        await openTerminal(cwd, command, active);
+        await openTerminal(place, cwd, command, active);
       },
       async clone(target, command, current) {
-        if (link !== linked) throw new Error("The machine is no longer linked");
+        if (place.link !== linked) throw new Error("The machine is no longer linked");
         const from = location.hash;
         const reply = await linked.ask<FileReply>("file", {
           op: "clone",
@@ -444,23 +533,24 @@ async function main(): Promise<void> {
           if (
             current() &&
             operation === pickerOperation &&
-            link === linked &&
+            place.link === linked &&
             location.hash === from
           ) {
-            if (command === null) location.hash = newSessionHref(reply.path);
+            if (command === null) location.hash = on(place, newSessionHref(reply.path));
             else
               await openTerminal(
+                place,
                 reply.path,
                 command,
-                () => current() && operation === pickerOperation && link === linked,
+                () => current() && operation === pickerOperation && place.link === linked,
               );
           }
           return;
         }
         if (reply.op !== "cloning") throw new Error("The machine did not start the clone");
         const permitted = current() && operation === pickerOperation;
-        if (link === linked) showTerminal(reply.terminal, from, permitted);
-        const href = `#/terminal/${encodeURIComponent(reply.terminal.id)}`;
+        if (place.link === linked) showTerminal(place, reply.terminal, from, permitted);
+        const href = on(place, `#/terminal/${encodeURIComponent(reply.terminal.id)}`);
         const text = element("span", {}, `Cloning ${target}…`);
         const dismiss = element(
           "button",
@@ -476,7 +566,7 @@ async function main(): Promise<void> {
         dismiss.addEventListener("click", () => notice.remove());
         cloneNotices.append(notice);
         void (async () => {
-          while (link === linked) {
+          while (place.link === linked) {
             const status = await linked.ask<FileReply>("file", {
               op: "cloned",
               target,
@@ -498,19 +588,20 @@ async function main(): Promise<void> {
             if (
               permitted &&
               operation === pickerOperation &&
-              link === linked &&
+              place.link === linked &&
               location.hash === href &&
               !document.querySelector("dialog[open]")
             ) {
-              if (command === null) location.hash = newSessionHref(status.path);
+              if (command === null) location.hash = on(place, newSessionHref(status.path));
               else
                 await openTerminal(
+                  place,
                   status.path,
                   command,
                   () =>
                     permitted &&
                     operation === pickerOperation &&
-                    link === linked &&
+                    place.link === linked &&
                     !document.querySelector("dialog[open]"),
                 );
             }
@@ -523,106 +614,190 @@ async function main(): Promise<void> {
         });
       },
       choose(row) {
-        if (link !== linked) return;
+        if (place.link !== linked) return;
         if (row.kind === "scratch") {
-          scratchDraft();
+          scratchDraft(place);
           return;
         }
-        location.hash =
+        location.hash = on(
+          place,
           row.kind === "session"
             ? `#/session/${encodeURIComponent(row.id)}`
-            : newSessionHref(row.cwd);
+            : newSessionHref(row.cwd),
+        );
       },
       terminal: async (cwd, command) => {
-        if (link !== linked) throw new Error("The machine is no longer linked");
-        await openTerminal(cwd, command);
+        if (place.link !== linked) throw new Error("The machine is no longer linked");
+        await openTerminal(place, cwd, command);
       },
       closed() {
         picker = undefined;
       },
     });
   };
-  const tree = sidebar(Date.now, machine, openTerminal, pick, scratchDraft);
-  frame.sidebar.append(tree.element);
-  const runOnMachine: RunCommand = async (extension, id, argument) => {
-    if (!link) return { op: "refused", reason: "The machine is not linked" };
-    return runCommand(link.open("command"), extension, id, { kind: "machine" }, argument);
+  /** The machine the page is on, or the page's own when it is on none it knows. */
+  const current = (): Place => here().place ?? (places.get(home) as Place);
+  const showDetails = () => {
+    const shown = current();
+    for (const place of places.values()) place.details.shown(place === shown);
   };
-  const machineAdded = machineView(frame, machine, runOnMachine, show);
+  const trees = element("div", { className: "sidebar-machines" });
+  const adding = addMachinePrompt({
+    secret: device.secret,
+    added(machine) {
+      if (machine.server === home) return;
+      addMachine(localStorage, machine);
+      const kept = places.get(machine.server);
+      if (kept) kept.url = machine.address;
+      else join(machine);
+    },
+  });
+  frame.sidebar.append(trees, adding.element);
+  const join = (machine: Machine & { home?: boolean }) => {
+    const runOnMachine: RunCommand = async (extension, id, argument) => {
+      if (!place.link) return { op: "refused", reason: `${place.name} is not linked` };
+      return runCommand(place.link.open("command"), extension, id, { kind: "machine" }, argument);
+    };
+    const details = machineView(frame, machine.name, runOnMachine, (title, drawn, start) =>
+      showOn(place)(title, drawn, start),
+    );
+    const tree = sidebar(
+      Date.now,
+      machine.name,
+      (cwd, command) => openTerminal(place, cwd, command),
+      () => pick(place),
+      () => scratchDraft(place),
+      {
+        at: (hash) => at(machine.server, home, hash),
+        ...(machine.home
+          ? {}
+          : {
+              rename() {
+                renameDialog(place.name, (name) => {
+                  renameMachine(localStorage, place.server, name);
+                  place.name = name;
+                  place.tree.rename(name);
+                  place.details.rename(name);
+                });
+              },
+              remove() {
+                removeDialog(place.name, () => {
+                  removeMachine(localStorage, place.server);
+                  // Every view and link of it goes with the page it was in.
+                  location.replace(location.pathname + location.search);
+                });
+              },
+            }),
+      },
+    );
+    const place: Place = {
+      server: machine.server,
+      name: machine.name,
+      drafts: machine.home ? homeName : machine.server,
+      url: machine.address,
+      sessions: [],
+      terminals: [],
+      tree,
+      details,
+    };
+    tree.element.dataset.machine = machine.server;
+    trees.append(tree.element);
+    places.set(place.server, place);
+    place.tree.linked("linking");
+    showDetails();
+    void keepLinked({
+      connect: () => connect(place.url, device.secret, place.server),
+      linked: (made) => linked(place, made),
+      lost: (reason) => lost(place, reason),
+      failed: (reason) => place.tree.linked(reason),
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    });
+  };
   // Put away on the click rather than on the move: a link to what is
   // already shown moves nowhere, yet the user asked to see it.
-  tree.element.addEventListener("click", (event) => {
+  trees.addEventListener("click", (event) => {
     if (narrow.matches && event.target instanceof Element && event.target.closest("a"))
       frame.toggle("sidebar", false, false);
   });
   app.replaceChildren(frame.element);
-  let watch: SessionsWatch | undefined;
-  let terminalWatch: TerminalsWatch | undefined;
-  let machineWork: WorkWatch | undefined;
-  const route = async () => {
+  // `relinked` when a machine linked again rather than the user moving.
+  const route = async (relinked = false) => {
     // Each move leaves what was shown before, and only the latest move
     // draws: one still opening when the user moves on is given up.
     const move = ++moves;
     shownSession = undefined;
-    const current = () => move === moves;
+    const isCurrent = () => move === moves;
+    const { place: routedPlace, hash } = here();
+    const place = routedPlace ?? current();
     const id = shownId();
-    const terminal = terminalId(location.hash);
-    tree.update(sessions, id, terminals, terminal);
+    const terminal = shownTerminal();
+    showDetails();
+    drawTrees();
     // A narrow screen opens on the tree, as a home; after that each move
     // shows what was moved to, which the tree would cover.
-    if (narrow.matches) {
+    if (narrow.matches && !relinked) {
       frame.toggle("sidebar", move === 1 && id === undefined && terminal === undefined, false);
       frame.toggle("details", false, false);
     }
-    if (!link) return;
     try {
-      const settings = settingsPlace(location.hash);
+      const settings = settingsPlace(hash);
       if (terminal !== undefined || id) {
         contents.open({
           kind: terminal !== undefined ? "terminal" : "session",
-          machine: device.server,
+          machine: place.server,
           id: terminal ?? id ?? "",
         });
       } else if (settings !== undefined) {
         contents.hide();
+        if (!place.link) {
+          frame.center.replaceChildren(
+            element(
+              "div",
+              { className: "center-content note-page", role: "status" },
+              `Linking to ${place.name}…`,
+            ),
+          );
+          return;
+        }
         if (settings === "profiles" && frame.center.querySelector(".profiles-view")) {
           refreshSettings(frame);
           return;
         }
         settingsScreen(frame, settings, {
-          machine,
+          machine: place.name,
           ask: (request) =>
-            link
-              ? askSettings(link.open("settings"), request)
-              : Promise.resolve({ op: "refused", reason: "The machine is not linked" }),
+            place.link
+              ? askSettings(place.link.open("settings"), request)
+              : Promise.resolve({ op: "refused", reason: `${place.name} is not linked` }),
           profileAsk: (request) =>
-            link
-              ? askProfiles(link.open("profiles"), request)
-              : Promise.resolve({ op: "refused", reason: "The machine is not linked" }),
-          profileKey: device.server,
+            place.link
+              ? askProfiles(place.link.open("profiles"), request)
+              : Promise.resolve({ op: "refused", reason: `${place.name} is not linked` }),
+          profileKey: place.server,
           openTerminal: (terminal) => {
-            location.hash = `#/terminal/${encodeURIComponent(terminal.id)}`;
+            location.hash = on(place, `#/terminal/${encodeURIComponent(terminal.id)}`);
           },
+          at: (hash) => on(place, hash),
         });
       } else {
-        const fresh = location.hash.startsWith("#/new");
+        const fresh = hash.startsWith("#/new");
         if (!fresh && contents.layout.tabs.length > 0) contents.show();
         else {
-          const id = offered ? `${NEW}?offer=${crypto.randomUUID()}` : location.hash || NEW;
+          const id = offered ? `${NEW}?offer=${crypto.randomUUID()}` : hash === "" ? NEW : hash;
           if (offered) {
             draftOffers.set(id, offered);
             offered = undefined;
           }
-          contents.open({ kind: "draft", machine: device.server, id });
+          contents.open({ kind: "draft", machine: place.server, id });
         }
       }
     } catch (error) {
-      if (current()) failed(frame, error);
+      if (isCurrent()) failed(frame, error);
     }
   };
   addEventListener("hashchange", () => void route());
   bindKeys(frame, {
-    picker: pick,
+    picker: () => pick(current()),
     layout(action) {
       // Closing is for the tab in sight; the rest bring the tabs back into it.
       if (action === "tab.close" && !frame.center.querySelector(".content-layout")) return;
@@ -651,32 +826,40 @@ async function main(): Promise<void> {
       return ["content", "prompt", "terminal"].includes(area) && contents.navigate(action);
     },
     waiting(step) {
-      const waiting = sessions.filter((session) => session.waiting);
+      // Every machine's, in the order the tree lists the machines.
+      const waiting = [...places.values()].flatMap((place) =>
+        place.sessions.filter((session) => session.waiting).map((session) => ({ place, session })),
+      );
       if (waiting.length === 0) return;
-      const at = waiting.findIndex((session) => session.id === shownId());
+      const shown = current();
+      const at = waiting.findIndex(
+        ({ place, session }) => place === shown && session.id === shownId(),
+      );
       const next =
         at < 0
           ? step > 0
             ? 0
             : waiting.length - 1
           : (at + step + waiting.length) % waiting.length;
-      const session = waiting[next];
-      if (session) location.hash = `#/session/${encodeURIComponent(session.id)}`;
+      const one = waiting[next];
+      if (one) location.hash = on(one.place, `#/session/${encodeURIComponent(one.session.id)}`);
     },
-    draft: scratchDraft,
-    resume: resumeDraft,
-    rename(id) {
-      const target = id ?? shownId();
+    draft: () => scratchDraft(current()),
+    resume: () => resumeDraft(current()),
+    rename(id, machine) {
+      const place = (machine && places.get(machine)) || current();
+      const target = id ?? shownId(place);
       if (target === undefined) return;
-      if (target !== shownId()) {
+      if (target !== shownId(place)) {
         pendingRename = target;
-        location.hash = `#/session/${encodeURIComponent(target)}`;
+        location.hash = on(place, `#/session/${encodeURIComponent(target)}`);
       } else if (shownSession !== undefined) shownSession.rename();
       else pendingRename = target;
     },
     terminal(command, row) {
-      const session = row === undefined ? shownId() : row.session;
-      const terminal = row === undefined ? terminalId(location.hash) : row.terminal;
+      const place = (row?.machine && places.get(row.machine)) || current();
+      const session = row === undefined ? shownId(place) : row.session;
+      const terminal = row === undefined ? shownTerminal(place) : row.terminal;
       // A row that names no folder, no session and no terminal opens nothing.
       if (
         row !== undefined &&
@@ -688,16 +871,17 @@ async function main(): Promise<void> {
       const cwd =
         row?.cwd !== undefined
           ? row.cwd
-          : (sessions.find((one) => one.id === session)?.cwd ??
-            terminals.find((one) => one.id === terminal)?.cwd ??
+          : (place.sessions.find((one) => one.id === session)?.cwd ??
+            place.terminals.find((one) => one.id === terminal)?.cwd ??
             null);
-      openTerminal(cwd, command).catch((error: unknown) =>
+      openTerminal(place, cwd, command).catch((error: unknown) =>
         console.warn("the terminal could not be opened", error),
       );
     },
     stop(row) {
-      const id = row === undefined ? shownId() : row.session;
-      const linked = link;
+      const place = (row?.machine && places.get(row.machine)) || current();
+      const id = row === undefined ? shownId(place) : row.session;
+      const linked = place.link;
       if (id === undefined || !linked) return;
       linked
         .ask<SessionsReply>("sessions", { op: "stop", id })
@@ -707,105 +891,115 @@ async function main(): Promise<void> {
         .catch((error: unknown) => console.warn("the session was not stopped", error));
     },
   });
-  await keepLinked({
-    connect: () => connect(linkUrl, device.secret, device.server),
-    linked: (made) => {
-      link = made;
-      relayNotices?.close();
-      relayNotices = relayReview((request) => relayReply(made.open("relays"), request));
-      frame.element.insertBefore(relayNotices.element, frame.element.children[1] ?? null);
-      banner.remove();
-      watch?.close();
-      const peerStarts = new PeerStarts();
-      watch = watchSessions(
-        made.open("sessions"),
-        (listed) => {
-          const reveal = peerStarts.observe(
-            listed,
-            listed.find((session) => session.id === shownId())?.code,
-            document.visibilityState === "visible" &&
-              document.hasFocus() &&
-              frame.contentVisible() &&
-              !document.querySelector("dialog[open]"),
-          );
-          readings.retain(listed.map((session) => session.id));
-          // A new page restores positions this window already displayed.
-          for (const session of listed) {
-            const through = Math.min(readings.through(session.id), session.completed ?? 0);
-            if (!session.unread || through === 0) continue;
-            const key = `${session.id}:${through}`;
-            if (restoring.has(key)) continue;
-            restoring.add(key);
-            void made
-              .ask<SessionsReply>("sessions", { op: "seen", viewer, id: session.id, through })
-              .catch(() => {})
-              .finally(() => restoring.delete(key));
-          }
-          sessions = listed.map((session) => readings.apply(session));
-          picker?.update();
-          sendInitial(sessions);
-          const id = shownId();
-          tree.update(sessions, id, terminals, terminalId(location.hash));
-          frame.standing(standing(sessions));
-          contents.each((resource, view, paneId) => {
-            if (resource.kind !== "session") return;
-            const session = sessions.find((one) => one.id === resource.id);
-            if (session) view.session?.update(session);
-            if (view.waiting && session?.state !== "starting") contents.retry(paneId);
-          });
-          contents.refresh();
-          markShownRead();
-          for (const id of reveal) contents.open({ kind: "session", machine: device.server, id });
-        },
-        viewer,
-      );
-      terminalWatch?.close();
-      tree.error();
-      terminalWatch = keepTerminals(
-        () => made.open("terminals"),
-        (listed) => {
-          terminals = listed;
-          const id = terminalId(location.hash);
-          tree.update(sessions, shownId(), terminals, id);
-          contents.each((resource, view) => {
-            if (resource.kind !== "terminal") return;
-            const current = terminals.find((one) => one.id === resource.id);
-            if (current) view.terminal?.update(current);
-          });
-          contents.refresh();
-        },
-        (reason) => tree.error(reason),
-      );
-      machineWork?.close();
-      machineAdded.update([]);
-      machineWork = watchWork(made.open("work"));
-      machineWork.look({ subjects: [{ kind: "machine" }], client: "web" });
-      machineWork.watch((work) => machineAdded.update(addedAbout(work, { kind: "machine" })));
-      const watched = watch;
-      void watched.ended.then((reason) => {
-        if (reason !== null && watch === watched) {
-          if (settingsPlace(location.hash) === "profiles") tree.error(reason);
-          else failed(frame, reason);
+  const linked = (place: Place, made: Link) => {
+    place.link = made;
+    place.tree.linked();
+    place.relayNotices?.close();
+    place.relayNotices = relayReview((request) => relayReply(made.open("relays"), request));
+    frame.element.insertBefore(place.relayNotices.element, frame.element.children[1] ?? null);
+    if (place.server === home) banner.remove();
+    place.watch?.close();
+    const peerStarts = new PeerStarts();
+    const watch = watchSessions(
+      made.open("sessions"),
+      (listed) => {
+        const reveal = peerStarts.observe(
+          listed,
+          listed.find((session) => session.id === shownId(place))?.code,
+          document.visibilityState === "visible" &&
+            document.hasFocus() &&
+            frame.contentVisible() &&
+            !document.querySelector("dialog[open]"),
+        );
+        readings.retain([
+          ...[...places.values()]
+            .filter((other) => other !== place)
+            .flatMap((other) => other.sessions.map((session) => session.id)),
+          ...listed.map((session) => session.id),
+        ]);
+        // A new page restores positions this window already displayed.
+        for (const session of listed) {
+          const through = Math.min(readings.through(session.id), session.completed ?? 0);
+          if (!session.unread || through === 0) continue;
+          const key = `${session.id}:${through}`;
+          if (restoring.has(key)) continue;
+          restoring.add(key);
+          void made
+            .ask<SessionsReply>("sessions", { op: "seen", viewer, id: session.id, through })
+            .catch(() => {})
+            .finally(() => restoring.delete(key));
         }
-      });
-      void route();
-    },
-    lost: (reason) => {
-      relayNotices?.close();
-      relayNotices = undefined;
-      picker?.close();
-      link = undefined;
-      contents.disconnect();
-      terminalWatch?.close();
-      terminalWatch = undefined;
-      machineWork?.close();
-      machineWork = undefined;
-      machineAdded.update([]);
+        place.sessions = listed.map((session) => readings.apply(session));
+        picker?.update();
+        sendInitial(place, place.sessions);
+        drawTrees();
+        contents.each((resource, view, paneId) => {
+          if (resource.kind !== "session" || resource.machine !== place.server) return;
+          const session = place.sessions.find((one) => one.id === resource.id);
+          if (session) view.session?.update(session);
+          if (view.waiting && session?.state !== "starting") contents.retry(paneId);
+        });
+        contents.refresh();
+        markShownRead();
+        for (const id of reveal) contents.open({ kind: "session", machine: place.server, id });
+      },
+      viewer,
+    );
+    place.watch = watch;
+    place.terminalWatch?.close();
+    place.tree.error();
+    place.terminalWatch = keepTerminals(
+      () => made.open("terminals"),
+      (listed) => {
+        place.terminals = listed;
+        drawTrees();
+        contents.each((resource, view) => {
+          if (resource.kind !== "terminal" || resource.machine !== place.server) return;
+          const current = place.terminals.find((one) => one.id === resource.id);
+          if (current) view.terminal?.update(current);
+        });
+        contents.refresh();
+      },
+      (reason) => place.tree.error(reason),
+    );
+    place.work?.close();
+    place.details.update([]);
+    place.details.linked((request) => made.ask<ServerReply>("server", request));
+    place.work = watchWork(made.open("work"));
+    place.work.look({ subjects: [{ kind: "machine" }], client: "web" });
+    place.work.watch((work) => place.details.update(addedAbout(work, { kind: "machine" })));
+    void watch.ended.then((reason) => {
+      if (reason === null || place.watch !== watch) return;
+      if (current() === place && settingsPlace(here().hash) !== "profiles") failed(frame, reason);
+      else place.tree.error(reason);
+    });
+    contents.remount(place.server);
+    if (current() === place) void route(true);
+  };
+  const lost = (place: Place, reason: string) => {
+    place.relayNotices?.close();
+    place.relayNotices = undefined;
+    if (current() === place) picker?.close();
+    place.link = undefined;
+    place.tree.linked(reason);
+    place.watch?.close();
+    place.watch = undefined;
+    place.terminalWatch?.close();
+    place.terminalWatch = undefined;
+    place.work?.close();
+    place.work = undefined;
+    place.details.update([]);
+    place.details.linked(undefined);
+    contents.remount(place.server);
+    if (place.server === home) {
       banner.textContent = `Linking again… (${reason})`;
       document.body.prepend(banner);
-    },
-    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  });
+    }
+  };
+  join({ server: device.server, address: homeUrl, name: homeName, home: true });
+  for (const machine of loadMachines(localStorage))
+    if (machine.server !== device.server) join(machine);
+  void route();
 }
 
 /** Says the page is not linked, above whatever it shows meanwhile. */
@@ -823,7 +1017,7 @@ async function pairDevice(given: string | undefined): Promise<Device> {
   let server: string;
   for (;;) {
     try {
-      server = await pair(linkUrl, secret, name, code);
+      server = await pair(homeUrl, secret, name, code);
       break;
     } catch (error) {
       // The user may open the page before pairing on the machine; the code
@@ -839,18 +1033,19 @@ async function pairDevice(given: string | undefined): Promise<Device> {
 
 async function showDraft(
   frame: Shell,
+  place: Place,
   link: Link,
   current: () => boolean,
-  hash = location.hash,
-  focused: () => boolean = () => true,
+  hash: string,
+  focused: () => boolean,
   offer: StartOffer | undefined,
-  sendInitial: (listed: Session[]) => void,
+  sendInitial: (place: Place, listed: Session[]) => void,
 ): Promise<import("./draft.ts").DraftScreen | undefined> {
   const agents = await link.ask<SessionsReply>("sessions", { op: "agents" });
   if (!current()) return;
   return draftScreen(frame, {
     focus: focused(),
-    machine,
+    machine: place.name,
     agents: startAgents(agents.op === "agents" ? agents.agents : []),
     cwd: offer?.cwd ?? draftPlace(hash) ?? "",
     worktree: offer?.worktree ?? "",
@@ -877,7 +1072,7 @@ async function showDraft(
       if (reply.op !== "options") throw new Error("The machine did not report agent options");
       return { cwd: reply.cwd, options: reply.options };
     },
-    choose: (from) => chooseDirectory(link, from),
+    choose: (from) => chooseDirectory(place, link, from),
     start: async ({
       cwd,
       agent,
@@ -906,12 +1101,12 @@ async function showDraft(
       if (started.op === "refused") return started.reason;
       if (started.op !== "started") return "The machine answered something else";
       firstPrompts.add(started.session.id, prompt);
-      sendInitial([
-        ...sessions.filter((one) => one.id !== started.session.id),
-        sessions.find((one) => one.id === started.session.id) ?? started.session,
+      sendInitial(place, [
+        ...place.sessions.filter((one) => one.id !== started.session.id),
+        place.sessions.find((one) => one.id === started.session.id) ?? started.session,
       ]);
       if (current() && focused())
-        location.hash = `#/session/${encodeURIComponent(started.session.id)}`;
+        location.hash = on(place, `#/session/${encodeURIComponent(started.session.id)}`);
       return undefined;
     },
   });
@@ -929,7 +1124,7 @@ function heldFiles(link: Link): ClipHolder {
   return held;
 }
 
-function chooseDirectory(link: Link, from: string): Promise<string | null> {
+function chooseDirectory(place: Place, link: Link, from: string): Promise<string | null> {
   const offered = machinePlaces(link);
   return chooseFolder(
     {
@@ -938,7 +1133,7 @@ function chooseDirectory(link: Link, from: string): Promise<string | null> {
           "file",
           path === null ? { op: "list", hidden } : { op: "list", path, hidden },
         ),
-      sessions,
+      sessions: place.sessions,
       repositories: async () => {
         return (await offered).repositories;
       },
@@ -967,6 +1162,7 @@ async function machinePlaces(link: Link): Promise<FilePlaces> {
 
 async function showSession(
   frame: Shell,
+  place: Place,
   link: Link,
   id: string,
   current: () => boolean,
@@ -976,15 +1172,15 @@ async function showSession(
   retarget: (session: Session) => void,
   reviewRelay: (id: string) => void,
 ): Promise<ContentView | undefined> {
-  let session = sessions.find((one) => one.id === id);
+  let session = place.sessions.find((one) => one.id === id);
   if (session === undefined) {
     const listed = await link.ask<SessionsReply>("sessions", { op: "list" });
     if (!current()) return;
     session = listed.op === "sessions" ? listed.sessions.find((one) => one.id === id) : undefined;
   }
-  session = sessions.find((one) => one.id === id) ?? session;
+  session = place.sessions.find((one) => one.id === id) ?? session;
   if (session === undefined) {
-    failed(frame, `No session ${id} on this machine`);
+    failed(frame, `No session ${id} on ${place.name}`);
     return;
   }
   if (session.state === "starting") {
@@ -1006,7 +1202,7 @@ async function showSession(
     return;
   }
   // The sessions watch may have told more of it while the chat connected.
-  session = sessions.find((one) => one.id === id) ?? session;
+  session = place.sessions.find((one) => one.id === id) ?? session;
   const chat = document.createElement("adroit-chat");
   const watched = new ConversationWatch();
   const renameSession = async (title: string) => {
@@ -1016,12 +1212,13 @@ async function showSession(
   chat.connection = {
     ...watched.tee(connection),
     prompt: namePrompts(connection.prompt, renameSession, (error) => {
-      if (current()) show("Could not save the session name", element("p", {}, String(error)));
+      if (current())
+        showOn(place)("Could not save the session name", element("p", {}, String(error)));
     }),
   };
   const theme = chatTheme();
   if (theme !== undefined) chat.theme = theme;
-  const draft = bindPromptDraft(chat, promptDrafts, machine, id);
+  const draft = bindPromptDraft(chat, promptDrafts, place.drafts, id);
   const cwd = session.cwd;
   let screen: SessionScreen | undefined;
   let wasNative = false;
@@ -1057,11 +1254,12 @@ async function showSession(
       chat.connection = {
         ...watched.tee(connection),
         prompt: namePrompts(connection.prompt, renameSession, (error) => {
-          if (current()) show("Could not save the session name", element("p", {}, String(error)));
+          if (current())
+            showOn(place)("Could not save the session name", element("p", {}, String(error)));
         }),
       };
       draft.retarget(next.id, true);
-      sessions = [next, ...sessions.filter((one) => one.id !== next.id)];
+      place.sessions = [next, ...place.sessions.filter((one) => one.id !== next.id)];
       native.update(next, connection.nativeTui);
       screen?.update(next);
       retarget(next);
@@ -1069,7 +1267,7 @@ async function showSession(
       if (current() && focused()) chat.focusInput();
     },
   );
-  screen = sessionScreen(frame, machine, {
+  screen = sessionScreen(frame, place.name, {
     session,
     correspondence: (after) => readCorrespondence(link.open("correspondence"), id, after),
     importedHistory: (after) => readImportedHistory(link.open("correspondence"), id, after),
@@ -1116,7 +1314,7 @@ async function showSession(
     openFile: (path, closed) => fileView((name) => link.open(name), path, closed),
     run: (subject, extension, id, argument) =>
       runCommand(link.open("command"), extension, id, subject, argument),
-    show,
+    show: showOn(place),
     rename: renameSession,
     shown,
     stop: async () => {
@@ -1130,7 +1328,7 @@ async function showSession(
       });
       if (reply.op === "refused") throw new Error(reply.reason);
       if (reply.op === "started" && current() && focused())
-        location.hash = `#/session/${encodeURIComponent(reply.session.id)}`;
+        location.hash = on(place, `#/session/${encodeURIComponent(reply.session.id)}`);
     },
   });
   if (narrow.matches) frame.toggle("details", false, false);
