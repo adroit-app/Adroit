@@ -8,6 +8,15 @@ import type { Policy, PolicyAction } from "../src/requests.ts";
 import type { Tree } from "../src/timeline.ts";
 import type { ImportedRecord } from "../src/correspondence.ts";
 import { ConversationWatch } from "../src/digest.ts";
+import {
+  forgetPanel,
+  keepPanel,
+  keptPanel,
+  PANEL_LABELS,
+  panelArrangement,
+  shifted,
+  toggled,
+} from "../src/panel.ts";
 import type { ProcessSource, SessionProcess } from "../src/processes.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
@@ -257,8 +266,8 @@ function session(
     frame.details.querySelector<HTMLButtonElement>('[title="Correspondence"]')?.click();
   else
     frame.details
-      .querySelectorAll<HTMLButtonElement>(".panel-tab")
-      [["overview", "files", "changes", "added"].indexOf(tab)]?.click();
+      .querySelector<HTMLButtonElement>(`.panel-tab[title="${PANEL_LABELS[tab] ?? tab}"]`)
+      ?.click();
   if (open !== undefined)
     queueMicrotask(() =>
       setTimeout(() => {
@@ -386,7 +395,67 @@ function settings(place: SettingsPlace) {
   return frame.element;
 }
 
-export const SettingsAppearance: StoryObj = { render: () => settings("appearance") };
+export const SettingsAppearance: StoryObj = {
+  render: () => {
+    forgetPanel();
+    return settings("appearance");
+  },
+  play: async (context) => {
+    const canvas = context.canvasElement;
+    const order = (side: string) =>
+      [...canvas.querySelectorAll<HTMLElement>(`[data-side="${side}"] .panel-editor-item`)]
+        .map((one) => one.dataset.name)
+        .join();
+    const press = (label: string) => {
+      const button = canvas.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
+      if (!button) throw new Error(`no ${label}`);
+      button.click();
+    };
+    const reset = () =>
+      [...canvas.querySelectorAll<HTMLButtonElement>("button")].find(
+        (one) => one.textContent === "Put Adroit's back",
+      );
+    try {
+      if (!reset()?.disabled) throw new Error("Adroit's own arrangement can be put back");
+      press("Move Files up");
+      if (!order("tabs").startsWith("files,overview,"))
+        throw new Error(`tabs are ${order("tabs")}`);
+      press("Show Images");
+      if (keptPanel().overview.find((one) => one.name === "images")?.shown !== false)
+        throw new Error("Images was not left out");
+      reset()?.click();
+      if (!order("tabs").startsWith("overview,files,") || localStorage.getItem("adroit.panel"))
+        throw new Error("Adroit's arrangement was not put back");
+    } finally {
+      forgetPanel();
+    }
+  },
+};
+export const SessionWithArrangedDetails: StoryObj = {
+  render: (_, context) => {
+    const start = panelArrangement(null);
+    keepPanel(
+      toggled(
+        toggled(shifted(start, "tabs", "files", -1), "overview", "facts", false),
+        "tabs",
+        "added",
+        false,
+      ),
+    );
+    try {
+      return session("files", context);
+    } finally {
+      forgetPanel();
+    }
+  },
+  play: async (context) => {
+    const canvas = context.canvasElement;
+    const tabs = [...canvas.querySelectorAll<HTMLElement>(".panel-tab")]
+      .map((one) => one.title)
+      .join();
+    if (tabs !== "Files,Overview,Changes") throw new Error(`the tabs are ${tabs}`);
+  },
+};
 export const SettingsKeys: StoryObj = { render: () => settings("keys") };
 export const SettingsOfAnExtension: StoryObj = {
   render: () => settings("extension:adroit.resources"),

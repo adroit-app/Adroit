@@ -20,6 +20,7 @@ import { icon } from "./icons.ts";
 import type { Digest } from "./digest.ts";
 import { type OverviewView, overviewView } from "./overview.ts";
 import type { ProcessSource } from "./processes.ts";
+import { arranged, keptPanel } from "./panel.ts";
 import type { Session } from "./sessions.ts";
 import { glyph, type Shell } from "./shell.ts";
 import { baseName, sessionCrumbs, sessionName, sessionState } from "./tree-rows.ts";
@@ -254,89 +255,95 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   let correspondence: ReturnType<typeof correspondenceView> | undefined;
   let correspondenceWasVisible = false;
   let active = true;
+  const arrangement = keptPanel();
   frame.details.replaceChildren(
-    details([
-      {
-        name: "overview",
-        label: "Overview",
-        icon: "layout-dashboard",
-        make: () => {
-          overview = overviewView(session, undefined, parts.processes);
-          stopDigest = parts.conversation?.((digest) => overview?.conversation(digest));
-          return overview;
-        },
-      },
-      {
-        name: "files",
-        label: "Files",
-        icon: "files",
-        make: () => fileTree(watch(), cwd, openFile, parts.find, parts.createEntry),
-      },
-      {
-        name: "changes",
-        label: "Changes",
-        icon: "git-commit",
-        make: () => changesView(watch(), cwd),
-      },
-      ...(changeRequests
-        ? [
-            {
-              name: "requests",
-              label: "Requests",
-              icon: "message" as const,
-              make: () => {
-                requests = requestsView(changeRequests);
-                return requests;
-              },
+    details(
+      arranged(
+        [
+          {
+            name: "overview",
+            label: "Overview",
+            icon: "layout-dashboard",
+            make: () => {
+              overview = overviewView(session, undefined, parts.processes, arrangement.overview);
+              stopDigest = parts.conversation?.((digest) => overview?.conversation(digest));
+              return overview;
             },
-          ]
-        : []),
-      ...(readRelays
-        ? [
-            {
-              name: "relays",
-              label: "Relays",
-              icon: "message" as const,
-              make: () => {
-                relays = relaysView(readRelays, parts.reviewRelay);
-                return relays;
-              },
-            },
-          ]
-        : []),
-      ...(readTimeline
-        ? [
-            {
-              name: "timeline",
-              label: "Timeline",
-              icon: "list-check" as const,
-              make: () => {
-                timeline = timelineView(readTimeline);
-                return timeline;
-              },
-            },
-          ]
-        : []),
-      ...(readCorrespondence
-        ? [
-            {
-              name: "correspondence",
-              label: "Correspondence",
-              icon: "message" as const,
-              make: () => {
-                correspondence = correspondenceView(readCorrespondence, parts.importedHistory);
-                return correspondence;
-              },
-            },
-          ]
-        : []),
-      {
-        name: "added",
-        label: "Extensions",
-        icon: "puzzle",
-        make: () => worktreeAdded(watch, session.worktree, parts.run, parts.show),
-      },
-    ]).element,
+          },
+          {
+            name: "files",
+            label: "Files",
+            icon: "files",
+            make: () => fileTree(watch(), cwd, openFile, parts.find, parts.createEntry),
+          },
+          {
+            name: "changes",
+            label: "Changes",
+            icon: "git-commit",
+            make: () => changesView(watch(), cwd),
+          },
+          ...(changeRequests
+            ? [
+                {
+                  name: "requests",
+                  label: "Requests",
+                  icon: "message" as const,
+                  make: () => {
+                    requests = requestsView(changeRequests);
+                    return requests;
+                  },
+                },
+              ]
+            : []),
+          ...(readRelays
+            ? [
+                {
+                  name: "relays",
+                  label: "Relays",
+                  icon: "message" as const,
+                  make: () => {
+                    relays = relaysView(readRelays, parts.reviewRelay);
+                    return relays;
+                  },
+                },
+              ]
+            : []),
+          ...(readTimeline
+            ? [
+                {
+                  name: "timeline",
+                  label: "Timeline",
+                  icon: "list-check" as const,
+                  make: () => {
+                    timeline = timelineView(readTimeline);
+                    return timeline;
+                  },
+                },
+              ]
+            : []),
+          ...(readCorrespondence
+            ? [
+                {
+                  name: "correspondence",
+                  label: "Correspondence",
+                  icon: "message" as const,
+                  make: () => {
+                    correspondence = correspondenceView(readCorrespondence, parts.importedHistory);
+                    return correspondence;
+                  },
+                },
+              ]
+            : []),
+          {
+            name: "added",
+            label: "Extensions",
+            icon: "puzzle",
+            make: () => worktreeAdded(watch, session.worktree, parts.run, parts.show),
+          },
+        ],
+        arrangement.tabs,
+      ),
+    ).element,
   );
   frame.describes(true);
   return {

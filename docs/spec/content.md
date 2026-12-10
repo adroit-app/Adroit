@@ -22,3 +22,10 @@ A command picker finds sessions and known work folders by name or path,
 without closing the current views. It can narrow sessions by their state and
 brings those waiting on the user first. A chosen folder can start a session,
 a shell, or a Neovim terminal on its machine.
+
+The details panel of a session can be arranged in the browser's settings:
+which of its tabs it shows and in what order, and likewise for what its
+overview shows. The arrangement is kept in that browser, applies to sessions
+opened after it changes, and can be put back to Adroit's own. A tab or part
+a session does not have is skipped, and the panel keeps its first tab when
+every tab is left out.

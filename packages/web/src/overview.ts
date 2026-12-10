@@ -5,6 +5,7 @@ import { tokens } from "@adroit-app/chat-core";
 import type { DetailView } from "./details.ts";
 import type { Digest } from "./digest.ts";
 import { type ProcessSource, processesSection } from "./processes.ts";
+import { arranged, OVERVIEW_PARTS, type Placed, panelArrangement } from "./panel.ts";
 import { element } from "./dom.ts";
 import { agentLabel, type Session } from "./sessions.ts";
 import { type SessionState, sessionState } from "./tree-rows.ts";
@@ -79,21 +80,32 @@ export interface OverviewView extends DetailView {
 // Only formats a browser draws without running anything.
 const SHOWN_IMAGE = /^image\/(png|jpeg|gif|webp)$/;
 
+type ListedPart = Exclude<(typeof OVERVIEW_PARTS)[number], "facts" | "processes">;
+
 export function overviewView(
   session: Session,
   digest?: Digest,
   processes?: ProcessSource,
+  arrangement: readonly Placed[] = panelArrangement(null).overview,
 ): OverviewView {
   const facts = element("dl", { className: "details-facts" });
-  const lists = element("div", { className: "details-lists" });
-  const running = processes ? processesSection(processes) : undefined;
-  const panel = element(
-    "div",
-    { className: "details-overview" },
-    facts,
-    ...(running ? [running.element] : []),
-    lists,
+  const placed = arranged(
+    OVERVIEW_PARTS.map((name) => ({ name })),
+    arrangement,
+  ).map((one) => one.name);
+  const running =
+    processes && placed.includes("processes") ? processesSection(processes) : undefined;
+  const slots = new Map<string, HTMLElement>(
+    placed.map((name) => [
+      name,
+      name === "facts"
+        ? facts
+        : name === "processes"
+          ? (running?.element ?? element("div", { hidden: true }))
+          : element("div", { className: "details-lists" }),
+    ]),
   );
+  const panel = element("div", { className: "details-overview" }, ...slots.values());
   let shown = session;
   let read = digest;
   const draw = () => {
@@ -109,7 +121,11 @@ export function overviewView(
         ),
       ]),
     );
-    lists.replaceChildren(...(read ? digestLists(read) : []));
+    const lists = read ? digestLists(read) : undefined;
+    for (const [name, slot] of slots) {
+      if (name === "facts" || name === "processes") continue;
+      slot.replaceChildren(...(lists?.[name as ListedPart] ?? []));
+    }
   };
   draw();
   return {
@@ -133,7 +149,7 @@ export function overviewView(
   };
 }
 
-function digestLists(digest: Digest): HTMLElement[] {
+function digestLists(digest: Digest): Record<ListedPart, HTMLElement[]> {
   const list = (title: string, items: HTMLElement[], className = "details-list-items") =>
     items.length === 0
       ? []
@@ -147,20 +163,20 @@ function digestLists(digest: Digest): HTMLElement[] {
         ];
   const line = (text: string, title = text, className = "") =>
     element("li", { className: `details-list-item ${className}`.trim(), title }, text);
-  return [
-    ...list(
+  return {
+    subagents: list(
       "Subagents",
       digest.subagents.map((one) => line(one.title, one.title, one.working ? "working" : "")),
     ),
-    ...list(
+    background: list(
       "Background",
       digest.background.map((work) => line(work.title, `${work.kind}: ${work.title}`)),
     ),
-    ...list(
+    prompts: list(
       "Prompts",
       digest.prompts.map((prompt) => line(prompt.text.split("\n")[0] ?? "", prompt.text)),
     ),
-    ...list(
+    links: list(
       "Links",
       digest.links.map((link) =>
         element(
@@ -174,7 +190,7 @@ function digestLists(digest: Digest): HTMLElement[] {
         ),
       ),
     ),
-    ...list(
+    images: list(
       "Images",
       digest.images
         .filter((image) => SHOWN_IMAGE.test(image.mimeType))
@@ -191,5 +207,5 @@ function digestLists(digest: Digest): HTMLElement[] {
         ),
       "details-list-items images",
     ),
-  ];
+  };
 }

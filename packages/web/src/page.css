@@ -1775,6 +1775,47 @@ adroit-chat[hidden],
   color: var(--text-3);
   font-size: 12px;
 }
+.settings-sections {
+  display: grid;
+  gap: 20px;
+  width: 100%;
+}
+.panel-editor {
+  display: grid;
+  gap: 12px;
+  max-width: 680px;
+  width: 100%;
+  margin: 0 auto;
+}
+.panel-editor > .button {
+  justify-self: start;
+}
+.panel-editor-side {
+  width: 100%;
+  margin: 0;
+}
+.panel-editor-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.panel-editor-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.panel-editor-item > .settings-choice {
+  flex: 1;
+}
+.button.panel-editor-move {
+  height: 22px;
+  padding: 0 8px;
+}
+.button.panel-editor-move:disabled {
+  opacity: 0.4;
+}
 .settings-keys {
   max-width: 680px;
   width: 100%;

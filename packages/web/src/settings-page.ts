@@ -9,6 +9,8 @@ import type { SettingsReply } from "./settings.ts";
 import { type AskSettings, extensionFields } from "./settings-fields.ts";
 import type { Shell } from "./shell.ts";
 import { keepTheme, keptTheme, type ThemeChoice } from "./theme.ts";
+import { forgetPanel, keepPanel, keptPanel } from "./panel.ts";
+import { panelEditor } from "./panel-editor.ts";
 import { profilesView } from "./profiles-view.ts";
 import type { AskProfiles } from "./profiles.ts";
 import type { Terminal } from "./terminals.ts";
@@ -154,6 +156,15 @@ function note(text: string): HTMLElement {
 }
 
 function appearance(): HTMLElement {
+  return element(
+    "div",
+    { className: "settings-sections" },
+    themeChoices(),
+    panelEditor({ read: keptPanel, keep: keepPanel, forget: forgetPanel }),
+  );
+}
+
+function themeChoices(): HTMLElement {
   const kept = keptTheme();
   const choices: [ThemeChoice, string][] = [
     ["system", "As the system is set"],
