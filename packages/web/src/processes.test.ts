@@ -107,6 +107,57 @@ describe("pollProcesses", () => {
   });
 });
 
+describe("pollProcesses while reads are slow or not wanted", () => {
+  it("reads once at a time, and keeps only the latest read's list", async () => {
+    const timer = fakeTimer();
+    const replies: ((listed: SessionProcess[]) => void)[] = [];
+    const seen: ProcessReading[] = [];
+    const poll = pollProcesses(
+      {
+        list: () => new Promise((resolve) => replies.push(resolve)),
+        stop: async () => {},
+      },
+      (reading) => seen.push(reading),
+      timer.every,
+    );
+    timer.tick();
+    expect(replies).toHaveLength(1);
+    const stopped = poll.stopProcess(node);
+    await settle();
+    expect(replies).toHaveLength(2);
+    replies[1]?.([]);
+    await stopped;
+    replies[0]?.([node]);
+    await settle();
+    expect(seen).toEqual([{ processes: [], error: null }]);
+  });
+
+  it("reads nothing while it is not wanted", async () => {
+    const timer = fakeTimer();
+    let wanted = false;
+    let reads = 0;
+    pollProcesses(
+      {
+        list: async () => {
+          reads += 1;
+          return [];
+        },
+        stop: async () => {},
+      },
+      () => {},
+      timer.every,
+      () => wanted,
+    );
+    timer.tick();
+    await settle();
+    expect(reads).toBe(0);
+    wanted = true;
+    timer.tick();
+    await settle();
+    expect(reads).toBe(1);
+  });
+});
+
 describe("memory", () => {
   it("reads in the unit that keeps it short", () => {
     expect(memory(512)).toBe("512 B");

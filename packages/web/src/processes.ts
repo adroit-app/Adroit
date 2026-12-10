@@ -30,8 +30,9 @@ function reason(error: unknown): string {
 }
 
 /**
- * Reads `source` at once and on every tick of `every` until stopped,
- * telling `seen` each reading.
+ * Reads `source` at once and on every tick of `every` while `wanted`, until
+ * stopped, telling `seen` each reading. A tick waits out a read still
+ * pending, and only the read started last is told.
  */
 export function pollProcesses(
   source: ProcessSource,
@@ -40,22 +41,32 @@ export function pollProcesses(
     const timer = setInterval(run, EVERY_MS);
     return () => clearInterval(timer);
   },
+  wanted: () => boolean = () => true,
 ): { stop(): void; stopProcess(process: SessionProcess): Promise<void> } {
   let stopped = false;
   let processes: SessionProcess[] = [];
+  let started = 0;
+  let pending = 0;
   const read = async () => {
+    const mine = ++started;
+    pending += 1;
     try {
       const listed = await source.list();
-      if (stopped) return;
+      if (stopped || mine !== started) return;
       processes = listed;
       seen({ processes, error: null });
     } catch (error) {
-      if (stopped) return;
+      if (stopped || mine !== started) return;
       seen({ processes, error: reason(error) });
+    } finally {
+      pending -= 1;
     }
   };
-  void read();
-  const cancel = every(() => void read());
+  const tick = () => {
+    if (pending === 0 && wanted()) void read();
+  };
+  tick();
+  const cancel = every(tick);
   return {
     stop() {
       stopped = true;
@@ -135,7 +146,12 @@ export function processesSection(source: ProcessSource): {
   return {
     element: section,
     show() {
-      poll ??= pollProcesses(source, draw);
+      poll ??= pollProcesses(
+        source,
+        draw,
+        undefined,
+        () => !document.hidden && section.closest(".app.no-details") === null,
+      );
     },
     hide() {
       poll?.stop();
