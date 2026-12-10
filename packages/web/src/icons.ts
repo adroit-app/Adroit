@@ -32,6 +32,7 @@ import keyboard from "@tabler/icons/outline/keyboard.svg?raw";
 import layoutDashboard from "@tabler/icons/outline/layout-dashboard.svg?raw";
 import layoutSidebar from "@tabler/icons/outline/layout-sidebar.svg?raw";
 import layoutSidebarRight from "@tabler/icons/outline/layout-sidebar-right.svg?raw";
+import listCheck from "@tabler/icons/outline/list-check.svg?raw";
 import loader from "@tabler/icons/outline/loader-2.svg?raw";
 import message from "@tabler/icons/outline/message.svg?raw";
 import messagePlus from "@tabler/icons/outline/message-plus.svg?raw";
@@ -47,6 +48,7 @@ import terminal from "@tabler/icons/outline/terminal-2.svg?raw";
 import x from "@tabler/icons/outline/x.svg?raw";
 
 const SVGS = {
+  "list-check": listCheck,
   "alert-triangle": alertTriangle,
   "arrow-left": arrowLeft,
   "arrow-right": arrowRight,

@@ -46,6 +46,7 @@ import {
 import { applyTheme, chatTheme, keptTheme } from "./theme.ts";
 import { machineName, standing } from "./tree-rows.ts";
 import { showView } from "./view-dialog.ts";
+import { readTimeline } from "./timeline.ts";
 import { WindowReadings } from "./window-readings.ts";
 import { addedAbout, runCommand, type StartOffer, type WorkWatch, watchWork } from "./work.ts";
 
@@ -927,6 +928,7 @@ async function showSession(
   screen = sessionScreen(frame, machine, {
     session,
     correspondence: (after) => readCorrespondence(link.open("correspondence"), id, after),
+    timeline: () => readTimeline(link.open("timeline"), id),
     chat,
     native,
     work: () => watchWork(link.open("work")),

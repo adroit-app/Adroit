@@ -295,6 +295,36 @@ impl Adroit for Machine {
         }
     }
 
+    async fn timeline(&self) -> Result<Vec<adroit_protocol::timeline::Tree>, String> {
+        let code = self.shared.sessions.conversation_code(&self.own)?;
+        let store = self.shared.correspondence.clone();
+        tokio::task::spawn_blocking(move || store.timeline(&code).map(|timeline| timeline.trees()))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())
+    }
+
+    async fn record_timeline(
+        &self,
+        ops: Vec<adroit_protocol::timeline::Op>,
+    ) -> Result<adroit_protocol::timeline::Report, String> {
+        let code = self.shared.sessions.conversation_code(&self.own)?;
+        let store = self.shared.correspondence.clone();
+        let entry = adroit_protocol::timeline::Entry {
+            at_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+                .try_into()
+                .unwrap_or(u64::MAX),
+            ops,
+        };
+        tokio::task::spawn_blocking(move || store.record_timeline(&code, &entry))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())
+    }
+
     async fn rename(&self, id: &str, name: &str) -> Result<String, String> {
         if id != self.own {
             return Err("a session can only name itself".into());

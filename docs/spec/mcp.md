@@ -17,6 +17,8 @@ The agent can:
 - queue a peer message for another session without waiting for its answer;
 - read the last messages of a session's conversation: what was
   prompted and what its agent answered, in words;
+- record and read its own task timeline, with weighted steps, progress and
+  revision history that continue with the conversation;
 - name its own session for its work, while preserving a name the user gave it;
 - close its own session, receiving the answer before its process stops and
   keeping the stopped conversation available to continue;
@@ -54,8 +56,9 @@ or releasing a session invalidates its credential. Session connections accept
 only MCP tools, never pairing, settings, arbitrary ACP messages or file access.
 
 When a native client identifies the thread of a tool call, only the session
-host's own conversation may act for the session. Subagents may read sessions
-and conversations but cannot change names, start, message or stop sessions as their parent.
+host's own conversation may act for the session. Subagents may read sessions,
+conversations and their parent's timeline but cannot change its plan or names,
+start, message or stop sessions as their parent.
 Clients that supply no thread metadata keep their existing behaviour.
 
 The MCP process survives a machine server restart. An operation that loses

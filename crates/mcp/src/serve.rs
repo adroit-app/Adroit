@@ -14,7 +14,8 @@ const REVISIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-
 
 const INSTRUCTIONS: &str = "You run in an Adroit session. These tools reach the machine's other \
 Adroit sessions: list them, start one with a prompt, prompt one, read what one said, or stop one. \
-Each is shown to the user in Adroit.";
+Each is shown to the user in Adroit. For multi-step work, keep your plan and progress current \
+with timeline_tasks instead of a private to-do list; the user follows that timeline in Adroit.";
 
 /// Serves the tools to the agent of the session `caller` until it closes
 /// `read`.
@@ -79,7 +80,7 @@ pub async fn answer(line: &str, adroit: &impl Adroit, caller: &str) -> Option<Va
 }
 
 async fn authorize(adroit: &impl Adroit, name: &str, params: &Value) -> Result<(), String> {
-    if matches!(name, "sessions" | "read_session") {
+    if matches!(name, "sessions" | "read_session" | "timeline") {
         return Ok(());
     }
     match params.get("_meta").and_then(|meta| meta.get("threadId")) {
@@ -196,6 +197,8 @@ mod tests {
                 "read_session",
                 "rename_session",
                 "close_session",
+                "timeline_tasks",
+                "timeline",
                 "stop_session"
             ]
         );
@@ -237,6 +240,10 @@ mod tests {
             ("stop_session", json!({"id": "other"})),
             ("rename_session", json!({"name":"Child name"})),
             ("close_session", json!({})),
+            (
+                "timeline_tasks",
+                json!({"ops":[{"op":"add","id":"goal","title":"Forged parent plan"}]}),
+            ),
         ] {
             let fake = Fake::default();
             let answer = answer(
@@ -258,6 +265,7 @@ mod tests {
     async fn a_child_can_read_but_only_the_parent_or_an_older_client_can_act() {
         for (name, arguments, thread) in [
             ("sessions", json!({}), Some("child")),
+            ("timeline", json!({}), Some("child")),
             ("read_session", json!({"id":"other"}), Some("child")),
             ("send", json!({"to":"other", "body":"parent"}), Some("me")),
             ("send", json!({"to":"other", "body":"older client"}), None),

@@ -2744,3 +2744,118 @@ adroit-chat[hidden] {
   gap: 8px;
   padding-top: 12px;
 }
+
+.timeline-panel {
+  padding: 12px;
+}
+.timeline-tree {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0 16px;
+  margin-bottom: 8px;
+}
+.timeline-heading {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  padding: 4px 0 10px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.timeline-heading:focus-visible {
+  outline: 1px solid var(--run);
+  outline-offset: 3px;
+}
+.timeline-title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.timeline-state,
+.timeline-counts {
+  font-size: 11px;
+  color: var(--text-2);
+}
+.timeline-state.completed {
+  color: var(--done);
+}
+.timeline-state.in_progress {
+  color: var(--run);
+}
+.timeline-state.blocked {
+  color: var(--fail);
+}
+.timeline-progress {
+  display: flex;
+  overflow: hidden;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--line);
+}
+.timeline-progress-segment {
+  height: 100%;
+}
+.timeline-progress-completed {
+  background: var(--done);
+}
+.timeline-progress-in_progress {
+  background: var(--run);
+}
+.timeline-progress-blocked {
+  background: var(--fail);
+}
+.timeline-progress-pending {
+  background: var(--line-strong);
+}
+.timeline-counts {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 7px 0 12px;
+}
+.timeline-task {
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+.timeline-task summary {
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.timeline-task-title {
+  margin-right: 8px;
+}
+.timeline-task > .timeline-progress {
+  margin-top: 5px;
+  opacity: 0.8;
+  height: 3px;
+}
+.timeline-task-facts {
+  padding: 3px 0 3px 12px;
+  font-size: 12px;
+}
+.timeline-task-facts p {
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.timeline-history {
+  list-style: none;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  color: var(--text-2);
+  font-size: 11px;
+}
+.timeline-revision {
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.timeline-history time {
+  color: var(--text-3);
+}

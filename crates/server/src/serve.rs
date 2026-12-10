@@ -329,6 +329,7 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
     match stream.name() {
         "sessions" => answer_sessions(stream, shared).await,
         "correspondence" => answer_correspondence(stream, shared).await,
+        "timeline" => crate::timeline::serve(stream, shared).await,
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
         "file" => answer_file(stream, shared).await,
         "work" => adroit_work::serve(stream, &shared.extensions).await,
@@ -856,7 +857,11 @@ async fn answer_correspondence(mut stream: Stream, shared: &Shared) {
         }
         Err(reason) => Reply::Refused { reason },
     };
-    if let Ok(bytes) = adroit_protocol::session::line(&reply) {
+    recorded_reply(stream, &reply).await;
+}
+
+pub(super) async fn recorded_reply(stream: Stream, reply: &impl Serialize) {
+    if let Ok(bytes) = adroit_protocol::session::line(reply) {
         for piece in bytes.chunks(adroit_link::MAX_MESSAGE) {
             if stream.send(piece.to_vec()).await.is_err() {
                 return;

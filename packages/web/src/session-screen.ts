@@ -17,12 +17,15 @@ import type { Session } from "./sessions.ts";
 import { glyph, type Shell } from "./shell.ts";
 import { baseName, sessionCrumbs, sessionName, sessionState } from "./tree-rows.ts";
 import type { CommandReply, Subject, WorkWatch } from "./work.ts";
+import { timelineView } from "./timeline-view.ts";
+import type { Tree as TimelineTree } from "./timeline.ts";
 import { worktreeAdded } from "./worktree-added.ts";
 
 /** What a session's screen is made of, given by the page or by a story. */
 export interface SessionParts {
   session: Session;
   correspondence?(after?: number): Promise<Page>;
+  timeline?(): Promise<TimelineTree[]>;
   /** The session's conversation: an `<adroit-chat>`. */
   chat: HTMLElement;
   native?: { element: HTMLElement; controls: HTMLElement; active(): boolean };
@@ -220,6 +223,9 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     content,
   );
   let overview: OverviewView | undefined;
+  const readTimeline = parts.timeline;
+  let timeline: ReturnType<typeof timelineView> | undefined;
+  let timelineWasVisible = false;
   const readCorrespondence = parts.correspondence;
   let correspondence: ReturnType<typeof correspondenceView> | undefined;
   let correspondenceWasVisible = false;
@@ -247,6 +253,19 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         icon: "git-commit",
         make: () => changesView(watch(), cwd),
       },
+      ...(readTimeline
+        ? [
+            {
+              name: "timeline",
+              label: "Timeline",
+              icon: "list-check" as const,
+              make: () => {
+                timeline = timelineView(readTimeline);
+                return timeline;
+              },
+            },
+          ]
+        : []),
       ...(readCorrespondence
         ? [
             {
@@ -277,7 +296,12 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       if (!on) {
         correspondenceWasVisible = correspondence !== undefined && !correspondence.element.hidden;
         correspondence?.hide();
-      } else if (correspondenceWasVisible) correspondence?.show();
+        timelineWasVisible = timeline !== undefined && !timeline.element.hidden;
+        timeline?.hide();
+      } else {
+        if (correspondenceWasVisible) correspondence?.show();
+        if (timelineWasVisible) timeline?.show();
+      }
     },
     conversationVisible: () =>
       !parts.chat.hidden && parts.chat.isConnected && frame.contentVisible(),
@@ -288,6 +312,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     },
     close() {
       correspondence?.close();
+      timeline?.close();
       work?.close();
       view?.file.close();
     },

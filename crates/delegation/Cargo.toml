@@ -1,6 +1,6 @@
 [package]
 name = "adroit-delegation"
-description = "The correspondence a machine keeps between its conversations"
+description = "The correspondence and task plans a machine keeps for its conversations"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,6 +11,7 @@ publish = false
 adroit-protocol.workspace = true
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 serde_json.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

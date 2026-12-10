@@ -3,6 +3,7 @@
 use std::future::Future;
 
 use adroit_protocol::sessions::Session;
+use adroit_protocol::timeline::{Op, Report, Tree};
 use serde_json::{Value, json};
 
 use crate::conversation::messages;
@@ -36,6 +37,9 @@ pub trait Adroit {
     fn prompt(&self, id: &str, text: &str) -> impl Future<Output = Result<(), String>>;
     /// The last `count` or so ACP messages the session `id` logged, in order.
     fn logged(&self, id: &str, count: u64) -> impl Future<Output = Result<Vec<Value>, String>>;
+    /// The calling conversation's task trees, independent of its current host.
+    fn timeline(&self) -> impl Future<Output = Result<Vec<Tree>, String>>;
+    fn record_timeline(&self, ops: Vec<Op>) -> impl Future<Output = Result<Report, String>>;
     /// Names a session as its agent, preserving a name the user gave it.
     fn rename(&self, id: &str, name: &str) -> impl Future<Output = Result<String, String>>;
     /// Closes the calling session, leaving its conversation stopped in Adroit.
@@ -114,6 +118,27 @@ pub fn tools() -> Value {
             "name": "close_session",
             "description": "End your own session after the user has agreed to close it and you have summarized its state. Call this last; the answer is sent before the session stops, and its conversation stays available to continue.",
             "inputSchema": {"type":"object", "properties":{}, "additionalProperties":false},
+        },
+        {
+            "name": "timeline_tasks",
+            "description": "Record your multi-step plan as task trees in Adroit and keep it current. Add a root for each goal and children for its steps; weight siblings by their relative size. Mark tasks in_progress, completed or blocked as work changes, explaining results in note. Operations apply in order: invalid ones are reported and valid neighbors remain. You can change only your own conversation's timeline.",
+            "inputSchema": {"type":"object","properties":{"ops":{"type":"array","minItems":1,"maxItems":256,"items":{
+                "type":"object","properties":{
+                    "op":{"type":"string","enum":["add","update","remove"]},
+                    "id":{"type":"string","minLength":1,"maxLength":128},
+                    "parent":{"type":"string","description":"For add only: an existing parent, omitted for a new goal."},
+                    "title":{"type":"string","description":"Required for add; the goal or step."},
+                    "status":{"type":"string","enum":["pending","in_progress","completed","blocked"]},
+                    "weight":{"type":"number","exclusiveMinimum":0,"description":"A positive finite size beside siblings; 1 when omitted on add."},
+                    "description":{"type":"string","description":"What the task will do."},
+                    "note":{"type":"string","description":"Its result or why it is blocked."}
+                },"required":["op","id"],"additionalProperties":false
+            }}},"required":["ops"],"additionalProperties":false},
+        },
+        {
+            "name":"timeline",
+            "description":"Read your conversation's retained task trees, weighted progress, notes and task history.",
+            "inputSchema":{"type":"object","properties":{},"additionalProperties":false},
         },
         {
             "name": "stop_session",
@@ -223,6 +248,21 @@ pub async fn call(
                 .collect();
             Ok(Value::Array(shown).to_string())
         }
+        "timeline_tasks" => {
+            let ops: Vec<Op> = serde_json::from_value(
+                arguments
+                    .get("ops")
+                    .cloned()
+                    .ok_or("`ops` names the timeline changes")?,
+            )
+            .map_err(|error| format!("invalid timeline operations: {error}"))?;
+            if ops.is_empty() || ops.len() > 256 {
+                return Err("`ops` holds between 1 and 256 changes".into());
+            }
+            serde_json::to_string(&adroit.record_timeline(ops).await?)
+                .map_err(|error| error.to_string())
+        }
+        "timeline" => Ok(json!({"trees":adroit.timeline().await?}).to_string()),
         "rename_session" => {
             let name = text(arguments, "name")?.trim();
             if name.is_empty() {
@@ -335,6 +375,20 @@ pub(crate) mod tests {
                 .len()
                 .saturating_sub(usize::try_from(count).unwrap());
             Ok(self.logged[skip..].to_vec())
+        }
+        async fn timeline(&self) -> Result<Vec<Tree>, String> {
+            self.asked.borrow_mut().push("timeline".into());
+            Ok(Vec::new())
+        }
+        async fn record_timeline(&self, ops: Vec<Op>) -> Result<Report, String> {
+            self.asked.borrow_mut().push(format!(
+                "timeline_tasks {:?}",
+                ops.iter().map(Op::id).collect::<Vec<_>>()
+            ));
+            Ok(Report {
+                trees: Vec::new(),
+                refused: Vec::new(),
+            })
         }
         async fn rename(&self, id: &str, name: &str) -> Result<String, String> {
             self.asked.borrow_mut().push(format!("rename {id} {name}"));
@@ -569,5 +623,34 @@ pub(crate) mod tests {
             *fake.asked.borrow(),
             ["sessions Some(\"/project\") Some(\"/project/src\")"]
         );
+    }
+    #[tokio::test]
+    async fn timeline_tools_use_the_callers_context_and_refuse_invalid_operations_before_writing() {
+        let fake = Fake::default();
+        let recorded = run(
+            &fake,
+            "timeline_tasks",
+            json!({"ops":[{"op":"add","id":"goal","title":"Plan"}]}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(recorded, json!({"trees":[],"refused":[]}));
+        assert_eq!(
+            run(&fake, "timeline", json!({})).await.unwrap(),
+            json!({"trees":[]})
+        );
+        assert_eq!(
+            *fake.asked.borrow(),
+            ["timeline_tasks [\"goal\"]", "timeline"]
+        );
+        fake.asked.borrow_mut().clear();
+        for arguments in [
+            json!({}),
+            json!({"ops":[]}),
+            json!({"ops":[{"op":"update","id":"goal","parent":"other"}]}),
+        ] {
+            assert!(run(&fake, "timeline_tasks", arguments).await.is_err());
+        }
+        assert!(fake.asked.borrow().is_empty());
     }
 }

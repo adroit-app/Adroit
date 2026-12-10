@@ -1,5 +1,7 @@
 //! Correspondence kept by a machine, not by either conversation's process.
 
+pub mod timeline;
+
 pub use adroit_protocol::delegation::{Delivery, Draft, Message, Party};
 
 use std::fs;
@@ -11,7 +13,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 const APPLICATION: i64 = 0x4144_4c47;
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 const SCHEMA: &str = "
 CREATE TABLE messages (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -25,6 +27,12 @@ CREATE TABLE messages (
 CREATE INDEX messages_from ON messages(sender, sequence);
 CREATE INDEX messages_to ON messages(recipient, sequence);
 CREATE INDEX pending_messages ON messages(recipient, state, sequence);
+";
+
+const TIMELINE_SCHEMA: &str = "
+CREATE TABLE timelines (code TEXT PRIMARY KEY, state TEXT NOT NULL);
+CREATE TABLE timeline_journal (sequence INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, entry TEXT NOT NULL);
+CREATE INDEX timeline_entries ON timeline_journal(code, sequence);
 ";
 
 /// One private machine store. Each host opens the same database; its
@@ -92,11 +100,16 @@ impl Store {
             transaction
                 .pragma_update(None, "application_id", APPLICATION)
                 .map_err(database)?;
+        } else if application != APPLICATION {
+            return Err(invalid("the database is not a correspondence store"));
+        }
+        if version < VERSION {
+            transaction
+                .execute_batch(TIMELINE_SCHEMA)
+                .map_err(database)?;
             transaction
                 .pragma_update(None, "user_version", VERSION)
                 .map_err(database)?;
-        } else if application != APPLICATION {
-            return Err(invalid("the database is not a correspondence store"));
         }
         transaction.commit().map_err(database)?;
         connection
@@ -114,6 +127,74 @@ impl Store {
         self.connection
             .lock()
             .map_err(|_| io::Error::other("the correspondence store lock is poisoned"))
+    }
+
+    /// Reads the current plan without replaying its full journal on each refresh.
+    pub fn timeline(&self, code: &str) -> io::Result<timeline::Timeline> {
+        read_timeline(&*self.connection()?, code)
+    }
+
+    pub fn timeline_entries(
+        &self,
+        code: &str,
+    ) -> io::Result<Vec<adroit_protocol::timeline::Entry>> {
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare("SELECT entry FROM timeline_journal WHERE code=?1 ORDER BY sequence")
+            .map_err(database)?;
+        statement
+            .query_map([code], |row| row.get::<_, String>(0))
+            .map_err(database)?
+            .map(|entry| serde_json::from_str(&entry.map_err(database)?).map_err(io::Error::other))
+            .collect()
+    }
+
+    /// The materialized plan and its journal advance in one transaction.
+    pub fn record_timeline(
+        &self,
+        code: &str,
+        entry: &adroit_protocol::timeline::Entry,
+    ) -> io::Result<adroit_protocol::timeline::Report> {
+        if code.is_empty() || code.len() > 64 || entry.ops.is_empty() || entry.ops.len() > 256 {
+            return Err(invalid(
+                "a timeline update needs a conversation and between 1 and 256 operations",
+            ));
+        }
+        let encoded = serde_json::to_string(entry).map_err(io::Error::other)?;
+        if encoded.len() > 1024 * 1024 {
+            return Err(invalid("a timeline update must fit within 1 MiB"));
+        }
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(database)?;
+        let mut timeline = read_timeline(&transaction, code)?;
+        let refused = timeline.apply(entry);
+        if refused.len() == entry.ops.len() {
+            return Err(invalid(&format!(
+                "no timeline change could be made: {}",
+                refused.join("; ")
+            )));
+        }
+        let state = serde_json::to_string(&timeline).map_err(io::Error::other)?;
+        if state.len() > 16 * 1024 * 1024 {
+            return Err(invalid(
+                "the timeline and its task histories must fit within 16 MiB",
+            ));
+        }
+        transaction.execute("INSERT INTO timelines(code,state) VALUES (?1,?2) ON CONFLICT(code) DO UPDATE SET state=excluded.state", params![code,state]).map_err(database)?;
+        transaction
+            .execute(
+                "INSERT INTO timeline_journal(code,entry) VALUES (?1,?2)",
+                params![code, encoded],
+            )
+            .map_err(database)?;
+        transaction.commit().map_err(database)?;
+        drop(connection);
+        Ok(adroit_protocol::timeline::Report {
+            trees: timeline.trees(),
+            refused,
+        })
     }
 
     /// A repeated intent keeps its first metadata snapshot; reusing its id
@@ -419,4 +500,17 @@ impl Inbox {
         self.message(id)?;
         self.store.uncertain(id, &self.host, at)
     }
+}
+
+fn read_timeline(connection: &Connection, code: &str) -> io::Result<timeline::Timeline> {
+    let state: Option<String> = connection
+        .query_row("SELECT state FROM timelines WHERE code=?1", [code], |row| {
+            row.get(0)
+        })
+        .optional()
+        .map_err(database)?;
+    state
+        .map(|state| serde_json::from_str(&state).map_err(io::Error::other))
+        .transpose()
+        .map(Option::unwrap_or_default)
 }

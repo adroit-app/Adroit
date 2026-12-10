@@ -10,4 +10,5 @@ mod scratch;
 pub mod serve;
 pub mod settings;
 pub mod terminals;
+mod timeline;
 mod worktrees;

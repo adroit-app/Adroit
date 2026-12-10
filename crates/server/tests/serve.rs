@@ -1414,3 +1414,80 @@ async fn a_stopped_sessions_conversation_is_replayed_and_refuses_new_prompts() {
     stream.send(vec![b'x'; 2 << 20]).await.unwrap();
     assert!(matches!(recv(&mut stream).await, Err(Error::Reset(_))));
 }
+
+#[tokio::test]
+async fn an_authenticated_session_records_only_its_own_timeline_and_windows_read_it_after_cache_removal()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let operator = link(&state).await;
+    start_host(&state.join("sessions"), "calling");
+    wait_for(&state.join("sessions/calling.sock")).await;
+    let identity = Identity::generate();
+    let secret: String = identity
+        .secret()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    std::fs::write(state.join("sessions/calling.json"), serde_json::json!({"id":"calling","cwd":"/work","agent":"test","started":0,"mcp_secret":secret,"pid":std::process::id()}).to_string()).unwrap();
+    std::fs::write(state.join("sessions/.codes.json"), serde_json::json!({"codes":{"abcd":["calling"],"efgh":["other"]},"sessions":{"calling":"abcd","other":"efgh"},"conversations":{}}).to_string()).unwrap();
+    let connection = agent_link(&state, &identity).await.unwrap();
+    let ops = serde_json::json!([
+        {"op":"add","id":"goal","title":"Keep the native timeline"},
+        {"op":"add","id":"implementation","parent":"goal","title":"Implement","weight":3,"status":"completed"},
+        {"op":"add","id":"review","parent":"goal","title":"Review","weight":1,"status":"in_progress"}
+    ]);
+    let ask = async |name: &str, args: serde_json::Value, thread: &str| {
+        let mut stream = connection.open("mcp").unwrap();
+        stream.send(serde_json::json!({"id":1,"method":"tools/call","params":{"name":name,"arguments":args,"_meta":{"threadId":thread}}}).to_string()).await.unwrap();
+        stream.finish();
+        serde_json::from_slice::<serde_json::Value>(&recv(&mut stream).await.unwrap().unwrap())
+            .unwrap()
+    };
+    let denied = ask(
+        "timeline_tasks",
+        serde_json::json!({"ops":ops,"session":"other"}),
+        "child",
+    )
+    .await;
+    assert_eq!(denied["result"]["isError"], true);
+    let store = adroit_delegation::Store::open(&state.join("delegation")).unwrap();
+    assert!(store.timeline("abcd").unwrap().trees().is_empty());
+    let accepted = ask(
+        "timeline_tasks",
+        serde_json::json!({"ops":ops,"session":"other"}),
+        "fake-1",
+    )
+    .await;
+    assert_eq!(accepted["result"]["isError"], false, "{accepted}");
+    let trees: serde_json::Value =
+        serde_json::from_str(accepted["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(trees["trees"][0]["progress"]["completed"], 0.75);
+    assert!(store.timeline("efgh").unwrap().trees().is_empty());
+    let read = ask("timeline", serde_json::json!({}), "child").await;
+    assert_eq!(read["result"]["isError"], false);
+    let mut stop = operator.open("session/calling").unwrap();
+    stop.send(line(&SessionRequest::Stop).unwrap())
+        .await
+        .unwrap();
+    stop.finish();
+    while recv(&mut stop).await.unwrap().is_some() {}
+    std::fs::remove_file(state.join("sessions/calling.json")).unwrap();
+    for target in ["calling", "abcd", "efgh"] {
+        let mut stream = operator.open("timeline").unwrap();
+        stream
+            .send(serde_json::json!({"op":"read","session":target}).to_string())
+            .await
+            .unwrap();
+        stream.finish();
+        let response: serde_json::Value =
+            serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+        assert_eq!(response["op"], "timeline");
+        if target == "efgh" {
+            assert_eq!(response["trees"], serde_json::json!([]));
+        } else {
+            assert_eq!(response["trees"], trees["trees"]);
+        }
+    }
+}

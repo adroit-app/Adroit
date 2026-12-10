@@ -2,6 +2,7 @@ import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vit
 import { fileView } from "../src/file-view.ts";
 import { machineView } from "../src/machine-view.ts";
 import type { Session } from "../src/sessions.ts";
+import type { Tree } from "../src/timeline.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
 import type { AskSettings } from "../src/settings-fields.ts";
@@ -98,7 +99,7 @@ export const WorktreeStart: StoryObj = {
 
 /** A session shown, with `tab` chosen in the details. */
 function session(
-  tab: "overview" | "files" | "changes" | "added" | "correspondence",
+  tab: "overview" | "files" | "changes" | "added" | "correspondence" | "timeline",
   context: StoryContext,
   open?: string,
   narrow = false,
@@ -124,6 +125,7 @@ function session(
   };
   const screen = sessionScreen(frame, "mac-studio", {
     session: displayed,
+    timeline: tab === "timeline" ? async () => timelineExample() : undefined,
     correspondence:
       tab === "correspondence"
         ? async () => ({
@@ -185,7 +187,9 @@ function session(
       screen.update({ ...displayed, running: true });
     },
   });
-  if (tab === "correspondence")
+  if (tab === "timeline")
+    frame.details.querySelector<HTMLButtonElement>('[title="Timeline"]')?.click();
+  else if (tab === "correspondence")
     frame.details.querySelector<HTMLButtonElement>('[title="Correspondence"]')?.click();
   else
     frame.details
@@ -309,4 +313,98 @@ export const SettingsOfAnExtension: StoryObj = {
 
 export const SessionCorrespondence: StoryObj = {
   render: (_, context) => session("correspondence", context),
+};
+
+function timelineExample(): Tree[] {
+  const step = (
+    id: string,
+    title: string,
+    status: "completed" | "in_progress",
+    weight: number,
+  ): Tree => ({
+    task: {
+      id,
+      parent: "goal",
+      title,
+      status,
+      weight,
+      description: null,
+      note:
+        status === "completed" ? "Checked with two native hosts." : "Checking the reconnect path.",
+    },
+    status,
+    progress: {
+      pending: 0,
+      in_progress: status === "in_progress" ? 1 : 0,
+      completed: status === "completed" ? 1 : 0,
+      blocked: 0,
+    },
+    leaves: 1,
+    leaves_done: status === "completed" ? 1 : 0,
+    started_ms: NOW - 600000,
+    ended_ms: status === "completed" ? NOW - 60000 : null,
+    history: [
+      {
+        at_ms: NOW - 60000,
+        task: id,
+        title,
+        from: "pending",
+        to: status,
+        weight,
+        description: null,
+        note: "Verified the native handover.",
+        before: 0,
+        after: status === "completed" ? 1 : 0,
+      },
+    ],
+    children: [],
+  });
+  return [
+    {
+      task: {
+        id: "previous",
+        parent: null,
+        title: "Trace the old behavior",
+        status: "completed",
+        weight: 1,
+        description: "Keep the compatibility checks.",
+        note: "Recorded the old protocol.",
+      },
+      status: "completed",
+      progress: { pending: 0, in_progress: 0, completed: 1, blocked: 0 },
+      leaves: 1,
+      leaves_done: 1,
+      started_ms: NOW - 1800000,
+      ended_ms: NOW - 1200000,
+      history: [],
+      children: [],
+    },
+    {
+      task: {
+        id: "goal",
+        parent: null,
+        title: "Keep peer delivery across restarts",
+        status: "in_progress",
+        weight: 1,
+        description:
+          "Retain the same correspondence on both sides.\n再起動しても届けた記録を残す。",
+        note: null,
+      },
+      status: "in_progress",
+      progress: { pending: 0, in_progress: 0.25, completed: 0.75, blocked: 0 },
+      leaves: 2,
+      leaves_done: 1,
+      started_ms: NOW - 600000,
+      ended_ms: null,
+      history: [],
+      children: [
+        step("implementation", "Persist the native receipt", "completed", 3),
+        step("review", "Verify a server restart", "in_progress", 1),
+      ],
+    },
+  ];
+}
+
+export const SessionTimeline: StoryObj = {
+  render: (_, context) => session("timeline", context),
 };

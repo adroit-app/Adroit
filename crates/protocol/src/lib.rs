@@ -13,4 +13,5 @@ pub mod place;
 pub mod session;
 pub mod sessions;
 pub mod terminals;
+pub mod timeline;
 pub mod work;
