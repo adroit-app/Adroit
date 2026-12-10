@@ -29,6 +29,7 @@ async fn start(state: &Path, page: Option<&Path>) -> SocketAddr {
         extensions: Vec::new(),
         keep_settings: None,
         places: None,
+        service: false,
         requests: None,
         scratch: Some(state.join("scratch")),
     }));

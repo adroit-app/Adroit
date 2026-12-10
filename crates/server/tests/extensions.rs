@@ -94,6 +94,7 @@ async fn start_keeping(dir: &Path, keep_settings: Option<Arc<dyn KeepSettings>>)
         extensions: vec![fake(&dir.join("log"))],
         keep_settings,
         places: None,
+        service: false,
         requests: None,
         scratch: Some(state.join("scratch")),
     }));

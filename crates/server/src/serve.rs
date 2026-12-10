@@ -33,6 +33,7 @@ use adroit_files::{Files, Part, Tickets};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::extension::{CommandReply, CommandRequest};
 use adroit_protocol::file::{FileReply, FileRequest};
+use adroit_protocol::server::{ServerReply, ServerRequest};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
 use adroit_protocol::terminals::TerminalsRequest;
 use adroit_sessions::blobs::{Blobs, Stored};
@@ -110,6 +111,9 @@ pub struct Config {
     pub keep_settings: Option<Arc<dyn crate::settings::KeepSettings>>,
     /// Reads the configured directory sources each time they are requested.
     pub places: Option<Arc<dyn crate::places::Source>>,
+    /// Whether it runs as the user's service, which starts it again once
+    /// it ends: only then does a window restart it.
+    pub service: bool,
 }
 
 /// What every link is served with.
@@ -135,6 +139,9 @@ pub(super) struct Shared {
     /// Told each time a device may have been forgotten, so the links it holds
     /// are cut rather than kept until it goes.
     forgotten: tokio::sync::watch::Sender<()>,
+    service: bool,
+    /// Told when a window asks the server to restart, which it does by ending.
+    restart: tokio::sync::Notify,
 }
 
 impl Shared {
@@ -214,6 +221,8 @@ pub async fn serve(config: Config) -> io::Result<()> {
         profile_settings: config.profile_settings,
         places: config.places,
         forgotten: tokio::sync::watch::Sender::new(()),
+        service: config.service,
+        restart: tokio::sync::Notify::new(),
     });
     // Copies no running host uses and that will start no new one go; the
     // copy of an updated program's predecessor stays while a session it
@@ -277,6 +286,13 @@ pub async fn serve(config: Config) -> io::Result<()> {
             }
         }
     };
+    let restart = {
+        let shared = shared.clone();
+        async move {
+            shared.restart.notified().await;
+            Ok(())
+        }
+    };
     let agents = crate::mcp::serve(agent, shared.clone());
     let page = Arc::new(config.page);
     let browser = async move {
@@ -322,6 +338,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
         result = remote => result,
         result = browser => result,
         result = agents => result,
+        result = restart => result,
     }
 }
 
@@ -381,6 +398,28 @@ async fn answer(stream: Stream, shared: &Arc<Shared>, origin: Origin) {
         "timeline" => crate::timeline::serve(stream, shared).await,
         "requests" => crate::requests::serve(stream, shared).await,
         "relays" => crate::relays::serve(stream, shared).await,
+        "server" => {
+            let restarting = std::sync::atomic::AtomicBool::new(false);
+            answer_once(stream, async |asked| match asked {
+                ServerRequest::About => ServerReply::About {
+                    version: env!("CARGO_PKG_VERSION").into(),
+                    service: shared.service,
+                },
+                ServerRequest::Restart if !shared.service => ServerReply::Refused {
+                    reason: "the server runs in a terminal, not as a service: nothing would start it again".into(),
+                },
+                ServerRequest::Restart => {
+                    restarting.store(true, std::sync::atomic::Ordering::Relaxed);
+                    ServerReply::Restarting
+                }
+            })
+            .await;
+            // Once the answer is sent: ending the server ends the link it
+            // travels on.
+            if restarting.into_inner() {
+                shared.restart.notify_one();
+            }
+        }
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
         "file" => answer_file(stream, shared).await,
         "work" => adroit_work::serve(stream, &shared.extensions).await,

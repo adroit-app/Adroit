@@ -7,6 +7,7 @@ use std::time::Duration;
 use adroit_link::{Connection, Error, Identity, byte_stream, connect, local};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::file::{Entry, FileReply, FileRequest};
+use adroit_protocol::server::{ServerReply, ServerRequest};
 use adroit_protocol::session::{AcpRevision, Lines, SessionReply, SessionRequest, line};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
 use adroit_protocol::work::{Folder, Sight, WorkChange, WorkMessage};
@@ -86,6 +87,7 @@ fn config(state: &Path) -> Config {
         extensions: Vec::new(),
         keep_settings: None,
         places: None,
+        service: false,
         requests: None,
         scratch: Some(state.join("scratch")),
     }
@@ -1799,4 +1801,55 @@ async fn relay_proposals_wait_for_window_review_and_never_forward_received_user_
     std::fs::remove_file(state.join("sessions/calling.json")).unwrap();
     let history = window(serde_json::json!({"op":"list","session":"abcd"})).await;
     assert_eq!(history["proposals"].as_array().unwrap().len(), 2);
+}
+
+async fn ask_server(connection: &Connection, request: ServerRequest) -> ServerReply {
+    let mut stream = connection.open("server").unwrap();
+    stream
+        .send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn a_server_in_a_terminal_tells_what_runs_and_refuses_to_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let served = tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+
+    assert_eq!(
+        ask_server(&connection, ServerRequest::About).await,
+        ServerReply::About {
+            version: env!("CARGO_PKG_VERSION").into(),
+            service: false,
+        }
+    );
+    assert!(matches!(
+        ask_server(&connection, ServerRequest::Restart).await,
+        ServerReply::Refused { .. }
+    ));
+    assert!(!served.is_finished());
+}
+
+#[tokio::test]
+async fn a_server_run_as_a_service_ends_once_it_answers_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let served = tokio::spawn(serve(Config {
+        service: true,
+        ..config(&state)
+    }));
+    let connection = link(&state).await;
+
+    assert_eq!(
+        ask_server(&connection, ServerRequest::Restart).await,
+        ServerReply::Restarting
+    );
+    tokio::time::timeout(Duration::from_secs(5), served)
+        .await
+        .expect("the server ends")
+        .unwrap()
+        .unwrap();
 }

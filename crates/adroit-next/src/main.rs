@@ -220,6 +220,9 @@ enum Command {
         /// The folder of the browser page, served where browsers link.
         #[arg(long, conflicts_with = "no_listen_web")]
         page: Option<PathBuf>,
+        /// Run by the user's service, which starts it again once it ends.
+        #[arg(long, hide = true)]
+        service: bool,
     },
     /// List this machine's sessions, and whether each runs and waits on you.
     Sessions {
@@ -1046,6 +1049,7 @@ fn run(command: Command) -> Result<(), String> {
             listen_web,
             no_listen_web,
             page,
+            service,
         } => {
             let state = state.resolve()?;
             let settings = settings
@@ -1124,6 +1128,7 @@ fn run(command: Command) -> Result<(), String> {
                     page,
                     extensions: extensions::turned_on(&settings.extensions, &folder, &program)?,
                     places: Some(keep_settings.clone()),
+                    service,
                     requests: Some(keep_settings.clone()),
                     keep_settings: Some(keep_settings),
                 }))

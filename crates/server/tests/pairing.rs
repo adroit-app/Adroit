@@ -40,6 +40,7 @@ async fn start_with_web(state: &Path) -> (SocketAddr, SocketAddr) {
         extensions: Vec::new(),
         keep_settings: None,
         places: None,
+        service: false,
         requests: None,
         scratch: Some(state.join("scratch")),
     }));

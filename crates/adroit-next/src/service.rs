@@ -49,6 +49,7 @@ impl Plan {
         let mut arguments = vec![
             self.program.display().to_string(),
             "serve".into(),
+            "--service".into(),
             "--state".into(),
             self.state.display().to_string(),
         ];
@@ -374,7 +375,7 @@ mod tests {
         );
         assert!(
             unit.text
-                .contains("<string>/opt/Adroit &amp; Co/bin/adroit-next</string>\n\t\t<string>serve</string>\n\t\t<string>--state</string>\n\t\t<string>/Users/u/state</string>\n\t\t<string>--listen</string>")
+                .contains("<string>/opt/Adroit &amp; Co/bin/adroit-next</string>\n\t\t<string>serve</string>\n\t\t<string>--service</string>\n\t\t<string>--state</string>\n\t\t<string>/Users/u/state</string>\n\t\t<string>--listen</string>")
         );
         assert!(
             unit.text
@@ -402,7 +403,7 @@ mod tests {
             Path::new("/home/u/.config/systemd/user/adroit-next.service")
         );
         assert!(unit.text.contains(
-            "ExecStart=\"/opt/Adroit & Co/bin/adroit-next\" \"serve\" \"--state\" \"/home/u/state\" \"--listen\" \"0.0.0.0:7413\"\n"
+            "ExecStart=\"/opt/Adroit & Co/bin/adroit-next\" \"serve\" \"--service\" \"--state\" \"/home/u/state\" \"--listen\" \"0.0.0.0:7413\"\n"
         ));
         assert!(unit.text.contains("KillMode=process\n"));
         assert!(unit.text.contains("WorkingDirectory=/work/my repo\n"));
