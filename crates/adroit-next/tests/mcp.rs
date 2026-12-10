@@ -132,11 +132,13 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     .iter()
     .collect();
     let settings = dir.path().join("settings.toml");
+    let catalog_agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-agent.pl");
+    let catalog_log = dir.path().join("catalog.jsonl");
     std::fs::write(
         &settings,
         format!(
-            "[agents.fake]\ncommand = [\"perl\", {:?}, \"idle-query\"]\nacp_sdk = \"test\"\n",
-            agent.display().to_string()
+            "[agents.fake]\ncommand = [\"perl\", {:?}, \"idle-query\"]\nacp_sdk = \"test\"\n[agents.catalog]\ncommand = [\"perl\", {:?}, {:?}, \"ok\"]\nacp_sdk = \"test\"\n[agents.unavailable]\ncommand = [\"perl\", {:?}, {:?}, \"fail\"]\nacp_sdk = \"test\"\n[agents.unsupported]\ncommand = [\"perl\", {:?}, {:?}, \"unsupported\"]\nacp_sdk = \"test\"\n",
+            agent.display().to_string(), catalog_agent.display().to_string(), catalog_log.display().to_string(), catalog_agent.display().to_string(), catalog_log.display().to_string(), catalog_agent.display().to_string(), catalog_log.display().to_string()
         ),
     )
     .unwrap();
@@ -188,6 +190,67 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
         )
         .await;
     assert_eq!(initialized["serverInfo"]["name"], "adroit");
+
+    for arguments in [
+        json!({"profile":"missing"}),
+        json!({"profile":"catalog","cwd":"relative"}),
+    ] {
+        let (reply, failed) = mcp.call("models", arguments).await;
+        assert!(failed, "{reply}");
+        assert!(
+            !catalog_log.exists(),
+            "invalid filters must not start a probe"
+        );
+    }
+    let (catalog, failed) = mcp
+        .call("models", json!({"profile":"catalog","cwd":project}))
+        .await;
+    assert!(!failed, "{catalog}");
+    let catalog: Value = serde_json::from_str(&catalog).unwrap();
+    assert_eq!(
+        catalog,
+        json!({"profiles":[{"id":"catalog","agent":"catalog","options":{"_meta":{"opaque":"kept"},"configOptions":[{"configId":"native-model","type":"select","category":"model","currentValue":"native-large","options":[{"value":"native-large","name":"Large"}],"_meta":{"native":17}}]}}]})
+    );
+    let probe: Vec<Value> = std::fs::read_to_string(&catalog_log)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(
+        probe
+            .iter()
+            .map(|request| request["method"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["initialize", "session/options"]
+    );
+    assert_eq!(probe[1]["params"]["cwd"], project.to_str().unwrap());
+    let (listed, failed) = mcp.call("sessions", json!({})).await;
+    assert!(!failed);
+    assert_eq!(
+        serde_json::from_str::<Value>(&listed)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        std::fs::read_dir(state.join("sessions"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "jsonl"))
+            .count(),
+        0,
+        "discovery must not create conversation history"
+    );
+    for (profile, has_error) in [("unavailable", true), ("unsupported", false)] {
+        let (reply, failed) = mcp.call("models", json!({"profile":profile})).await;
+        assert!(!failed, "{reply}");
+        assert!(!reply.contains("PRIVATE_LAUNCH_SECRET"));
+        let reply: Value = serde_json::from_str(&reply).unwrap();
+        assert!(reply["profiles"][0]["options"].is_null());
+        assert_eq!(reply["profiles"][0].get("error").is_some(), has_error);
+    }
 
     for (extra, reason) in [
         (json!({"name":"bad\nname"}), "name"),

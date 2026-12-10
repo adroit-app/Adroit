@@ -80,7 +80,7 @@ pub async fn answer(line: &str, adroit: &impl Adroit, caller: &str) -> Option<Va
 }
 
 async fn authorize(adroit: &impl Adroit, name: &str, params: &Value) -> Result<(), String> {
-    if matches!(name, "sessions" | "read_session" | "timeline") {
+    if matches!(name, "models" | "sessions" | "read_session" | "timeline") {
         return Ok(());
     }
     match params.get("_meta").and_then(|meta| meta.get("threadId")) {
@@ -191,6 +191,7 @@ mod tests {
         assert_eq!(
             names,
             [
+                "models",
                 "sessions",
                 "start_session",
                 "send",
@@ -271,6 +272,7 @@ mod tests {
     #[tokio::test]
     async fn a_child_can_read_but_only_the_parent_or_an_older_client_can_act() {
         for (name, arguments, thread) in [
+            ("models", json!({}), Some("child")),
             ("sessions", json!({}), Some("child")),
             ("timeline", json!({}), Some("child")),
             ("read_session", json!({"id":"other"}), Some("child")),

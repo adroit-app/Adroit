@@ -7,6 +7,8 @@ there like any other.
 
 The agent can:
 
+- discover the native startup choices of configured agent profiles in an
+  intended folder without creating a conversation or sending a turn;
 - list the machine's sessions, each with its folder, its agent, its recorded
   opener and whether it
   runs, waits on the user, or was stopped or released, the calling session
@@ -96,3 +98,11 @@ the conversation without asking a window to show it. Each window owns its
 selection; a start does not move an unfocused window or a window showing
 another conversation. Reconnecting or restoring a layout does not replay
 past openings.
+
+`models` accepts optional `profile` and absolute `cwd` filters. Omitted filters
+read every configured profile in the calling conversation's folder. It returns
+`profiles`, whose entries contain `id`, `agent` and the unchanged native
+`options` snapshot. Pass the profile id as `start_session.agent`. An unsupported
+probe has null options; an unavailable profile also carries an `error`, without
+exposing its launch settings. An unknown profile or invalid folder refuses
+discovery. Subagents may read these choices.

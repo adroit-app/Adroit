@@ -220,6 +220,56 @@ impl Machine {
 }
 
 impl Adroit for Machine {
+    async fn models(&self, profile: Option<&str>, cwd: Option<&str>) -> Result<Value, String> {
+        let sessions = &self.shared.sessions;
+        if profile.is_some_and(|id| !sessions.agents.contains_key(id)) {
+            return Err("the requested profile is not configured".into());
+        }
+        let own = sessions.party(&self.own)?;
+        let cwd = filter_directory(cwd.unwrap_or(&own.cwd)).await?;
+        let cwd = cwd.to_str().ok_or("the folder is not UTF-8")?.to_string();
+        let mut pending = sessions
+            .agents
+            .iter()
+            .filter(|(id, _)| profile.is_none_or(|wanted| wanted == id.as_str()));
+        let mut probes = tokio::task::JoinSet::new();
+        let mut entries = Vec::new();
+        loop {
+            while probes.len() < 4 {
+                let Some((id, agent)) = pending.next() else {
+                    break;
+                };
+                let id = id.clone();
+                let provider = match agent {
+                    adroit_sessions::sessions::Agent::Adapter(config) => {
+                        config.adapter.name().to_string()
+                    }
+                    adroit_sessions::sessions::Agent::Command { .. } => id.clone(),
+                };
+                let sessions = sessions.clone();
+                let cwd = cwd.clone();
+                probes.spawn(async move {
+                    let mut entry = serde_json::json!({"id":id,"agent":provider,"options":null});
+                    match sessions.options(&id, &cwd, None).await {
+                        Ok(Some(options)) => entry["options"] = options,
+                        Ok(None) => {}
+                        Err(_) => {
+                            entry["error"] =
+                                Value::String("native startup options are unavailable".into())
+                        }
+                    }
+                    entry
+                });
+            }
+            let Some(entry) = probes.join_next().await else {
+                break;
+            };
+            entries.push(entry.map_err(|_| "native startup discovery failed")?);
+        }
+        entries.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+        Ok(serde_json::json!({"profiles":entries}))
+    }
+
     async fn authorize_thread(&self, thread: &str) -> Result<(), String> {
         let (_, own) =
             tokio::time::timeout(Duration::from_secs(5), self.subscribe(&self.own, 0, false))

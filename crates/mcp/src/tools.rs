@@ -19,6 +19,12 @@ pub struct SessionsFilter<'a> {
 /// What the tools ask of the machine. Errors are told to the agent as they
 /// are.
 pub trait Adroit {
+    /// Native startup choices for configured profiles, without a conversation.
+    fn models(
+        &self,
+        profile: Option<&str>,
+        cwd: Option<&str>,
+    ) -> impl Future<Output = Result<Value, String>>;
     /// Whether a native thread is the conversation this session host opened.
     fn authorize_thread(&self, thread: &str) -> impl Future<Output = Result<(), String>>;
     /// The machine's sessions.
@@ -79,6 +85,14 @@ const MOST_LOGGED: u64 = 1 << 16;
 pub fn tools() -> Value {
     let id = json!({"type": "string", "description": "The session's id or short code, as `sessions` lists it."});
     json!([
+        {
+            "name":"models",
+            "description":"Read native startup options for configured agent profiles without opening a conversation. Each profile id can be passed as start_session.agent. Native options are returned unchanged; null means discovery is unsupported.",
+            "inputSchema":{"type":"object", "properties":{
+                "profile":{"type":"string", "description":"One configured profile id; all profiles when omitted."},
+                "cwd":{"type":"string", "description":"An absolute existing folder; this conversation's folder when omitted."}
+            }}
+        },
         {
             "name": "sessions",
             "description": "List the machine's Adroit sessions: each one's id, folder, agent, state and recorded opener. The one marked `yours` is the session calling. `opened_by` is the authenticated identity snapshot from when it was opened through MCP, or null when none was recorded.",
@@ -186,6 +200,12 @@ pub async fn call(
     arguments: &Value,
 ) -> Result<String, String> {
     match name {
+        "models" => serde_json::to_string(
+            &adroit
+                .models(optional(arguments, "profile")?, optional(arguments, "cwd")?)
+                .await?,
+        )
+        .map_err(|error| error.to_string()),
         "sessions" => {
             let sessions = adroit
                 .sessions(SessionsFilter {
@@ -403,6 +423,7 @@ pub(crate) mod tests {
     /// and `logged`.
     #[derive(Default)]
     pub(crate) struct Fake {
+        pub(crate) catalog: Value,
         pub(crate) sessions: Vec<Session>,
         pub(crate) openers: std::collections::HashMap<String, adroit_protocol::delegation::Party>,
         pub(crate) logged: Vec<Value>,
@@ -410,6 +431,12 @@ pub(crate) mod tests {
     }
 
     impl Adroit for Fake {
+        async fn models(&self, profile: Option<&str>, cwd: Option<&str>) -> Result<Value, String> {
+            self.asked
+                .borrow_mut()
+                .push(format!("models {profile:?} {cwd:?}"));
+            Ok(self.catalog.clone())
+        }
         async fn authorize_thread(&self, thread: &str) -> Result<(), String> {
             if thread == "me" {
                 Ok(())
@@ -546,6 +573,29 @@ pub(crate) mod tests {
         call(fake, "me", name, &arguments)
             .await
             .map(|text| serde_json::from_str(&text).unwrap_or(Value::String(text)))
+    }
+
+    #[tokio::test]
+    async fn models_keep_the_native_catalog_and_pass_its_profile_and_folder_filters() {
+        let catalog = json!({"profiles":[{"id":"work", "agent":"claude", "options":{"configOptions":[{"configId":"native-model", "type":"select", "category":"model", "currentValue":"native-large", "options":[{"value":"native-large", "name":"Large 日本語"}], "_meta":{"native":17}}], "_meta":{"opaque":"kept"}}}]});
+        let fake = Fake {
+            catalog: catalog.clone(),
+            ..Fake::default()
+        };
+        assert_eq!(
+            run(
+                &fake,
+                "models",
+                json!({"profile":"work","cwd":"/src/target"})
+            )
+            .await
+            .unwrap(),
+            catalog
+        );
+        assert_eq!(
+            *fake.asked.borrow(),
+            ["models Some(\"work\") Some(\"/src/target\")"]
+        );
     }
 
     #[tokio::test]
