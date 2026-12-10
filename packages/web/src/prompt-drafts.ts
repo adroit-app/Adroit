@@ -7,7 +7,29 @@ export interface DraftStorage {
 
 export class PromptDrafts {
   readonly #memory = new Map<string, string>();
+  readonly #open = new Map<string, Set<DraftComposer>>();
   constructor(readonly storage?: DraftStorage) {}
+
+  /** Every composer open on the conversation shows the text `from` holds. */
+  share(machine: string, session: string, from: DraftComposer): void {
+    for (const composer of this.#open.get(this.#key(machine, session)) ?? []) {
+      if (composer !== from) composer.draft = from.draft;
+    }
+  }
+
+  open(machine: string, session: string, composer: DraftComposer): void {
+    const key = this.#key(machine, session);
+    const open = this.#open.get(key) ?? new Set();
+    open.add(composer);
+    this.#open.set(key, open);
+  }
+
+  shut(machine: string, session: string, composer: DraftComposer): void {
+    const key = this.#key(machine, session);
+    const open = this.#open.get(key);
+    open?.delete(composer);
+    if (open?.size === 0) this.#open.delete(key);
+  }
 
   #key(machine: string, session: string): string {
     return `adroit.prompt.${JSON.stringify([machine, session])}`;
@@ -72,25 +94,30 @@ export function bindPromptDraft(
       saved = next;
       persistence?.(next);
     }
+    drafts.share(machine, current, composer);
   };
   composer.draft = drafts.get(machine, current) ?? "";
   composer.addEventListener("draft-change", changed);
+  drafts.open(machine, current, composer);
   return {
     retarget(session, carry = false) {
       if (closed || session === current) return;
       const previous = composer.draft;
       composer.removeEventListener("draft-change", changed);
+      drafts.shut(machine, current, composer);
       current = session;
       saved = undefined;
       const existing = drafts.get(machine, current);
       composer.draft = existing ?? (carry ? previous : "");
       composer.addEventListener("draft-change", changed);
+      drafts.open(machine, current, composer);
       if (carry && existing === undefined && previous !== "") changed();
     },
     close() {
       if (closed) return;
       closed = true;
       composer.removeEventListener("draft-change", changed);
+      drafts.shut(machine, current, composer);
     },
   };
 }

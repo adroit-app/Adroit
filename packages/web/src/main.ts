@@ -39,6 +39,7 @@ import {
 import { askSettings } from "./settings.ts";
 import { settingsPlace, settingsScreen, refreshSettings } from "./settings-page.ts";
 import { askProfiles } from "./profiles.ts";
+import { bindPromptDraft, PromptDrafts } from "./prompt-drafts.ts";
 import { type Shell, shell } from "./shell.ts";
 import { newSessionHref, sidebar } from "./sidebar.ts";
 import {
@@ -59,6 +60,7 @@ const app = document.getElementById("app") as HTMLElement;
 
 /** What the header calls the machine: the host that served the page. */
 const machine = machineName(location.hostname);
+const promptDrafts = new PromptDrafts(localStorage);
 
 /** Where this page's machine links browsers: the origin that served it. */
 const linkUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
@@ -932,6 +934,7 @@ async function showSession(
   };
   const theme = chatTheme();
   if (theme !== undefined) chat.theme = theme;
+  const draft = bindPromptDraft(chat, promptDrafts, machine, id);
   const cwd = session.cwd;
   let screen: SessionScreen | undefined;
   let wasNative = false;
@@ -970,6 +973,7 @@ async function showSession(
           if (current()) show("Could not save the session name", element("p", {}, String(error)));
         }),
       };
+      draft.retarget(next.id, true);
       sessions = [next, ...sessions.filter((one) => one.id !== next.id)];
       native.update(next, connection.nativeTui);
       screen?.update(next);
@@ -1030,6 +1034,7 @@ async function showSession(
     },
     close() {
       native.close();
+      draft.close();
       connection.close();
       screen?.close();
     },

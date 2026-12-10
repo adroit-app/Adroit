@@ -138,4 +138,28 @@ describe("keeping a public composer draft", () => {
     kept.close();
     expect(drafts.get("machine", "one")).toBe("newer view");
   });
+  it("shows one conversation's text in every composer open on it, so sending in one clears none unseen", () => {
+    const disk = storage();
+    const drafts = new PromptDrafts(disk);
+    const left = new Composer();
+    const right = new Composer();
+    const other = new Composer();
+    const keptLeft = bindPromptDraft(left, drafts, "machine", "one");
+    const keptRight = bindPromptDraft(right, drafts, "machine", "one");
+    const keptOther = bindPromptDraft(other, drafts, "machine", "two");
+    left.draft = "written on the left";
+    expect(right.draft).toBe("written on the left");
+    expect(other.draft).toBe("");
+    right.draft = "";
+    expect(left.draft).toBe("");
+    keptRight.close();
+    left.draft = "after the right closed";
+    expect(right.draft).toBe("");
+    expect(new PromptDrafts(disk).get("machine", "one")).toBe("after the right closed");
+    keptLeft.retarget("two");
+    other.draft = "second conversation";
+    expect(left.draft).toBe("second conversation");
+    keptLeft.close();
+    keptOther.close();
+  });
 });
