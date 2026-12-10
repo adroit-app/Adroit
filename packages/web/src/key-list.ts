@@ -10,6 +10,7 @@ const WHERE: Readonly<Record<string, string>> = {
   tree: "The tree",
   content: "The content",
   details: "The details",
+  files: "Files",
   prompt: "Writing",
   terminal: "A terminal",
 };

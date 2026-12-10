@@ -4,7 +4,15 @@
 import { findFiles } from "./find.ts";
 import type { FileReply } from "./folders.ts";
 import { icon } from "./icons.ts";
-import { type Folders, mayOpen, plainFolder, stillOpen, treeRows, type WorkWatch } from "./work.ts";
+import { element as dom } from "./dom.ts";
+import {
+  creationFolder,
+  keepCreatedParents,
+  revealParents,
+  type CreateEntry,
+  type SelectedEntry,
+} from "./file-creation.ts";
+import { type Folders, mayOpen, plainFolder, treeRows, type WorkWatch } from "./work.ts";
 
 export interface FileTree {
   readonly element: HTMLElement;
@@ -24,8 +32,12 @@ export function fileTree(
   folder: string,
   opened: (path: string) => void,
   find: () => Promise<FileReply>,
+  create?: CreateEntry,
 ): FileTree {
   const root = plainFolder(folder);
+  let selected: SelectedEntry | undefined;
+  let pending: string | undefined;
+  let revealing: string | undefined;
   let notice: string | null = null;
   const element = document.createElement("aside");
   element.className = "files";
@@ -39,11 +51,119 @@ export function fileTree(
   field.append(icon("search", 13), search);
   const list = document.createElement("div");
   list.className = "list-rows";
+  const pick = (button: HTMLButtonElement, entry: SelectedEntry) => {
+    selected = entry;
+    if (pending !== entry.path) pending = undefined;
+    for (const row of list.querySelectorAll("button[data-path]")) {
+      row.classList.toggle("active", row === button);
+    }
+  };
   element.append(field, list);
+  const creating = dom("div", { className: "file-create", hidden: true });
+  if (create !== undefined) {
+    const addFile = dom("button", { type: "button", className: "settings-button" }, "New file");
+    const addDirectory = dom(
+      "button",
+      { type: "button", className: "settings-button" },
+      "New directory",
+    );
+    element.insertBefore(
+      dom("div", { className: "file-create-actions" }, addFile, addDirectory),
+      field,
+    );
+    element.insertBefore(creating, list);
+    const begin = (directory: boolean) => {
+      if (!creating.hidden) return;
+      pending = undefined;
+      const destination = creationFolder(root, selected);
+      const name = dom("input", { type: "text", spellcheck: false, autocomplete: "off" });
+      const problem = dom("p", { role: "alert", className: "file-create-problem", hidden: true });
+      const save = dom("button", { type: "button", className: "settings-button" }, "Create");
+      const cancel = dom("button", { type: "button", className: "settings-button" }, "Cancel");
+      let busy = false;
+      const close = () => {
+        if (busy) return;
+        creating.hidden = true;
+        creating.replaceChildren();
+        (directory ? addDirectory : addFile).focus();
+      };
+      const submit = async () => {
+        if (busy) return;
+        if (name.value === "") {
+          problem.hidden = false;
+          problem.textContent = "A name is required";
+          name.focus();
+          return;
+        }
+        busy = true;
+        save.disabled = cancel.disabled = name.disabled = true;
+        problem.hidden = true;
+        try {
+          const reply = await create(destination, name.value, directory);
+          if (reply.op !== "created") {
+            throw new Error(
+              reply.op === "refused" ? reply.reason : "The machine did not confirm creation",
+            );
+          }
+          busy = false;
+          close();
+          search.value = "";
+          listed = found = undefined;
+          selected = { path: reply.path, directory: reply.directory };
+          const reveal = revealParents(root, reply.path, open);
+          if (reveal !== undefined) {
+            open = reveal;
+            pending = reply.path;
+            revealing = reply.path;
+            notice = `Created ${reply.path}`;
+          } else {
+            pending = undefined;
+            revealing = undefined;
+            notice = `Created ${reply.path}, but cannot reveal it here. Close a folder or open its parent to see it.`;
+          }
+          look();
+          draw();
+        } catch (error: unknown) {
+          busy = false;
+          save.disabled = cancel.disabled = name.disabled = false;
+          problem.textContent = String(error instanceof Error ? error.message : error);
+          problem.hidden = false;
+          name.focus();
+        }
+      };
+      save.addEventListener("click", () => void submit());
+      cancel.addEventListener("click", close);
+      name.addEventListener("keydown", (event) => {
+        if (event.isComposing) return;
+        if (event.key === "Enter") {
+          event.preventDefault();
+          void submit();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }
+      });
+      creating.replaceChildren(
+        dom("p", { className: "file-create-destination" }, `Create in ${destination}`),
+        dom("label", {}, "Name", name),
+        problem,
+        dom("div", { className: "file-create-actions" }, save, cancel),
+      );
+      creating.hidden = false;
+      name.focus();
+    };
+    addFile.addEventListener("click", () => begin(false));
+    addDirectory.addEventListener("click", () => begin(true));
+    element.addEventListener("adroit-create-entry", (event) => {
+      if (event instanceof CustomEvent && typeof event.detail === "boolean") begin(event.detail);
+    });
+  }
   // Listed once each time the tree is shown, when first searched.
   let listed: Promise<FileReply> | undefined;
   let found: FileReply | undefined;
   search.addEventListener("input", () => {
+    pending = undefined;
     if (search.value.trim() !== "" && listed === undefined) {
       const listing = find();
       listed = listing;
@@ -68,7 +188,7 @@ export function fileTree(
   let folders: Folders = new Map();
   watch.watch((shown) => {
     folders = shown.folders;
-    const still = stillOpen(root, open, folders);
+    const still = keepCreatedParents(root, revealing, open, folders);
     if (still.size !== open.size) {
       open = still;
       look();
@@ -105,9 +225,16 @@ export function fileTree(
     const rows: Node[] = files.map((file) => {
       const button = document.createElement("button");
       button.className = "list-row row file";
-      button.title = file;
+      button.title = `${root}/${file}`;
+      button.dataset.path = `${root}/${file}`;
       button.append(icon("file", 14), named(file));
-      button.addEventListener("click", () => opened(`${root}/${file}`));
+      button.addEventListener("focus", () => {
+        pick(button, { path: `${root}/${file}`, directory: false });
+      });
+      button.addEventListener("click", () => {
+        pick(button, { path: `${root}/${file}`, directory: false });
+        opened(`${root}/${file}`);
+      });
       return button;
     });
     if (more > 0) rows.push(note(`…and ${more} more; type more to narrow them`));
@@ -117,6 +244,7 @@ export function fileTree(
   const draw = () => {
     // Drawn again when shown: the work stream keeps telling while it is hidden.
     if (element.hidden) return;
+    const restoreFocus = list.contains(document.activeElement);
     if (search.value.trim() !== "") {
       list.replaceChildren(...results());
       return;
@@ -139,10 +267,19 @@ export function fileTree(
         named(row.name),
       );
       const classes = ["list-row", "row", row.directory ? "folder" : "file"];
+      button.dataset.path = row.path;
+      if (selected?.path === row.path) classes.push("active");
       if (row.open) classes.push("open");
       if (row.name.startsWith(".")) classes.push("hidden");
       button.className = classes.join(" ");
-      button.addEventListener("click", () => (row.directory ? toggle(row.path) : opened(row.path)));
+      button.addEventListener("focus", () => {
+        pick(button, { path: row.path, directory: row.directory });
+      });
+      button.addEventListener("click", () => {
+        pick(button, { path: row.path, directory: row.directory });
+        if (row.directory) toggle(row.path);
+        else opened(row.path);
+      });
       return button;
     });
     // Appended one by one: a tree may hold more rows than a call takes
@@ -157,6 +294,14 @@ export function fileTree(
       );
     for (const row of shown) rows.append(row);
     list.replaceChildren(rows);
+    const listedRows = [...list.querySelectorAll<HTMLButtonElement>("button[data-path]")];
+    if (listedRows.some((row) => row.dataset.path === revealing)) revealing = undefined;
+    const target = pending ?? (restoreFocus ? selected?.path : undefined);
+    const focus = listedRows.find((row) => row.dataset.path === target);
+    if (focus !== undefined && element.isConnected && element.getClientRects().length > 0) {
+      focus.focus();
+      if (target === pending) pending = undefined;
+    }
   };
   const note = (text: string) =>
     Object.assign(document.createElement("p"), {
@@ -182,6 +327,7 @@ export function fileTree(
     },
     hide() {
       element.hidden = true;
+      pending = undefined;
       watch.look({ folders: [] });
     },
   };

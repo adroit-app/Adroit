@@ -743,6 +743,20 @@ async fn answer_file(mut stream: Stream, shared: &Shared) {
                 });
             send(&stream, &reply).await;
         }
+        FileRequest::Create {
+            folder,
+            name,
+            directory,
+        } => {
+            let reply = tokio::task::spawn_blocking(move || {
+                adroit_files::create(Path::new(&folder), &name, directory)
+            })
+            .await
+            .unwrap_or_else(|error| FileReply::Refused {
+                reason: error.to_string(),
+            });
+            send(&stream, &reply).await;
+        }
         FileRequest::Find { path } => {
             let reply = if Path::new(&path).is_absolute() {
                 found(&path, extensions).await

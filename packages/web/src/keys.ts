@@ -2,9 +2,11 @@
 // of keys runs a named action, in the area the keys are in or everywhere.
 
 /** Where the keys are: the tree, the content, the details, or a text being written. */
-export type Area = "tree" | "content" | "details" | "prompt" | "terminal";
+export type Area = "tree" | "content" | "details" | "files" | "prompt" | "terminal";
 
 export type Action =
+  | "file.new"
+  | "directory.new"
   | "keys.help"
   | "picker.open"
   | "tab.next"
@@ -99,11 +101,12 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
   },
   content: { i: "prompt.write", a: "prompt.write", R: "session.rename" },
   details: {},
+  files: { N: "file.new", K: "directory.new" },
   prompt: { Escape: "prompt.leave" },
   terminal: {},
 };
 
-const AREA_NAMES: readonly Area[] = ["tree", "content", "details", "prompt", "terminal"];
+const AREA_NAMES: readonly Area[] = ["tree", "content", "details", "files", "prompt", "terminal"];
 
 const MODIFIERS = new Set(["Control", "Meta", "Alt", "Shift", "AltGraph", "CapsLock", "OS"]);
 
@@ -209,6 +212,10 @@ const HINTS: Readonly<Record<Area, readonly Hint[]>> = {
   ],
   content: [{ keys: "i", does: "write" }],
   details: [],
+  files: [
+    { keys: "N", does: "new file" },
+    { keys: "K", does: "new directory" },
+  ],
   prompt: [{ keys: "Esc", does: "leave" }],
   terminal: [],
 };
@@ -229,6 +236,8 @@ export function hints(area: Area, mac = true): Hint[] {
 }
 
 const DOES: Readonly<Record<Action, string>> = {
+  "file.new": "Create a file in the selected folder",
+  "directory.new": "Create a directory in the selected folder",
   "keys.help": "Show the key list",
   "picker.open": "Find a session or folder",
   "tab.next": "Show the next tab",

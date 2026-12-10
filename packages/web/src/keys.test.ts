@@ -14,13 +14,22 @@ const press = (
 
 describe("the key list", () => {
   it("opens from every area, including while writing or using a terminal", () => {
-    for (const area of ["tree", "content", "details", "prompt", "terminal"] as const)
+    for (const area of ["tree", "content", "details", "files", "prompt", "terminal"] as const)
       expect(new Keys().press("F1", area)).toEqual({ run: "keys.help" });
     expect(boundKeys()).toContainEqual({
       area: "global",
       keys: "F1",
       does: "Show the key list",
     });
+  });
+});
+
+describe("file creation keys", () => {
+  it("keeps the legacy named actions in the file tree and leaves typed text alone", () => {
+    expect(new Keys().press("N", "files")).toEqual({ run: "file.new" });
+    expect(new Keys().press("K", "files")).toEqual({ run: "directory.new" });
+    expect(new Keys().press("N", "prompt")).toEqual({});
+    expect(new Keys().press("K", "terminal")).toEqual({});
   });
 });
 

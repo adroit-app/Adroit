@@ -43,6 +43,7 @@ export interface RepositoryChoices {
 }
 
 export type FileReply =
+  | { op: "created"; path: string; directory: boolean }
   | { op: "scratch"; path: string }
   | ({ op: "repository_choices" } & RepositoryChoices)
   | { op: "clone_offer"; repository: CloneOffer | null }

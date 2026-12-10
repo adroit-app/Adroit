@@ -26,6 +26,13 @@ pub enum FileRequest {
     /// Opens the file `path` to be shown: its contents are then read on
     /// `blob` streams through the ticket the answer carries, never by path.
     Open { path: String },
+    /// Creates a new relative name below a chosen existing folder.
+    Create {
+        folder: String,
+        name: String,
+        #[serde(default)]
+        directory: bool,
+    },
     /// The repositories ghq keeps, to choose a session's folder among.
     Repositories,
     /// The roots and directories offered when choosing where to work.
@@ -94,6 +101,10 @@ pub const MAX_REPOSITORY_CHOICES: usize = 200;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum FileReply {
+    Created {
+        path: String,
+        directory: bool,
+    },
     Scratch {
         path: String,
     },

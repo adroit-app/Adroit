@@ -1,0 +1,249 @@
+import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vite";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+import type { CreateEntry } from "../src/file-creation.ts";
+import { type FileTree, fileTree } from "../src/file-tree.ts";
+import { shell } from "../src/shell.ts";
+import { type Folder, MAX_FOLDERS, type Sight, type Work, type WorkWatch } from "../src/work.ts";
+
+const meta: Meta = { title: "Files/Create" };
+export default meta;
+const ROOT = "/owned/worktree";
+const listed = (entries: { name: string; directory: boolean }[]): Folder => ({
+  state: "listed",
+  entries,
+  truncated: false,
+});
+class SnapshotWork implements WorkWatch {
+  readonly ended = new Promise<string | null>(() => {});
+  readonly looks: string[][] = [];
+  readonly subscribers = new Set<(work: Work) => void>();
+  folders = new Map<string, Folder>();
+  auto = true;
+  look(part: Partial<Sight>) {
+    if (part.folders) this.looks.push([...part.folders]);
+    if (this.auto) queueMicrotask(() => this.emit(this.folders));
+  }
+  watch(seen: (work: Work) => void) {
+    this.subscribers.add(seen);
+    return () => this.subscribers.delete(seen);
+  }
+  close() {
+    this.subscribers.clear();
+  }
+  emit(folders: ReadonlyMap<string, Folder>) {
+    for (const seen of this.subscribers) seen({ folders: new Map(folders) });
+  }
+}
+type Mode = "normal" | "stale" | "capacity" | "refused";
+type Fixture = {
+  element: HTMLElement;
+  work: SnapshotWork;
+  tree: FileTree;
+  calls: { folder: string; name: string; directory: boolean; path: string }[];
+};
+const fixtures = new WeakMap<HTMLElement, Fixture>();
+function fixture(mode: Mode): HTMLElement {
+  const frame = shell();
+  frame.element.classList.add("file-create-fixture");
+  const work = new SnapshotWork();
+  const calls: Fixture["calls"] = [];
+  if (mode === "capacity") {
+    const entries = Array.from({ length: MAX_FOLDERS - 1 }, (_, index) => ({
+      name: `folder-${String(index).padStart(2, "0")}`,
+      directory: true,
+    }));
+    work.folders.set(ROOT, listed(entries));
+    for (const entry of entries) work.folders.set(`${ROOT}/${entry.name}`, listed([]));
+  } else {
+    work.folders.set(
+      ROOT,
+      listed([
+        { name: "clicked", directory: true },
+        { name: "seed.txt", directory: false },
+      ]),
+    );
+    work.folders.set(`${ROOT}/clicked`, listed([{ name: "existing.txt", directory: false }]));
+  }
+  const create: CreateEntry = async (folder, name, directory) => {
+    const path = `${folder}/${name}`;
+    calls.push({ folder, name, directory, path });
+    return mode === "refused"
+      ? { op: "refused", reason: "The destination already exists; the original bytes were kept." }
+      : { op: "created", path, directory };
+  };
+  const tree = fileTree(
+    work,
+    ROOT,
+    () => {},
+    async () => ({ op: "found", root: ROOT, files: [], truncated: false }),
+    create,
+  );
+  frame.details.append(tree.element);
+  frame.describes(true);
+  frame.center.textContent = "File creation in an owned worktree";
+  frame.sidebar.textContent = "Owned fixture";
+  fixtures.set(frame.element, { element: frame.element, work, tree, calls });
+  return frame.element;
+}
+function mounted(canvas: HTMLElement): Fixture {
+  return fixtures.get(canvas.querySelector(".file-create-fixture") as HTMLElement) as Fixture;
+}
+function complete(fixture: Fixture) {
+  fixture.element.dataset.fileCreateChecked = "true";
+}
+function row(fixture: Fixture, path: string) {
+  return fixture.element.querySelector<HTMLButtonElement>(`.files button[data-path="${path}"]`);
+}
+async function createForm(context: StoryContext, kind = "New file") {
+  const state = mounted(context.canvasElement);
+  const canvas = within(context.canvasElement);
+  await waitFor(() => expect(row(state, `${ROOT}/seed.txt`)).not.toBeNull());
+  await userEvent.click(canvas.getByRole("button", { name: kind }));
+  const name = canvas.getByRole("textbox", { name: "Name" });
+  return { state, canvas, name };
+}
+export const DirectoryClickChoosesBase: StoryObj = {
+  name: "Click chooses creation folder without focus",
+  render: () => fixture("normal"),
+  play: async (context) => {
+    const state = mounted(context.canvasElement);
+    const canvas = within(context.canvasElement);
+    await waitFor(() => expect(row(state, `${ROOT}/clicked`)).not.toBeNull());
+    (state.element.querySelector('input[type="search"]') as HTMLInputElement).focus();
+    // HTMLElement.click reproduces browsers which do not focus a button on pointer activation.
+    expect(document.activeElement?.getAttribute("data-path")).not.toBe(`${ROOT}/clicked`);
+    (row(state, `${ROOT}/clicked`) as HTMLButtonElement).click();
+    await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+    await userEvent.type(canvas.getByRole("textbox", { name: "Name" }), "child.txt");
+    await userEvent.click(canvas.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(state.calls).toHaveLength(1));
+    expect(state.calls[0]?.folder).toBe(`${ROOT}/clicked`);
+    expect(state.calls[0]?.path).toBe(`${ROOT}/clicked/child.txt`);
+    complete(state);
+  },
+};
+export const StaleSnapshotDoesNotLoseReveal: StoryObj = {
+  name: "Stale snapshot does not lose nested reveal",
+  render: () => fixture("stale"),
+  play: async (context) => {
+    const { state, canvas, name } = await createForm(context);
+    state.work.auto = false;
+    await userEvent.type(name, "new-parent/leaf.txt");
+    await userEvent.click(canvas.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(name.getClientRects()).toHaveLength(0));
+    expect(state.calls[0]?.path).toBe(`${ROOT}/new-parent/leaf.txt`);
+    // The still-in-flight old root listing knows nothing about the just-created ancestor.
+    state.work.emit(state.work.folders);
+    const fresh = new Map(state.work.folders);
+    fresh.set(
+      ROOT,
+      listed([
+        { name: "clicked", directory: true },
+        { name: "seed.txt", directory: false },
+        { name: "new-parent", directory: true },
+      ]),
+    );
+    fresh.set(`${ROOT}/new-parent`, listed([{ name: "leaf.txt", directory: false }]));
+    state.work.emit(fresh);
+    await waitFor(() => expect(row(state, `${ROOT}/new-parent/leaf.txt`)).not.toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(row(state, `${ROOT}/new-parent/leaf.txt`)),
+    );
+    expect(state.work.looks.some((paths) => paths.includes(`${ROOT}/new-parent`))).toBe(true);
+    complete(state);
+  },
+};
+export const FullWatchReportsUnrevealedCreation: StoryObj = {
+  name: "Full folder watch reports unrevealed creation",
+  render: () => fixture("capacity"),
+  play: async (context) => {
+    const state = mounted(context.canvasElement);
+    const canvas = within(context.canvasElement);
+    for (let index = 0; index < MAX_FOLDERS - 1; index++) {
+      const path = `${ROOT}/folder-${String(index).padStart(2, "0")}`;
+      await waitFor(() => expect(row(state, path)).not.toBeNull());
+      (row(state, path) as HTMLButtonElement).click();
+      await waitFor(() => expect(state.work.looks.at(-1)).toHaveLength(index + 2));
+    }
+    expect(state.work.looks.at(-1)).toHaveLength(MAX_FOLDERS);
+    await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+    const name = canvas.getByRole("textbox", { name: "Name" });
+    await userEvent.type(name, "one-more-parent/leaf.txt");
+    await userEvent.click(canvas.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(name.getClientRects()).toHaveLength(0));
+    expect(state.calls).toHaveLength(1);
+    await waitFor(() => {
+      const text = state.element.querySelector(".files .list-row.note")?.textContent ?? "";
+      expect(text).toMatch(/created/i);
+      expect(text).toMatch(/reveal/i);
+      expect(text).toMatch(/cannot|could not|close.*folder/i);
+    });
+    complete(state);
+  },
+};
+export const Form: StoryObj = {
+  name: "New directory form",
+  render: () => fixture("normal"),
+  play: async (context) => {
+    const { state, name } = await createForm(context, "New directory");
+    await userEvent.type(name, "日本語/notes");
+    expect((name as HTMLInputElement).value).toBe("日本語/notes");
+    expect(state.element.querySelector(".file-create-destination")?.textContent).toBe(
+      `Create in ${ROOT}`,
+    );
+    complete(state);
+  },
+};
+export const RefusedName: StoryObj = {
+  name: "Refused name remains editable",
+  render: () => fixture("refused"),
+  play: async (context) => {
+    const { state, canvas, name } = await createForm(context);
+    await userEvent.type(name, "existing-日本語.txt");
+    await userEvent.click(canvas.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(canvas.getByRole("alert").textContent).toContain("already exists"));
+    expect((name as HTMLInputElement).value).toBe("existing-日本語.txt");
+    expect((name as HTMLInputElement).disabled).toBe(false);
+    expect(canvas.getByRole("button", { name: "Cancel" })).not.toBeDisabled();
+    complete(state);
+  },
+};
+
+export const HiddenViewRetainsCreatedAncestors: StoryObj = {
+  name: "Hidden view retains created ancestors",
+  render: () => fixture("stale"),
+  play: async (context) => {
+    const { state, canvas, name } = await createForm(context);
+    state.work.auto = false;
+    await userEvent.type(name, "hidden-parent/leaf.txt");
+    await userEvent.click(canvas.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(name.getClientRects()).toHaveLength(0));
+    expect(state.calls[0]?.path).toBe(`${ROOT}/hidden-parent/leaf.txt`);
+    state.tree.hide();
+    const otherView = document.createElement("button");
+    otherView.textContent = "Another visible view";
+    state.element.querySelector(".center-panel")?.append(otherView);
+    otherView.focus();
+    state.work.emit(state.work.folders);
+    expect(state.tree.element.hidden).toBe(true);
+    expect(document.activeElement).toBe(otherView);
+    state.tree.show();
+    const fresh = new Map(state.work.folders);
+    fresh.set(
+      ROOT,
+      listed([
+        { name: "clicked", directory: true },
+        { name: "seed.txt", directory: false },
+        { name: "hidden-parent", directory: true },
+      ]),
+    );
+    fresh.set(`${ROOT}/hidden-parent`, listed([{ name: "leaf.txt", directory: false }]));
+    state.work.emit(fresh);
+    await waitFor(() => expect(row(state, `${ROOT}/hidden-parent/leaf.txt`)).not.toBeNull());
+    expect(row(state, `${ROOT}/hidden-parent/leaf.txt`)?.getClientRects().length).toBeGreaterThan(
+      0,
+    );
+    expect(state.work.looks.some((paths) => paths.includes(`${ROOT}/hidden-parent`))).toBe(true);
+    complete(state);
+  },
+};

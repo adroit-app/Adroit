@@ -995,6 +995,8 @@ async function showSession(
     native,
     work: () => watchWork(link.open("work")),
     find: () => link.ask<FileReply>("file", { op: "find", path: cwd }),
+    createEntry: (folder, name, directory) =>
+      link.ask<FileReply>("file", { op: "create", folder, name, directory }),
     showFile,
     openFile: (path, closed) => fileView((name) => link.open(name), path, closed),
     run: (subject, extension, id, argument) =>

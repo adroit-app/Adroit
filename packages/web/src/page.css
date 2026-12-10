@@ -876,6 +876,47 @@ adroit-chat {
 .files > .filter-field {
   margin: 0 10px 8px;
 }
+.file-create-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 10px 8px;
+}
+.file-create {
+  margin: 0 10px 8px;
+}
+.file-create[hidden] {
+  display: none;
+}
+.file-create label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.file-create input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--ground);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 6px 8px;
+}
+.file-create-destination {
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.file-create-problem {
+  color: var(--fail);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.file-create > .file-create-actions {
+  margin: 8px 0 0;
+}
 .files .list-row {
   font-size: 12.5px;
 }

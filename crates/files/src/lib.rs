@@ -7,9 +7,11 @@ use std::path::{Path, PathBuf};
 use adroit_protocol::file::{Entry, FileReply, MAX_ENTRIES};
 use adroit_protocol::work::Folder;
 
+mod create;
 pub mod scratch;
 mod tickets;
 
+pub use create::create;
 pub use tickets::*;
 
 /// Resolves links through the nearest existing ancestor and normalizes the

@@ -22,6 +22,16 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
   const run = (action: Action, area: Area) => {
     if (action.startsWith("tab.") || action.startsWith("pane.")) return parts.layout?.(action);
     switch (action) {
+      case "file.new":
+      case "directory.new":
+        deepActive()
+          ?.closest(".files")
+          ?.dispatchEvent(
+            new CustomEvent("adroit-create-entry", {
+              detail: action === "directory.new",
+            }),
+          );
+        return;
       case "keys.help":
         return showKeyList(area);
       case "picker.open":
@@ -126,6 +136,7 @@ function areaOf(frame: Shell, active: HTMLElement | undefined): Area {
   if (active === undefined) return "content";
   if (active.closest(".term-view")) return "terminal";
   if (writes(active)) return "prompt";
+  if (active.closest(".files")) return "files";
   const pane = paneOf(frame, active);
   return pane === frame.sidebar
     ? "tree"
