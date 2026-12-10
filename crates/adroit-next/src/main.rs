@@ -556,6 +556,22 @@ fn run(command: Command) -> Result<(), String> {
             runtime
                 .block_on(adroit_session_host::run::run(
                     adroit_session_host::run::Config {
+                        correspondence: match (
+                            std::env::var_os("ADROIT_CORRESPONDENCE_DIR"),
+                            std::env::var("ADROIT_CONVERSATION_CODE").ok(),
+                        ) {
+                            (Some(dir), Some(code)) => {
+                                Some(adroit_session_host::run::Correspondence {
+                                    dir: dir.into(),
+                                    code,
+                                })
+                            }
+                            (None, None) => None,
+                            _ => return Err(
+                                "a managed inbox needs both its directory and conversation code"
+                                    .into(),
+                            ),
+                        },
                         keep_awake,
                         hibernate,
                         instance: std::env::var("ADROIT_HOST_INSTANCE").ok(),

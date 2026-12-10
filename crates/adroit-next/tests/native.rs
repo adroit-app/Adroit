@@ -175,6 +175,7 @@ async fn the_machine_opens_and_recovers_native_terminals_without_exposing_provid
 fn sessions_in(dir: &Path) -> Sessions {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/native-agent.pl");
     Sessions {
+        correspondence: None,
         grouping: None,
         dir: dir.join("sessions"),
         host: vec![EXE.into(), "session-host".into()],

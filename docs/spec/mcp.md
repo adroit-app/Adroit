@@ -33,14 +33,18 @@ host ends before answering a read, the committed cached conversation remains
 readable. An incomplete final log entry is never shown or rewritten.
 
 A session cannot prompt itself. What a tool cannot do is told to the agent as
-the tool's error, and changes nothing.
+the tool's error.
 
 Peer messages identify their authenticated sending session separately from
 their body and confer no user permission. The receiving host waits for the
 root turn and its user questions to finish before submitting queued prompts
 in order. Acceptance acknowledges the queue, not the agent's completion.
-Disconnecting the sender does not cancel an accepted message. Acceptance
-lasts for the lifetime of the receiving host.
+Acceptance means the machine has retained the correspondence, including the
+sender and recipient as they were named then. Disconnecting the sender or
+restarting the server does not cancel it. The receiving host records native
+acceptance separately from completion of the agent's turn. An interrupted
+handover whose result cannot be established stays visible as uncertain and
+is not automatically repeated.
 
 Each launch has a private credential, passed to the MCP process through its
 environment and kept in its session record, readable only by the owner.

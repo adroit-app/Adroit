@@ -5,6 +5,7 @@
 //! terminal's stream carries.
 
 pub mod blob;
+pub mod delegation;
 pub mod extension;
 pub mod file;
 pub mod pairing;

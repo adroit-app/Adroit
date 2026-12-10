@@ -58,6 +58,7 @@ pub(crate) async fn sleeping_replies(
                 acp,
                 session,
                 read_only: false,
+                correspondence: false,
             }];
             if let Some(first) = entries
                 .first()
@@ -227,8 +228,10 @@ async fn replay_with(
                     stream.finish();
                     return Ok(());
                 }
-                let mutating = matches!(&request, SessionRequest::Enqueue { .. })
-                    || matches!(&request, SessionRequest::Acp { acp } if acp["method"] != "initialize" && acp["method"] != "initialized");
+                let mutating = matches!(
+                    &request,
+                    SessionRequest::Enqueue { .. } | SessionRequest::Deliver { .. }
+                ) || matches!(&request, SessionRequest::Acp { acp } if acp["method"] != "initialize" && acp["method"] != "initialized");
                 if mutating {
                     let from = if subscribed {
                         Some(
@@ -273,6 +276,7 @@ async fn replay_with(
                             acp: acp.clone(),
                             session: session.clone(),
                             read_only: sleeping.is_none(),
+                            correspondence: false,
                         },
                     )
                     .await?;
@@ -308,6 +312,9 @@ async fn replay_with(
                         };
                         send(&stream, &SessionReply::Acp { acp: answer }).await?;
                     }
+                }
+                SessionRequest::Deliver { id } => {
+                    send(&stream, &SessionReply::Acp { acp: json!({"id":id,"error":{"code":-32000,"message":"the session is stopped; continue it to deliver correspondence"}}) }).await?;
                 }
                 SessionRequest::Stop => {
                     stream.finish();

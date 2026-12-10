@@ -71,6 +71,7 @@ Run `just ci` before reporting a change as done. CI runs the same recipe.
 | `crates/files/` | the machine's folders as clients look through them: the `file` stream, and the folders the work stream shows |
 | `crates/work/` | the `work` stream: what a window shows of the machine's work, kept current while it is shown |
 | `crates/mcp/` | the MCP server each session gives its agent: the tools that reach the machine's other sessions |
+| `crates/delegation/` | the correspondence a machine retains between stable conversations, beyond the lifetime of their hosts |
 | `crates/adroit-next/` | the `adroit-next` program: the server, and the session hosts and the terminal host it runs |
 | `crates/link/` | Adroit Link: keys, transports, the Noise handshake, multiplexed streams, admission, pairing and local registration |
 | `crates/link/tests/vectors/` | the link's wire format's fixed vectors |
@@ -125,6 +126,7 @@ Scoped Commits:
 | `work` | `crates/work/` |
 | `app` | `crates/adroit-next/` |
 | `mcp` | `crates/mcp/` |
+| `delegation` | `crates/delegation/` |
 | `link` | `crates/link/`, `crates/link-web/`, `packages/link/` |
 | `chat` | `packages/chat/` |
 | `web` | `packages/web/` |

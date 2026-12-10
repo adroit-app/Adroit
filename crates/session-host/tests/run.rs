@@ -122,6 +122,7 @@ fn config(dir: &Path) -> Config {
         instance: None,
         checkpoint_after: None,
         checkpoint: None,
+        correspondence: None,
     }
 }
 

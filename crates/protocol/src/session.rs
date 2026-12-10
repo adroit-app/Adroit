@@ -52,6 +52,8 @@ pub enum SessionRequest {
     /// Accepts an ACP prompt for the next root turn without interrupting one
     /// already running. `enqueued` acknowledges acceptance, not completion.
     Enqueue { acp: Value },
+    /// Wakes delivery of a message already committed to the machine store.
+    Deliver { id: String },
     /// Ends the session: its agent is stopped and every client's stream
     /// ends. The log stays.
     Stop,
@@ -73,6 +75,9 @@ pub enum SessionReply {
         /// The host has ended; this stream only replays its saved conversation.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         read_only: bool,
+        /// This host reads correspondence from the machine store.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        correspondence: bool,
     },
     Entry(Entry),
     /// The log no longer holds entries before `first`: the client starts
@@ -232,6 +237,7 @@ mod tests {
                 },
                 session: "sess-1".into(),
                 read_only: false,
+                correspondence: false,
             },
             json!({"op": "hello", "acp": {"protocol": 2, "sdk": "5.6.1"}, "session": "sess-1"}),
         );

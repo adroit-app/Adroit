@@ -2692,3 +2692,55 @@ adroit-chat[hidden] {
 .launch-base-fields[hidden] {
   display: none;
 }
+
+.correspondence-panel {
+  padding: 12px;
+}
+.correspondence-message {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+}
+.correspondence-message header,
+.correspondence-party {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.correspondence-message header {
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 11px;
+}
+.correspondence-message time,
+.correspondence-direction,
+.correspondence-folder {
+  color: var(--text-2);
+}
+.correspondence-direction {
+  width: 30px;
+}
+.correspondence-folder {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  font: 11px var(--mono);
+  margin: 0 0 8px 36px;
+}
+.correspondence-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.correspondence-state {
+  font-weight: 600;
+}
+.correspondence-message[data-state="uncertain"] .correspondence-state,
+.correspondence-message[data-state="failed"] .correspondence-state {
+  color: var(--fail);
+}
+.correspondence-pages {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 12px;
+}

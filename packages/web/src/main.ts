@@ -6,6 +6,7 @@ import "./page.css";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import type { RunCommand, ShowView } from "./added-view.ts";
+import { readCorrespondence } from "./correspondence.ts";
 import { type ContentView, content } from "./content.ts";
 import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { element } from "./dom.ts";
@@ -925,6 +926,7 @@ async function showSession(
   );
   screen = sessionScreen(frame, machine, {
     session,
+    correspondence: (after) => readCorrespondence(link.open("correspondence"), id, after),
     chat,
     native,
     work: () => watchWork(link.open("work")),
@@ -971,6 +973,7 @@ async function showSession(
     },
     active(on) {
       native.resize(on);
+      screen?.active?.(on);
     },
     displayed: async (through) => {
       await connection.displayed(through);

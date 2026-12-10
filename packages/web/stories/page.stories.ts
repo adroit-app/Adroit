@@ -17,6 +17,7 @@ import {
   ADDED,
   fakeWork,
   NOW,
+  ROOT,
   README,
   SESSIONS,
 } from "./machine.ts";
@@ -97,7 +98,7 @@ export const WorktreeStart: StoryObj = {
 
 /** A session shown, with `tab` chosen in the details. */
 function session(
-  tab: "overview" | "files" | "changes" | "added",
+  tab: "overview" | "files" | "changes" | "added" | "correspondence",
   context: StoryContext,
   open?: string,
   narrow = false,
@@ -123,6 +124,47 @@ function session(
   };
   const screen = sessionScreen(frame, "mac-studio", {
     session: displayed,
+    correspondence:
+      tab === "correspondence"
+        ? async () => ({
+            messages: [
+              {
+                sequence: 1,
+                id: "review-letter",
+                sender: {
+                  code: "abcd",
+                  session: "sender",
+                  name: "Review the login fix",
+                  cwd: ROOT,
+                },
+                recipient: { code: "efgh", session: "recipient", name: "Fix the login", cwd: ROOT },
+                body: "Please check the retry path.\n日本語の入力も確認してください。",
+                at: 1796781600000,
+                delivery: {
+                  state: "accepted",
+                  host: "host",
+                  at: 1796781601000,
+                  native_message: "native-letter",
+                },
+              },
+              {
+                sequence: 2,
+                id: "uncertain-letter",
+                sender: { code: "efgh", session: "recipient", name: "Fix the login", cwd: ROOT },
+                recipient: {
+                  code: "abcd",
+                  session: "sender",
+                  name: "Review the login fix",
+                  cwd: ROOT,
+                },
+                body: "The patch is ready to review.",
+                at: 1796781660000,
+                delivery: { state: "uncertain", host: "old-host", at: 1796781661000 },
+              },
+            ],
+            next: null,
+          })
+        : undefined,
     chat,
     work: fakeWork,
     find: fakeFind,
@@ -143,9 +185,12 @@ function session(
       screen.update({ ...displayed, running: true });
     },
   });
-  frame.details
-    .querySelectorAll<HTMLButtonElement>(".panel-tab")
-    [["overview", "files", "changes", "added"].indexOf(tab)]?.click();
+  if (tab === "correspondence")
+    frame.details.querySelector<HTMLButtonElement>('[title="Correspondence"]')?.click();
+  else
+    frame.details
+      .querySelectorAll<HTMLButtonElement>(".panel-tab")
+      [["overview", "files", "changes", "added"].indexOf(tab)]?.click();
   if (open !== undefined)
     queueMicrotask(() =>
       setTimeout(() => {
@@ -260,4 +305,8 @@ export const SettingsAppearance: StoryObj = { render: () => settings("appearance
 export const SettingsKeys: StoryObj = { render: () => settings("keys") };
 export const SettingsOfAnExtension: StoryObj = {
   render: () => settings("extension:adroit.resources"),
+};
+
+export const SessionCorrespondence: StoryObj = {
+  render: (_, context) => session("correspondence", context),
 };

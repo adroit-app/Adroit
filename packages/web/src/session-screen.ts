@@ -3,6 +3,8 @@
 // worktree in the details.
 
 import type { ShowView } from "./added-view.ts";
+import { correspondenceView } from "./correspondence-view.ts";
+import type { Page } from "./correspondence.ts";
 import { changesView } from "./changes-view.ts";
 import { details } from "./details.ts";
 import { element } from "./dom.ts";
@@ -20,6 +22,7 @@ import { worktreeAdded } from "./worktree-added.ts";
 /** What a session's screen is made of, given by the page or by a story. */
 export interface SessionParts {
   session: Session;
+  correspondence?(after?: number): Promise<Page>;
   /** The session's conversation: an `<adroit-chat>`. */
   chat: HTMLElement;
   native?: { element: HTMLElement; controls: HTMLElement; active(): boolean };
@@ -49,6 +52,7 @@ export interface SessionScreen {
   update(session: Session): void;
   rename(): void;
   conversationVisible(): boolean;
+  active?(on: boolean): void;
   /** Gives up the streams the screen opened. */
   close(): void;
 }
@@ -216,6 +220,10 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     content,
   );
   let overview: OverviewView | undefined;
+  const readCorrespondence = parts.correspondence;
+  let correspondence: ReturnType<typeof correspondenceView> | undefined;
+  let correspondenceWasVisible = false;
+  let active = true;
   frame.details.replaceChildren(
     details([
       {
@@ -239,6 +247,19 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         icon: "git-commit",
         make: () => changesView(watch(), cwd),
       },
+      ...(readCorrespondence
+        ? [
+            {
+              name: "correspondence",
+              label: "Correspondence",
+              icon: "message" as const,
+              make: () => {
+                correspondence = correspondenceView(readCorrespondence);
+                return correspondence;
+              },
+            },
+          ]
+        : []),
       {
         name: "added",
         label: "Extensions",
@@ -250,6 +271,14 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   frame.describes(true);
   return {
     rename,
+    active(on) {
+      if (on === active) return;
+      active = on;
+      if (!on) {
+        correspondenceWasVisible = correspondence !== undefined && !correspondence.element.hidden;
+        correspondence?.hide();
+      } else if (correspondenceWasVisible) correspondence?.show();
+    },
     conversationVisible: () =>
       !parts.chat.hidden && parts.chat.isConnected && frame.contentVisible(),
     update(next) {
@@ -258,6 +287,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       overview?.update(next);
     },
     close() {
+      correspondence?.close();
       work?.close();
       view?.file.close();
     },

@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 acp-adapter.workspace = true
 adroit-protocol.workspace = true
+adroit-delegation.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 tokio.workspace = true

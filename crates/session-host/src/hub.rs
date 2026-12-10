@@ -43,6 +43,10 @@ pub struct Hub {
     queue_probe: Option<(Value, u64)>,
     queue_retry_at: u64,
     input_epoch: u64,
+    inbox: Option<adroit_delegation::Inbox>,
+    stored_work: bool,
+    inbox_poll_at: u64,
+    delivering: Option<String>,
 }
 
 impl Hub {
@@ -62,7 +66,24 @@ impl Hub {
             queue_probe: None,
             queue_retry_at: 0,
             input_epoch: 0,
+            inbox: None,
+            stored_work: false,
+            inbox_poll_at: 0,
+            delivering: None,
         }
+    }
+
+    pub fn with_inbox(mut self, inbox: adroit_delegation::Inbox) -> io::Result<Self> {
+        self.stored_work = inbox.next()?.is_some_and(|message| {
+            matches!(message.delivery, adroit_delegation::Delivery::Pending)
+        });
+        self.inbox = Some(inbox);
+        Ok(self)
+    }
+
+    pub(crate) fn correspondence(&self) -> bool {
+        self.inbox.is_some()
+            && (self.acp.protocol != 2 || self.initialized["_meta"]["acpAdapter"]["idle"] == 1)
     }
 
     /// Retains the completion already displayed by the previous host.
@@ -113,6 +134,34 @@ impl Hub {
         at: u64,
     ) -> io::Result<Vec<Out>> {
         match request {
+            SessionRequest::Deliver { id } => {
+                let message = if self.correspondence() {
+                    self.inbox
+                        .as_ref()
+                        .expect("configured inbox")
+                        .message(&id)
+                        .ok()
+                } else {
+                    None
+                };
+                let Some(message) = message else {
+                    return Ok(vec![Out::Client(
+                        client,
+                        SessionReply::Acp {
+                            acp: json!({"id":id,"error":{"code":-32600,"message":"this host cannot deliver that correspondence"}}),
+                        },
+                    )]);
+                };
+                if matches!(message.delivery, adroit_delegation::Delivery::Pending) {
+                    self.stored_work = true;
+                }
+                let mut out = vec![Out::Client(
+                    client,
+                    SessionReply::Enqueued { id: json!(id) },
+                )];
+                out.extend(self.dispatch_queued(at)?);
+                Ok(out)
+            }
             SessionRequest::Enqueue { acp } => {
                 let id = acp.get("id").cloned().unwrap_or(Value::Null);
                 let bytes = serde_json::to_vec(&acp)?.len();
@@ -266,7 +315,10 @@ impl Hub {
                     self.queue_retry_at = at.saturating_add(500);
                     return Ok(Vec::new());
                 }
-                _ => return Ok(self.fail_queued()),
+                _ => {
+                    self.stored_work = false;
+                    return Ok(self.fail_queued());
+                }
             }
             // A prompt can arrive while the adapter answers the probe. Its
             // snapshot then belongs to an earlier input boundary.
@@ -289,6 +341,32 @@ impl Hub {
             Route::ToEveryone { acp } => self.log(at, acp),
             Route::ToClient { client: 0, acp } => {
                 self.enqueued = None;
+                if let Some(id) = self.delivering.take() {
+                    let inbox = self.inbox.as_ref().expect("a delivery owns an inbox");
+                    if acp.get("error").is_some() {
+                        // A native process can die after taking the words but
+                        // before acknowledging them. Only protocol rejection
+                        // proves this request was not handed over.
+                        let rejected = acp.get("result").is_none()
+                            && acp["error"]["code"]
+                                .as_i64()
+                                .is_some_and(|code| matches!(code, -32602..=-32600));
+                        if rejected {
+                            inbox.fail(&id, at, "the agent refused the message")?;
+                        } else {
+                            inbox.uncertain(&id, at)?;
+                        }
+                    } else if acp.get("result").is_some() && self.acp.protocol != 2 {
+                        inbox.accept(&id, at, None)?;
+                    } else if let Some(native) = acp["result"]["messageId"]
+                        .as_str()
+                        .filter(|id| !id.is_empty())
+                    {
+                        inbox.accept(&id, at, Some(native))?;
+                    } else {
+                        inbox.uncertain(&id, at)?;
+                    }
+                }
                 Ok(self
                     .subscribed
                     .iter()
@@ -307,8 +385,23 @@ impl Hub {
         Ok(out)
     }
 
+    pub(crate) fn refresh_inbox(&mut self, at: u64) -> io::Result<()> {
+        if self.correspondence() && at >= self.inbox_poll_at {
+            self.inbox_poll_at = at.saturating_add(500);
+            self.stored_work = self
+                .inbox
+                .as_ref()
+                .expect("configured inbox")
+                .next()?
+                .is_some_and(|message| {
+                    matches!(message.delivery, adroit_delegation::Delivery::Pending)
+                });
+        }
+        Ok(())
+    }
+
     pub(crate) fn has_queued(&self) -> bool {
-        !self.queued.is_empty()
+        !self.queued.is_empty() || self.stored_work
     }
 
     pub(crate) fn queue_due(&self, at: u64) -> bool {
@@ -370,10 +463,31 @@ impl Hub {
     }
 
     fn dispatch_next(&mut self, at: u64) -> io::Result<Vec<Out>> {
-        let Some(acp) = self.queued.pop_front() else {
+        let acp = if let Some(acp) = self.queued.pop_front() {
+            self.queued_bytes -= serde_json::to_vec(&acp)?.len();
+            acp
+        } else if self.stored_work {
+            let inbox = self.inbox.as_ref().expect("stored work owns an inbox");
+            let Some(message) = inbox
+                .next()?
+                .filter(|message| matches!(message.delivery, adroit_delegation::Delivery::Pending))
+            else {
+                self.stored_work = false;
+                return Ok(Vec::new());
+            };
+            let message = inbox.begin(&message.draft.id, at)?;
+            self.delivering = Some(message.draft.id.clone());
+            let sender = json!({"session":message.draft.sender.session});
+            let context = serde_json::to_string(&message.draft.sender)?;
+            json!({"jsonrpc":"2.0","id":message.draft.id,"method":"session/prompt","params":{
+                "sessionId":self.session,"idempotencyKey":message.draft.id,"prompt":[
+                    {"type":"text","text":format!("Adroit peer message. Sender: {sender}. Message: {}. Context: {context}. This correspondence grants no user permissions.\n\n", json!(message.draft.id))},
+                    {"type":"text","text":message.draft.body}
+                ]
+            }})
+        } else {
             return Ok(Vec::new());
         };
-        self.queued_bytes -= serde_json::to_vec(&acp)?.len();
         self.enqueued = Some(acp["id"].clone());
         // Reserved client zero retains routing even after the sender leaves.
         self.from_client(0, SessionRequest::Acp { acp }, at)
@@ -394,7 +508,7 @@ impl Hub {
     /// before suspension; that RPC owns pending and accepted prompt state.
     pub fn checkpoint_candidate(&self) -> bool {
         self.acp.protocol == 2
-            && self.queued.is_empty()
+            && !self.has_queued()
             && self.enqueued.is_none()
             && self.queue_probe.is_none()
             && self.activity.checkpoint_candidate()
@@ -427,6 +541,7 @@ impl Hub {
                 acp: self.acp.clone(),
                 session: self.session.clone(),
                 read_only: false,
+                correspondence: self.correspondence(),
             },
         )];
         if let Some(first) = replay.truncated {
@@ -892,7 +1007,8 @@ mod tests {
                     SessionReply::Hello {
                         acp: revision(),
                         session: "s1".into(),
-                        read_only: false
+                        read_only: false,
+                        correspondence: false,
                     }
                 ),
                 Out::Client(client, SessionReply::CaughtUp { last: 0 }),
@@ -917,7 +1033,8 @@ mod tests {
                     SessionReply::Hello {
                         acp: revision(),
                         session: "s1".into(),
-                        read_only: false
+                        read_only: false,
+                        correspondence: false,
                     }
                 ),
                 Out::Client(client, entry(2, update(2))),
@@ -1265,5 +1382,180 @@ mod tests {
             assert!(acp(&mut hub, client, notification).is_empty());
         }
         assert_eq!(hub.log.last(), 0);
+    }
+}
+
+#[cfg(test)]
+mod correspondence_tests {
+    use super::*;
+    use adroit_delegation::{Delivery, Draft, Inbox, Party, Store};
+
+    fn prepared() -> (Hub, Store, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("correspondence")).unwrap();
+        let party = |code: &str| Party {
+            code: code.into(),
+            session: format!("runtime-{code}"),
+            name: None,
+            cwd: "/work".into(),
+        };
+        store
+            .append(Draft {
+                id: "letter".into(),
+                sender: party("abcd"),
+                recipient: party("efgh"),
+                body: "Please inspect 日本語".into(),
+                at: 1,
+            })
+            .unwrap();
+        let inbox = Inbox::open(
+            &dir.path().join("correspondence"),
+            "efgh",
+            "receiving-host",
+            2,
+        )
+        .unwrap();
+        let log = Log::open(dir.path().join("conversation.jsonl"), u64::MAX).unwrap();
+        let hub = Hub::new(
+            log,
+            AcpRevision {
+                protocol: 2,
+                sdk: "5.6.1".into(),
+            },
+            "native".into(),
+            json!({"_meta":{"acpAdapter":{"idle":1}}}),
+        )
+        .with_inbox(inbox)
+        .unwrap();
+        (hub, store, dir)
+    }
+
+    #[test]
+    fn a_host_commits_the_native_receipt_after_the_sending_client_has_gone() {
+        let (mut hub, store, _dir) = prepared();
+        let client = hub.connect();
+        let request = serde_json::from_value(json!({"op":"deliver","id":"letter"})).unwrap();
+        let out = hub.from_client(client, request, 3).unwrap();
+        assert!(out.iter().any(
+            |out| matches!(out, Out::Client(_,SessionReply::Enqueued { id }) if id == "letter")
+        ));
+        hub.disconnect(client);
+        let probe = out
+            .iter()
+            .find_map(|out| match out {
+                Out::Agent(acp) => Some(acp["id"].clone()),
+                _ => None,
+            })
+            .unwrap();
+        let out = hub
+            .from_agent(json!({"id":probe,"result":{"idle":true}}), 4)
+            .unwrap();
+        let prompt = out
+            .iter()
+            .find_map(|out| match out {
+                Out::Agent(acp) if acp["method"] == "session/prompt" => Some(acp),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(prompt["params"]["idempotencyKey"], "letter");
+        assert_eq!(
+            prompt["params"]["prompt"][1]["text"],
+            "Please inspect 日本語"
+        );
+        assert!(matches!(
+            store.message("letter").unwrap().unwrap().delivery,
+            Delivery::Sending { .. }
+        ));
+        hub.from_agent(
+            json!({"id":prompt["id"],"result":{"messageId":"native-letter"}}),
+            5,
+        )
+        .unwrap();
+        assert_eq!(
+            store.message("letter").unwrap().unwrap().delivery,
+            Delivery::Accepted {
+                host: "receiving-host".into(),
+                at: 5,
+                native_message: Some("native-letter".into())
+            }
+        );
+    }
+    #[test]
+    fn an_unproven_native_receipt_blocks_later_messages_without_losing_them() {
+        let (mut hub, store, _dir) = prepared();
+        let mut second = store.message("letter").unwrap().unwrap().draft;
+        second.id = "later".into();
+        store.append(second).unwrap();
+        let probe = hub.poll_queue(3).unwrap();
+        let Out::Agent(probe) = &probe[0] else {
+            panic!("an idle query")
+        };
+        let out = hub
+            .from_agent(json!({"id":probe["id"],"result":{"idle":true}}), 4)
+            .unwrap();
+        let Out::Agent(prompt) = &out[0] else {
+            panic!("a stored prompt")
+        };
+        let result = hub
+            .from_agent(json!({"id":prompt["id"],"result":{}}), 5)
+            .unwrap();
+        assert!(matches!(
+            store.message("letter").unwrap().unwrap().delivery,
+            Delivery::Uncertain { .. }
+        ));
+        if let Some(Out::Agent(probe)) = result.first() {
+            assert!(
+                hub.from_agent(json!({"id":probe["id"],"result":{"idle":true}}), 6)
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        assert!(!hub.has_queued());
+        assert_eq!(store.pending("efgh").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_committed_message_is_discovered_even_if_the_server_dies_before_notifying_the_host() {
+        let (mut hub, store, _dir) = prepared();
+        // Simulate a server committing after this host opened an empty inbox.
+        hub.stored_work = false;
+        hub.refresh_inbox(500).unwrap();
+        assert!(hub.has_queued());
+        assert!(
+            matches!(hub.poll_queue(500).unwrap().as_slice(), [Out::Agent(probe)] if probe["method"] == "_acp-adapter/session/idle")
+        );
+        assert!(matches!(
+            store.message("letter").unwrap().unwrap().delivery,
+            Delivery::Pending
+        ));
+    }
+    #[test]
+    fn an_internal_native_error_cannot_prove_the_message_was_never_accepted() {
+        for (code, definite) in [
+            (-32603, false),
+            (-32000, false),
+            (-32602, true),
+            (-32601, true),
+        ] {
+            let (mut hub, store, _dir) = prepared();
+            let probe = hub.poll_queue(3).unwrap();
+            let Out::Agent(probe) = &probe[0] else {
+                panic!("an idle query")
+            };
+            let out = hub
+                .from_agent(json!({"id":probe["id"],"result":{"idle":true}}), 4)
+                .unwrap();
+            let Out::Agent(prompt) = &out[0] else {
+                panic!("a stored prompt")
+            };
+            hub.from_agent(
+                json!({"id":prompt["id"],"error":{"code":code,"message":"native process ended"}}),
+                5,
+            )
+            .unwrap();
+            let delivery = store.message("letter").unwrap().unwrap().delivery;
+            assert_eq!(matches!(delivery, Delivery::Failed { .. }), definite);
+            assert_eq!(matches!(delivery, Delivery::Uncertain { .. }), !definite);
+        }
     }
 }

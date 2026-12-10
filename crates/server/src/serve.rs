@@ -107,6 +107,7 @@ pub struct Config {
 
 /// What every link is served with.
 pub(super) struct Shared {
+    pub(super) correspondence: Arc<adroit_delegation::Store>,
     scratch: Arc<crate::scratch::Scratch>,
     pub(super) server: Server,
     peers: Arc<PeerFile>,
@@ -168,7 +169,9 @@ pub async fn serve(config: Config) -> io::Result<()> {
         scratch: scratch.clone(),
         server: Server::new(identity, peers.clone()).with_limits(config.link),
         peers,
+        correspondence: Arc::new(adroit_delegation::Store::open(&state.join("delegation"))?),
         sessions: Sessions {
+            correspondence: Some(state.join("delegation")),
             grouping: Some(scratch.clone()),
             dir: sessions_in(&state),
             host: config.host,
@@ -325,6 +328,7 @@ async fn route(mut connection: Connection, shared: Arc<Shared>, origin: Origin) 
 async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
     match stream.name() {
         "sessions" => answer_sessions(stream, shared).await,
+        "correspondence" => answer_correspondence(stream, shared).await,
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
         "file" => answer_file(stream, shared).await,
         "work" => adroit_work::serve(stream, &shared.extensions).await,
@@ -824,6 +828,44 @@ async fn send(stream: &Stream, reply: &impl Serialize) -> bool {
 }
 
 /// Answers the one request a stream carries, and ends it.
+async fn answer_correspondence(mut stream: Stream, shared: &Shared) {
+    use adroit_protocol::delegation::{Reply, Request};
+    let Ok(Some(bytes)) = stream.recv().await else {
+        return;
+    };
+    let Ok(Request::List { session, after }) = serde_json::from_slice(&bytes) else {
+        stream.reset("the correspondence request does not read");
+        return;
+    };
+    let reply = match shared.sessions.conversation_code(&session) {
+        Ok(code) => {
+            let store = shared.correspondence.clone();
+            match tokio::task::spawn_blocking(move || store.page(&code, after, 20)).await {
+                Ok(Ok(messages)) => {
+                    let next = (messages.len() == 20)
+                        .then(|| messages.last().expect("a full page").sequence);
+                    Reply::Messages { messages, next }
+                }
+                Ok(Err(error)) => Reply::Refused {
+                    reason: error.to_string(),
+                },
+                Err(error) => Reply::Refused {
+                    reason: error.to_string(),
+                },
+            }
+        }
+        Err(reason) => Reply::Refused { reason },
+    };
+    if let Ok(bytes) = adroit_protocol::session::line(&reply) {
+        for piece in bytes.chunks(adroit_link::MAX_MESSAGE) {
+            if stream.send(piece.to_vec()).await.is_err() {
+                return;
+            }
+        }
+    }
+    stream.finish();
+}
+
 async fn answer_once<Request: DeserializeOwned, Reply: Serialize>(
     mut stream: Stream,
     answer: impl AsyncFnOnce(Request) -> Reply,

@@ -33,6 +33,21 @@ and results do not enter the ACP log. An explicit stop ends this queue too.
 The queue admits at most 256 waiting prompts and 32 MiB of their serialized
 ACP JSON. A refused enqueue leaves existing queued prompts unchanged.
 
+## Machine correspondence
+
+A host configured with a machine inbox advertises `"correspondence":true`
+in its `hello`. A client may send `{"op":"deliver","id":"<message id>"}`
+to notify it of a record already committed to that inbox. It answers with
+`enqueued` under that id, or an ACP error if the record does not belong to
+its inbox. The notification carries no message body or sender identity.
+The host also discovers committed records without a notification.
+
+Correspondence remains in the machine store when either connection ends.
+The receiving host keeps the native insertion receipt there even while the
+server is absent. Taking over an interrupted handover preserves an uncertain
+result rather than repeating it. The ordinary `enqueue` queue remains local
+to the running host.
+
 ## Negotiating a relay
 
 The relay negotiates before sending client input:

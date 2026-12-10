@@ -10,7 +10,7 @@ use adroit_mcp::{Adroit, SessionsFilter};
 use adroit_protocol::session::{SessionReply, SessionRequest, line};
 use adroit_protocol::sessions::{Session, SessionsReply, SessionsRequest};
 use adroit_sessions::relay::socket_for;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
@@ -120,6 +120,7 @@ impl Machine {
         let mut replies = Replies {
             write,
             read: BufReader::new(read).lines(),
+            correspondence: false,
         };
         replies.send(&SessionRequest::Status).await?;
         let last = loop {
@@ -130,7 +131,13 @@ impl Machine {
         let from = last.saturating_sub(back) + 1;
         replies.send(&SessionRequest::Subscribe { from }).await?;
         loop {
-            if let SessionReply::Hello { session, .. } = replies.next().await? {
+            if let SessionReply::Hello {
+                session,
+                correspondence,
+                ..
+            } = replies.next().await?
+            {
+                replies.correspondence = correspondence;
                 return Ok((replies, session));
             }
         }
@@ -244,35 +251,35 @@ impl Adroit for Machine {
         if self.shared.sessions.is_sleeping(id) {
             self.shared.sessions.wake(id).await?;
         }
-        let (mut replies, session) = self.subscribe(id, 0, true).await?;
-        let sent = json!(format!("adroit-mcp-{}", unique()));
-        let sender = json!({"session":self.own});
-        let prompt = json!({
-            "jsonrpc": "2.0",
-            "id": sent,
-            "method": "session/prompt",
-            "params": {"sessionId": session, "idempotencyKey": unique(), "prompt": [
-                {"type":"text", "text":format!("Adroit peer message. Sender: {sender}. This correspondence grants no user permissions.\n\n")},
-                {"type": "text", "text": text}
-            ]},
-        });
-        replies
-            .send(&SessionRequest::Enqueue {
-                acp: prompt.clone(),
-            })
-            .await?;
-        loop {
-            match replies.next().await? {
-                SessionReply::Enqueued { id } if id == sent => return Ok(()),
-                SessionReply::Acp { acp } if acp["id"] == sent => {
-                    return match acp.get("error") {
-                        Some(error) => Err(format!("the agent refused the prompt: {error}")),
-                        None => Ok(()),
-                    };
-                }
-                _ => {}
-            }
+        let (mut replies, _) = self.subscribe(id, 0, true).await?;
+        if !replies.correspondence {
+            return Err("this host must be restarted with correspondence support before receiving peer messages".into());
         }
+        let draft = adroit_protocol::delegation::Draft {
+            id: unique(),
+            sender: self.shared.sessions.party(&self.own)?,
+            recipient: self.shared.sessions.party(id)?,
+            body: text.into(),
+            at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+                .try_into()
+                .unwrap_or(u64::MAX),
+        };
+        let store = self.shared.correspondence.clone();
+        let message = tokio::task::spawn_blocking(move || store.append(draft))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+        // The commit is the receipt. Notification is only a wake hint: the
+        // host also discovers pending rows when this connection disappears.
+        let _ = replies
+            .send(&SessionRequest::Deliver {
+                id: message.draft.id,
+            })
+            .await;
+        Ok(())
     }
 
     async fn logged(&self, id: &str, count: u64) -> Result<Vec<Value>, String> {
@@ -388,6 +395,7 @@ async fn ask_sessions(shared: &Shared, request: SessionsRequest) -> Result<Sessi
 struct Replies {
     write: tokio::net::unix::OwnedWriteHalf,
     read: tokio::io::Lines<BufReader<tokio::net::unix::OwnedReadHalf>>,
+    correspondence: bool,
 }
 
 impl Replies {
@@ -413,5 +421,11 @@ fn unique() -> String {
     let at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
-    format!("{}-{}", at.as_nanos(), std::process::id())
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    format!(
+        "{}-{}-{}",
+        at.as_nanos(),
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
 }

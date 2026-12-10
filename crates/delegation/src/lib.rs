@@ -1,0 +1,422 @@
+//! Correspondence kept by a machine, not by either conversation's process.
+
+pub use adroit_protocol::delegation::{Delivery, Draft, Message, Party};
+
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+
+const APPLICATION: i64 = 0x4144_4c47;
+const VERSION: i64 = 1;
+const SCHEMA: &str = "
+CREATE TABLE messages (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    sender TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    message TEXT NOT NULL,
+    delivery TEXT NOT NULL,
+    state TEXT GENERATED ALWAYS AS (json_extract(delivery, '$.state')) STORED
+);
+CREATE INDEX messages_from ON messages(sender, sequence);
+CREATE INDEX messages_to ON messages(recipient, sequence);
+CREATE INDEX pending_messages ON messages(recipient, state, sequence);
+";
+
+/// One private machine store. Each host opens the same database; its
+/// transactions decide who may hand a message over, not a process-local lock.
+pub struct Store {
+    connection: Mutex<Connection>,
+}
+
+fn database(error: rusqlite::Error) -> io::Error {
+    io::Error::other(error)
+}
+
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+impl Store {
+    /// Opens the store in its own private directory, creating it when absent.
+    pub fn open(dir: &Path) -> io::Result<Self> {
+        fs::create_dir_all(dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+        }
+        let path = dir.join("correspondence.sqlite3");
+        let mut options = fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        drop(options.open(&path)?);
+        let mut connection = Connection::open(path).map_err(database)?;
+        connection
+            .busy_timeout(Duration::from_secs(5))
+            .map_err(database)?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(database)?;
+        let application: i64 = transaction
+            .pragma_query_value(None, "application_id", |row| row.get(0))
+            .map_err(database)?;
+        let version: i64 = transaction
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(database)?;
+        if (application != 0 && application != APPLICATION) || !(0..=VERSION).contains(&version) {
+            return Err(invalid(
+                "the correspondence database belongs to another format or a newer version",
+            ));
+        }
+        if version == 0 {
+            let occupied: bool = transaction
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%')",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(database)?;
+            if occupied {
+                return Err(invalid("the database already contains another format"));
+            }
+            transaction.execute_batch(SCHEMA).map_err(database)?;
+            transaction
+                .pragma_update(None, "application_id", APPLICATION)
+                .map_err(database)?;
+            transaction
+                .pragma_update(None, "user_version", VERSION)
+                .map_err(database)?;
+        } else if application != APPLICATION {
+            return Err(invalid("the database is not a correspondence store"));
+        }
+        transaction.commit().map_err(database)?;
+        connection
+            .query_row("PRAGMA journal_mode=WAL", [], |row| row.get::<_, String>(0))
+            .map_err(database)?;
+        connection
+            .pragma_update(None, "synchronous", "FULL")
+            .map_err(database)?;
+        Ok(Self {
+            connection: Mutex::new(connection),
+        })
+    }
+
+    fn connection(&self) -> io::Result<MutexGuard<'_, Connection>> {
+        self.connection
+            .lock()
+            .map_err(|_| io::Error::other("the correspondence store lock is poisoned"))
+    }
+
+    /// A repeated intent keeps its first metadata snapshot; reusing its id
+    /// for different words or conversations is refused.
+    pub fn append(&self, draft: Draft) -> io::Result<Message> {
+        if draft.id.is_empty()
+            || draft.id.len() > 128
+            || draft.sender.code.is_empty()
+            || draft.recipient.code.is_empty()
+            || draft.sender.code == draft.recipient.code
+            || draft.body.trim().is_empty()
+            || draft.body.len() > 1024 * 1024
+        {
+            return Err(invalid(
+                "a message needs an id, two different conversations and nonempty words within 1 MiB",
+            ));
+        }
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(database)?;
+        if let Some(existing) = read(&transaction, &draft.id)? {
+            if existing.draft.sender.code == draft.sender.code
+                && existing.draft.recipient.code == draft.recipient.code
+                && existing.draft.body == draft.body
+            {
+                return Ok(existing);
+            }
+            return Err(invalid(
+                "this message id already names different correspondence",
+            ));
+        }
+        let delivery = Delivery::Pending;
+        transaction.execute("INSERT INTO messages(id,sender,recipient,message,delivery) VALUES (?1,?2,?3,?4,?5)",
+            params![draft.id, draft.sender.code, draft.recipient.code,
+                serde_json::to_string(&draft).map_err(io::Error::other)?,
+                serde_json::to_string(&delivery).map_err(io::Error::other)?]).map_err(database)?;
+        let sequence = u64::try_from(transaction.last_insert_rowid()).map_err(io::Error::other)?;
+        transaction.commit().map_err(database)?;
+        Ok(Message {
+            sequence,
+            draft,
+            delivery,
+        })
+    }
+
+    pub fn message(&self, id: &str) -> io::Result<Option<Message>> {
+        read(&*self.connection()?, id)
+    }
+
+    fn next(&self, recipient: &str) -> io::Result<Option<Message>> {
+        self.connection()?.query_row(
+            "SELECT sequence,message,delivery FROM messages WHERE recipient=?1 AND state IN ('pending','sending','uncertain') ORDER BY sequence LIMIT 1",
+            [recipient], row).optional().map_err(database)?.map(decode).transpose()
+    }
+
+    fn recover(&self, recipient: &str, at: u64) -> io::Result<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(database)?;
+        let stranded = {
+            let mut statement = transaction.prepare("SELECT sequence,message,delivery FROM messages WHERE recipient=?1 AND state='sending'").map_err(database)?;
+            let rows = statement.query_map([recipient], row).map_err(database)?;
+            rows.map(|row| decode(row.map_err(database)?))
+                .collect::<io::Result<Vec<_>>>()?
+        };
+        for message in stranded {
+            let Delivery::Sending { host, .. } = message.delivery else {
+                continue;
+            };
+            let delivery = Delivery::Uncertain { host, at };
+            transaction
+                .execute(
+                    "UPDATE messages SET delivery=?1 WHERE id=?2",
+                    params![
+                        serde_json::to_string(&delivery).map_err(io::Error::other)?,
+                        message.draft.id
+                    ],
+                )
+                .map_err(database)?;
+        }
+        transaction.commit().map_err(database)
+    }
+
+    pub fn messages_of(&self, code: &str) -> io::Result<Vec<Message>> {
+        self.list("SELECT sequence,message,delivery FROM messages WHERE sender=?1 OR recipient=?1 ORDER BY sequence", code)
+    }
+
+    pub fn page(&self, code: &str, after: u64, limit: usize) -> io::Result<Vec<Message>> {
+        let after =
+            i64::try_from(after).map_err(|_| invalid("the correspondence cursor is too large"))?;
+        let limit = i64::try_from(limit.min(100)).map_err(io::Error::other)?;
+        let connection = self.connection()?;
+        let mut statement = connection.prepare("SELECT sequence,message,delivery FROM messages WHERE (sender=?1 OR recipient=?1) AND sequence>?2 ORDER BY sequence LIMIT ?3").map_err(database)?;
+        let rows = statement
+            .query_map(params![code, after, limit], row)
+            .map_err(database)?;
+        rows.map(|row| decode(row.map_err(database)?)).collect()
+    }
+
+    pub fn pending(&self, recipient: &str) -> io::Result<Vec<Message>> {
+        self.list("SELECT sequence,message,delivery FROM messages WHERE recipient=?1 AND state='pending' ORDER BY sequence", recipient)
+    }
+
+    fn list(&self, sql: &str, code: &str) -> io::Result<Vec<Message>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(sql).map_err(database)?;
+        let rows = statement.query_map([code], row).map_err(database)?;
+        rows.map(|row| decode(row.map_err(database)?)).collect()
+    }
+
+    pub fn begin(&self, id: &str, host: &str, at: u64) -> io::Result<Message> {
+        self.change(id, host, |transaction, message| match &message.delivery {
+            Delivery::Pending => {
+                let earlier: bool = transaction.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM messages WHERE recipient=?1 AND sequence<?2 AND state IN ('pending','sending','uncertain'))",
+                    params![message.draft.recipient.code, i64::try_from(message.sequence).map_err(io::Error::other)?], |row| row.get(0)).map_err(database)?;
+                if earlier { return Err(invalid("an earlier message still awaits delivery")); }
+                Ok(Delivery::Sending { host: host.into(), at })
+            },
+            Delivery::Sending { host: owner, .. } if owner == host => Ok(message.delivery.clone()),
+            _ => Err(invalid("the message is not waiting for this host")),
+        })
+    }
+
+    pub fn accept(
+        &self,
+        id: &str,
+        host: &str,
+        at: u64,
+        native: Option<&str>,
+    ) -> io::Result<Message> {
+        self.change(id, host, |_, message| match &message.delivery {
+            Delivery::Sending { host: owner, .. } if owner == host => Ok(Delivery::Accepted {
+                host: host.into(),
+                at,
+                native_message: native.map(str::to_string),
+            }),
+            Delivery::Accepted {
+                host: owner,
+                native_message,
+                ..
+            } if owner == host && native_message.as_deref() == native => {
+                Ok(message.delivery.clone())
+            }
+            _ => Err(invalid(
+                "the receipt does not belong to this unresolved delivery",
+            )),
+        })
+    }
+
+    pub fn fail(&self, id: &str, host: &str, at: u64, reason: &str) -> io::Result<Message> {
+        self.change(id, host, |_, message| match &message.delivery {
+            Delivery::Sending { host: owner, .. } if owner == host => Ok(Delivery::Failed {
+                host: host.into(),
+                at,
+                reason: reason.into(),
+            }),
+            _ => Err(invalid(
+                "the failure does not belong to this unresolved delivery",
+            )),
+        })
+    }
+
+    pub fn uncertain(&self, id: &str, host: &str, at: u64) -> io::Result<Message> {
+        self.change(id, host, |_, message| match &message.delivery {
+            Delivery::Sending { host: owner, .. } if owner == host => Ok(Delivery::Uncertain {
+                host: host.into(),
+                at,
+            }),
+            _ => Err(invalid(
+                "the unresolved delivery does not belong to this host",
+            )),
+        })
+    }
+
+    fn change(
+        &self,
+        id: &str,
+        host: &str,
+        next: impl FnOnce(&Connection, &Message) -> io::Result<Delivery>,
+    ) -> io::Result<Message> {
+        if host.is_empty() || host.len() > 256 {
+            return Err(invalid("a delivery needs its host's identity"));
+        }
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(database)?;
+        let mut message = read(&transaction, id)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no message has this id"))?;
+        message.delivery = next(&transaction, &message)?;
+        transaction
+            .execute(
+                "UPDATE messages SET delivery=?1 WHERE id=?2",
+                params![
+                    serde_json::to_string(&message.delivery).map_err(io::Error::other)?,
+                    id
+                ],
+            )
+            .map_err(database)?;
+        transaction.commit().map_err(database)?;
+        Ok(message)
+    }
+}
+
+fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, String, String)> {
+    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+}
+
+fn decode((sequence, draft, delivery): (i64, String, String)) -> io::Result<Message> {
+    Ok(Message {
+        sequence: u64::try_from(sequence).map_err(io::Error::other)?,
+        draft: serde_json::from_str(&draft).map_err(io::Error::other)?,
+        delivery: serde_json::from_str(&delivery).map_err(io::Error::other)?,
+    })
+}
+
+fn read(connection: &Connection, id: &str) -> io::Result<Option<Message>> {
+    connection
+        .query_row(
+            "SELECT sequence,message,delivery FROM messages WHERE id=?1",
+            [id],
+            row,
+        )
+        .optional()
+        .map_err(database)?
+        .map(decode)
+        .transpose()
+}
+
+/// Exclusive delivery ownership for one conversation. An abandoned native
+/// attempt remains uncertain when a replacement host takes over the inbox.
+pub struct Inbox {
+    store: Store,
+    code: String,
+    host: String,
+    _lease: fs::File,
+}
+
+impl Inbox {
+    pub fn open(dir: &Path, code: &str, host: &str, at: u64) -> io::Result<Self> {
+        if code.is_empty()
+            || code.len() > 64
+            || !code
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        {
+            return Err(invalid("an inbox needs a conversation code"));
+        }
+        if host.is_empty() || host.len() > 256 {
+            return Err(invalid("an inbox needs its host's identity"));
+        }
+        let store = Store::open(dir)?;
+        let mut options = fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let lease = options.open(dir.join(format!("inbox-{code}.lock")))?;
+        lease.try_lock().map_err(io::Error::other)?;
+        store.recover(code, at)?;
+        Ok(Self {
+            store,
+            code: code.into(),
+            host: host.into(),
+            _lease: lease,
+        })
+    }
+
+    pub fn message(&self, id: &str) -> io::Result<Message> {
+        self.store
+            .message(id)?
+            .filter(|message| message.draft.recipient.code == self.code)
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "this inbox has no such message")
+            })
+    }
+
+    pub fn next(&self) -> io::Result<Option<Message>> {
+        self.store.next(&self.code)
+    }
+
+    pub fn begin(&self, id: &str, at: u64) -> io::Result<Message> {
+        self.message(id)?;
+        self.store.begin(id, &self.host, at)
+    }
+
+    pub fn accept(&self, id: &str, at: u64, native: Option<&str>) -> io::Result<Message> {
+        self.message(id)?;
+        self.store.accept(id, &self.host, at, native)
+    }
+
+    pub fn fail(&self, id: &str, at: u64, reason: &str) -> io::Result<Message> {
+        self.message(id)?;
+        self.store.fail(id, &self.host, at, reason)
+    }
+
+    pub fn uncertain(&self, id: &str, at: u64) -> io::Result<Message> {
+        self.message(id)?;
+        self.store.uncertain(id, &self.host, at)
+    }
+}

@@ -28,7 +28,14 @@ use crate::line::Line;
 use crate::log::Log;
 use crate::router::ClientId;
 
+pub struct Correspondence {
+    pub dir: PathBuf,
+    pub code: String,
+}
+
 pub struct Config {
+    /// Machine correspondence shared with the server, bound to this conversation.
+    pub correspondence: Option<Correspondence>,
     /// Hold the platform's idle-sleep inhibitors for this host's lifetime.
     pub keep_awake: bool,
     /// Stop after a durable checkpoint and acknowledged relay handoff.
@@ -243,6 +250,18 @@ pub async fn run(config: Config) -> io::Result<End> {
     lease
         .try_lock()
         .map_err(|_| io::Error::other("a host already holds this session log"))?;
+    let correspondence = config
+        .correspondence
+        .as_ref()
+        .map(|config| {
+            adroit_delegation::Inbox::open(
+                &config.dir,
+                &config.code,
+                &uuid::Uuid::new_v4().simple().to_string(),
+                now(),
+            )
+        })
+        .transpose()?;
     let _awake = config.keep_awake.then(crate::awake::Awake::take);
     let instance = config
         .instance
@@ -331,6 +350,9 @@ pub async fn run(config: Config) -> io::Result<End> {
             acp: config.acp.clone(),
             session: opened.session.clone(),
             read_only: false,
+            correspondence: correspondence.is_some()
+                && (config.acp.protocol != 2
+                    || opened.initialized["_meta"]["acpAdapter"]["idle"] == 1),
         })?;
     saved_metadata["initialized"] = opened.initialized.clone();
     saved_metadata["instance"] = instance.clone().into();
@@ -352,6 +374,9 @@ pub async fn run(config: Config) -> io::Result<End> {
 
     crate::metadata::remember_activity(&metadata, &hub.activity())?;
     hub.commit_opening()?;
+    if let Some(correspondence) = correspondence {
+        hub = hub.with_inbox(correspondence)?;
+    }
 
     let served: io::Result<End> = async {
         let (events, mut inbox) = mpsc::unbounded_channel();
@@ -387,8 +412,11 @@ pub async fn run(config: Config) -> io::Result<End> {
         loop {
             let event = tokio::select! {
                 event = inbox.recv() => match event { Some(event) => event, None => break },
-                _ = ticks.tick(), if (config.checkpoint_after.is_some() && checkpoints) || native.is_some() || hub.has_queued() => Event::Tick,
+                _ = ticks.tick(), if (config.checkpoint_after.is_some() && checkpoints) || native.is_some() || hub.has_queued() || hub.correspondence() => Event::Tick,
             };
+            if matches!(event, Event::Tick) {
+                hub.refresh_inbox(now())?;
+            }
             let client = match &event {
                 Event::Request(client, _) | Event::Control(client, _) => Some(*client),
                 _ => None,

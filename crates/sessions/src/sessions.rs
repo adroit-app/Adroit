@@ -143,6 +143,8 @@ impl Adapter {
 
 #[derive(Clone)]
 pub struct Sessions {
+    /// The machine's correspondence store, when this manager belongs to a server.
+    pub correspondence: Option<PathBuf>,
     /// The current presentation groups, independent of repository identities.
     pub grouping: Option<Arc<dyn adroit_files::scratch::Source>>,
     /// The folder each session's files live in.
@@ -220,6 +222,35 @@ impl Sessions {
         crate::codes::resolve(&self.dir, id)
             .map(|found| found.unwrap_or_else(|| id.to_string()))
             .map_err(|error| error.to_string())
+    }
+
+    /// The retained conversation identity, even after its launch cache is swept.
+    pub fn conversation_code(&self, id: &str) -> Result<String, String> {
+        let id = self.resolve(id)?;
+        crate::codes::lookup(&self.dir, &id)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "no retained conversation has this id or code".into())
+    }
+
+    /// A public identity snapshot; credentials never leave the manager.
+    pub fn party(&self, id: &str) -> Result<adroit_protocol::delegation::Party, String> {
+        let id = self.resolve(id)?;
+        let path = crate::relay::socket_for(&self.dir, &format!("session/{id}"))
+            .ok_or("invalid session id")?
+            .with_extension("json");
+        let record: Record =
+            serde_json::from_slice(&std::fs::read(path).map_err(|error| error.to_string())?)
+                .map_err(|error| error.to_string())?;
+        if record.id != id {
+            return Err("the session record has another identity".into());
+        }
+        let code = crate::codes::assign(&self.dir, &id, None).map_err(|error| error.to_string())?;
+        Ok(adroit_protocol::delegation::Party {
+            code,
+            session: id.clone(),
+            name: crate::labels::title(&self.dir, &id),
+            cwd: record.cwd,
+        })
     }
 
     /// The session that owns this authenticated Link key, while its launch
@@ -893,6 +924,18 @@ impl Sessions {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(err);
+        if let Some(dir) = &self.correspondence {
+            let code = crate::codes::lookup(&self.dir, &record.id)
+                .map_err(failed)?
+                .ok_or("the conversation has no correspondence code")?;
+            command
+                .env("ADROIT_CORRESPONDENCE_DIR", dir)
+                .env("ADROIT_CONVERSATION_CODE", code);
+        } else {
+            command
+                .env_remove("ADROIT_CORRESPONDENCE_DIR")
+                .env_remove("ADROIT_CONVERSATION_CODE");
+        }
         if let Some(resume) = resume {
             command.arg("--resume").arg(resume);
         }
@@ -1627,6 +1670,7 @@ mod tests {
         )]
         .into();
         let sessions = Sessions {
+            correspondence: None,
             grouping: None,
             dir: dir.path().join("sessions"),
             host,

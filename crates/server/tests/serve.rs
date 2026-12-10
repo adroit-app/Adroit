@@ -17,6 +17,10 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
 fn start_host(sessions: &Path, id: &str) {
+    start_host_with_inbox(sessions, id, None);
+}
+
+fn start_host_with_inbox(sessions: &Path, id: &str, code: Option<&str>) {
     let agent: PathBuf = [
         env!("CARGO_MANIFEST_DIR"),
         "..",
@@ -50,6 +54,10 @@ fn start_host(sessions: &Path, id: &str) {
         instance: None,
         checkpoint_after: None,
         checkpoint: None,
+        correspondence: code.map(|code| adroit_session_host::run::Correspondence {
+            dir: sessions.parent().unwrap().join("delegation"),
+            code: code.into(),
+        }),
     }));
 }
 
@@ -953,10 +961,16 @@ async fn an_authenticated_subagent_cannot_act_as_the_native_parent_conversation(
     let state = dir.path().join("state");
     tokio::spawn(serve(config(&state)));
     let operator = link(&state).await;
-    for id in ["calling", "recipient"] {
-        start_host(&state.join("sessions"), id);
+    for (id, code) in [("calling", "abcd"), ("recipient", "efgh")] {
+        std::fs::write(
+            state.join(format!("sessions/{id}.json")),
+            serde_json::json!({"id":id,"cwd":"/work","agent":"test","started":0}).to_string(),
+        )
+        .unwrap();
+        start_host_with_inbox(&state.join("sessions"), id, Some(code));
         wait_for(&state.join(format!("sessions/{id}.sock"))).await;
     }
+    std::fs::write(state.join("sessions/.codes.json"), serde_json::json!({"codes":{"abcd":["calling"],"efgh":["recipient"]},"sessions":{"calling":"abcd","recipient":"efgh"},"conversations":{}}).to_string()).unwrap();
     let identity = Identity::generate();
     let secret: String = identity
         .secret()
@@ -995,6 +1009,18 @@ async fn an_authenticated_subagent_cannot_act_as_the_native_parent_conversation(
             answer["result"]["isError"], !allowed,
             "{thread:?}: {answer}"
         );
+        let store = adroit_delegation::Store::open(&state.join("delegation")).unwrap();
+        let messages = store.messages_of("abcd").unwrap();
+        if allowed {
+            let message = messages
+                .iter()
+                .find(|message| message.draft.body == body)
+                .expect("the machine commits correspondence before acknowledging its queue");
+            assert_eq!(message.draft.sender.session, "calling");
+            assert_eq!(message.draft.recipient.code, "efgh");
+        } else {
+            assert!(!messages.iter().any(|message| message.draft.body == body));
+        }
         if !allowed {
             assert!(
                 answer["result"]["content"][0]["text"]
@@ -1043,6 +1069,22 @@ async fn an_authenticated_subagent_cannot_act_as_the_native_parent_conversation(
         stream.finish();
         while recv(&mut stream).await.unwrap().is_some() {}
     }
+    std::fs::remove_file(state.join("sessions/recipient.json")).unwrap();
+    for identity in ["recipient", "efgh"] {
+        let mut stream = operator.open("correspondence").unwrap();
+        stream
+            .send(serde_json::json!({"op":"list","session":identity}).to_string())
+            .await
+            .unwrap();
+        stream.finish();
+        let reply: serde_json::Value =
+            serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            reply["op"], "messages",
+            "a retained code outlives its cached session record: {reply}"
+        );
+        assert_eq!(reply["messages"].as_array().unwrap().len(), 2);
+    }
 }
 
 #[tokio::test]
@@ -1084,6 +1126,7 @@ async fn an_agent_reads_a_stopped_conversation_even_if_its_host_ends_during_the_
         },
         session: "kept".into(),
         read_only: false,
+        correspondence: false,
     };
     std::fs::write(
         sessions.join("stopped.host.json"),

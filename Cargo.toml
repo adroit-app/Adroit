@@ -16,6 +16,7 @@ acp-adapter = { git = "https://github.com/adroit-app/acp-adapter", rev = "e26eda
 base64 = "0.23.1"
 png = "0.18.1"
 serde = { version = "1.0.229", features = ["derive"] }
+adroit-delegation = { path = "crates/delegation", version = "0.0.0" }
 adroit-protocol = { path = "crates/protocol", version = "0.0.0" }
 adroit-session-host = { path = "crates/session-host", version = "0.0.0" }
 adroit-mcp = { path = "crates/mcp", version = "0.0.0" }
