@@ -1,7 +1,9 @@
 // A session's overview in the details, as Adroit gives one: how it stands,
-// its agent, when it started and where it works.
+// its agent, when it started, where it works, and what its conversation holds.
 
+import { tokens } from "@adroit-app/chat-core";
 import type { DetailView } from "./details.ts";
+import type { Digest } from "./digest.ts";
 import { element } from "./dom.ts";
 import { agentLabel, type Session } from "./sessions.ts";
 import { type SessionState, sessionState } from "./tree-rows.ts";
@@ -43,6 +45,24 @@ export function overviewFacts(session: Session): Fact[] {
   return facts;
 }
 
+export function conversationFacts(digest: Digest): Fact[] {
+  const facts: Fact[] = [];
+  if (digest.model !== null) facts.push({ key: "Model", value: digest.model });
+  const context = digest.context;
+  if (context !== null) {
+    const used =
+      context.size > 0
+        ? `${Math.round(context.share * 100)}% of ${tokens(context.size)}`
+        : `${tokens(context.used)} tokens`;
+    facts.push({
+      key: "Context",
+      value: context.cost === null ? used : `${used} · ${context.cost}`,
+    });
+  }
+  if (digest.waiting !== null) facts.push({ key: "Waiting for", value: digest.waiting });
+  return facts;
+}
+
 function stamp(at: number): string {
   const date = new Date(at);
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -51,14 +71,22 @@ function stamp(at: number): string {
 
 export interface OverviewView extends DetailView {
   update(session: Session): void;
+  /** Says what the conversation holds, as the Chat last read it. */
+  conversation(digest: Digest): void;
 }
 
-export function overviewView(session: Session): OverviewView {
+// Only formats a browser draws without running anything.
+const SHOWN_IMAGE = /^image\/(png|jpeg|gif|webp)$/;
+
+export function overviewView(session: Session, digest?: Digest): OverviewView {
   const facts = element("dl", { className: "details-facts" });
-  const panel = element("div", { className: "details-overview" }, facts);
-  const update = (now: Session) => {
+  const lists = element("div", { className: "details-lists" });
+  const panel = element("div", { className: "details-overview" }, facts, lists);
+  let shown = session;
+  let read = digest;
+  const draw = () => {
     facts.replaceChildren(
-      ...overviewFacts(now).flatMap((fact) => [
+      ...[...overviewFacts(shown), ...(read ? conversationFacts(read) : [])].flatMap((fact) => [
         element("dt", { className: "details-facts-key" }, fact.key),
         element(
           "dd",
@@ -69,11 +97,19 @@ export function overviewView(session: Session): OverviewView {
         ),
       ]),
     );
+    lists.replaceChildren(...(read ? digestLists(read) : []));
   };
-  update(session);
+  draw();
   return {
     element: panel,
-    update,
+    update(now) {
+      shown = now;
+      draw();
+    },
+    conversation(now) {
+      read = now;
+      draw();
+    },
     show() {
       panel.hidden = false;
     },
@@ -81,4 +117,60 @@ export function overviewView(session: Session): OverviewView {
       panel.hidden = true;
     },
   };
+}
+
+function digestLists(digest: Digest): HTMLElement[] {
+  const list = (title: string, items: HTMLElement[]) =>
+    items.length === 0
+      ? []
+      : [
+          element(
+            "section",
+            { className: "details-list" },
+            element("h3", { className: "details-list-title" }, `${title} (${items.length})`),
+            element("ul", {}, ...items),
+          ),
+        ];
+  const line = (text: string, title = text, className = "") =>
+    element("li", { className: `details-list-item ${className}`.trim(), title }, text);
+  return [
+    ...list(
+      "Subagents",
+      digest.subagents.map((one) => line(one.title, one.title, one.working ? "working" : "")),
+    ),
+    ...list(
+      "Background",
+      digest.background.map((work) => line(work.title, `${work.kind}: ${work.title}`)),
+    ),
+    ...list(
+      "Prompts",
+      digest.prompts.map((prompt) => line(prompt.text.split("\n")[0] ?? "", prompt.text)),
+    ),
+    ...list(
+      "Links",
+      digest.links.map((link) =>
+        element(
+          "li",
+          { className: "details-list-item" },
+          element(
+            "a",
+            { href: link, target: "_blank", rel: "noopener noreferrer", title: link },
+            link,
+          ),
+        ),
+      ),
+    ),
+    ...list(
+      "Images",
+      digest.images
+        .filter((image) => SHOWN_IMAGE.test(image.mimeType))
+        .map((image) =>
+          element(
+            "li",
+            { className: "details-list-image" },
+            element("img", { src: `data:${image.mimeType};base64,${image.data}`, alt: "" }),
+          ),
+        ),
+    ),
+  ];
 }

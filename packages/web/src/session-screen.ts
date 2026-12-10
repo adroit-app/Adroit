@@ -17,6 +17,7 @@ import type { CreateEntry } from "./file-creation.ts";
 import type { FileView } from "./file-view.ts";
 import type { FileReply } from "./folders.ts";
 import { icon } from "./icons.ts";
+import type { Digest } from "./digest.ts";
 import { type OverviewView, overviewView } from "./overview.ts";
 import type { Session } from "./sessions.ts";
 import { glyph, type Shell } from "./shell.ts";
@@ -37,6 +38,8 @@ export interface SessionParts {
   reviewRelay?(id: string): void;
   /** The session's conversation: an `<adroit-chat>`. */
   chat: HTMLElement;
+  /** Tells what the conversation holds, as the Chat reads it; returns a function that stops it. */
+  conversation?(seen: (digest: Digest) => void): () => void;
   native?: { element: HTMLElement; controls: HTMLElement; active(): boolean };
   /** The work stream, opened the first time the files or the changes are shown. */
   work(): WorkWatch;
@@ -233,6 +236,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     content,
   );
   let overview: OverviewView | undefined;
+  let stopDigest: (() => void) | undefined;
   const readRelays = parts.relays;
   let relays: ReturnType<typeof relaysView> | undefined;
   let relaysWasVisible = false;
@@ -254,6 +258,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         icon: "layout-dashboard",
         make: () => {
           overview = overviewView(session);
+          stopDigest = parts.conversation?.((digest) => overview?.conversation(digest));
           return overview;
         },
       },
@@ -360,6 +365,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     },
     close() {
       relays?.close();
+      stopDigest?.();
       requests?.close();
       correspondence?.close();
       timeline?.close();

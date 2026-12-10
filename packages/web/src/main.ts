@@ -40,6 +40,7 @@ import { askSettings } from "./settings.ts";
 import { settingsPlace, settingsScreen, refreshSettings } from "./settings-page.ts";
 import { askProfiles } from "./profiles.ts";
 import { bindPromptDraft, PromptDrafts } from "./prompt-drafts.ts";
+import { ConversationWatch } from "./digest.ts";
 import { type Shell, shell } from "./shell.ts";
 import { newSessionHref, sidebar } from "./sidebar.ts";
 import {
@@ -922,12 +923,13 @@ async function showSession(
   // The sessions watch may have told more of it while the chat connected.
   session = sessions.find((one) => one.id === id) ?? session;
   const chat = document.createElement("adroit-chat");
+  const watched = new ConversationWatch();
   const renameSession = async (title: string) => {
     const reply = await link.ask<SessionsReply>("sessions", { op: "rename", id, title });
     if (reply.op === "refused") throw new Error(reply.reason);
   };
   chat.connection = {
-    ...connection,
+    ...watched.tee(connection),
     prompt: namePrompts(connection.prompt, renameSession, (error) => {
       if (current()) show("Could not save the session name", element("p", {}, String(error)));
     }),
@@ -968,7 +970,7 @@ async function showSession(
       id = next.id;
       session = next;
       chat.connection = {
-        ...connection,
+        ...watched.tee(connection),
         prompt: namePrompts(connection.prompt, renameSession, (error) => {
           if (current()) show("Could not save the session name", element("p", {}, String(error)));
         }),
@@ -996,6 +998,7 @@ async function showSession(
     },
     reviewRelay,
     chat,
+    conversation: (seen) => watched.subscribe(seen),
     native,
     work: () => watchWork(link.open("work")),
     find: () => link.ask<FileReply>("file", { op: "find", path: cwd }),

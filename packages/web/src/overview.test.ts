@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { overviewFacts } from "./overview.ts";
+import type { Digest } from "./digest.ts";
+import { conversationFacts, overviewFacts } from "./overview.ts";
 import type { Session } from "./sessions.ts";
 
 const session = (over: Partial<Session> = {}): Session => ({
@@ -46,5 +47,38 @@ describe("overviewFacts", () => {
     expect(overviewFacts(session({ running: false, released: true }))[0]?.value).toBe(
       "Moved elsewhere",
     );
+  });
+});
+
+describe("what the overview says of the conversation", () => {
+  const empty: Digest = {
+    model: null,
+    context: null,
+    waiting: null,
+    prompts: [],
+    links: [],
+    images: [],
+    subagents: [],
+    background: [],
+  };
+  it("names the model, how full the context is, and what the agent waits on", () => {
+    expect(
+      conversationFacts({
+        ...empty,
+        model: "Opus",
+        context: { used: 50_000, size: 200_000, share: 0.25, cost: "$1.50" },
+        waiting: "Permission for rm -rf build",
+      }),
+    ).toEqual([
+      { key: "Model", value: "Opus" },
+      { key: "Context", value: "25% of 200.0k · $1.50" },
+      { key: "Waiting for", value: "Permission for rm -rf build" },
+    ]);
+  });
+  it("says nothing the agent has not reported", () => {
+    expect(conversationFacts(empty)).toEqual([]);
+    expect(
+      conversationFacts({ ...empty, context: { used: 1500, size: 0, share: 0, cost: null } }),
+    ).toEqual([{ key: "Context", value: "1.5k tokens" }]);
   });
 });

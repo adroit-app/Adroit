@@ -446,8 +446,51 @@ export function fakeFileStreams(
 type Connection = NonNullable<HTMLElementTagNameMap["adroit-chat"]["connection"]>;
 type Update = Parameters<Parameters<Connection["connect"]>[0]["sessionUpdate"]>[0];
 
+/** What an agent reports about a conversation besides its messages, for the details. */
+export const REPORTED: Update[] = [
+  {
+    sessionId: "s",
+    update: {
+      sessionUpdate: "config_option_update",
+      configOptions: [
+        {
+          type: "select",
+          configId: "model",
+          name: "Model",
+          category: "model",
+          currentValue: "opus",
+          options: [
+            { value: "sonnet", name: "Sonnet" },
+            { value: "opus", name: "Opus" },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    sessionId: "s",
+    update: {
+      sessionUpdate: "usage_update",
+      used: 61_400,
+      size: 200_000,
+      cost: { amount: 0.84, currency: "USD" },
+    },
+  },
+  {
+    sessionId: "s",
+    update: {
+      sessionUpdate: "agent_message_chunk",
+      messageId: "m4",
+      content: {
+        type: "text",
+        text: "The tokens come from https://github.com/EdenEast/nightfox.nvim.",
+      },
+    },
+  },
+];
+
 /** A conversation already under way, as the agent replays it. */
-export function fakeConversation(): Connection {
+export function fakeConversation(more: Update[] = []): Connection {
   const user = (text: string): Update => ({
     sessionId: "s",
     update: {
@@ -480,6 +523,7 @@ export function fakeConversation(): Connection {
             "Adroit draws a **tree** of sessions, the **content**, and the **details** beside it, each a panel on the ground. I'll take its tokens and rules, and draw the page the same way.",
           ),
         );
+        for (const update of more) client.sessionUpdate(update);
       });
       return () => {};
     },

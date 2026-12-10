@@ -7,6 +7,7 @@ import type { Session } from "../src/sessions.ts";
 import type { Policy, PolicyAction } from "../src/requests.ts";
 import type { Tree } from "../src/timeline.ts";
 import type { ImportedRecord } from "../src/correspondence.ts";
+import { ConversationWatch } from "../src/digest.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
 import type { AskSettings } from "../src/settings-fields.ts";
@@ -18,6 +19,7 @@ import { standing } from "../src/tree-rows.ts";
 import { showView } from "../src/view-dialog.ts";
 import {
   fakeConversation,
+  REPORTED,
   fakeFileStreams,
   fakeFind,
   ADDED,
@@ -128,7 +130,8 @@ function session(
   }
   const chat = document.createElement("adroit-chat");
   chat.theme = theme(context);
-  chat.connection = fakeConversation();
+  const watched = new ConversationWatch((run) => queueMicrotask(run));
+  chat.connection = watched.tee(fakeConversation(tab === "overview" ? REPORTED : []));
   const shown = SESSIONS[0];
   if (shown === undefined) throw new Error("no session to show");
   const displayed = {
@@ -139,6 +142,7 @@ function session(
   };
   const screen = sessionScreen(frame, "mac-studio", {
     session: displayed,
+    conversation: (seen) => watched.subscribe(seen),
     requests: tab === "requests" ? requestExample() : undefined,
     relays:
       tab === "relays"
