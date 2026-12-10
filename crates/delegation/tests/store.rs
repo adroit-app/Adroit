@@ -188,6 +188,40 @@ fn independent_connections_can_initialize_together_but_only_one_host_claims_a_me
 }
 
 #[test]
+fn simultaneous_first_openers_finish_initialization_in_wal_mode() {
+    for attempt in 0..16 {
+        let dir = tempfile::tempdir().unwrap();
+        let start = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let opened: Vec<_> = (0..8)
+            .map(|_| {
+                let start = start.clone();
+                let path = dir.path().to_path_buf();
+                std::thread::spawn(move || {
+                    start.wait();
+                    Store::open(&path)
+                })
+            })
+            .collect();
+        let stores: Vec<_> = opened
+            .into_iter()
+            .map(|thread| {
+                thread
+                    .join()
+                    .unwrap()
+                    .unwrap_or_else(|error| panic!("initialization batch {attempt}: {error}"))
+            })
+            .collect();
+        let connection =
+            rusqlite::Connection::open(dir.path().join("correspondence.sqlite3")).unwrap();
+        let mode: String = connection
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode, "wal");
+        drop(stores);
+    }
+}
+
+#[test]
 fn a_newer_database_is_refused_without_rewriting_its_contents() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("correspondence.sqlite3");

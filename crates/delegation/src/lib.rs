@@ -11,7 +11,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
@@ -70,10 +70,27 @@ impl Store {
             options.mode(0o600);
         }
         drop(options.open(&path)?);
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            let remaining = until.saturating_duration_since(Instant::now());
+            match Self::open_connection(&path, remaining) {
+                Err(error) if contended(&error) && Instant::now() < until => {
+                    // SQLite can skip its busy handler during a lock upgrade.
+                    // A fresh connection releases every initialization lock
+                    // before another initializer is allowed to proceed.
+                    std::thread::sleep(
+                        Duration::from_millis(10)
+                            .min(until.saturating_duration_since(Instant::now())),
+                    );
+                }
+                result => return result,
+            }
+        }
+    }
+
+    fn open_connection(path: &Path, remaining: Duration) -> io::Result<Self> {
         let mut connection = Connection::open(path).map_err(database)?;
-        connection
-            .busy_timeout(Duration::from_secs(5))
-            .map_err(database)?;
+        connection.busy_timeout(remaining).map_err(database)?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(database)?;
@@ -133,6 +150,10 @@ impl Store {
             .map_err(database)?;
         connection
             .pragma_update(None, "synchronous", "FULL")
+            .map_err(database)?;
+        // A spent initialization budget must not shorten later transactions.
+        connection
+            .busy_timeout(Duration::from_secs(5))
             .map_err(database)?;
         Ok(Self {
             connection: Mutex::new(connection),
@@ -434,6 +455,14 @@ impl Store {
         transaction.commit().map_err(database)?;
         Ok(message)
     }
+}
+
+fn contended(error: &io::Error) -> bool {
+    matches!(
+        error.get_ref().and_then(|error| error.downcast_ref::<rusqlite::Error>()),
+        Some(rusqlite::Error::SqliteFailure(error, _))
+            if matches!(error.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+    )
 }
 
 fn append_in(connection: &Connection, draft: Draft) -> io::Result<Message> {
