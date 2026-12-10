@@ -124,6 +124,15 @@ pub(super) struct Shared {
     forgotten: tokio::sync::watch::Sender<()>,
 }
 
+impl Shared {
+    pub(super) async fn repository_id(&self, path: &str) -> Result<Option<String>, String> {
+        self.extensions
+            .vcs_identity(path)
+            .await
+            .map_err(|error| error.to_string())
+    }
+}
+
 /// Serves until a listening socket fails.
 pub async fn serve(config: Config) -> io::Result<()> {
     // Absolute, as the paths in it are handed to session hosts and named

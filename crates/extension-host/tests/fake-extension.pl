@@ -67,6 +67,16 @@ while (my $line = <STDIN>) {
     } elsif ($method eq 'provide' && $msg->{params}{provider} eq 'vcs') {
         exit 1 if $mode{gone};
         next if $mode{mute};
+        if ($msg->{params}{request}{call} eq 'identify') {
+            my $path = $msg->{params}{request}{path};
+            print $log "identify:$path\n";
+            if (-d $path) {
+                send_line({id => $msg->{id}, result => "fake:" . $mode{root}});
+            } else {
+                send_line({id => $msg->{id}, error => {code => -32000, message => 'the working folder is gone'}});
+            }
+            next;
+        }
         if ($msg->{params}{request}{call} eq 'remotes') {
             send_line({id => $msg->{id}, result => [{name => 'origin', url => 'git@github.com:me/fake.git'}]});
             next;

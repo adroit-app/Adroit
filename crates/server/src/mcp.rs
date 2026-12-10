@@ -1,10 +1,12 @@
 //! Session-authenticated MCP: only its tools cross this entrance.
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use adroit_link::{Accepted, Fingerprint, Origin, Peers, Server, Stream, byte_stream};
-use adroit_mcp::Adroit;
+use adroit_mcp::{Adroit, SessionsFilter};
 use adroit_protocol::session::{SessionReply, SessionRequest, line};
 use adroit_protocol::sessions::{Session, SessionsReply, SessionsRequest};
 use adroit_sessions::relay::socket_for;
@@ -150,11 +152,66 @@ impl Adroit for Machine {
         }
     }
 
-    async fn sessions(&self) -> Result<Vec<Session>, String> {
-        match ask_sessions(&self.shared, SessionsRequest::List).await? {
-            SessionsReply::Sessions { sessions } => Ok(sessions),
-            _ => Err("the server answered something other than the sessions".into()),
+    async fn sessions(&self, filter: SessionsFilter<'_>) -> Result<Vec<Session>, String> {
+        let wanted_dir = match filter.dir {
+            Some(path) => Some(filter_directory(path).await?),
+            None => None,
+        };
+        let wanted_repo = match filter.repo {
+            Some(path) => {
+                let path = filter_directory(path).await?;
+                Some(
+                    self.shared
+                        .repository_id(&path.display().to_string())
+                        .await?
+                        .ok_or_else(|| {
+                            format!(
+                                "{} is in no repository a version-control provider keeps",
+                                path.display()
+                            )
+                        })?,
+                )
+            }
+            None => None,
+        };
+        let listed = match ask_sessions(&self.shared, SessionsRequest::List).await? {
+            SessionsReply::Sessions { sessions } => sessions,
+            _ => return Err("the server answered something other than the sessions".into()),
+        };
+        if wanted_dir.is_none() && wanted_repo.is_none() {
+            return Ok(listed);
         }
+        let mut identities = HashMap::<PathBuf, Option<String>>::new();
+        let mut kept = Vec::new();
+        for session in listed {
+            let path = PathBuf::from(&session.cwd);
+            let cwd = tokio::task::spawn_blocking(move || adroit_files::resolve_path(&path))
+                .await
+                .map_err(|error| error.to_string())?;
+            if wanted_dir.as_ref().is_some_and(|dir| !cwd.starts_with(dir)) {
+                continue;
+            }
+            if let Some(wanted) = &wanted_repo {
+                let identity = match identities.get(&cwd) {
+                    Some(identity) => identity.clone(),
+                    None => {
+                        let identity = self
+                            .shared
+                            .repository_id(&cwd.display().to_string())
+                            .await
+                            .ok()
+                            .flatten();
+                        identities.insert(cwd.clone(), identity.clone());
+                        identity
+                    }
+                };
+                if identity.as_ref() != Some(wanted) {
+                    continue;
+                }
+            }
+            kept.push(session);
+        }
+        Ok(kept)
     }
 
     async fn start(
@@ -305,6 +362,23 @@ async fn end(shared: &Shared, id: &str, released: bool) -> Result<(), String> {
         SessionsReply::Released { .. } | SessionsReply::Stopped { .. } => Ok(()),
         _ => Err("the server answered something other than the session ended".into()),
     }
+}
+
+async fn filter_directory(path: &str) -> Result<PathBuf, String> {
+    if !Path::new(path).is_absolute() {
+        return Err("session filters require absolute directories".into());
+    }
+    let real = tokio::fs::canonicalize(path)
+        .await
+        .map_err(|error| format!("cannot read directory {path}: {error}"))?;
+    if !tokio::fs::metadata(&real)
+        .await
+        .map_err(|error| error.to_string())?
+        .is_dir()
+    {
+        return Err(format!("{path} is not a directory"));
+    }
+    Ok(real)
 }
 
 async fn ask_sessions(shared: &Shared, request: SessionsRequest) -> Result<SessionsReply, String> {

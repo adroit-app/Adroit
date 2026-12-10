@@ -7,13 +7,23 @@ use serde_json::{Value, json};
 
 use crate::conversation::messages;
 
+/// Where the sessions listed by a tool work; neither filter changes them.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SessionsFilter<'a> {
+    pub repo: Option<&'a str>,
+    pub dir: Option<&'a str>,
+}
+
 /// What the tools ask of the machine. Errors are told to the agent as they
 /// are.
 pub trait Adroit {
     /// Whether a native thread is the conversation this session host opened.
     fn authorize_thread(&self, thread: &str) -> impl Future<Output = Result<(), String>>;
     /// The machine's sessions.
-    fn sessions(&self) -> impl Future<Output = Result<Vec<Session>, String>>;
+    fn sessions(
+        &self,
+        filter: SessionsFilter<'_>,
+    ) -> impl Future<Output = Result<Vec<Session>, String>>;
     /// Starts a session running `agent` in `cwd`, in a new worktree named
     /// `worktree` when one is given; its id.
     fn start(
@@ -52,7 +62,10 @@ pub fn tools() -> Value {
         {
             "name": "sessions",
             "description": "List the machine's Adroit sessions: each one's id, folder, agent and state. The one marked `yours` is the session calling.",
-            "inputSchema": {"type": "object", "properties": {}},
+            "inputSchema": {"type": "object", "properties": {
+                "repo":{"type":"string", "description":"An absolute folder in the repository to list, across its worktrees."},
+                "dir":{"type":"string", "description":"An absolute folder; include sessions working there or below it."}
+            }},
         },
         {
             "name": "start_session",
@@ -120,7 +133,12 @@ pub async fn call(
 ) -> Result<String, String> {
     match name {
         "sessions" => {
-            let sessions = adroit.sessions().await?;
+            let sessions = adroit
+                .sessions(SessionsFilter {
+                    repo: optional(arguments, "repo")?,
+                    dir: optional(arguments, "dir")?,
+                })
+                .await?;
             let listed: Vec<Value> = sessions
                 .iter()
                 .map(|session| {
@@ -147,7 +165,7 @@ pub async fn call(
             let (cwd, agent) = match (optional(arguments, "cwd")?, optional(arguments, "agent")?) {
                 (Some(cwd), Some(agent)) => (cwd.to_string(), agent.to_string()),
                 (cwd, agent) => {
-                    let sessions = adroit.sessions().await?;
+                    let sessions = adroit.sessions(SessionsFilter::default()).await?;
                     let own = sessions
                         .iter()
                         .find(|session| session.id == caller)
@@ -287,7 +305,12 @@ pub(crate) mod tests {
                 Err("only the session's own conversation can act for it".into())
             }
         }
-        async fn sessions(&self) -> Result<Vec<Session>, String> {
+        async fn sessions(&self, filter: SessionsFilter<'_>) -> Result<Vec<Session>, String> {
+            if filter.repo.is_some() || filter.dir.is_some() {
+                self.asked
+                    .borrow_mut()
+                    .push(format!("sessions {:?} {:?}", filter.repo, filter.dir));
+            }
             Ok(self.sessions.clone())
         }
         async fn start(
@@ -524,5 +547,27 @@ pub(crate) mod tests {
                 .is_err()
         );
         assert!(fake.asked.borrow().is_empty());
+    }
+    #[tokio::test]
+    async fn session_filters_have_to_name_folders_instead_of_being_silently_ignored() {
+        let fake = Fake::default();
+        for filter in [json!({"repo":42}), json!({"dir":["/work"]})] {
+            assert!(run(&fake, "sessions", filter).await.is_err());
+        }
+    }
+    #[tokio::test]
+    async fn session_filters_reach_the_machine_without_becoming_display_group_filters() {
+        let fake = Fake::default();
+        run(
+            &fake,
+            "sessions",
+            json!({"repo":"/project", "dir":"/project/src"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            *fake.asked.borrow(),
+            ["sessions Some(\"/project\") Some(\"/project/src\")"]
+        );
     }
 }

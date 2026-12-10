@@ -35,6 +35,16 @@ pub async fn planned_as(
         .path)
 }
 
+/// The Git store the backend uses, as a shared opaque repository identity.
+pub async fn repository_id_as(backend: Backend, source: impl AsRef<Path>) -> Result<String> {
+    let (_, root, repository) = identify(source.as_ref(), Some(backend)).await?;
+    let store = match backend {
+        Backend::Git => repository,
+        Backend::Jj => root.join(jj(&root, &["git".as_ref(), "root".as_ref()]).await?.trim()),
+    };
+    Ok(format!("git:{}", canonical(&store)?.display()))
+}
+
 /// Makes a worktree named `name` of the repository holding `source`, starting
 /// from `base`, or from `source`'s current change or commit when none is given.
 pub async fn create(

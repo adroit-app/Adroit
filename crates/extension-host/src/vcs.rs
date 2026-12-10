@@ -32,6 +32,21 @@ impl Host {
         self.shared.vcs_root(path).await
     }
 
+    /// The repository a folder belongs to, as the owning provider identifies it.
+    pub async fn vcs_identity(&self, path: &str) -> Result<Option<String>, AskError> {
+        let Some(kept) = self.shared.vcs_root(path).await else {
+            return Ok(None);
+        };
+        self.shared
+            .ask_within::<String>(
+                &kept.provider,
+                &Request::Identify { path: kept.root },
+                ROOT_PATIENCE,
+            )
+            .await
+            .map(Some)
+    }
+
     /// Asks the provider of version control `provider` for `request`.
     pub async fn ask_vcs<T: DeserializeOwned>(
         &self,

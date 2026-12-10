@@ -1,5 +1,6 @@
 //! Where project-free and throwaway work belongs in the tree.
 
+use crate::resolve_path;
 use adroit_protocol::place::ScratchPlace;
 use std::path::{Path, PathBuf};
 
@@ -18,8 +19,8 @@ impl Scratch {
         if !cwd.is_absolute() || !self.root.is_absolute() {
             return None;
         }
-        let directory = resolved(cwd);
-        let root = resolved(&self.root);
+        let directory = resolve_path(cwd);
+        let root = resolve_path(&self.root);
         let under_root = directory.starts_with(&root);
         let temporary = !under_root
             && !directory.ancestors().any(|path| {
@@ -30,7 +31,7 @@ impl Scratch {
             && self
                 .temporary
                 .iter()
-                .any(|path| path.is_absolute() && directory.starts_with(resolved(path)));
+                .any(|path| path.is_absolute() && directory.starts_with(resolve_path(path)));
         if !under_root && !temporary {
             return None;
         }
@@ -40,20 +41,6 @@ impl Scratch {
             temporary,
         })
     }
-}
-
-fn resolved(path: &Path) -> PathBuf {
-    if let Ok(found) = path.canonicalize() {
-        return found;
-    }
-    for parent in path.ancestors().skip(1) {
-        if let Ok(found) = parent.canonicalize()
-            && let Ok(tail) = path.strip_prefix(parent)
-        {
-            return crate::normalize(found.join(tail));
-        }
-    }
-    crate::normalize(path)
 }
 
 #[cfg(test)]

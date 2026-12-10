@@ -17,6 +17,9 @@ pub enum Request {
     /// The worktree holding the absolute `path`, if this version control
     /// keeps it; answered with [`Rooted`] or `null`.
     Root { path: String },
+    /// An opaque identity shared by the worktrees of the repository at `path`;
+    /// answered with a string, for comparison without interpreting it.
+    Identify { path: String },
     /// What `look` shows of the worktree at `root`; answered with [`Read`].
     Read { root: String, look: Look },
     /// The files of the worktree at `root`; answered with [`Files`].

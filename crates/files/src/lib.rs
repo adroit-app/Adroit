@@ -12,6 +12,22 @@ mod tickets;
 
 pub use tickets::*;
 
+/// Resolves links through the nearest existing ancestor and normalizes the
+/// remaining path without creating it.
+pub fn resolve_path(path: &Path) -> PathBuf {
+    if let Ok(found) = path.canonicalize() {
+        return found;
+    }
+    for parent in path.ancestors().skip(1) {
+        if let Ok(found) = parent.canonicalize()
+            && let Ok(tail) = path.strip_prefix(parent)
+        {
+            return crate::normalize(found.join(tail));
+        }
+    }
+    crate::normalize(path)
+}
+
 /// The machine's files, looked through as the user who runs the server.
 pub struct Files {
     /// Where a listing with no folder looks.

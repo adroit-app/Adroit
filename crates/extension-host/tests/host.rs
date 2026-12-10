@@ -439,6 +439,19 @@ fn keeping(dir: &Dir, id: &str, rank: i64, root: &str) -> Extension {
 }
 
 #[tokio::test]
+async fn repository_identity_uses_the_known_root_when_a_sessions_subfolder_is_gone() {
+    let dir = Dir::new();
+    let root = dir.at("repo");
+    std::fs::create_dir(&root).unwrap();
+    let host = Host::start([keeping(&dir, "me.git", 0, root.to_str().unwrap())]);
+    let missing = root.join("removed/task");
+    let identity = host.vcs_identity(missing.to_str().unwrap()).await;
+    host.shutdown().await;
+    assert_eq!(identity.unwrap(), Some(format!("fake:{}", root.display())));
+    assert!(!missing.exists());
+}
+
+#[tokio::test]
 async fn a_folder_is_kept_by_the_provider_of_its_nearest_root() {
     let dir = Dir::new();
     let host = Host::start([

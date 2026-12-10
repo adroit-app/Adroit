@@ -1164,6 +1164,104 @@ async fn an_agent_reads_a_stopped_conversation_even_if_its_host_ends_during_the_
 }
 
 #[tokio::test]
+async fn folder_filters_follow_links_and_boundaries_without_version_control_providers() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let project = dir.path().join("project");
+    let nested = project.join("src");
+    let sibling = dir.path().join("project-old");
+    let outside = dir.path().join("outside");
+    for path in [&nested, &sibling, &outside] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    let alias = dir.path().join("alias");
+    std::os::unix::fs::symlink(&project, &alias).unwrap();
+    let linked = project.join("link");
+    std::os::unix::fs::symlink(&outside, &linked).unwrap();
+    let stale = linked.join("removed-task");
+    std::fs::create_dir(&stale).unwrap();
+    std::fs::remove_dir(&stale).unwrap();
+    tokio::spawn(serve(config(&state)));
+    let operator = link(&state).await;
+    let sessions = state.join("sessions");
+    start_host(&sessions, "calling");
+    wait_for(&sessions.join("calling.sock")).await;
+    let identity = Identity::generate();
+    let secret: String = identity
+        .secret()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    std::fs::write(
+        sessions.join("calling.json"),
+        serde_json::json!({
+            "id":"calling", "cwd":dir.path(), "agent":"unit", "started":0,
+            "mcp_secret":secret,"pid":std::process::id()
+        })
+        .to_string(),
+    )
+    .unwrap();
+    for (id, cwd) in [
+        ("nested", &nested),
+        ("sibling", &sibling),
+        ("stale", &stale),
+    ] {
+        std::fs::write(
+            sessions.join(format!("{id}.json")),
+            serde_json::json!({
+                "id":id, "cwd":cwd, "agent":"unit", "started":1,"stopped":true
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+    let connection = agent_link(&state, &identity).await.unwrap();
+    for (arguments, expected, failed) in [
+        (serde_json::json!({"dir":project}), vec!["nested"], false),
+        (serde_json::json!({"dir":alias}), vec!["nested"], false),
+        (serde_json::json!({"dir":sibling}), vec!["sibling"], false),
+        (serde_json::json!({"dir":outside}), vec!["stale"], false),
+        (serde_json::json!({"dir":linked}), vec!["stale"], false),
+        (serde_json::json!({"dir":"project"}), vec![], true),
+        (serde_json::json!({"repo":project}), vec![], true),
+    ] {
+        let mut stream = connection.open("mcp").unwrap();
+        stream
+            .send(
+                serde_json::json!({"id":1,"method":"tools/call", "params":{
+                    "name":"sessions", "arguments":arguments
+                }})
+                .to_string(),
+            )
+            .await
+            .unwrap();
+        stream.finish();
+        let answer: serde_json::Value =
+            serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+        assert_eq!(answer["result"]["isError"], failed, "{arguments}: {answer}");
+        if !failed {
+            let listed: Vec<serde_json::Value> =
+                serde_json::from_str(answer["result"]["content"][0]["text"].as_str().unwrap())
+                    .unwrap();
+            assert_eq!(
+                listed
+                    .iter()
+                    .map(|session| session["id"].as_str().unwrap())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
+    }
+    let mut caller = operator.open("session/calling").unwrap();
+    caller
+        .send(line(&SessionRequest::Stop).unwrap())
+        .await
+        .unwrap();
+    caller.finish();
+    while recv(&mut caller).await.unwrap().is_some() {}
+}
+
+#[tokio::test]
 async fn a_stopped_sessions_conversation_is_replayed_and_refuses_new_prompts() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");

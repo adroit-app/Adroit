@@ -140,6 +140,12 @@ impl Provider {
         let request: Request = serde_json::from_value(asked)
             .map_err(|e| refused(RpcError::INVALID_PARAMS, e.to_string()))?;
         let answer = match request {
+            Request::Identify { path } => {
+                let id = worktree::repository_id_as(self.vcs.backend(), absolute(&path)?)
+                    .await
+                    .map_err(failed)?;
+                serde_json::to_value(id)
+            }
             Request::Root { path } => {
                 let path = absolute(&path)?;
                 // Found as named first, so a root is told as the window
@@ -630,5 +636,86 @@ mod tests {
             .unwrap();
             assert!(!Path::new(plan["path"].as_str().unwrap()).exists());
         }
+    }
+    #[tokio::test]
+    async fn repository_identity_is_shared_by_git_and_jj_worktrees_without_snapshotting() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("repo");
+        std::fs::create_dir(&source).unwrap();
+        repository(&source);
+        let jj = |path: &Path, args: &[&str]| {
+            let output = std::process::Command::new("jj")
+                .args(args)
+                .current_dir(path)
+                .env("JJ_USER", "Test")
+                .env("JJ_EMAIL", "test@example.invalid")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout).unwrap().trim().to_string()
+        };
+        jj(&source, &["git", "init", "--colocate", "."]);
+        let git_child = worktree::create_as(Backend::Git, &source, "git-child", None, "git child")
+            .await
+            .unwrap();
+        let jj_child = worktree::create_as(Backend::Jj, &source, "jj-child", None, "jj child")
+            .await
+            .unwrap();
+        let plain_child = dir.path().join("plain-child");
+        jj(
+            &source,
+            &[
+                "workspace",
+                "add",
+                "--no-colocate",
+                "--name",
+                "plain-child",
+                plain_child.to_str().unwrap(),
+            ],
+        );
+        assert!(!plain_child.join(".git").exists());
+        std::fs::write(source.join("unsnapshotted.txt"), "not committed\n").unwrap();
+        let revision = [
+            "--ignore-working-copy",
+            "--at-operation=@",
+            "log",
+            "-r",
+            "@",
+            "--no-graph",
+            "-T",
+            "commit_id",
+        ];
+        let before = jj(&source, &revision);
+        let mut identities = Vec::new();
+        for (vcs, path) in [
+            (Vcs::Git, &source),
+            (Vcs::Jj, &source),
+            (Vcs::Git, &git_child.path),
+            (Vcs::Jj, &jj_child.path),
+            (Vcs::Jj, &plain_child),
+        ] {
+            let id = (Provider { vcs })
+                .answer(json!({"call":"identify", "path":path}))
+                .await
+                .unwrap();
+            assert!(id.as_str().is_some_and(|id| !id.is_empty()));
+            identities.push(id);
+        }
+        assert!(identities.iter().all(|id| id == &identities[0]));
+        assert_eq!(jj(&source, &revision), before);
+        let other = dir.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        repository(&other);
+        let other = (Provider { vcs: Vcs::Git })
+            .answer(json!({"call":"identify", "path":other}))
+            .await
+            .unwrap();
+        assert_ne!(other, identities[0]);
+        worktree::remove(&git_child).await.unwrap();
+        worktree::remove(&jj_child).await.unwrap();
     }
 }

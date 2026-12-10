@@ -275,6 +275,7 @@ name their `call`:
 | --- | --- | --- |
 | `root` | `path`, or where its links lead when no worktree holds it as named | `{"root": "…", "vcs": "git"}`, or `null` when it does not keep the folder |
 | `read` | `root`, `look` | `{"revision": …, "shown": …}`, as a work stream's repository has them |
+| `identify` | `path` | an opaque repository identity string |
 | `files` | `root` | `{"paths": […], "truncated": false}` |
 | `remotes` | `root` | `[{"name": "origin", "url": "…"}]`, each remote once |
 | `plan_worktree` | `path`, `name`, and optional `from`, as for creation | `{"path": "…"}` |
@@ -284,6 +285,12 @@ name their `call`:
 - Paths are absolute; the paths of `files` are relative to the root.
 - The core asks every provider of version control for a folder's root and
   takes the nearest; of two that keep the same folder, the higher rank.
+- `identify` gives a machine-local identity shared by the worktrees of one
+  repository. Git-backed providers, including jj, use `git:` followed by the
+  canonical absolute path of the shared Git directory. Other backends use
+  their own prefix. The core compares these strings without interpreting
+  them; display grouping is independent of repository identity. Reading an
+  identity does not snapshot the work.
 - `plan_worktree` resolves the folder creation would use without creating
   directories, fetching or reserving a name. A later creation can resolve a
   different folder if the repository or destination changed in the meantime.
