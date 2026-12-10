@@ -5,8 +5,10 @@
 
 mod conversation;
 mod serve;
+mod terminals;
 mod tools;
 
 pub use conversation::*;
 pub use serve::*;
+pub use terminals::TerminalTools;
 pub use tools::*;

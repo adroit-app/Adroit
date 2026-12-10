@@ -17,6 +17,7 @@ use tokio::net::{UnixListener, UnixStream};
 use super::serve::Shared;
 
 const STOPPING_ONESELF: Duration = Duration::from_secs(2);
+mod terminals;
 
 struct SessionPeers(Arc<Shared>);
 

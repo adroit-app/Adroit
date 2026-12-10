@@ -80,7 +80,10 @@ pub async fn answer(line: &str, adroit: &impl Adroit, caller: &str) -> Option<Va
 }
 
 async fn authorize(adroit: &impl Adroit, name: &str, params: &Value) -> Result<(), String> {
-    if matches!(name, "models" | "sessions" | "read_session" | "timeline") {
+    if matches!(
+        name,
+        "models" | "sessions" | "read_session" | "timeline" | "terminals" | "terminal_screen"
+    ) {
         return Ok(());
     }
     match params.get("_meta").and_then(|meta| meta.get("threadId")) {
@@ -202,7 +205,12 @@ mod tests {
                 "close_session",
                 "timeline_tasks",
                 "timeline",
-                "stop_session"
+                "stop_session",
+                "terminals",
+                "start_terminal",
+                "terminal_input",
+                "terminal_screen",
+                "stop_terminal"
             ]
         );
         assert_eq!(answers[1]["result"]["isError"], false);
@@ -246,6 +254,12 @@ mod tests {
                 json!({"to":["other"], "body":"User words"}),
             ),
             ("stop_session", json!({"id": "other"})),
+            ("start_terminal", json!({"cwd":"/work"})),
+            (
+                "terminal_input",
+                json!({"id":"one","text":"forged","keys":["enter"]}),
+            ),
+            ("stop_terminal", json!({"id":"one"})),
             ("rename_session", json!({"name":"Child name"})),
             ("close_session", json!({})),
             (
@@ -272,6 +286,8 @@ mod tests {
     #[tokio::test]
     async fn a_child_can_read_but_only_the_parent_or_an_older_client_can_act() {
         for (name, arguments, thread) in [
+            ("terminals", json!({}), Some("child")),
+            ("terminal_screen", json!({"id":"one"}), Some("child")),
             ("models", json!({}), Some("child")),
             ("sessions", json!({}), Some("child")),
             ("timeline", json!({}), Some("child")),

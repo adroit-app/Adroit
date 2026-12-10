@@ -30,7 +30,7 @@ pub struct StartSession<'a> {
 
 /// What the tools ask of the machine. Errors are told to the agent as they
 /// are.
-pub trait Adroit {
+pub trait Adroit: crate::TerminalTools {
     /// Native startup choices for configured profiles, without a conversation.
     fn models(
         &self,
@@ -88,7 +88,7 @@ const MOST_LOGGED: u64 = 1 << 16;
 /// The tools, as `tools/list` answers them.
 pub fn tools() -> Value {
     let id = json!({"type": "string", "description": "The session's id or short code, as `sessions` lists it."});
-    json!([
+    let mut tools = json!([
         {
             "name":"models",
             "description":"Read native startup options for configured agent profiles without opening a conversation. Each profile id can be passed as start_session.agent. Native options are returned unchanged; null means discovery is unsupported.",
@@ -194,7 +194,12 @@ pub fn tools() -> Value {
             "description": "Stop an Adroit session's agent; it can be continued later. Left out, `id` is this session, which stops once this answer is sent.",
             "inputSchema": {"type": "object", "properties": {"id": id}},
         },
-    ])
+    ]);
+    tools
+        .as_array_mut()
+        .unwrap()
+        .extend(crate::terminals::tools());
+    tools
 }
 
 /// Runs the tool `name` with `arguments` for the session `caller`: what to
@@ -206,6 +211,9 @@ pub async fn call(
     arguments: &Value,
 ) -> Result<String, String> {
     match name {
+        "terminals" | "start_terminal" | "terminal_input" | "terminal_screen" | "stop_terminal" => {
+            crate::terminals::call(adroit, name, arguments).await
+        }
         "models" => serde_json::to_string(
             &adroit
                 .models(optional(arguments, "profile")?, optional(arguments, "cwd")?)
@@ -412,11 +420,11 @@ fn state(session: &Session) -> &'static str {
     }
 }
 
-fn text<'a>(arguments: &'a Value, key: &str) -> Result<&'a str, String> {
+pub(crate) fn text<'a>(arguments: &'a Value, key: &str) -> Result<&'a str, String> {
     optional(arguments, key)?.ok_or_else(|| format!("`{key}` is needed"))
 }
 
-fn optional<'a>(arguments: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
+pub(crate) fn optional<'a>(arguments: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
     match arguments.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(value)) => Ok(Some(value)),
@@ -667,6 +675,37 @@ pub(crate) mod tests {
                 {"id": "other", "cwd": "/src/other", "agent": "claude", "state": "waiting on the user", "yours": false, "opened_by": null},
                 {"id": "old", "cwd": "/src/old", "agent": "claude", "state": "stopped", "yours": false, "opened_by": null},
             ])
+        );
+    }
+
+    #[tokio::test]
+    async fn terminal_reads_and_input_keep_the_native_target_and_explicit_keys() {
+        let fake = Fake::default();
+        assert_eq!(run(&fake, "terminals", json!({})).await.unwrap(), json!([]));
+        assert_eq!(
+            run(
+                &fake,
+                "terminal_screen",
+                json!({"id":"terminal-one","last":80,"history":true})
+            )
+            .await
+            .unwrap(),
+            json!({"rows":[]})
+        );
+        run(
+            &fake,
+            "terminal_input",
+            json!({"id":"terminal-one","text":"printf 日本語","keys":["enter"],"wait_ms":1000}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            *fake.asked.borrow(),
+            [
+                "terminals",
+                "terminal_screen terminal-one 80 true",
+                "terminal_input terminal-one printf 日本語 [\"enter\"] Some(1000)"
+            ]
         );
     }
 

@@ -7,6 +7,8 @@ use felis_protocol::messages::{RequestedDims, ResolvedId, SessionInfo, SpawnArgs
 use crate::attach::Attached;
 use crate::error::{Error, Result};
 use crate::id::name_of;
+mod operations;
+pub use operations::{Capture, WaitEnd};
 
 /// How long the host has to answer one request.
 const ASK: Duration = Duration::from_secs(10);

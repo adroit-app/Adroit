@@ -14,6 +14,8 @@ pub enum Error {
     Unanswered,
     /// A message from a window that is not one input frame.
     NotInput(String),
+    /// A headless operation was refused or could not finish completely.
+    Operation(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -25,6 +27,7 @@ impl fmt::Display for Error {
             Self::Transport(e) => write!(f, "the terminal host: {e}"),
             Self::Unanswered => f.write_str("the terminal host did not answer in time"),
             Self::NotInput(why) => write!(f, "not a terminal input: {why}"),
+            Self::Operation(why) => write!(f, "the terminal operation: {why}"),
         }
     }
 }

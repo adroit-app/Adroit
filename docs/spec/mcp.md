@@ -127,3 +127,30 @@ the tool reports the already-started session's id and sends no first prompt.
 
 A successful `start_session` returns `id`, its retained `code`, its nullable
 `name` and its actual `cwd`, including the new worktree when one was requested.
+
+## Terminal tools
+
+`terminals` lists the machine's terminals. `start_terminal` takes optional
+`cwd`, an argv array `command`, `cols` and `rows`; omitted choices use the
+calling conversation's folder, the user's shell and an 80 by 24 terminal.
+It returns the listed terminal's metadata. `stop_terminal` ends the terminal
+named by `id`. Starting a terminal lists it in Adroit without moving a window.
+
+`terminal_screen` reads the terminal named by `id`, returning `rows` of
+plain `text`, their native `row` coordinates and whether each row is
+`continued` from a soft wrap. `history` includes retained scrollback; `last`
+bounds the tail, defaulting to 100 and limited to 2000 rows. Reading does not
+attach or scroll a window. Incomplete or unavailable captures are errors.
+
+`terminal_input` pastes optional `text`, then sends `keys`, an array of native
+chords such as `enter` or `ctrl+c`. No Enter is implicit. Optional `wait_ms`,
+between 1 and 5000, watches for native OSC 133 command completion before
+writing, including a command that finishes immediately. Its result contains
+`status`: `sent`, `completed` with nullable `exit_code`, `not_taken`,
+`timed_out` or `session_ended`. A timed-out command may still run; an
+unconfirmed write is never repeated automatically. Programs without command
+marks can receive input but cannot report command completion this way.
+
+Terminal input is an agent action. It does not record the user's words or
+clear a relay guard. Subagents may list terminals and read their screens;
+they cannot start, type into or stop them as their parent.

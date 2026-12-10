@@ -2,6 +2,8 @@
 //! the server and its sessions running.
 
 mod common;
+#[path = "mcp/terminal_tools.rs"]
+mod terminal_tools;
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};

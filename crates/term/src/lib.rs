@@ -14,7 +14,7 @@ mod id;
 
 pub use attach::{Attached, Keys, Screen, input_of};
 pub use error::{Error, Result};
-pub use host::{Host, Start, Terminal};
+pub use host::{Capture, Host, Start, Terminal, WaitEnd};
 pub use id::{id_of, name_of};
 
 use std::ffi::OsString;
