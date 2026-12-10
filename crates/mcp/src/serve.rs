@@ -194,6 +194,8 @@ mod tests {
                 "start_session",
                 "send",
                 "read_session",
+                "rename_session",
+                "close_session",
                 "stop_session"
             ]
         );
@@ -233,6 +235,8 @@ mod tests {
                 json!({"cwd": "/work", "agent": "codex", "prompt": "do it"}),
             ),
             ("stop_session", json!({"id": "other"})),
+            ("rename_session", json!({"name":"Child name"})),
+            ("close_session", json!({})),
         ] {
             let fake = Fake::default();
             let answer = answer(

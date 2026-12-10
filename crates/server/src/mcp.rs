@@ -253,28 +253,55 @@ impl Adroit for Machine {
         }
     }
 
+    async fn rename(&self, id: &str, name: &str) -> Result<String, String> {
+        if id != self.own {
+            return Err("a session can only name itself".into());
+        }
+        let session = self.shared.sessions.name_from_agent(id, name).await?;
+        session
+            .title
+            .ok_or_else(|| "the session has no name".into())
+    }
+
+    async fn close(&self, id: &str) -> Result<(), String> {
+        if id != self.own {
+            return Err("a session can only close itself".into());
+        }
+        self.end(id, false).await
+    }
+
     async fn release(&self, id: &str) -> Result<(), String> {
+        self.end(id, true).await
+    }
+}
+
+impl Machine {
+    async fn end(&self, id: &str, released: bool) -> Result<(), String> {
         let id = self.shared.sessions.resolve(id)?;
         let id = id.as_str();
         if id == self.own {
-            // Releasing stops this session's agent, and this server with it:
-            // the answer has to be sent first.
+            // Ending the agent also stops its MCP process; send its answer first.
             let shared = self.shared.clone();
             let id = id.to_string();
             tokio::spawn(async move {
                 tokio::time::sleep(STOPPING_ONESELF).await;
-                let _ = release(&shared, &id).await;
+                let _ = end(&shared, &id, released).await;
             });
             return Ok(());
         }
-        release(&self.shared, id).await
+        end(&self.shared, id, released).await
     }
 }
 
-async fn release(shared: &Shared, id: &str) -> Result<(), String> {
-    match ask_sessions(shared, SessionsRequest::Release { id: id.into() }).await? {
-        SessionsReply::Released { .. } => Ok(()),
-        _ => Err("the server answered something other than the session released".into()),
+async fn end(shared: &Shared, id: &str, released: bool) -> Result<(), String> {
+    let request = if released {
+        SessionsRequest::Release { id: id.into() }
+    } else {
+        SessionsRequest::Stop { id: id.into() }
+    };
+    match ask_sessions(shared, request).await? {
+        SessionsReply::Released { .. } | SessionsReply::Stopped { .. } => Ok(()),
+        _ => Err("the server answered something other than the session ended".into()),
     }
 }
 

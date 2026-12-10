@@ -340,7 +340,7 @@ impl Sessions {
                 Ok(sessions) => SessionsReply::Kept { sessions },
                 Err(reason) => SessionsReply::Refused { reason },
             },
-            SessionsRequest::Rename { id, title } => match self.rename(&id, &title).await {
+            SessionsRequest::Rename { id, title } => match self.rename(&id, &title, false).await {
                 Ok(session) => SessionsReply::Renamed { session },
                 Err(reason) => SessionsReply::Refused { reason },
             },
@@ -376,7 +376,12 @@ impl Sessions {
             .map_err(|error| error.to_string())
     }
 
-    async fn rename(&self, id: &str, title: &str) -> Result<Session, String> {
+    /// Names a session as its agent, preserving a name the user gave it.
+    pub async fn name_from_agent(&self, id: &str, title: &str) -> Result<Session, String> {
+        self.rename(id, title, true).await
+    }
+
+    async fn rename(&self, id: &str, title: &str, by_agent: bool) -> Result<Session, String> {
         let resolved = self.resolve(id)?;
         let id = resolved.as_str();
         if crate::relay::socket_for(&self.dir, &format!("session/{id}")).is_none() {
@@ -387,7 +392,11 @@ impl Sessions {
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .filter(|record: &Record| record.id == id)
             .ok_or_else(|| format!("there is no session {id}"))?;
-        crate::labels::rename(&self.dir, id, title)?;
+        if by_agent {
+            crate::labels::rename_by_agent(&self.dir, id, title)?;
+        } else {
+            crate::labels::rename(&self.dir, id, title)?;
+        }
         let code = crate::codes::lookup(&self.dir, id).map_err(|error| error.to_string())?;
         Ok(session(
             record,
@@ -1194,6 +1203,7 @@ impl Sessions {
             "waking.json",
             "lease",
             "name.json",
+            "name.lock",
             "seen.json",
             "native-terminal.json",
             "err",
@@ -1225,6 +1235,7 @@ impl Sessions {
             "waking.json",
             "lease",
             "name.json",
+            "name.lock",
             "seen.json",
             "native-terminal.json",
             "err",

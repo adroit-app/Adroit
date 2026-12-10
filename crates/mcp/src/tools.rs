@@ -26,6 +26,10 @@ pub trait Adroit {
     fn prompt(&self, id: &str, text: &str) -> impl Future<Output = Result<(), String>>;
     /// The last `count` or so ACP messages the session `id` logged, in order.
     fn logged(&self, id: &str, count: u64) -> impl Future<Output = Result<Vec<Value>, String>>;
+    /// Names a session as its agent, preserving a name the user gave it.
+    fn rename(&self, id: &str, name: &str) -> impl Future<Output = Result<String, String>>;
+    /// Closes the calling session, leaving its conversation stopped in Adroit.
+    fn close(&self, id: &str) -> impl Future<Output = Result<(), String>>;
     /// Stops the session `id`'s agent, keeping its record to be continued.
     fn release(&self, id: &str) -> impl Future<Output = Result<(), String>>;
 }
@@ -87,6 +91,16 @@ pub fn tools() -> Value {
                 },
                 "required": ["id"],
             },
+        },
+        {
+            "name": "rename_session",
+            "description": "Name your own session for the work it does, in the user's language. Name it after the first answer and when its goal changes; keep a name the user gave it when refused.",
+            "inputSchema": {"type":"object", "properties":{"name":{"type":"string", "minLength":1}}, "required":["name"], "additionalProperties":false},
+        },
+        {
+            "name": "close_session",
+            "description": "End your own session after the user has agreed to close it and you have summarized its state. Call this last; the answer is sent before the session stops, and its conversation stays available to continue.",
+            "inputSchema": {"type":"object", "properties":{}, "additionalProperties":false},
         },
         {
             "name": "stop_session",
@@ -191,6 +205,18 @@ pub async fn call(
                 .collect();
             Ok(Value::Array(shown).to_string())
         }
+        "rename_session" => {
+            let name = text(arguments, "name")?.trim();
+            if name.is_empty() {
+                return Err("a session name cannot be empty".into());
+            }
+            let name = adroit.rename(caller, name).await?;
+            Ok(json!({"name":name}).to_string())
+        }
+        "close_session" => {
+            adroit.close(caller).await?;
+            Ok(json!({"closing":true}).to_string())
+        }
         "stop_session" => {
             let id = optional(arguments, "id")?.unwrap_or(caller);
             adroit.release(id).await?;
@@ -286,6 +312,14 @@ pub(crate) mod tests {
                 .len()
                 .saturating_sub(usize::try_from(count).unwrap());
             Ok(self.logged[skip..].to_vec())
+        }
+        async fn rename(&self, id: &str, name: &str) -> Result<String, String> {
+            self.asked.borrow_mut().push(format!("rename {id} {name}"));
+            Ok(name.into())
+        }
+        async fn close(&self, id: &str) -> Result<(), String> {
+            self.asked.borrow_mut().push(format!("close {id}"));
+            Ok(())
         }
         async fn release(&self, id: &str) -> Result<(), String> {
             self.asked.borrow_mut().push(format!("release {id}"));
@@ -462,5 +496,33 @@ pub(crate) mod tests {
             run(&fake, "nothing", json!({})).await,
             Err("there is no tool named nothing".into())
         );
+    }
+    #[tokio::test]
+    async fn naming_and_closing_apply_only_to_the_calling_session() {
+        let fake = Fake::default();
+        let renamed = run(
+            &fake,
+            "rename_session",
+            json!({"name":"Fix login", "id":"someone-else"}),
+        )
+        .await
+        .unwrap();
+        let closed = run(&fake, "close_session", json!({"id":"someone-else"}))
+            .await
+            .unwrap();
+        assert_eq!(renamed, json!({"name":"Fix login"}));
+        assert_eq!(closed, json!({"closing":true}));
+        assert_eq!(*fake.asked.borrow(), ["rename me Fix login", "close me"]);
+    }
+
+    #[tokio::test]
+    async fn an_empty_agent_name_cannot_release_the_users_name() {
+        let fake = Fake::default();
+        assert!(
+            run(&fake, "rename_session", json!({"name":" \t "}))
+                .await
+                .is_err()
+        );
+        assert!(fake.asked.borrow().is_empty());
     }
 }
