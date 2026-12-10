@@ -236,3 +236,28 @@ async fn a_program_starts_a_named_session_with_its_first_prompt() {
     let refused = session(&state, &["start", "--dir", &folder, "--profile", "nothing"]);
     assert_eq!(refused.status.code(), Some(1));
 }
+
+#[tokio::test]
+async fn a_program_follows_how_sessions_stand_from_where_it_left_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, _server) = serve(dir.path());
+    let id = start(&state, dir.path()).await;
+
+    let first = json(&session(&state, &["watch", "--since", "0", "--once"]));
+    assert_eq!(first["missed"], false);
+    assert!(
+        first["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|one| one["id"] == id.as_str()),
+        "{first}"
+    );
+    let next = first["next"].as_u64().unwrap().to_string();
+
+    json(&session(&state, &["end", &id, "--json"]));
+    let after = json(&session(&state, &["watch", "--since", &next, "--once"]));
+    let events = after["events"].as_array().unwrap();
+    assert_eq!(events.last().unwrap()["state"], "ended", "{after}");
+    assert!(events[0]["seq"].as_u64().unwrap() > next.parse().unwrap());
+}

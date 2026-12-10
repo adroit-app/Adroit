@@ -538,6 +538,18 @@ enum SessionCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Print each change of how a session stands as it comes, one JSON
+    /// object on a line.
+    Watch {
+        #[command(flatten)]
+        state: State,
+        /// Start after this change, as `seq` or `next` numbers it.
+        #[arg(long)]
+        since: Option<u64>,
+        /// Wait a while for a change, print what there is, and stop.
+        #[arg(long)]
+        once: bool,
+    },
     /// End a session, keeping its conversation to resume.
     End {
         #[command(flatten)]
@@ -689,6 +701,10 @@ fn session(command: SessionCommand) -> Result<(), session_cli::Failure> {
                 std::time::Duration::from_secs(timeout),
                 json,
             ))
+        }
+        SessionCommand::Watch { state, since, once } => {
+            let state = state.resolve()?;
+            runtime.block_on(session_cli::watch(&state, since, once))
         }
         SessionCommand::End {
             state,

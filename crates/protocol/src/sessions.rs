@@ -37,6 +37,12 @@ pub enum SessionsRequest {
     /// Starts a session as an agent's start through MCP does, choosing its
     /// profile, model, permissions, worktree and name.
     Launch(Launch),
+    /// The changes of how sessions stand numbered after `since`; with none,
+    /// only the number the next change will follow.
+    Changes {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        since: Option<u64>,
+    },
     /// Continues this Adroit session, keeping its name.
     Resume { id: String },
     /// Continues this conversation in the agent's native terminal interface.
@@ -86,6 +92,18 @@ pub enum SessionsRequest {
     /// Asks one of them to end: `pid`, started at `started`, so a reused pid
     /// names no other process.
     StopProcess { id: String, pid: u32, started: u64 },
+}
+
+/// A change of how a session stands: its state, whether it waits on the
+/// user, or whether it runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionChange {
+    /// Its place among the changes, never repeated.
+    pub seq: u64,
+    /// When it was seen, in milliseconds since the Unix epoch.
+    pub at_ms: u64,
+    /// The session as it then stood.
+    pub session: Session,
 }
 
 /// What a launch chooses. Each choice left out is the machine's default.
@@ -146,6 +164,14 @@ pub enum SessionsReply {
     },
     Started {
         session: Session,
+    },
+    /// The changes asked for, oldest first. `next` is what to ask after them;
+    /// `missed` tells that some asked for are no longer kept, so the sessions
+    /// are to be listed anew.
+    Changes {
+        events: Vec<SessionChange>,
+        next: u64,
+        missed: bool,
     },
     /// The agents the machine's settings name, in the order of their names.
     Agents {
@@ -342,6 +368,31 @@ mod tests {
         round_trip_request(
             SessionsRequest::Watch { viewer: None },
             json!({"op": "watch"}),
+        );
+    }
+
+    #[test]
+    fn changes_are_asked_for_after_a_number_or_from_now() {
+        round_trip_request(
+            SessionsRequest::Changes { since: None },
+            json!({"op": "changes"}),
+        );
+        round_trip_request(
+            SessionsRequest::Changes { since: Some(7) },
+            json!({"op": "changes", "since": 7}),
+        );
+        let (session, wire) = session();
+        round_trip_reply(
+            SessionsReply::Changes {
+                events: vec![SessionChange {
+                    seq: 8,
+                    at_ms: 9,
+                    session,
+                }],
+                next: 8,
+                missed: false,
+            },
+            json!({"op": "changes", "events": [{"seq": 8, "at_ms": 9, "session": wire}], "next": 8, "missed": false}),
         );
     }
 

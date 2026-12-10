@@ -14,6 +14,7 @@ $ adroit-next session list [--dir <path>] [--ended] [--json]
 $ adroit-next session show <session> [--turns <n>] [--json]
 $ adroit-next session send <session> [--from <name>] [--json] [-- <prompt>]
 $ adroit-next session wait <session> [--timeout <secs>] [--json]
+$ adroit-next session watch [--since <seq>] [--once]
 $ adroit-next session end <session> [--json]
 $ adroit-next session rename <session> <name> [--json]
 $ adroit-next session resume <session> [--json]
@@ -47,6 +48,16 @@ It reads the prompt from standard input when none follows `--`. `--from`
 heads the prompt with the program's name, so the agent knows it does not
 come from the user. An ended session is resumed first, with `resume`, to be
 asked again.
+
+`watch` prints, one JSON object on a line, each change the machine sees
+in how a session stands: its state, whether it waits on the user, whether
+it runs, and each turn it ends. Each
+is numbered by `seq`, and `--since` takes up after a number, so a program
+that stopped watching misses nothing; the machine keeps the latest changes
+across its restarts, and when those asked for are no longer kept it says
+so with `missed`, for the sessions to be listed anew. `--once` waits a
+while for a change and prints what there is as one object with the `next`
+number to ask after.
 
 `wait` returns when the session's turn ends, it waits on the user, or it
 ends, and prints it as it then stands. A turn asked for just before is

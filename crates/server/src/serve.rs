@@ -47,6 +47,8 @@ const WATCH: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// How often the sessions stopped longer than they are kept are looked for.
 const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+/// How often the sessions are looked at for changes of how they stand.
+const CHANGES_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Removes the sessions stopped longer than `kept`; one that cannot be read
 /// now is looked at again at the next sweep.
@@ -120,6 +122,8 @@ pub(super) struct Shared {
     peers: Arc<PeerFile>,
     pub(super) sessions: Sessions,
     pub(super) terminals: Terminals,
+    /// The changes of how the sessions stand, numbered for those who follow them.
+    changes: crate::changes::Changes,
     clones: crate::cloning::Clones,
     blobs: Blobs,
     files: Arc<Files>,
@@ -197,6 +201,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
         terminals: Terminals::new(terminals_in(&state), config.terminal_host)
             .with_grouping(scratch),
         clones: crate::cloning::Clones::new(state.join("clones")),
+        changes: crate::changes::Changes::open(&state.join("changes.jsonl"))?,
         blobs: Blobs {
             dir: sessions_in(&state),
         },
@@ -213,6 +218,22 @@ pub async fn serve(config: Config) -> io::Result<()> {
     // Copies no running host uses and that will start no new one go; the
     // copy of an updated program's predecessor stays while a session it
     // hosts runs, or while the terminal host it started runs.
+    // Polled as a watch is: a host can change how it stands with no word to
+    // the server.
+    tokio::spawn({
+        let shared = shared.clone();
+        async move {
+            let mut every = tokio::time::interval(CHANGES_EVERY);
+            loop {
+                every.tick().await;
+                if let SessionsReply::Sessions { sessions } =
+                    shared.sessions.answer(SessionsRequest::List).await
+                {
+                    let _ = shared.changes.observe(&sessions, crate::mcp::now_ms());
+                }
+            }
+        }
+    });
     let kept = config.sessions_kept;
     sweep_sessions(&shared.sessions, kept).await;
     tokio::spawn({
@@ -431,9 +452,9 @@ async fn answer_sessions(mut stream: Stream, shared: &Shared) {
     if !matches!(request, SessionsRequest::Watch { .. }) {
         send(
             &stream,
-            &shared
-                .peer_starts
-                .apply(answer_session_action(request, sessions, &shared.terminals).await),
+            &shared.peer_starts.apply(
+                answer_session_action(request, sessions, &shared.terminals, &shared.changes).await,
+            ),
         )
         .await;
         stream.finish();
@@ -454,10 +475,19 @@ async fn answer_session_action(
     request: SessionsRequest,
     sessions: &Sessions,
     terminals: &Terminals,
+    changes: &crate::changes::Changes,
 ) -> SessionsReply {
     let result = match request {
         SessionsRequest::Native { id, cols, rows } => {
             open_native(sessions, terminals, &id, cols, rows).await
+        }
+        SessionsRequest::Changes { since } => {
+            let (events, next, missed) = changes.since(since);
+            Ok(SessionsReply::Changes {
+                events,
+                next,
+                missed,
+            })
         }
         SessionsRequest::Launch(launch) => match crate::launch::start(sessions, &launch).await {
             Ok(session) => crate::launch::settle(sessions, &session, &launch)
