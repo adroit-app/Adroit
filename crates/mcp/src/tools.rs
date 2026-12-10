@@ -83,7 +83,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "send",
-            "description": "Prompt another Adroit session with a message, as the user would. It does not wait for the answer; read it with `read_session`.",
+            "description": "Queue a peer message for another Adroit session's next turn. Acceptance does not mean it has run. Read its answer with `read_session`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -191,7 +191,7 @@ pub async fn call(
                 return Err("a session cannot prompt itself".into());
             }
             adroit.prompt(to, text(arguments, "body")?).await?;
-            Ok(format!("Sent to {to}."))
+            Ok(format!("Queued for {to}."))
         }
         "read_session" => {
             let id = text(arguments, "id")?;

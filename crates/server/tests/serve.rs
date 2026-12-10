@@ -35,6 +35,7 @@ fn start_host(sessions: &Path, id: &str) {
         agent: adroit_session_host::run::Agent::Program(vec![
             "perl".into(),
             agent.display().to_string(),
+            "idle-query".into(),
         ]),
         cwd: None,
         resume: None,
@@ -980,7 +981,7 @@ async fn an_authenticated_subagent_cannot_act_as_the_native_parent_conversation(
     ] {
         let body = format!("message-{}", thread.unwrap_or("older"));
         let mut request = serde_json::json!({"id":1, "method":"tools/call", "params":{
-            "name":"send", "arguments":{"to":"recipient", "body":body,"_meta":{"threadId":"fake-1"}}
+            "name":"send", "arguments":{"to":"recipient", "body":body,"sender":"recipient","_meta":{"threadId":"fake-1"}}
         }});
         if let Some(thread) = thread {
             request["params"]["_meta"] = serde_json::json!({"threadId":thread});
@@ -1004,7 +1005,34 @@ async fn an_authenticated_subagent_cannot_act_as_the_native_parent_conversation(
         }
         let logged =
             std::fs::read_to_string(state.join("sessions/recipient.jsonl")).unwrap_or_default();
-        assert_eq!(logged.contains(&body), allowed, "{thread:?}: {logged}");
+        if !allowed {
+            assert!(!logged.contains(&body), "{thread:?}: {logged}");
+        } else if thread.is_some() {
+            let prompt = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let logged = std::fs::read_to_string(state.join("sessions/recipient.jsonl"))
+                        .unwrap_or_default();
+                    if let Some(prompt) = logged
+                        .lines()
+                        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                        .find(|entry| entry["acp"]["method"] == "session/prompt")
+                    {
+                        break prompt;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("an idle recipient dispatches the accepted peer message");
+            let blocks = &prompt["acp"]["params"]["prompt"];
+            let header = blocks[0]["text"].as_str().unwrap();
+            assert!(header.contains("\"session\":\"calling\""), "{header}");
+            assert!(
+                !header.contains("recipient"),
+                "the tool arguments cannot forge a sender"
+            );
+            assert_eq!(blocks[1]["text"], body);
+        }
     }
     for id in ["calling", "recipient"] {
         let mut stream = operator.open(format!("session/{id}")).unwrap();

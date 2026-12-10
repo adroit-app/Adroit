@@ -49,6 +49,9 @@ pub enum SessionRequest {
     /// An ACP JSON-RPC message for the agent: a request, a notification, or
     /// the response to one of the agent's requests.
     Acp { acp: Value },
+    /// Accepts an ACP prompt for the next root turn without interrupting one
+    /// already running. `enqueued` acknowledges acceptance, not completion.
+    Enqueue { acp: Value },
     /// Ends the session: its agent is stopped and every client's stream
     /// ends. The log stays.
     Stop,
@@ -86,6 +89,15 @@ pub enum SessionReply {
     /// request it sent. Responses are not logged; what they change reaches
     /// every client as an entry.
     Acp {
+        acp: Value,
+    },
+    /// The prompt was accepted into the host's turn queue.
+    Enqueued {
+        id: Value,
+    },
+    /// The delivery result, including an error if no boundary can be verified,
+    /// addressed to subscribers even when the sender has gone.
+    EnqueueResult {
         acp: Value,
     },
     /// The client answered the agent's request `id` after another client
@@ -270,5 +282,30 @@ mod tests {
     #[test]
     fn an_unknown_op_is_refused() {
         assert!(serde_json::from_value::<SessionRequest>(json!({"op": "dance"})).is_err());
+    }
+
+    #[test]
+    fn queue_acceptance_and_the_agents_later_result_are_separate_envelopes() {
+        let request = json!({"id":"peer-1","method":"session/prompt","params":{"sessionId":"native","prompt":[],"_vendor":{"future":true}}});
+        round_trip_request(
+            SessionRequest::Enqueue {
+                acp: request.clone(),
+            },
+            json!({"op":"enqueue","acp":request}),
+        );
+        round_trip_reply(
+            SessionReply::Enqueued {
+                id: json!("peer-1"),
+            },
+            json!({"op":"enqueued","id":"peer-1"}),
+        );
+        let response =
+            json!({"id":"peer-1","error":{"code":-32000,"message":"refused","data":{"_vendor":1}}});
+        round_trip_reply(
+            SessionReply::EnqueueResult {
+                acp: response.clone(),
+            },
+            json!({"op":"enqueue_result","acp":response}),
+        );
     }
 }

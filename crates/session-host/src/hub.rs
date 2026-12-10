@@ -5,7 +5,7 @@
 //! whom, and the session host's connections carry it out; so the order of
 //! what every client sees is decided here, in one place.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::io;
 
 use adroit_protocol::session::{AcpRevision, SessionReply, SessionRequest};
@@ -36,6 +36,13 @@ pub struct Hub {
     /// The clients that have subscribed, and so receive each entry as it is
     /// logged.
     subscribed: BTreeSet<ClientId>,
+    queued: VecDeque<Value>,
+    queued_bytes: usize,
+    /// Client zero belongs to the queue, never to a connection.
+    enqueued: Option<Value>,
+    queue_probe: Option<(Value, u64)>,
+    queue_retry_at: u64,
+    input_epoch: u64,
 }
 
 impl Hub {
@@ -49,6 +56,12 @@ impl Hub {
             initialized,
             next: 0,
             subscribed: BTreeSet::new(),
+            queued: VecDeque::new(),
+            queued_bytes: 0,
+            enqueued: None,
+            queue_probe: None,
+            queue_retry_at: 0,
+            input_epoch: 0,
         }
     }
 
@@ -100,6 +113,42 @@ impl Hub {
         at: u64,
     ) -> io::Result<Vec<Out>> {
         match request {
+            SessionRequest::Enqueue { acp } => {
+                let id = acp.get("id").cloned().unwrap_or(Value::Null);
+                let bytes = serde_json::to_vec(&acp)?.len();
+                let error = if self.acp.protocol == 2
+                    && self.initialized["_meta"]["acpAdapter"]["idle"] != 1
+                {
+                    Some("this ACP v2 agent cannot verify a boundary between queued turns")
+                } else if acp["method"] != "session/prompt"
+                    || acp["params"]["sessionId"] != self.session
+                    || !(id.is_string() || id.is_number())
+                {
+                    Some("only a prompt for this host's session can be enqueued")
+                } else if self.queued.len() >= 256
+                    || bytes.saturating_add(self.queued_bytes) > 32 * 1024 * 1024
+                {
+                    Some("the session's prompt queue is full")
+                } else {
+                    None
+                };
+                if let Some(message) = error {
+                    return Ok(vec![Out::Client(
+                        client,
+                        SessionReply::Acp {
+                            acp: json!({
+                                "jsonrpc":"2.0", "id":id,
+                                "error":{"code":-32600,"message":message}
+                            }),
+                        },
+                    )]);
+                }
+                self.queued.push_back(acp);
+                self.queued_bytes += bytes;
+                let mut out = vec![Out::Client(client, SessionReply::Enqueued { id })];
+                out.extend(self.dispatch_queued(at)?);
+                Ok(out)
+            }
             SessionRequest::Subscribe { from } => Ok(self.subscribe(client, from)),
             SessionRequest::Stop => Ok(vec![Out::End]),
             SessionRequest::Status => Ok(vec![Out::Client(
@@ -169,6 +218,7 @@ impl Hub {
             }
             SessionRequest::Acp { acp } => match self.router.from_client(client, acp) {
                 Route::ToAgent { acp, log } => {
+                    self.input_epoch = self.input_epoch.wrapping_add(1);
                     self.activity.sent();
                     // Logged before it is sent, so nothing reaches the agent
                     // that the log, and so every other client, never saw.
@@ -181,9 +231,11 @@ impl Hub {
                     Ok(out)
                 }
                 Route::Answer { acp, logged } => {
+                    self.input_epoch = self.input_epoch.wrapping_add(1);
                     self.activity.sent();
                     let mut out = self.log(at, logged)?;
                     out.push(Out::Agent(acp));
+                    out.extend(self.dispatch_queued(at)?);
                     Ok(out)
                 }
                 Route::AlreadyClosed { client, id } => Ok(vec![Out::Client(
@@ -201,16 +253,130 @@ impl Hub {
 
     /// What follows from `acp`, received from the agent at `at`.
     pub fn from_agent(&mut self, acp: Value, at: u64) -> io::Result<Vec<Out>> {
+        if acp.get("method").is_none()
+            && self
+                .queue_probe
+                .as_ref()
+                .is_some_and(|(id, _)| acp["id"] == *id)
+        {
+            let (_, epoch) = self.queue_probe.take().expect("matched queue probe");
+            match acp["result"]["idle"].as_bool() {
+                Some(true) if acp.get("error").is_none() => {}
+                Some(false) if acp.get("error").is_none() => {
+                    self.queue_retry_at = at.saturating_add(500);
+                    return Ok(Vec::new());
+                }
+                _ => return Ok(self.fail_queued()),
+            }
+            // A prompt can arrive while the adapter answers the probe. Its
+            // snapshot then belongs to an earlier input boundary.
+            return if epoch == self.input_epoch && self.queue_ready() {
+                self.dispatch_next(at)
+            } else {
+                self.dispatch_queued(at)
+            };
+        }
+        if acp["method"] == "session/update"
+            && acp["params"]["sessionId"] == self.session
+            && acp["params"]["update"]["sessionUpdate"] == "state_update"
+            && acp["params"]["update"]["state"] == "idle"
+        {
+            self.queue_retry_at = 0;
+        }
         let seq = self.log.last() + u64::from(acp.get("method").is_some());
         self.activity.received(&acp, seq);
-        match self.router.from_agent(acp) {
+        let mut out = match self.router.from_agent(acp) {
             Route::ToEveryone { acp } => self.log(at, acp),
+            Route::ToClient { client: 0, acp } => {
+                self.enqueued = None;
+                Ok(self
+                    .subscribed
+                    .iter()
+                    .map(|&client| {
+                        Out::Client(client, SessionReply::EnqueueResult { acp: acp.clone() })
+                    })
+                    .collect())
+            }
             Route::ToClient { client, acp } => {
                 Ok(vec![Out::Client(client, SessionReply::Acp { acp })])
             }
             Route::ToAgent { acp, .. } => Ok(vec![Out::Agent(acp)]),
             Route::Answer { .. } | Route::AlreadyClosed { .. } | Route::Dropped => Ok(Vec::new()),
+        }?;
+        out.extend(self.dispatch_queued(at)?);
+        Ok(out)
+    }
+
+    pub(crate) fn has_queued(&self) -> bool {
+        !self.queued.is_empty()
+    }
+
+    pub(crate) fn queue_due(&self, at: u64) -> bool {
+        self.has_queued()
+            && self.queue_probe.is_none()
+            && at >= self.queue_retry_at
+            && self.queue_ready()
+    }
+
+    pub(crate) fn poll_queue(&mut self, at: u64) -> io::Result<Vec<Out>> {
+        self.dispatch_queued(at)
+    }
+
+    fn dispatch_queued(&mut self, at: u64) -> io::Result<Vec<Out>> {
+        if !self.queue_due(at) {
+            return Ok(Vec::new());
         }
+        if self.acp.protocol == 2 {
+            let id = json!(format!(
+                "adroit-host-queue-{}",
+                uuid::Uuid::new_v4().simple()
+            ));
+            self.queue_probe = Some((id.clone(), self.input_epoch));
+            return Ok(vec![Out::Agent(json!({"jsonrpc":"2.0","id":id,
+                "method":"_acp-adapter/session/idle","params":{"sessionId":self.session}
+            }))]);
+        }
+        self.dispatch_next(at)
+    }
+
+    fn queue_ready(&self) -> bool {
+        self.enqueued.is_none()
+            && !self.router.has_pending()
+            && !self.router.is_waiting()
+            && matches!(
+                self.activity().state,
+                adroit_protocol::sessions::SessionState::Idle
+                    | adroit_protocol::sessions::SessionState::Failed
+            )
+    }
+
+    fn fail_queued(&mut self) -> Vec<Out> {
+        let mut out = Vec::new();
+        for acp in self.queued.drain(..) {
+            let response = json!({"jsonrpc":"2.0","id":acp["id"],"error":{
+                "code":-32000,"message":"the agent could not verify an idle prompt boundary"
+            }});
+            out.extend(self.subscribed.iter().map(|&client| {
+                Out::Client(
+                    client,
+                    SessionReply::EnqueueResult {
+                        acp: response.clone(),
+                    },
+                )
+            }));
+        }
+        self.queued_bytes = 0;
+        out
+    }
+
+    fn dispatch_next(&mut self, at: u64) -> io::Result<Vec<Out>> {
+        let Some(acp) = self.queued.pop_front() else {
+            return Ok(Vec::new());
+        };
+        self.queued_bytes -= serde_json::to_vec(&acp)?.len();
+        self.enqueued = Some(acp["id"].clone());
+        // Reserved client zero retains routing even after the sender leaves.
+        self.from_client(0, SessionRequest::Acp { acp }, at)
     }
 
     /// The root turn's state; an outstanding user question takes precedence.
@@ -228,6 +394,9 @@ impl Hub {
     /// before suspension; that RPC owns pending and accepted prompt state.
     pub fn checkpoint_candidate(&self) -> bool {
         self.acp.protocol == 2
+            && self.queued.is_empty()
+            && self.enqueued.is_none()
+            && self.queue_probe.is_none()
             && self.activity.checkpoint_candidate()
             && !self.router.is_waiting()
             && !self.router.has_pending()
@@ -301,6 +470,319 @@ mod tests {
             protocol: 2,
             sdk: "5.6.1".into(),
         }
+    }
+
+    fn queue_hub() -> (Hub, TempDir) {
+        let (mut hub, dir) = hub(u64::MAX);
+        hub.initialized["_meta"] = json!({"acpAdapter":{"idle":1}});
+        (hub, dir)
+    }
+
+    fn pass_probe(hub: &mut Hub, out: &[Out], at: u64) -> Vec<Out> {
+        let id = out
+            .iter()
+            .find_map(|out| match out {
+                Out::Agent(acp) if acp["method"] == "_acp-adapter/session/idle" => {
+                    Some(acp["id"].clone())
+                }
+                _ => None,
+            })
+            .expect("a private adapter boundary probe");
+        hub.from_agent(
+            json!({"id":id,"result":{"idle":true,"checkpoint":"private-grant"}}),
+            at,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn queued_prompts_wait_for_the_root_turn_and_survive_the_senders_disconnect() {
+        let (mut hub, _dir) = queue_hub();
+        let sender = hub.connect();
+        let report = |session, state| json!({"method":"session/update","params":{"sessionId":session,"update":{"sessionUpdate":"state_update","state":state}}});
+        hub.from_agent(report("s1", "running"), 1).unwrap();
+        for id in ["first", "second"] {
+            let request = serde_json::from_value(json!({"op":"enqueue","acp":{
+                "jsonrpc":"2.0","id":id,"method":"session/prompt",
+                "params":{"sessionId":"s1","prompt":[{"type":"text","text":id}]}
+            }}))
+            .unwrap();
+            let out = hub.from_client(sender, request, 2).unwrap();
+            assert_eq!(out.len(), 1);
+            assert_eq!(
+                serde_json::to_value(match &out[0] {
+                    Out::Client(client, reply) if *client == sender => reply,
+                    other => panic!("expected a queue acknowledgment, got {other:?}"),
+                })
+                .unwrap(),
+                json!({"op":"enqueued","id":id})
+            );
+        }
+        hub.disconnect(sender);
+        assert!(
+            hub.from_agent(report("child", "idle"), 3)
+                .unwrap()
+                .is_empty()
+        );
+        let first = hub.from_agent(report("s1", "idle"), 4).unwrap();
+        let first = pass_probe(&mut hub, &first, 4);
+        let Out::Agent(first) = &first[0] else {
+            panic!("expected the first queued prompt")
+        };
+        assert_eq!(first["params"]["prompt"][0]["text"], "first");
+        let first_id = first["id"].clone();
+        // In v2 the prompt response acknowledges insertion, not turn completion.
+        let premature = hub
+            .from_agent(json!({"id":first_id,"result":{"messageId":"m1"}}), 5)
+            .unwrap();
+        let Out::Agent(probe) = &premature[0] else {
+            panic!("must recheck native pending work")
+        };
+        assert_eq!(probe["method"], "_acp-adapter/session/idle");
+        assert!(
+            hub.from_agent(json!({"id":probe["id"],"result":{"idle":false}}), 5)
+                .unwrap()
+                .is_empty()
+        );
+        hub.from_agent(report("s1", "running"), 6).unwrap();
+        let second = hub.from_agent(report("s1", "idle"), 7).unwrap();
+        let second = pass_probe(&mut hub, &second, 7);
+        let Out::Agent(second) = &second[0] else {
+            panic!("expected the second queued prompt")
+        };
+        assert_eq!(second["params"]["prompt"][0]["text"], "second");
+    }
+
+    #[test]
+    fn answering_a_question_left_open_after_idle_releases_the_prompt_queue() {
+        let (mut hub, _dir) = queue_hub();
+        let (client, _) = subscribe(&mut hub, 1);
+        let question = hub.from_agent(ask("async"), 1).unwrap();
+        let Out::Client(_, SessionReply::Entry(question)) = &question[0] else {
+            panic!("question")
+        };
+        let id = question.acp["id"].clone();
+        hub.from_agent(json!({"method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"state_update","state":"idle"}}}), 2).unwrap();
+        let enqueued = hub.from_client(client, SessionRequest::Enqueue {
+            acp:json!({"id":"later","method":"session/prompt","params":{"sessionId":"s1"}})
+        }, 3).unwrap();
+        assert!(!enqueued.iter().any(|out| matches!(out, Out::Agent(_))));
+        let out = acp(&mut hub, client, json!({"id":id,"result":{}}));
+        let sent: Vec<_> = out
+            .iter()
+            .filter_map(|out| match out {
+                Out::Agent(acp) => Some(acp),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            sent.len(),
+            2,
+            "answer first, then the queued prompt: {out:?}"
+        );
+        assert!(sent[0].get("method").is_none());
+        assert_eq!(sent[1]["method"], "_acp-adapter/session/idle");
+        let dispatched = pass_probe(&mut hub, &out, 4);
+        assert!(
+            dispatched
+                .iter()
+                .any(|out| matches!(out, Out::Agent(acp) if acp["method"] == "session/prompt"))
+        );
+        let replay = hub.log.since(1);
+        assert!(
+            !serde_json::to_string(&replay.entries)
+                .unwrap()
+                .contains("private-grant")
+        );
+    }
+
+    #[test]
+    fn a_successful_idempotent_retry_needs_no_new_idle_before_queued_work() {
+        let (mut hub, _dir) = queue_hub();
+        let client = hub.connect();
+        let retry = acp(
+            &mut hub,
+            client,
+            json!({"id":"retry","method":"session/prompt","params":{"sessionId":"s1","idempotencyKey":"previous"}}),
+        );
+        let Out::Agent(retry) = &retry[0] else {
+            panic!("retry")
+        };
+        hub.from_agent(
+            json!({"id":retry["id"],"result":{"messageId":"previous-message"}}),
+            1,
+        )
+        .unwrap();
+        let queued = hub
+            .from_client(
+                client,
+                SessionRequest::Enqueue {
+                    acp: json!({"id":"new","method":"session/prompt","params":{"sessionId":"s1"}}),
+                },
+                2,
+            )
+            .unwrap();
+        let dispatched = pass_probe(&mut hub, &queued, 3);
+        assert!(
+            dispatched
+                .iter()
+                .any(|out| matches!(out, Out::Agent(acp) if acp["method"] == "session/prompt"))
+        );
+    }
+
+    #[test]
+    fn a_cancelled_turns_late_idle_cannot_deliver_a_peer_prompt_over_accepted_work() {
+        let (mut hub, _dir) = queue_hub();
+        let client = hub.connect();
+        let report = |state| json!({"method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"state_update","state":state}}});
+        hub.from_agent(report("running"), 1).unwrap();
+        let later = acp(
+            &mut hub,
+            client,
+            json!({"id":"later","method":"session/prompt","params":{"sessionId":"s1"}}),
+        );
+        let Out::Agent(later) = &later[0] else {
+            panic!("prompt")
+        };
+        hub.from_agent(json!({"id":later["id"],"result":{"messageId":"later"}}), 2)
+            .unwrap();
+        hub.from_client(
+            client,
+            SessionRequest::Enqueue {
+                acp: json!({"id":"peer","method":"session/prompt","params":{"sessionId":"s1"}}),
+            },
+            3,
+        )
+        .unwrap();
+        let stale_idle = hub.from_agent(report("idle"), 4).unwrap();
+        let Out::Agent(probe) = &stale_idle[0] else {
+            panic!("probe")
+        };
+        assert_eq!(probe["method"], "_acp-adapter/session/idle");
+        assert!(
+            hub.from_agent(json!({"id":probe["id"],"result":{"idle":false}}), 5)
+                .unwrap()
+                .is_empty()
+        );
+        hub.from_agent(report("running"), 6).unwrap();
+        let idle = hub.from_agent(report("idle"), 7).unwrap();
+        let sent = pass_probe(&mut hub, &idle, 8);
+        assert!(
+            sent.iter()
+                .any(|out| matches!(out, Out::Agent(acp) if acp["method"] == "session/prompt"))
+        );
+    }
+
+    #[test]
+    fn intervening_user_input_invalidates_a_successful_queue_probe() {
+        let (mut hub, _dir) = queue_hub();
+        let client = hub.connect();
+        let old_probe = hub
+            .from_client(
+                client,
+                SessionRequest::Enqueue {
+                    acp: json!({"id":"peer","method":"session/prompt","params":{"sessionId":"s1"}}),
+                },
+                1,
+            )
+            .unwrap();
+        let later = acp(
+            &mut hub,
+            client,
+            json!({"id":"user","method":"session/prompt","params":{"sessionId":"s1"}}),
+        );
+        let Out::Agent(later) = &later[0] else {
+            panic!("user prompt")
+        };
+        hub.from_agent(json!({"id":later["id"],"result":{"messageId":"later"}}), 2)
+            .unwrap();
+        let out = pass_probe(&mut hub, &old_probe, 3);
+        assert!(
+            out.iter()
+                .all(|out| !matches!(out, Out::Agent(acp) if acp["method"] == "session/prompt"))
+        );
+        assert!(out.iter().any(
+            |out| matches!(out, Out::Agent(acp) if acp["method"] == "_acp-adapter/session/idle")
+        ));
+    }
+
+    #[test]
+    fn a_v2_agent_without_a_boundary_capability_refuses_queue_acceptance() {
+        let (mut hub, _dir) = hub(u64::MAX);
+        let client = hub.connect();
+        let out = hub
+            .from_client(
+                client,
+                SessionRequest::Enqueue {
+                    acp: json!({"id":"peer","method":"session/prompt","params":{"sessionId":"s1"}}),
+                },
+                1,
+            )
+            .unwrap();
+        assert!(
+            matches!(out.as_slice(), [Out::Client(_, SessionReply::Acp { acp })] if acp.get("error").is_some())
+        );
+        assert!(hub.queued.is_empty());
+    }
+
+    #[test]
+    fn a_busy_boundary_can_be_retried_without_another_foreground_update() {
+        let (mut hub, _dir) = queue_hub();
+        let client = hub.connect();
+        let out = hub
+            .from_client(
+                client,
+                SessionRequest::Enqueue {
+                    acp: json!({"id":"peer","method":"session/prompt","params":{"sessionId":"s1"}}),
+                },
+                1,
+            )
+            .unwrap();
+        let Out::Agent(query) = out.last().unwrap() else {
+            panic!("boundary query")
+        };
+        hub.from_agent(json!({"id":query["id"],"result":{"idle":false}}), 2)
+            .unwrap();
+        assert!(!hub.queue_due(3));
+        assert!(
+            hub.queue_due(1000),
+            "setup can finish without a new root idle"
+        );
+        let retried = hub.poll_queue(1000).unwrap();
+        let sent = pass_probe(&mut hub, &retried, 1001);
+        assert!(
+            sent.iter()
+                .any(|out| matches!(out, Out::Agent(acp) if acp["method"] == "session/prompt"))
+        );
+    }
+
+    #[test]
+    fn a_failed_boundary_reports_undelivered_prompts_without_logging_private_results() {
+        let (mut hub, _dir) = queue_hub();
+        let (client, _) = subscribe(&mut hub, 1);
+        let queued = hub
+            .from_client(
+                client,
+                SessionRequest::Enqueue {
+                    acp: json!({"id":"peer","method":"session/prompt","params":{"sessionId":"s1"}}),
+                },
+                1,
+            )
+            .unwrap();
+        let Out::Agent(query) = queued.last().unwrap() else {
+            panic!("query")
+        };
+        let failed = hub
+            .from_agent(
+                json!({"id":query["id"],"error":{"code":-32601,"message":"unsupported"}}),
+                2,
+            )
+            .unwrap();
+        assert!(
+            matches!(failed.as_slice(), [Out::Client(to, SessionReply::EnqueueResult { acp })] if *to == client && acp["id"] == "peer" && acp.get("error").is_some())
+        );
+        assert!(hub.queued.is_empty());
+        assert_eq!(hub.log.last(), 0);
     }
 
     fn hub(cap: u64) -> (Hub, TempDir) {

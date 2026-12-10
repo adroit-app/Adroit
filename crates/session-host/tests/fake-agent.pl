@@ -29,6 +29,7 @@ while (my $line = <STDIN>) {
     if ($method eq 'initialize') {
         my $initialized = {protocolVersion => 2, agentInfo => {name => 'fake', version => '0'}, capabilities => {session => {mcp => {stdio => {}}}}};
         $initialized->{_meta} = {acpAdapter => {checkpoint => 1}} if $mode{checkpoint};
+        $initialized->{_meta}{acpAdapter}{idle} = 1 if $mode{'idle-query'};
         $initialized->{_meta}{acpAdapter}{tui} = 1 if $mode{tui};
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => $initialized}), "\n";
     } elsif ($method eq 'session/new') {
@@ -47,6 +48,8 @@ while (my $line = <STDIN>) {
     } elsif ($method eq 'session/resume') {
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => $msg->{params}{sessionId}, said => 'before'}}), "\n" if exists $msg->{params}{replayFrom};
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {}}), "\n";
+    } elsif ($method eq '_acp-adapter/session/idle') {
+        print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {idle => keys(%waiting) ? JSON::PP::false : JSON::PP::true}}), "\n";
     } elsif ($method eq '_acp-adapter/session/checkpoint') {
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {checkpoint => 'opaque'}}), "\n";
     } elsif ($method eq '_acp-adapter/session/tui') {

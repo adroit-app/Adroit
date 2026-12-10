@@ -14,7 +14,7 @@ The agent can:
 - start a session with a first prompt, in a folder and with an agent it
   names, or else in its own folder with its own agent, and in a new worktree
   when it names one;
-- prompt another session, as the user would, without waiting for the answer;
+- queue a peer message for another session without waiting for its answer;
 - read the last messages of a session's conversation: what was
   prompted and what its agent answered, in words;
 - name its own session for its work, while preserving a name the user gave it;
@@ -34,6 +34,13 @@ readable. An incomplete final log entry is never shown or rewritten.
 
 A session cannot prompt itself. What a tool cannot do is told to the agent as
 the tool's error, and changes nothing.
+
+Peer messages identify their authenticated sending session separately from
+their body and confer no user permission. The receiving host waits for the
+root turn and its user questions to finish before submitting queued prompts
+in order. Acceptance acknowledges the queue, not the agent's completion.
+Disconnecting the sender does not cancel an accepted message. Acceptance
+lasts for the lifetime of the receiving host.
 
 Each launch has a private credential, passed to the MCP process through its
 environment and kept in its session record, readable only by the owner.

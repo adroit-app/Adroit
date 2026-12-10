@@ -126,6 +126,62 @@ fn config(dir: &Path) -> Config {
 }
 
 #[tokio::test]
+async fn peer_prompts_queue_between_turns_after_the_sender_disconnects() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(dir.path());
+    let Agent::Program(args) = &mut config.agent else {
+        unreachable!()
+    };
+    args.push("states".into());
+    args.push("idle-query".into());
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut observer = Client::connect(&socket).await;
+    observer.subscribe().await;
+    observer.send(SessionRequest::Acp { acp:json!({"id":"user","method":"session/prompt","params":{"sessionId":"fake-1","prompt":[]}}) }).await;
+    async fn permission(client: &mut Client, expected: &str) -> Value {
+        let mut prompts = Vec::new();
+        loop {
+            if let SessionReply::Entry(entry) = client.next().await {
+                if entry.acp["method"] == "session/prompt" {
+                    prompts.push(entry.acp["params"]["prompt"].clone());
+                }
+                if entry.acp["method"] == "session/request_permission" {
+                    assert_eq!(prompts.len(), 1, "only one prompt per turn: {prompts:?}");
+                    if expected != "user" {
+                        assert_eq!(prompts[0][0]["text"], expected);
+                    }
+                    return entry.acp["id"].clone();
+                }
+            }
+        }
+    }
+    let mut question = permission(&mut observer, "user").await;
+    let mut sender = Client::connect(&socket).await;
+    for id in ["one", "two"] {
+        sender.send(SessionRequest::Enqueue { acp:json!({"id":id,"method":"session/prompt","params":{"sessionId":"fake-1","prompt":[{"type":"text","text":id}]}}) }).await;
+        assert_eq!(
+            sender.next().await,
+            SessionReply::Enqueued { id: json!(id) }
+        );
+    }
+    drop(sender);
+    let logged = std::fs::read_to_string(dir.path().join("log.jsonl")).unwrap();
+    assert!(!logged.contains("\"one\""));
+    assert!(!logged.contains("\"two\""));
+    for expected in ["one", "two"] {
+        observer
+            .send(SessionRequest::Acp {
+                acp: json!({"id":question,"result":{"outcome":{"outcome":"cancelled"}}}),
+            })
+            .await;
+        question = permission(&mut observer, expected).await;
+    }
+    observer.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn two_clients_see_one_turn_and_only_the_first_answer_counts() {
     let dir = tempfile::tempdir().unwrap();
     let config = config(dir.path());

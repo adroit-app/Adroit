@@ -9,6 +9,32 @@ the agent uses. A queued answer from an earlier host cannot answer a new
 question after restoration. Open questions remain answerable across a server
 reconnection while their host stays alive.
 
+## Prompt queue
+
+A client can submit an ACP prompt for a later turn with
+`{"op":"enqueue","acp":<ACP request>}`. It must name this host's session
+and carry a JSON-RPC request id. The host replies with
+`{"op":"enqueued","id":<request id>}` when accepted, or an ordinary ACP
+error when refused. Acceptance is local to the running host, does not wait
+for the turn, and survives the submitting connection closing.
+
+The host dispatches these prompts in order between root turns, while no
+user question or agent response remains outstanding. ACP v2 queueing requires
+the adapter's idle-query capability: the host verifies there is no accepted
+prompt still waiting to run, including before the native conversation has
+been written. These private probes never reach subscribers or the
+conversation log and request no checkpoint or permission grant. Subscribers see the
+usual logged ACP prompt when it is dispatched, then
+`{"op":"enqueue_result","acp":<ACP response>}` when the agent answers
+its insertion request, or an error if a boundary cannot be verified. The response preserves the submitting request id;
+ACP v2 insertion does not signify turn completion. Queue acknowledgments
+and results do not enter the ACP log. An explicit stop ends this queue too.
+
+The queue admits at most 256 waiting prompts and 32 MiB of their serialized
+ACP JSON. A refused enqueue leaves existing queued prompts unchanged.
+
+## Negotiating a relay
+
 The relay negotiates before sending client input:
 
 ```json

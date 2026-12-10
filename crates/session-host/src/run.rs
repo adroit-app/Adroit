@@ -387,7 +387,7 @@ pub async fn run(config: Config) -> io::Result<End> {
         loop {
             let event = tokio::select! {
                 event = inbox.recv() => match event { Some(event) => event, None => break },
-                _ = ticks.tick(), if (config.checkpoint_after.is_some() && checkpoints) || native.is_some() => Event::Tick,
+                _ = ticks.tick(), if (config.checkpoint_after.is_some() && checkpoints) || native.is_some() || hub.has_queued() => Event::Tick,
             };
             let client = match &event {
                 Event::Request(client, _) | Event::Control(client, _) => Some(*client),
@@ -613,6 +613,7 @@ pub async fn run(config: Config) -> io::Result<End> {
                     }
                     out
                 }
+                Event::Tick if hub.queue_due(now()) => hub.poll_queue(now())?,
                 Event::Tick => {
                     let instant = std::time::Instant::now();
                     if native.is_some() {

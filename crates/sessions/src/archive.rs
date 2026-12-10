@@ -227,7 +227,8 @@ async fn replay_with(
                     stream.finish();
                     return Ok(());
                 }
-                let mutating = matches!(&request, SessionRequest::Acp { acp } if acp["method"] != "initialize" && acp["method"] != "initialized");
+                let mutating = matches!(&request, SessionRequest::Enqueue { .. })
+                    || matches!(&request, SessionRequest::Acp { acp } if acp["method"] != "initialize" && acp["method"] != "initialized");
                 if mutating {
                     let from = if subscribed {
                         Some(
@@ -298,7 +299,7 @@ async fn replay_with(
                     )
                     .await?
                 }
-                SessionRequest::Acp { acp } => {
+                SessionRequest::Acp { acp } | SessionRequest::Enqueue { acp } => {
                     if let Some(id) = acp.get("id") {
                         let answer = if acp["method"] == "initialize" {
                             json!({"jsonrpc":"2.0", "id":id, "result":metadata.initialized})

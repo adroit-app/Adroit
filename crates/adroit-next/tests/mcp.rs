@@ -105,7 +105,7 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     std::fs::write(
         &settings,
         format!(
-            "[agents.fake]\ncommand = [\"perl\", {:?}]\nacp_sdk = \"test\"\n",
+            "[agents.fake]\ncommand = [\"perl\", {:?}, \"idle-query\"]\nacp_sdk = \"test\"\n",
             agent.display().to_string()
         ),
     )
@@ -171,17 +171,20 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
         .unwrap()
         .to_string();
 
-    let (read, _) = mcp.call("read_session", json!({"id": id})).await;
-    assert_eq!(
-        serde_json::from_str::<Value>(&read).unwrap(),
-        json!([{"from": "user", "text": "Hello there"}])
-    );
     let log = state.join("sessions").join(format!("{id}.jsonl"));
     wait_for(
         || std::fs::read_to_string(&log).is_ok_and(|logged| logged.contains(r#""mcp":["adroit"]"#)),
         "the agent naming the adroit MCP server it was given",
     )
     .await;
+    let (read, _) = mcp.call("read_session", json!({"id": id})).await;
+    let read: Value = serde_json::from_str(&read).unwrap();
+    assert_eq!(read.as_array().unwrap().len(), 1);
+    assert_eq!(read[0]["from"], "user");
+    let text = read[0]["text"].as_str().unwrap();
+    assert!(text.starts_with("Adroit peer message."));
+    assert!(text.contains("\"session\":\"calling\""));
+    assert!(text.ends_with("\n\nHello there"));
     let (listed, _) = mcp.call("sessions", json!({})).await;
     let listed: Value = serde_json::from_str(&listed).unwrap();
     let code = listed[0]["code"]
@@ -260,7 +263,7 @@ async fn an_agent_reads_a_conversation_larger_than_one_link_message() {
     std::fs::write(
         &settings,
         format!(
-            "[agents.fake]\ncommand = [\"perl\", {:?}, \"words=18\"]\nacp_sdk = \"test\"\n",
+            "[agents.fake]\ncommand = [\"perl\", {:?}, \"words=18\", \"idle-query\"]\nacp_sdk = \"test\"\n",
             agent.display().to_string()
         ),
     )

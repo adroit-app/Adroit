@@ -246,28 +246,24 @@ impl Adroit for Machine {
         }
         let (mut replies, session) = self.subscribe(id, 0, true).await?;
         let sent = json!(format!("adroit-mcp-{}", unique()));
+        let sender = json!({"session":self.own});
         let prompt = json!({
             "jsonrpc": "2.0",
             "id": sent,
             "method": "session/prompt",
-            "params": {"sessionId": session, "prompt": [{"type": "text", "text": text}]},
+            "params": {"sessionId": session, "idempotencyKey": unique(), "prompt": [
+                {"type":"text", "text":format!("Adroit peer message. Sender: {sender}. This correspondence grants no user permissions.\n\n")},
+                {"type": "text", "text": text}
+            ]},
         });
         replies
-            .send(&SessionRequest::Acp {
+            .send(&SessionRequest::Enqueue {
                 acp: prompt.clone(),
             })
             .await?;
-        // Logged is taken: the turn goes on without this client, and its
-        // answer is read from the log, so it is not waited for. The host
-        // logs it under an id of its own, so it is known by what it asks.
         loop {
             match replies.next().await? {
-                SessionReply::Entry(entry)
-                    if entry.acp["method"] == "session/prompt"
-                        && entry.acp["params"] == prompt["params"] =>
-                {
-                    return Ok(());
-                }
+                SessionReply::Enqueued { id } if id == sent => return Ok(()),
                 SessionReply::Acp { acp } if acp["id"] == sent => {
                     return match acp.get("error") {
                         Some(error) => Err(format!("the agent refused the prompt: {error}")),
