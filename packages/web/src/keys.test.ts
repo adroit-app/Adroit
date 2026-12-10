@@ -135,6 +135,7 @@ describe("hints", () => {
     expect(hints("prompt", true)).toContainEqual({ keys: "Cmd+Enter", does: "send" });
     expect(hints("prompt", false)).toContainEqual({ keys: "Ctrl+Enter", does: "send" });
     expect(hints("content")).toContainEqual({ keys: "i", does: "write" });
+    expect(hints("files")).toContainEqual({ keys: "Esc", does: "unselect" });
   });
 });
 

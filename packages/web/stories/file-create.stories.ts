@@ -122,6 +122,25 @@ export const DirectoryClickChoosesBase: StoryObj = {
     complete(state);
   },
 };
+export const EscapeReturnsCreationToRoot: StoryObj = {
+  name: "Escape clears the selection so creation returns to the root",
+  render: () => fixture("normal"),
+  play: async (context) => {
+    const state = mounted(context.canvasElement);
+    const canvas = within(context.canvasElement);
+    await waitFor(() => expect(row(state, `${ROOT}/clicked`)).not.toBeNull());
+    await userEvent.click(row(state, `${ROOT}/clicked`) as HTMLButtonElement);
+    await userEvent.keyboard("{Escape}");
+    expect(row(state, `${ROOT}/clicked`)?.classList.contains("active")).toBe(false);
+    await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+    expect(canvas.getByText(`Create in ${ROOT}`)).toBeVisible();
+    await userEvent.type(canvas.getByRole("textbox", { name: "Name" }), "top.txt");
+    await userEvent.click(canvas.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(state.calls).toHaveLength(1));
+    expect(state.calls[0]?.folder).toBe(ROOT);
+    complete(state);
+  },
+};
 export const StaleSnapshotDoesNotLoseReveal: StoryObj = {
   name: "Stale snapshot does not lose nested reveal",
   render: () => fixture("stale"),

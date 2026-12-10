@@ -58,6 +58,13 @@ export function fileTree(
       row.classList.toggle("active", row === button);
     }
   };
+  list.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || selected === undefined) return;
+    event.preventDefault();
+    selected = undefined;
+    pending = undefined;
+    for (const row of list.querySelectorAll("button.active")) row.classList.remove("active");
+  });
   element.append(field, list);
   const creating = dom("div", { className: "file-create", hidden: true });
   if (create !== undefined) {

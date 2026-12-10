@@ -215,6 +215,7 @@ const HINTS: Readonly<Record<Area, readonly Hint[]>> = {
   files: [
     { keys: "N", does: "new file" },
     { keys: "K", does: "new directory" },
+    { keys: "Esc", does: "unselect" },
   ],
   prompt: [{ keys: "Esc", does: "leave" }],
   terminal: [],
