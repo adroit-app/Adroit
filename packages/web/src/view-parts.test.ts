@@ -58,6 +58,7 @@ describe("viewIcon", () => {
       "warning",
       "processor",
       "memory",
+      "storage",
       "usage",
       "refresh",
     ])

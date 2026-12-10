@@ -181,6 +181,7 @@ version = "0.0.0"
 dependencies = [
  "adroit-extension",
  "adroit-protocol",
+ "libc",
  "serde_json",
  "sysinfo",
  "tokio",

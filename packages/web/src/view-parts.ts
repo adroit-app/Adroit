@@ -47,6 +47,7 @@ const VIEW_ICONS = new Map<string, IconName>([
   ["warning", "alert-triangle"],
   ["processor", "cpu"],
   ["memory", "database"],
+  ["storage", "database"],
   ["usage", "gauge"],
   ["refresh", "refresh"],
 ]);

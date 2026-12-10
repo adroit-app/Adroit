@@ -44,6 +44,16 @@ export const ADDED: Added[] = [
         level: 0.82,
         tone: "warn",
       },
+      {
+        kind: "status",
+        id: "storage",
+        title: "Storage",
+        text: "60%",
+        note: "600.0 GB of 1000.0 GB",
+        icon: "storage",
+        level: 0.6,
+        tone: "ok",
+      },
     ],
   },
   {

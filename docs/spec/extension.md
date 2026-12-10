@@ -209,7 +209,7 @@ pointed at, `muted: true` to be drawn quieter, and a `link`, an `http` or
 
 An icon is named by one of `pull-request`, `pull-request-draft`, `merged`,
 `issue`, `issue-closed`, `check`, `x`, `running`, `skipped`, `comment`,
-`file`, `branch`, `commit`, `warning`, `processor`, `memory`, `usage` and
+`file`, `branch`, `commit`, `warning`, `processor`, `memory`, `storage`, `usage` and
 `refresh`; one a
 window does not know is left out.
 

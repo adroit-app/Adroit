@@ -1,5 +1,5 @@
 //! adroit.resources: how busy the machine's processor is and how much of its
-//! memory is used, as meters about the machine.
+//! memory and startup volume are used, as meters about the machine.
 
 use std::io;
 use std::time::Duration;
@@ -29,6 +29,11 @@ subjects = ["machine"]
 [[contributes.status]]
 id = "memory"
 title = "Memory"
+subjects = ["machine"]
+
+[[contributes.status]]
+id = "storage"
+title = "Storage"
 subjects = ["machine"]
 
 [[contributes.settings]]
@@ -81,14 +86,69 @@ pub async fn run() -> io::Result<()> {
             _ = readings.tick(), if watched => {
                 system.refresh_cpu_usage();
                 system.refresh_memory();
-                let meters = meters(
+                let mut meters = meters(
                     system.global_cpu_usage(),
                     system.used_memory(),
                     system.total_memory(),
                 );
+                meters.push(storage_meter(storage_capacity()));
                 link.update(Subject::Machine, meters).await?;
             }
         }
+    }
+}
+
+#[cfg(unix)]
+fn storage_capacity() -> Option<(u64, u64)> {
+    capacity_at(c"/")
+}
+
+#[cfg(not(unix))]
+fn storage_capacity() -> Option<(u64, u64)> {
+    None
+}
+
+#[cfg(unix)]
+// statvfs counts are 32-bit on macOS and 64-bit on Linux.
+#[allow(clippy::unnecessary_cast)]
+fn capacity_at(path: &std::ffi::CStr) -> Option<(u64, u64)> {
+    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: path is NUL-terminated and stats points to writable storage.
+    if unsafe { libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    // SAFETY: statvfs initialized stats on success.
+    let stats = unsafe { stats.assume_init() };
+    let size = if stats.f_frsize > 0 {
+        stats.f_frsize
+    } else {
+        stats.f_bsize
+    };
+    block_capacity(stats.f_blocks as u64, stats.f_bavail as u64, size as u64)
+}
+
+fn block_capacity(blocks: u64, available: u64, size: u64) -> Option<(u64, u64)> {
+    let total = blocks.checked_mul(size)?;
+    let used = blocks.saturating_sub(available).checked_mul(size)?;
+    (total > 0).then_some((used, total))
+}
+
+fn storage_meter(capacity: Option<(u64, u64)>) -> Contribution {
+    let level = capacity.map(|(used, total)| used as f64 / total as f64);
+    Contribution::Status {
+        id: "storage".into(),
+        title: None,
+        text: level.map_or_else(
+            || "Unavailable".into(),
+            |level| format!("{:.0}%", level * 100.0),
+        ),
+        level,
+        tone: level.map(tone),
+        note: Some(capacity.map_or_else(
+            || "The startup volume's capacity could not be read".into(),
+            |(used, total)| format!("{} of {}", gigabytes(used), gigabytes(total)),
+        )),
+        icon: Some("storage".into()),
     }
 }
 
@@ -215,5 +275,54 @@ mod tests {
     #[test]
     fn memory_whose_size_is_unknown_is_not_shown() {
         assert_eq!(meters(1.0, 0, 0).len(), 1);
+    }
+
+    #[test]
+    fn storage_includes_used_and_total_capacity() {
+        let reading = block_capacity(100_000_000, 20_000_000, 1_000);
+        let ((text, level, tone), note, icon) = said(&[storage_meter(reading)], "storage");
+        assert_eq!(text, "80%");
+        assert_eq!(level, Some(0.8));
+        assert_eq!(tone, Some(Tone::Warn));
+        assert_eq!(note.as_deref(), Some("80.0 GB of 100.0 GB"));
+        assert_eq!(icon.as_deref(), Some("storage"));
+    }
+
+    #[test]
+    fn unavailable_storage_never_looks_like_an_empty_volume() {
+        for reading in [
+            None,
+            block_capacity(0, 0, 4096),
+            block_capacity(4, 1, 0),
+            block_capacity(u64::MAX, 0, 2),
+        ] {
+            let ((text, level, tone), note, _) = said(&[storage_meter(reading)], "storage");
+            assert_eq!(text, "Unavailable");
+            assert_eq!(level, None);
+            assert_eq!(tone, None);
+            assert!(note.is_some());
+        }
+    }
+
+    #[test]
+    fn available_space_above_capacity_cannot_underflow_storage_usage() {
+        assert_eq!(
+            meter(&[storage_meter(block_capacity(4, 9, 1))], "storage").1,
+            Some(0.0)
+        );
+    }
+
+    #[test]
+    fn a_full_volume_is_distinct_from_an_unavailable_one() {
+        assert_eq!(
+            meter(&[storage_meter(block_capacity(4, 0, 1024))], "storage"),
+            ("100%".into(), Some(1.0), Some(Tone::Fail))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_os_capacity_error_is_unavailable() {
+        assert_eq!(capacity_at(c""), None);
     }
 }
