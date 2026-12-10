@@ -315,6 +315,7 @@ impl Adroit for Machine {
         worktree: Option<&str>,
         name: Option<&str>,
         base: Option<&str>,
+        background: bool,
     ) -> Result<String, String> {
         if !self.preferences()?.enabled {
             return Err("starting sessions through MCP is disabled in delegation settings".into());
@@ -323,6 +324,7 @@ impl Adroit for Machine {
             .map(adroit_sessions::sessions::agent_name)
             .transpose()?;
         let opener = self.shared.sessions.party(&self.own)?;
+        let reveal_from = (!background).then(|| opener.code.clone());
         let request = SessionsRequest::Start {
             options_cwd: None,
             config_options: Vec::new(),
@@ -363,6 +365,9 @@ impl Adroit for Machine {
                                 session.id
                             )
                         })?;
+                }
+                if let Some(parent) = reveal_from {
+                    self.shared.peer_starts.record(&session.id, &parent);
                 }
                 Ok(session.id)
             }

@@ -417,6 +417,7 @@ mod tests {
 
     fn session(running: bool, waiting: bool) -> Session {
         Session {
+            reveal_from: None,
             scratch: None,
             title: None,
             code: None,

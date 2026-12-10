@@ -108,6 +108,7 @@ pub struct Config {
 
 /// What every link is served with.
 pub(super) struct Shared {
+    pub(super) peer_starts: crate::peer_starts::PeerStarts,
     pub(super) requests: Option<Arc<dyn crate::requests::Preferences>>,
     pub(super) correspondence: Arc<adroit_delegation::Store>,
     scratch: Arc<crate::scratch::Scratch>,
@@ -171,6 +172,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
         config.places.clone(),
     ));
     let shared = Arc::new(Shared {
+        peer_starts: Default::default(),
         requests: config.requests,
         scratch: scratch.clone(),
         server: Server::new(identity, peers.clone()).with_limits(config.link),
@@ -409,7 +411,9 @@ async fn answer_sessions(mut stream: Stream, shared: &Shared) {
     if !matches!(request, SessionsRequest::Watch { .. }) {
         send(
             &stream,
-            &answer_session_action(request, sessions, &shared.terminals).await,
+            &shared
+                .peer_starts
+                .apply(answer_session_action(request, sessions, &shared.terminals).await),
         )
         .await;
         stream.finish();
@@ -418,7 +422,12 @@ async fn answer_sessions(mut stream: Stream, shared: &Shared) {
     // Polled rather than told: whether a host waits, and whether it still
     // runs, is known only to the host, and a host can end with no word to
     // the server.
-    watch(stream, || sessions.answer(request.clone())).await;
+    watch(stream, || async {
+        shared
+            .peer_starts
+            .apply(sessions.answer(request.clone()).await)
+    })
+    .await;
 }
 
 async fn answer_session_action(

@@ -23,6 +23,7 @@ import { machineView } from "./machine-view.ts";
 import { nativeSession } from "./native-session.ts";
 import { bindKeys } from "./page-keys.ts";
 import { pairScreen } from "./pair-screen.ts";
+import { PeerStarts } from "./peer-starts.ts";
 import { showPicker } from "./picker-dialog.ts";
 import { namePrompts } from "./session-names.ts";
 import { readTarget } from "./session-reading.ts";
@@ -625,9 +626,18 @@ async function main(): Promise<void> {
       frame.element.insertBefore(relayNotices.element, frame.element.children[1] ?? null);
       banner.remove();
       watch?.close();
+      const peerStarts = new PeerStarts();
       watch = watchSessions(
         made.open("sessions"),
         (listed) => {
+          const reveal = peerStarts.observe(
+            listed,
+            listed.find((session) => session.id === shownId())?.code,
+            document.visibilityState === "visible" &&
+              document.hasFocus() &&
+              frame.contentVisible() &&
+              !document.querySelector("dialog[open]"),
+          );
           readings.retain(listed.map((session) => session.id));
           // A new page restores positions this window already displayed.
           for (const session of listed) {
@@ -655,6 +665,7 @@ async function main(): Promise<void> {
           });
           contents.refresh();
           markShownRead();
+          for (const id of reveal) contents.open({ kind: "session", machine: device.server, id });
         },
         viewer,
       );

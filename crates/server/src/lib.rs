@@ -4,6 +4,7 @@ mod cloning;
 mod mcp;
 pub mod page;
 pub mod pairing;
+mod peer_starts;
 pub mod places;
 mod relays;
 mod repositories;

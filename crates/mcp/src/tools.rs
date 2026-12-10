@@ -37,6 +37,7 @@ pub trait Adroit {
         worktree: Option<&str>,
         name: Option<&str>,
         base: Option<&str>,
+        background: bool,
     ) -> impl Future<Output = Result<String, String>>;
     /// Prompts the session `id` with `text`, not waiting for its answer.
     fn prompt(&self, id: &str, text: &str) -> impl Future<Output = Result<(), String>>;
@@ -98,6 +99,7 @@ pub fn tools() -> Value {
                     "worktree": {"type": "string", "description": "A name for a new worktree of the folder's repository to work in, instead of the folder itself."},
                     "name": {"type": "string", "description": "A short initial name for the new session."},
                     "base": {"type": "string", "description": "The revision for the new worktree, in its version-control provider's syntax. Requires worktree."},
+                    "background": {"type":"boolean", "default":false, "description":"List it without opening it in the user's current window. Otherwise a window showing this conversation may open the new session."},
                 },
                 "required": ["prompt"],
             },
@@ -214,6 +216,11 @@ pub async fn call(
         }
         "start_session" => {
             let prompt = text(arguments, "prompt")?;
+            let background = match arguments.get("background") {
+                None => false,
+                Some(Value::Bool(background)) => *background,
+                Some(_) => return Err("`background` is a boolean".into()),
+            };
             let (cwd, agent) = match (optional(arguments, "cwd")?, optional(arguments, "agent")?) {
                 (Some(cwd), Some(agent)) => (cwd.to_string(), agent.to_string()),
                 (cwd, agent) => {
@@ -235,6 +242,7 @@ pub async fn call(
                     optional(arguments, "worktree")?,
                     optional(arguments, "name")?,
                     optional(arguments, "base")?,
+                    background,
                 )
                 .await?;
             adroit
@@ -427,10 +435,14 @@ pub(crate) mod tests {
             worktree: Option<&str>,
             name: Option<&str>,
             base: Option<&str>,
+            background: bool,
         ) -> Result<String, String> {
             let mut description = format!("start {cwd} {agent} {worktree:?}");
             if name.is_some() || base.is_some() {
                 description.push_str(&format!(" name={name:?} base={base:?}"));
+            }
+            if background {
+                description.push_str(" background");
             }
             self.asked.borrow_mut().push(description);
             Ok("new".into())
@@ -511,6 +523,7 @@ pub(crate) mod tests {
 
     pub(crate) fn session(id: &str, running: bool, waiting: bool) -> Session {
         Session {
+            reveal_from: None,
             scratch: None,
             title: None,
             code: None,
@@ -580,6 +593,22 @@ pub(crate) mod tests {
                 {"id": "old", "cwd": "/src/old", "agent": "claude", "state": "stopped", "yours": false, "opened_by": null},
             ])
         );
+    }
+
+    #[tokio::test]
+    async fn a_background_session_start_is_explicit_and_wrong_types_start_nothing() {
+        let fake = Fake::default();
+        run(&fake, "start_session", json!({"cwd":"/src/project", "agent":"claude", "prompt":"Work quietly", "background":true})).await.unwrap();
+        assert_eq!(
+            *fake.asked.borrow(),
+            [
+                "start /src/project claude None background",
+                "prompt new Work quietly"
+            ]
+        );
+        let invalid = Fake::default();
+        assert!(run(&invalid, "start_session", json!({"cwd":"/src/project", "agent":"claude", "prompt":"Must not start", "background":"true"})).await.is_err());
+        assert!(invalid.asked.borrow().is_empty());
     }
 
     #[tokio::test]

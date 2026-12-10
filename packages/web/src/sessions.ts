@@ -5,6 +5,7 @@ import type { DraftAgent, DraftKept } from "./draft.ts";
 import type { ScratchPlace } from "./folders.ts";
 
 export interface Session {
+  reveal_from?: string;
   scratch?: ScratchPlace;
   id: string;
   title?: string;
@@ -83,7 +84,11 @@ export function watchSessions(
         if (closed || reply === undefined) return null;
         if (reply.op === "refused") return reply.reason;
         if (reply.op === "sessions")
-          seen([...reply.sessions].sort((a, b) => b.started - a.started));
+          seen(
+            [...reply.sessions].sort(
+              (a, b) => b.started - a.started || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+            ),
+          );
       }
     } catch (error) {
       return closed ? null : String(error);

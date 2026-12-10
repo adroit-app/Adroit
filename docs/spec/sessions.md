@@ -139,3 +139,10 @@ owning version-control provider's syntax. An invalid base refuses the start
 and keeps the draft; it never falls back to the current work.
 A start that supplies a base without asking for a new worktree is refused
 before creating a session.
+
+A session in the public `sessions` list may carry `reveal_from`, the stable
+code of the conversation that offered it for attention. This is an invitation
+to a window already showing that conversation, not a command to change its
+selection. It belongs to the current server's lifetime; it is not restored
+with the conversation. Windows keep their selected tabs when reconnecting
+or reloading instead of replaying old invitations.

@@ -89,3 +89,10 @@ new worktree. The revision uses the owning version-control provider's syntax.
 A base without a new worktree, or an invalid name, refuses the start before
 creating a launch. The initial name is agent-provided and preserves any name
 the user gives the session.
+
+`background` is a boolean, false when omitted. A foreground start offers the
+new conversation to a window showing its opener. A background start lists
+the conversation without asking a window to show it. Each window owns its
+selection; a start does not move an unfocused window or a window showing
+another conversation. Reconnecting or restoring a layout does not replay
+past openings.
