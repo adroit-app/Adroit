@@ -73,3 +73,17 @@ fn stops_only_a_process_the_agent_started_that_is_still_the_same_one() {
     );
     assert!(!may_stop(&table, 100, 999, 9990), "a process that is gone");
 }
+
+#[test]
+fn leaves_out_what_the_host_runs_to_keep_the_machine_awake() {
+    let mut table = table();
+    table.extend([
+        entry(106, Some(100), "systemd-inhibit"),
+        entry(107, Some(106), "cat"),
+        entry(108, Some(100), "gnome-session-inhibit"),
+        entry(109, Some(108), "cat"),
+    ]);
+    let pids: Vec<u32> = started_by(&table, 100).iter().map(|one| one.pid).collect();
+    assert_eq!(pids, [102, 103, 104, 105]);
+    assert!(!may_stop(&table, 100, 107, 1070));
+}

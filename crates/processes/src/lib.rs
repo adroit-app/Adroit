@@ -17,6 +17,10 @@ pub struct Entry {
     pub memory: u64,
 }
 
+/// What a session host runs beside its agent to keep the machine awake
+/// (`crates/session-host/src/awake.rs`): what these start is the host's.
+const KEEPING_AWAKE: &[&str] = &["caffeinate", "systemd-inhibit", "gnome-session-inhibit"];
+
 /// What the agents of the session host `host` started, each followed by
 /// what it started in turn.
 pub fn started_by(table: &[Entry], host: u32) -> Vec<Entry> {
@@ -24,6 +28,7 @@ pub fn started_by(table: &[Entry], host: u32) -> Vec<Entry> {
     let mut seen = std::collections::HashSet::from([host]);
     let mut stack: Vec<(u32, bool)> = sorted_children(table, host)
         .into_iter()
+        .filter(|child| !KEEPING_AWAKE.contains(&child.name.as_str()))
         .rev()
         .map(|agent| (agent.pid, false))
         .collect();
@@ -72,6 +77,8 @@ pub fn snapshot() -> std::io::Result<Vec<Entry>> {
     Ok(system
         .processes()
         .iter()
+        // A thread of the agent, signalled, would end the agent.
+        .filter(|(_, process)| process.thread_kind().is_none())
         .map(|(pid, process)| Entry {
             pid: pid.as_u32(),
             parent: process.parent().map(|parent| parent.as_u32()),
