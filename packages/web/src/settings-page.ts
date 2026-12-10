@@ -8,7 +8,8 @@ import { keyList } from "./key-list.ts";
 import type { SettingsReply } from "./settings.ts";
 import { type AskSettings, extensionFields } from "./settings-fields.ts";
 import type { Shell } from "./shell.ts";
-import { keepTheme, keptTheme, type ThemeChoice } from "./theme.ts";
+import { keepNamedTheme, keepTheme, keptTheme, keptThemes, type ThemeChoice } from "./theme.ts";
+import { THEMES, type ThemeKind } from "./themes.ts";
 import { forgetPanel, keepPanel, keptPanel } from "./panel.ts";
 import { panelEditor } from "./panel-editor.ts";
 import { profilesView } from "./profiles-view.ts";
@@ -160,7 +161,29 @@ function appearance(): HTMLElement {
     "div",
     { className: "settings-sections" },
     themeChoices(),
+    namedThemeChoices(),
     panelEditor({ read: keptPanel, keep: keepPanel, forget: forgetPanel }),
+  );
+}
+
+function namedThemeChoices(): HTMLElement {
+  const kept = keptThemes();
+  const choice = (kind: ThemeKind, label: string) => {
+    const select = element("select", { className: "settings-select", name: `theme-${kind}` });
+    for (const theme of THEMES.filter((one) => one.kind === kind)) {
+      const option = element("option", { value: theme.name }, theme.name);
+      option.selected = theme.name === kept[kind];
+      select.append(option);
+    }
+    select.addEventListener("change", () => keepNamedTheme(kind, select.value));
+    return element("label", { className: "settings-choice settings-named-theme" }, label, select);
+  };
+  return element(
+    "fieldset",
+    { className: "settings-fields" },
+    element("legend", { className: "settings-legend" }, "Named themes"),
+    choice("light", "Light"),
+    choice("dark", "Dark"),
   );
 }
 

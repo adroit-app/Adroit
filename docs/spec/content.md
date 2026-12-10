@@ -29,3 +29,11 @@ overview shows. The arrangement is kept in that browser, applies to sessions
 opened after it changes, and can be put back to Adroit's own. A tab or part
 a session does not have is skipped, and the panel keeps its first tab when
 every tab is left out.
+
+The page and its conversations are drawn in a named theme of each kind,
+light and dark, chosen in the browser's settings among the themes Adroit
+comes with (Nightfox and its sibling themes, TokyoNight, Catppuccin,
+Gruvbox, Kanagawa and Rose Pine among them); the theme of the kind in force
+is drawn, following the system when the browser is set to. Without a choice
+the dark one is Nightfox and the light one Catppuccin Latte. The choice is
+kept in that browser and takes effect at once.

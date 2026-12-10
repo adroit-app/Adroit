@@ -81,6 +81,7 @@ Run `just ci` before reporting a change as done. CI runs the same recipe.
 | `packages/link/` | Adroit Link for the TypeScript UI, with types, over `crates/link-web` |
 | `packages/chat/` | a session's stream as adroit-chat's `ChatConnection` |
 | `packages/web/` | the browser page: pairing, the sessions, and a session in `<adroit-chat>` (`just page`) |
+| `assets/themes/` | the named colour themes Adroit comes with, with their licences |
 | `scripts/` | scripts the justfile and the workflows run |
 | `docs/` | concept, ADRs, specs |
 
@@ -132,6 +133,7 @@ Scoped Commits:
 | `link` | `crates/link/`, `crates/link-web/`, `packages/link/` |
 | `chat` | `packages/chat/` |
 | `web` | `packages/web/` |
+| `assets` | `assets/` |
 | `docs` | `docs/concept.md`, `README.md`, `AGENTS.md`, `LICENSE` |
 | `adr` | `docs/adr/` |
 | `spec` | `docs/spec/` |

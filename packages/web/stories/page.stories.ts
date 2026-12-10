@@ -20,6 +20,8 @@ import {
 import type { ProcessSource, SessionProcess } from "../src/processes.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
+import { applyTheme, themeChoice } from "../src/theme.ts";
+import { namedTheme } from "../src/themes.ts";
 import type { AskSettings } from "../src/settings-fields.ts";
 import type { AskProfiles, ProfileCatalog } from "../src/profiles.ts";
 import { shell } from "../src/shell.ts";
@@ -365,6 +367,32 @@ export const FailedSession: StoryObj = {
 };
 export const StoppedSession: StoryObj = {
   render: (_, context) => session("overview", context, undefined, false, true),
+};
+export const SessionInANamedTheme: StoryObj = {
+  beforeEach: () => {
+    localStorage.setItem("adroit.themes", JSON.stringify({ dark: "TokyoNight", light: "Dawnfox" }));
+    return () => {
+      localStorage.removeItem("adroit.themes");
+      applyTheme(themeChoice(document.documentElement.dataset.theme ?? null));
+    };
+  },
+  render: (_, context) => {
+    applyTheme(themeChoice(String(context.globals.theme)));
+    return session("overview", context);
+  },
+  play: async (context) => {
+    const kind = context.globals.theme === "light" ? "light" : "dark";
+    const theme = namedTheme(kind === "light" ? "Dawnfox" : "TokyoNight");
+    if (theme === undefined) throw new Error("the theme is not offered");
+    const panel = (element: Element) =>
+      getComputedStyle(element).getPropertyValue("--panel").trim();
+    if (panel(document.documentElement) !== theme.background)
+      throw new Error(`the page is drawn on ${panel(document.documentElement)}`);
+    const chat = context.canvasElement.querySelector("adroit-chat");
+    if (chat === null) throw new Error("no conversation");
+    if (panel(chat) !== theme.background)
+      throw new Error(`the conversation is drawn on ${panel(chat)}`);
+  },
 };
 export const SessionWithFiles: StoryObj = { render: (_, context) => session("files", context) };
 export const SessionWithChanges: StoryObj = { render: (_, context) => session("changes", context) };

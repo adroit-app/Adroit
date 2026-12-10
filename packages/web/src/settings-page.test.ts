@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { boundKeys } from "./keys.ts";
 import { settingsPlace } from "./settings-page.ts";
-import { themeChoice } from "./theme.ts";
+import { namedThemes, themeChoice } from "./theme.ts";
+import { DEFAULT_THEMES } from "./themes.ts";
 
 describe("settingsPlace", () => {
   it("is the page of the settings an address names, the appearance by default", () => {
@@ -36,5 +37,19 @@ describe("boundKeys", () => {
     });
     expect(bound).toContainEqual({ area: "tree", keys: "j", does: "Move to the next row" });
     expect(bound).toContainEqual({ area: "prompt", keys: "Escape", does: "Leave the prompt" });
+  });
+});
+
+describe("namedThemes", () => {
+  it("keeps a chosen theme of each kind, and the default for one unknown or of the other kind", () => {
+    expect(namedThemes(null)).toEqual(DEFAULT_THEMES);
+    expect(namedThemes(JSON.stringify({ dark: "TokyoNight", light: "Dawnfox" }))).toEqual({
+      dark: "TokyoNight",
+      light: "Dawnfox",
+    });
+    expect(namedThemes(JSON.stringify({ dark: "Dawnfox", light: "Nowhere" }))).toEqual(
+      DEFAULT_THEMES,
+    );
+    expect(namedThemes("not json")).toEqual(DEFAULT_THEMES);
   });
 });

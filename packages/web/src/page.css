@@ -706,6 +706,39 @@ adroit-chat {
   flex: 1;
   min-width: 0;
   min-height: 0;
+  /* The conversation takes the page's colours, a named theme's included:
+     these outrank the ones it sets on itself. */
+  --ground: inherit;
+  --panel: inherit;
+  --raised: inherit;
+  --select: inherit;
+  --line: inherit;
+  --line-strong: inherit;
+  --focus-line: inherit;
+  --focus-border: inherit;
+  --text: inherit;
+  --text-2: inherit;
+  --text-3: inherit;
+  --text-4: inherit;
+  --wait: inherit;
+  --run: inherit;
+  --done: inherit;
+  --fail: inherit;
+  --coord: inherit;
+  --wait-tint: inherit;
+  --wait-tint-soft: inherit;
+  --run-tint: inherit;
+  --run-tint-soft: inherit;
+  --done-tint: inherit;
+  --fail-tint: inherit;
+  --shell: inherit;
+  --tint-run: inherit;
+  --tint-done: inherit;
+  --tint-fail: inherit;
+  --tint-wait: inherit;
+  --tint-coord: inherit;
+  --scrim: inherit;
+  --shadow: inherit;
 }
 
 /* Starting a session, and pairing, in a card in the middle. */
@@ -1783,6 +1816,17 @@ adroit-chat[hidden],
   align-items: center;
   gap: 8px;
 }
+.settings-named-theme {
+  justify-content: space-between;
+  max-width: 320px;
+}
+.settings-select {
+  min-width: 180px;
+  padding: 3px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--ground);
+}
 .settings-note {
   margin: 0;
   padding: 0 10px;
@@ -1793,6 +1837,9 @@ adroit-chat[hidden],
   display: grid;
   gap: 20px;
   width: 100%;
+}
+.settings-sections > .settings-fields {
+  margin: 0;
 }
 .panel-editor {
   display: grid;
