@@ -118,6 +118,7 @@ impl Machine {
             return Err("this host must be restarted with work-request policy support before receiving requests".into());
         }
         let draft = adroit_protocol::delegation::Draft {
+            relay: None,
             kind,
             id: unique(),
             sender: self.shared.sessions.party(&self.own)?,
@@ -164,7 +165,7 @@ impl Machine {
         wake: bool,
     ) -> Result<(Replies, String), String> {
         loop {
-            match self.subscribe_once(id, back).await {
+            match Self::subscribe_once(&self.shared, id, back).await {
                 Ok(subscribed) => return Ok(subscribed),
                 Err(_) if wake && self.shared.sessions.is_sleeping(id) => {
                     self.shared.sessions.wake(id).await?;
@@ -174,8 +175,12 @@ impl Machine {
         }
     }
 
-    async fn subscribe_once(&self, id: &str, back: u64) -> Result<(Replies, String), String> {
-        let socket = socket_for(&self.shared.sessions.dir, &format!("session/{id}"))
+    async fn subscribe_once(
+        shared: &Shared,
+        id: &str,
+        back: u64,
+    ) -> Result<(Replies, String), String> {
+        let socket = socket_for(&shared.sessions.dir, &format!("session/{id}"))
             .ok_or("invalid session id")?;
         let stream = UnixStream::connect(socket)
             .await
@@ -186,6 +191,7 @@ impl Machine {
             read: BufReader::new(read).lines(),
             correspondence: false,
             requests: false,
+            relays: false,
         };
         replies.send(&SessionRequest::Status).await?;
         let last = loop {
@@ -200,11 +206,13 @@ impl Machine {
                 session,
                 correspondence,
                 requests,
+                relays,
                 ..
             } = replies.next().await?
             {
                 replies.correspondence = correspondence;
                 replies.requests = requests;
+                replies.relays = relays;
                 return Ok((replies, session));
             }
         }
@@ -344,6 +352,50 @@ impl Adroit for Machine {
     ) -> Result<adroit_protocol::delegation::Asked, String> {
         self.post(id, text, adroit_protocol::delegation::Kind::Request)
             .await
+    }
+
+    async fn propose_relay(
+        &self,
+        to: &[String],
+        body: &str,
+    ) -> Result<adroit_protocol::relay::Proposed, String> {
+        use adroit_protocol::sessions::SessionState;
+        let listed = self
+            .shared
+            .sessions
+            .list()
+            .await
+            .map_err(|error| error.to_string())?;
+        let proposer = self.shared.sessions.party(&self.own)?;
+        let mut recipients = Vec::new();
+        for to in to {
+            let id = self.shared.sessions.resolve(to)?;
+            let target = listed
+                .iter()
+                .find(|session| session.id == id)
+                .ok_or("no conversation has that id or code")?;
+            if matches!(
+                target.state,
+                Some(SessionState::Stopped | SessionState::Released | SessionState::Failed)
+            ) {
+                return Err(format!(
+                    "{} has ended and cannot receive relayed words",
+                    target.code.as_deref().unwrap_or(to)
+                ));
+            }
+            recipients.push(self.shared.sessions.party(&id)?);
+        }
+        let store = self.shared.correspondence.clone();
+        let id = unique();
+        let body = body.to_string();
+        let at = now_ms();
+        let proposal = tokio::task::spawn_blocking(move || {
+            store.propose_relay(&id, &proposer, &recipients, &body, at)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+        Ok(adroit_protocol::relay::Proposed { proposed:proposal.id,to:proposal.recipients,note:"Waiting for the user's window review; nothing has been sent. The user may exclude recipients, approve these exact words once, decline, or leave them for later.".into() })
     }
 
     async fn logged(&self, id: &str, count: u64) -> Result<Vec<Value>, String> {
@@ -491,6 +543,7 @@ struct Replies {
     read: tokio::io::Lines<BufReader<tokio::net::unix::OwnedReadHalf>>,
     correspondence: bool,
     requests: bool,
+    relays: bool,
 }
 
 impl Replies {
@@ -512,7 +565,7 @@ impl Replies {
     }
 }
 /// An id no other client of the session uses.
-fn unique() -> String {
+pub(super) fn unique() -> String {
     let at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
@@ -523,4 +576,34 @@ fn unique() -> String {
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     )
+}
+
+pub(super) fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .try_into()
+        .unwrap_or(u64::MAX)
+}
+
+/// A user-approved target must support relay headers and input provenance.
+pub(super) async fn relay_receiver(
+    shared: &Shared,
+    id: &str,
+) -> Result<adroit_protocol::delegation::Party, String> {
+    let id = shared.sessions.resolve(id)?;
+    if shared.sessions.is_sleeping(&id) {
+        shared.sessions.wake(&id).await?;
+    }
+    let (replies, _) = tokio::time::timeout(
+        Duration::from_secs(5),
+        Machine::subscribe_once(shared, &id, 0),
+    )
+    .await
+    .map_err(|_| "the receiving host did not become ready in time".to_string())??;
+    if !replies.relays {
+        return Err("this host must be restarted with window-approved relay support".into());
+    }
+    shared.sessions.party(&id)
 }

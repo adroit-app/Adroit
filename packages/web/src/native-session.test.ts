@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Session } from "./sessions.ts";
 
 const opened = vi.hoisted(() => [] as string[]);
+const attachedViews = vi.hoisted(() => [] as { submitted?: () => void }[]);
 class Element extends EventTarget {
   hidden = false;
   disabled = false;
@@ -25,6 +26,10 @@ vi.mock("./dom.ts", () => ({
 }));
 vi.mock("@next-adroit/term", () => ({
   TerminalView: class {
+    submitted?: () => void;
+    constructor() {
+      attachedViews.push(this);
+    }
     element = new Element();
     ready = Promise.resolve();
     done = new Promise<undefined>(() => {});
@@ -37,10 +42,22 @@ vi.mock("@next-adroit/term", () => ({
 import { nativeSession } from "./native-session.ts";
 
 class Machine {
-  requests: { op: string; resolve(value: unknown): void; reject(error: Error): void }[] = [];
+  requests: {
+    op: string;
+    stream: string;
+    input: unknown;
+    resolve(value: unknown): void;
+    reject(error: Error): void;
+  }[] = [];
   ask<T>(_stream: string, request: { op: string }): Promise<T> {
     return new Promise((resolve, reject) => {
-      this.requests.push({ op: request.op, resolve: (value) => resolve(value as T), reject });
+      this.requests.push({
+        op: request.op,
+        stream: _stream,
+        input: request,
+        resolve: (value) => resolve(value as T),
+        reject,
+      });
     });
   }
   open(name: string) {
@@ -87,6 +104,7 @@ function fixture() {
 }
 afterEach(() => {
   opened.length = 0;
+  attachedViews.length = 0;
   vi.useRealTimers();
 });
 
@@ -149,4 +167,28 @@ it("recovers a terminal registered after a reconnect first observed no associati
   native.close();
   await vi.advanceTimersByTimeAsync(30_000);
   expect(machine.requests).toEqual([]);
+});
+
+it("reports an entered native-console input through the window relay entrance", async () => {
+  const { machine, native } = fixture();
+  await flush();
+  machine.reply("native_status", { op: "native", id: "old", terminal: "console" });
+  await flush();
+  machine.reply("list", {
+    op: "terminals",
+    terminals: [{ id: "console", title: null, cwd: "/repo", running: true, cols: 80, rows: 24 }],
+  });
+  await native.ready;
+  await flush();
+  attachedViews.at(-1)?.submitted?.();
+  await flush();
+  expect(machine.requests).toHaveLength(1);
+  expect(machine.requests[0]).toMatchObject({
+    op: "wrote",
+    stream: "relays",
+    input: { op: "wrote", terminal: "console" },
+  });
+  machine.reply("wrote", { op: "written", conversation: "abcd" });
+  await flush();
+  native.close();
 });

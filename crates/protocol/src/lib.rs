@@ -10,6 +10,7 @@ pub mod extension;
 pub mod file;
 pub mod pairing;
 pub mod place;
+pub mod relay;
 pub mod session;
 pub mod sessions;
 pub mod terminals;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clipboardShortcut, keyInput, textInput } from "./input.ts";
+import { clipboardShortcut, keyInput, textInput, submits } from "./input.ts";
 
 const key = (key: string, extra = {}) => ({
   key,
@@ -92,4 +92,14 @@ describe("browser facts sent to the felis input encoder", () => {
     expect(textInput("paste", "日本語")).toEqual({ type: "paste", bytes: "5pel5pys6Kqe" });
     expect(textInput("paste", "x".repeat(100_000)).bytes.length).toBe(133_336);
   });
+});
+
+it("recognizes submitted Enter presses without mistaking releases composition or pasted newlines for submission", () => {
+  expect(submits(keyInput(key("Enter")))).toBe(true);
+  expect(submits(keyInput(key("Enter", { repeat: true })))).toBe(true);
+  expect(submits(keyInput(key("Enter"), "release"))).toBe(false);
+  expect(submits(keyInput(key("Enter", { isComposing: true })))).toBe(false);
+  expect(submits(textInput("paste", "first\nsecond"))).toBe(false);
+  expect(submits(textInput("key_bytes", "\r"))).toBe(false);
+  expect(submits({ type: "viewport", lines_from_bottom: 13 })).toBe(false);
 });

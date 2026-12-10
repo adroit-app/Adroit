@@ -48,6 +48,8 @@ function card(message: Message): HTMLElement {
   );
   made.dataset.kind = message.kind ?? "message";
   if (message.handling) made.dataset.handling = message.handling;
+  if (message.kind === "relayed")
+    made.append(element("p", { className: "correspondence-handling" }, "Your words"));
   if (message.kind === "request")
     made.append(
       element(

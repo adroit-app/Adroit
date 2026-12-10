@@ -21,6 +21,10 @@ fn start_host(sessions: &Path, id: &str) {
 }
 
 fn start_host_with_inbox(sessions: &Path, id: &str, code: Option<&str>) {
+    start_host_with_modes(sessions, id, code, &["idle-query"]);
+}
+
+fn start_host_with_modes(sessions: &Path, id: &str, code: Option<&str>, modes: &[&str]) {
     let agent: PathBuf = [
         env!("CARGO_MANIFEST_DIR"),
         "..",
@@ -36,11 +40,12 @@ fn start_host_with_inbox(sessions: &Path, id: &str, code: Option<&str>) {
         log: sessions.join(format!("{id}.jsonl")),
         cap: u64::MAX,
         max_entry: adroit_session_host::run::MAX_ENTRY,
-        agent: adroit_session_host::run::Agent::Program(vec![
-            "perl".into(),
-            agent.display().to_string(),
-            "idle-query".into(),
-        ]),
+        agent: adroit_session_host::run::Agent::Program(
+            ["perl".to_string(), agent.display().to_string()]
+                .into_iter()
+                .chain(modes.iter().map(|mode| mode.to_string()))
+                .collect(),
+        ),
         cwd: None,
         resume: None,
         acp: AcpRevision {
@@ -1157,6 +1162,7 @@ async fn an_agent_reads_a_stopped_conversation_even_if_its_host_ends_during_the_
         read_only: false,
         correspondence: false,
         requests: false,
+        relays: false,
     };
     std::fs::write(
         sessions.join("stopped.host.json"),
@@ -1620,4 +1626,170 @@ async fn windows_own_directional_work_grants_and_agents_receive_only_enqueue_rec
     std::fs::remove_file(state.join("sessions/calling.json")).unwrap();
     let retained = policy(serde_json::json!({"op":"read","session":"efgh"})).await;
     assert_eq!(retained["requesters"][0]["allowed"], true, "{retained}");
+}
+
+#[tokio::test]
+async fn relay_proposals_wait_for_window_review_and_never_forward_received_user_words_on_their_own()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let operator = link(&state).await;
+    let sender = Identity::generate();
+    let receiver = Identity::generate();
+    for (id, identity, code) in [
+        ("calling", &sender, "abcd"),
+        ("recipient", &receiver, "efgh"),
+    ] {
+        start_host_with_modes(
+            &state.join("sessions"),
+            id,
+            Some(code),
+            &["idle-query", "states"],
+        );
+        wait_for(&state.join(format!("sessions/{id}.sock"))).await;
+        let secret: String = identity
+            .secret()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        std::fs::write(state.join(format!("sessions/{id}.json")),serde_json::json!({"id":id,"cwd":"/work","agent":format!("test-{id}"),"started":0,"mcp_secret":secret,"pid":std::process::id()}).to_string()).unwrap();
+    }
+    std::fs::write(state.join("sessions/.codes.json"),serde_json::json!({"codes":{"abcd":["calling"],"efgh":["recipient"]},"sessions":{"calling":"abcd","recipient":"efgh"},"conversations":{}}).to_string()).unwrap();
+    let sending = agent_link(&state, &sender).await.unwrap();
+    let receiving = agent_link(&state, &receiver).await.unwrap();
+    let tool = async |connection: &Connection, name: &str, arguments: serde_json::Value| {
+        let mut stream = connection.open("mcp").unwrap();
+        stream.send(serde_json::json!({"id":1,"method":"tools/call","params":{"name":name,"arguments":arguments,"_meta":{"threadId":"fake-1"}}}).to_string()).await.unwrap();
+        stream.finish();
+        serde_json::from_slice::<serde_json::Value>(&recv(&mut stream).await.unwrap().unwrap())
+            .unwrap()
+    };
+    let window = async |request: serde_json::Value| {
+        let mut stream = operator.open("relays").unwrap();
+        stream.send(request.to_string()).await.unwrap();
+        stream.finish();
+        serde_json::from_slice::<serde_json::Value>(&recv(&mut stream).await.unwrap().unwrap())
+            .unwrap()
+    };
+    let words = "The user's reviewed words 日本語";
+    let reply = tool(
+        &sending,
+        "propose_relay",
+        serde_json::json!({"to":["efgh"],"body":words}),
+    )
+    .await;
+    assert_eq!(reply["result"]["isError"], false, "{reply}");
+    let proposed: serde_json::Value =
+        serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let id = proposed["proposed"].as_str().unwrap();
+    let store = adroit_delegation::Store::open(&state.join("delegation")).unwrap();
+    assert!(store.messages_of("abcd").unwrap().is_empty());
+    let count = window(serde_json::json!({"op":"count"})).await;
+    assert_eq!(count["pending"], 1);
+    let review = window(serde_json::json!({"op":"read","id":id})).await;
+    assert_eq!(review["proposal"]["body"], words);
+    assert_eq!(review["proposal"]["proposer"]["code"], "abcd");
+    assert_eq!(review["proposal"]["recipients"][0]["code"], "efgh");
+    let agent_approval = tool(
+        &sending,
+        "approve_relay",
+        serde_json::json!({"id":id,"to":["efgh"]}),
+    )
+    .await;
+    assert_eq!(agent_approval["error"]["code"], -32602);
+    let mut forbidden = sending.open("relays").unwrap();
+    forbidden
+        .send(serde_json::json!({"op":"approve","id":id,"to":["efgh"]}).to_string())
+        .await
+        .unwrap();
+    forbidden.finish();
+    assert!(recv(&mut forbidden).await.is_err());
+    let wrong = window(serde_json::json!({"op":"approve","id":id,"to":["unknown"]})).await;
+    assert_eq!(wrong["op"], "refused");
+    assert!(store.messages_of("abcd").unwrap().is_empty());
+    let (first, second) = tokio::join!(
+        window(serde_json::json!({"op":"approve","id":id,"to":["efgh"]})),
+        window(serde_json::json!({"op":"approve","id":id,"to":["efgh"]}))
+    );
+    assert_eq!(
+        first["proposal"]["decision"]["state"], "approved",
+        "{first}"
+    );
+    assert_eq!(first, second);
+    for _ in 0..250 {
+        if store.messages_of("efgh").unwrap().iter().any(|message| {
+            matches!(
+                message.delivery,
+                adroit_delegation::Delivery::Accepted { .. }
+            )
+        }) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let delivered = store.messages_of("efgh").unwrap();
+    assert_eq!(delivered.len(), 1);
+    assert!(
+        matches!(
+            delivered[0].delivery,
+            adroit_delegation::Delivery::Accepted { .. }
+        ),
+        "{:?}",
+        delivered[0]
+    );
+    assert_eq!(delivered[0].draft.body, words);
+    assert_eq!(
+        delivered[0].handling,
+        Some(adroit_delegation::Handling::UserWords)
+    );
+    let mut status = operator.open("session/recipient").unwrap();
+    status
+        .send(line(&SessionRequest::Status).unwrap())
+        .await
+        .unwrap();
+    status.finish();
+    let reply: SessionReply =
+        serde_json::from_slice(&recv(&mut status).await.unwrap().unwrap()).unwrap();
+    assert!(
+        matches!(reply, SessionReply::Status { waiting: true, .. }),
+        "relayed words must not answer the agent's open permission question"
+    );
+    let denied = tool(
+        &receiving,
+        "propose_relay",
+        serde_json::json!({"to":["abcd"],"body":words}),
+    )
+    .await;
+    assert_eq!(denied["result"]["isError"], true);
+    let mut direct = operator.open("session/recipient").unwrap();
+    direct.send(line(&SessionRequest::Acp{acp:serde_json::json!({"id":"new-user","method":"session/prompt","params":{"sessionId":"fake-1","prompt":[{"type":"text","text":"Fresh direct instructions"}]}})}).unwrap()).await.unwrap();
+    let mut acknowledged = false;
+    while let Some(bytes) = recv(&mut direct).await.unwrap() {
+        if matches!(serde_json::from_slice::<SessionReply>(&bytes).unwrap(),SessionReply::Acp{acp} if acp["id"]=="new-user" && acp.get("result").is_some())
+        {
+            acknowledged = true;
+            break;
+        }
+    }
+    assert!(
+        acknowledged,
+        "the native agent must accept the direct user input"
+    );
+    direct.reset("the direct user input was recorded");
+    let fresh = tool(
+        &receiving,
+        "propose_relay",
+        serde_json::json!({"to":["abcd"],"body":"Fresh direct instructions"}),
+    )
+    .await;
+    assert_eq!(fresh["result"]["isError"], false, "{fresh}");
+    let fresh: serde_json::Value =
+        serde_json::from_str(fresh["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let declined = window(serde_json::json!({"op":"decline","id":fresh["proposed"]})).await;
+    assert_eq!(declined["proposal"]["decision"]["state"], "declined");
+    assert_eq!(store.messages_of("abcd").unwrap().len(), 1);
+    std::fs::remove_file(state.join("sessions/calling.json")).unwrap();
+    let history = window(serde_json::json!({"op":"list","session":"abcd"})).await;
+    assert_eq!(history["proposals"].as_array().unwrap().len(), 2);
 }

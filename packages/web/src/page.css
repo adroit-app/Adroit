@@ -2908,3 +2908,215 @@ adroit-chat[hidden] {
 .correspondence-handling {
   font-weight: 600;
 }
+
+/* Reviewed words retain their whitespace and their recipients remain visible. */
+.relay-notices {
+  flex: 0 0 auto;
+}
+.relay-banner,
+.relay-outcome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--wait-tint-soft);
+}
+.relay-banner[hidden],
+.relay-outcome[hidden] {
+  display: none;
+}
+.relay-review-button,
+.relay-action,
+.relay-record-review {
+  padding: 7px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--raised);
+  color: var(--text);
+  cursor: pointer;
+}
+.relay-review {
+  width: min(1030px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 20px 70px var(--shadow);
+}
+.relay-review[open] {
+  display: flex;
+  flex-direction: column;
+}
+.relay-review::backdrop {
+  background: var(--scrim);
+}
+.relay-review-heading {
+  padding: 24px 28px 12px;
+  flex: 0 0 auto;
+}
+.relay-review-title {
+  margin: 0 0 18px;
+  font-size: 22px;
+  font-weight: 600;
+}
+.relay-proposer {
+  display: flex;
+  align-items: baseline;
+  gap: 15px;
+}
+.relay-proposed-label,
+.relay-direction {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.relay-identity {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.relay-person-name {
+  margin-left: 8px;
+  font-weight: 500;
+}
+.relay-folder {
+  margin-top: 3px;
+  color: var(--text-2);
+  font: 11px / 1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+.relay-review-explanation {
+  margin: 0;
+  padding: 0 28px 20px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.relay-review-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  min-height: 170px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.relay-words {
+  padding: 26px 28px;
+  min-width: 0;
+  background: var(--ground);
+}
+.relay-body {
+  margin: 0;
+  max-width: 80ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  font: 15px / 1.65 var(--sans);
+}
+.relay-recipients {
+  margin: 0;
+  padding: 20px;
+  min-width: 0;
+  border: 0;
+  border-left: 1px solid var(--line);
+}
+.relay-recipient {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 16px 0;
+  cursor: pointer;
+}
+.relay-recipient-check {
+  flex: 0 0 auto;
+  margin-top: 3px;
+  accent-color: var(--run);
+}
+.relay-review-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 28px;
+  flex: 0 0 auto;
+}
+.relay-selection-summary {
+  margin-right: auto;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.relay-approve {
+  background: var(--run);
+  border-color: var(--run);
+  color: var(--on-run);
+}
+.relay-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.relay-review-status {
+  padding: 0 28px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.relay-review-problem {
+  padding: 0 28px;
+}
+.relay-review-status:empty,
+.relay-review-problem:empty {
+  display: none;
+}
+.relay-history-panel {
+  overflow: auto;
+  padding: 14px;
+}
+.relay-history {
+  display: grid;
+  gap: 14px;
+}
+.relay-record {
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.relay-record-heading {
+  margin-bottom: 14px;
+}
+.relay-record > .relay-body {
+  margin: 16px 0;
+  padding: 12px;
+  background: var(--ground);
+  font-size: 13px;
+}
+.relay-record-recipient {
+  margin-top: 12px;
+}
+.relay-record-time {
+  display: block;
+  margin-top: 14px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+@media (max-width: 760px) {
+  .relay-review-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .relay-recipients {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .relay-review-actions {
+    flex-wrap: wrap;
+    padding: 14px;
+  }
+  .relay-selection-summary {
+    flex-basis: 100%;
+  }
+  .relay-review-heading,
+  .relay-words {
+    padding: 20px;
+  }
+  .relay-review-explanation {
+    padding: 0 20px 18px;
+  }
+}

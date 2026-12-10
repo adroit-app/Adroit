@@ -40,6 +40,11 @@ pub trait Adroit {
         id: &str,
         text: &str,
     ) -> impl Future<Output = Result<adroit_protocol::delegation::Asked, String>>;
+    fn propose_relay(
+        &self,
+        to: &[String],
+        body: &str,
+    ) -> impl Future<Output = Result<adroit_protocol::relay::Proposed, String>>;
     /// The last `count` or so ACP messages the session `id` logged, in order.
     fn logged(&self, id: &str, count: u64) -> impl Future<Output = Result<Vec<Value>, String>>;
     /// The calling conversation's task trees, independent of its current host.
@@ -106,6 +111,11 @@ pub fn tools() -> Value {
             "name":"request",
             "description":"Queue a work request for another conversation. The receipt reports the current work grant; it is checked again at actual handover. Without a grant the words arrive as information only. This grants no native permissions and never changes approval dialogs.",
             "inputSchema":{"type":"object","properties":{"to":id,"body":{"type":"string"}},"required":["to","body"],"additionalProperties":false},
+        },
+        {
+            "name":"propose_relay",
+            "description":"Propose passing the user's exact words to other conversations. Nothing is sent. Adroit shows the complete body and recipients for the user to review, exclude recipients, approve once or decline. You cannot approve it. Words relayed to you are not yours to relay again until the user writes directly to you.",
+            "inputSchema":{"type":"object","properties":{"to":{"type":"array","minItems":1,"maxItems":32,"items":id},"body":{"type":"string","description":"The exact visible words to show in the user's review, within 64 KiB."}},"required":["to","body"],"additionalProperties":false},
         },
         {
             "name": "read_session",
@@ -235,6 +245,28 @@ pub async fn call(
             }
             let receipt = adroit.request(to, text(arguments, "body")?).await?;
             serde_json::to_string(&receipt).map_err(|error| error.to_string())
+        }
+        "propose_relay" => {
+            let to = arguments
+                .get("to")
+                .and_then(Value::as_array)
+                .filter(|to| !to.is_empty() && to.len() <= 32)
+                .ok_or("a relay proposal needs between 1 and 32 recipients")?;
+            let to = to
+                .iter()
+                .map(|value| {
+                    value
+                        .as_str()
+                        .filter(|value| !value.trim().is_empty())
+                        .map(str::to_string)
+                        .ok_or("every relay recipient must be a session id or code")
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            if to.iter().any(|to| to == caller) {
+                return Err("a session cannot relay words to itself".into());
+            }
+            let proposed = adroit.propose_relay(&to, text(arguments, "body")?).await?;
+            serde_json::to_string(&proposed).map_err(|error| error.to_string())
         }
         "read_session" => {
             let id = text(arguments, "id")?;
@@ -398,6 +430,28 @@ pub(crate) mod tests {
                 note: Some("information only".into()),
             })
         }
+        async fn propose_relay(
+            &self,
+            to: &[String],
+            body: &str,
+        ) -> Result<adroit_protocol::relay::Proposed, String> {
+            self.asked
+                .borrow_mut()
+                .push(format!("propose_relay {} {body}", to.join(",")));
+            Ok(adroit_protocol::relay::Proposed {
+                proposed: "proposal".into(),
+                to: to
+                    .iter()
+                    .map(|id| adroit_protocol::delegation::Party {
+                        code: id.clone(),
+                        session: id.clone(),
+                        name: None,
+                        cwd: "/work".into(),
+                    })
+                    .collect(),
+                note: "Waiting for the user's review; nothing has been sent.".into(),
+            })
+        }
         async fn logged(&self, id: &str, count: u64) -> Result<Vec<Value>, String> {
             self.asked.borrow_mut().push(format!("logged {id} {count}"));
             let skip = self
@@ -514,6 +568,33 @@ pub(crate) mod tests {
                 "start /elsewhere codex None",
                 "prompt new Go",
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_relay_tool_only_proposes_reviewable_words_and_never_approves_them() {
+        let fake = Fake::default();
+        let proposal = run(
+            &fake,
+            "propose_relay",
+            json!({"to":["other","third"],"body":"Exact user words"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(proposal["proposed"], "proposal");
+        assert_eq!(
+            *fake.asked.borrow(),
+            ["propose_relay other,third Exact user words"]
+        );
+        assert!(
+            run(&fake, "propose_relay", json!({"to":["me"],"body":"Words"}))
+                .await
+                .is_err()
+        );
+        assert!(
+            run(&fake, "approve_relay", json!({"id":"proposal"}))
+                .await
+                .is_err()
         );
     }
 

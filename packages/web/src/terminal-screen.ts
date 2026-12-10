@@ -20,6 +20,7 @@ export function terminalScreen(
   channel: TerminalChannel,
   stop: () => Promise<void>,
   focused: () => boolean = () => true,
+  submitted?: () => Promise<void>,
 ): TerminalScreen {
   const name = element("h1", { className: "terminal-name" });
   const cwd = element("span", { className: "terminal-cwd mono" });
@@ -53,6 +54,11 @@ export function terminalScreen(
     status.textContent = message;
     status.hidden = false;
     status.classList.toggle("failed", failed);
+  };
+  view.submitted = () => {
+    void submitted?.().catch((error: unknown) => {
+      if (!closed) tell(String(error), true);
+    });
   };
   const update = (current: Terminal) => {
     terminal = stopped ? { ...current, running: false } : current;

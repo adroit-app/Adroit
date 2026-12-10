@@ -1,7 +1,7 @@
 import "./term.css";
 import "./view.css";
 import { attachTerminal, type TerminalChannel } from "./attach.ts";
-import { clipboardShortcut, keyInput, textInput } from "./input.ts";
+import { clipboardShortcut, keyInput, textInput, submits } from "./input.ts";
 import { apply, type Model } from "./model.ts";
 import { DomRenderer, type Metrics } from "./render.ts";
 import { beginSelection, repairCopy, selected } from "./selection.ts";
@@ -14,6 +14,8 @@ export class TerminalView {
   readonly element = document.createElement("div");
   readonly ready: Promise<void>;
   readonly done: Promise<string | undefined>;
+  /** A user Enter input reached this window's terminal connection. */
+  submitted?: () => void;
   readonly #screen = new DomRenderer();
   readonly #input = document.createElement("textarea");
   readonly #preedit = document.createElement("span");
@@ -202,7 +204,11 @@ export class TerminalView {
       message?.type === "paste" ||
       (message?.type === "key" && message.event?.kind !== "release");
     if (typing && (this.#historyIntent || (this.#model?.viewport.offset ?? 0) > 0)) this.#live();
-    void this.#attachment.input(input).catch(() => {});
+    const submitted = submits(input) ? this.submitted : undefined;
+    void this.#attachment
+      .input(input)
+      .then(() => submitted?.())
+      .catch(() => {});
   }
 
   #live(): void {

@@ -3,6 +3,8 @@
 // worktree in the details.
 
 import { requestsView } from "./requests-view.ts";
+import { relaysView } from "./relays-view.ts";
+import type { RelayPage } from "./relays.ts";
 import type { Policy, PolicyAction } from "./requests.ts";
 import type { ShowView } from "./added-view.ts";
 import { correspondenceView } from "./correspondence-view.ts";
@@ -29,6 +31,8 @@ export interface SessionParts {
   correspondence?(after?: number): Promise<Page>;
   timeline?(): Promise<TimelineTree[]>;
   requests?(action: PolicyAction): Promise<Policy>;
+  relays?(after?: number): Promise<RelayPage>;
+  reviewRelay?(id: string): void;
   /** The session's conversation: an `<adroit-chat>`. */
   chat: HTMLElement;
   native?: { element: HTMLElement; controls: HTMLElement; active(): boolean };
@@ -226,6 +230,9 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     content,
   );
   let overview: OverviewView | undefined;
+  const readRelays = parts.relays;
+  let relays: ReturnType<typeof relaysView> | undefined;
+  let relaysWasVisible = false;
   const changeRequests = parts.requests;
   let requests: ReturnType<typeof requestsView> | undefined;
   let requestsWasVisible = false;
@@ -272,6 +279,19 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
             },
           ]
         : []),
+      ...(readRelays
+        ? [
+            {
+              name: "relays",
+              label: "Relays",
+              icon: "message" as const,
+              make: () => {
+                relays = relaysView(readRelays, parts.reviewRelay);
+                return relays;
+              },
+            },
+          ]
+        : []),
       ...(readTimeline
         ? [
             {
@@ -313,6 +333,8 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       if (on === active) return;
       active = on;
       if (!on) {
+        relaysWasVisible = relays !== undefined && !relays.element.hidden;
+        relays?.hide();
         requestsWasVisible = requests !== undefined && !requests.element.hidden;
         requests?.hide();
         correspondenceWasVisible = correspondence !== undefined && !correspondence.element.hidden;
@@ -320,6 +342,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         timelineWasVisible = timeline !== undefined && !timeline.element.hidden;
         timeline?.hide();
       } else {
+        if (relaysWasVisible) relays?.show();
         if (requestsWasVisible) requests?.show();
         if (correspondenceWasVisible) correspondence?.show();
         if (timelineWasVisible) timeline?.show();
@@ -333,6 +356,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       overview?.update(next);
     },
     close() {
+      relays?.close();
       requests?.close();
       correspondence?.close();
       timeline?.close();

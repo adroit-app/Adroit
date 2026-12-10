@@ -299,3 +299,7 @@ A later valid sleep cycle supersedes a leftover wake journal.
 A marker whose instance differs from the session record is inert. A wake may
 leave that older marker in place; only the current instance can authorize
 sleep. A user stop removes retained sleep state after the host has ended.
+
+A host advertises `"relays":true` when it can receive reviewed user words and
+retain their origin. Missing or false prevents relayed words from being
+queued for that host, even when it supports ordinary correspondence.

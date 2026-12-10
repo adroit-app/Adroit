@@ -1,5 +1,6 @@
 //! Correspondence kept by a machine, not by either conversation's process.
 
+mod relay;
 mod requests;
 pub mod timeline;
 
@@ -14,7 +15,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 const APPLICATION: i64 = 0x4144_4c47;
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 const SCHEMA: &str = "
 CREATE TABLE messages (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -114,6 +115,9 @@ impl Store {
                 .execute_batch(requests::SCHEMA)
                 .map_err(database)?;
         }
+        if version < 4 {
+            transaction.execute_batch(relay::SCHEMA).map_err(database)?;
+        }
         transaction
             .pragma_update(None, "user_version", VERSION)
             .map_err(database)?;
@@ -206,6 +210,14 @@ impl Store {
     /// A repeated intent keeps its first metadata snapshot; reusing its id
     /// for different words or conversations is refused.
     pub fn append(&self, draft: Draft) -> io::Result<Message> {
+        if draft.relay.is_some()
+            || draft.kind == Kind::Relayed
+            || draft.id.starts_with("adroit-relay:")
+        {
+            return Err(invalid(
+                "only a window-approved proposal can create relayed correspondence",
+            ));
+        }
         if draft.id.is_empty()
             || draft.id.len() > 128
             || draft.sender.code.is_empty()
@@ -222,31 +234,9 @@ impl Store {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(database)?;
-        if let Some(existing) = read(&transaction, &draft.id)? {
-            if existing.draft.sender.code == draft.sender.code
-                && existing.draft.recipient.code == draft.recipient.code
-                && existing.draft.body == draft.body
-                && existing.draft.kind == draft.kind
-            {
-                return Ok(existing);
-            }
-            return Err(invalid(
-                "this message id already names different correspondence",
-            ));
-        }
-        let delivery = Delivery::Pending;
-        transaction.execute("INSERT INTO messages(id,sender,recipient,message,delivery) VALUES (?1,?2,?3,?4,?5)",
-            params![draft.id, draft.sender.code, draft.recipient.code,
-                serde_json::to_string(&draft).map_err(io::Error::other)?,
-                serde_json::to_string(&delivery).map_err(io::Error::other)?]).map_err(database)?;
-        let sequence = u64::try_from(transaction.last_insert_rowid()).map_err(io::Error::other)?;
+        let message = append_in(&transaction, draft)?;
         transaction.commit().map_err(database)?;
-        Ok(Message {
-            sequence,
-            draft,
-            delivery,
-            handling: None,
-        })
+        Ok(message)
     }
 
     pub fn message(&self, id: &str) -> io::Result<Option<Message>> {
@@ -336,6 +326,10 @@ impl Store {
                     Kind::Message => Handling::Message,
                     Kind::Request if requests_enabled && requests::takes(transaction, &message.draft.sender.code, &message.draft.recipient.code)? => Handling::Work,
                     Kind::Request => Handling::Information,
+                    Kind::Relayed => {
+                        relay::begin_delivery(transaction, message)?;
+                        Handling::UserWords
+                    },
                 });
                 Ok(Delivery::Sending { host: host.into(), at })
             },
@@ -351,12 +345,15 @@ impl Store {
         at: u64,
         native: Option<&str>,
     ) -> io::Result<Message> {
-        self.change(id, host, |_, message| match &message.delivery {
-            Delivery::Sending { host: owner, .. } if owner == host => Ok(Delivery::Accepted {
-                host: host.into(),
-                at,
-                native_message: native.map(str::to_string),
-            }),
+        self.change(id, host, |transaction, message| match &message.delivery {
+            Delivery::Sending { host: owner, .. } if owner == host => {
+                relay::receipt(transaction, message, true)?;
+                Ok(Delivery::Accepted {
+                    host: host.into(),
+                    at,
+                    native_message: native.map(str::to_string),
+                })
+            }
             Delivery::Accepted {
                 host: owner,
                 native_message,
@@ -371,12 +368,15 @@ impl Store {
     }
 
     pub fn fail(&self, id: &str, host: &str, at: u64, reason: &str) -> io::Result<Message> {
-        self.change(id, host, |_, message| match &message.delivery {
-            Delivery::Sending { host: owner, .. } if owner == host => Ok(Delivery::Failed {
-                host: host.into(),
-                at,
-                reason: reason.into(),
-            }),
+        self.change(id, host, |transaction, message| match &message.delivery {
+            Delivery::Sending { host: owner, .. } if owner == host => {
+                relay::receipt(transaction, message, false)?;
+                Ok(Delivery::Failed {
+                    host: host.into(),
+                    at,
+                    reason: reason.into(),
+                })
+            }
             _ => Err(invalid(
                 "the failure does not belong to this unresolved delivery",
             )),
@@ -428,6 +428,42 @@ impl Store {
         transaction.commit().map_err(database)?;
         Ok(message)
     }
+}
+
+fn append_in(connection: &Connection, draft: Draft) -> io::Result<Message> {
+    if let Some(existing) = read(connection, &draft.id)? {
+        if existing.draft.sender.code == draft.sender.code
+            && existing.draft.recipient.code == draft.recipient.code
+            && existing.draft.body == draft.body
+            && existing.draft.kind == draft.kind
+            && existing.draft.relay == draft.relay
+        {
+            return Ok(existing);
+        }
+        return Err(invalid(
+            "this message id already names different correspondence",
+        ));
+    }
+    let delivery = Delivery::Pending;
+    connection
+        .execute(
+            "INSERT INTO messages(id,sender,recipient,message,delivery) VALUES (?1,?2,?3,?4,?5)",
+            params![
+                draft.id,
+                draft.sender.code,
+                draft.recipient.code,
+                serde_json::to_string(&draft).map_err(io::Error::other)?,
+                serde_json::to_string(&delivery).map_err(io::Error::other)?
+            ],
+        )
+        .map_err(database)?;
+    let sequence = u64::try_from(connection.last_insert_rowid()).map_err(io::Error::other)?;
+    Ok(Message {
+        sequence,
+        draft,
+        delivery,
+        handling: None,
+    })
 }
 
 fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, String, String, Option<String>)> {
@@ -523,6 +559,21 @@ impl Inbox {
     pub fn begin_with_policy(&self, id: &str, at: u64, enabled: bool) -> io::Result<Message> {
         self.message(id)?;
         self.store.begin_with_policy(id, &self.host, at, enabled)
+    }
+
+    pub fn begin_user_input(&self, request: u64, key: Option<&str>) -> io::Result<u64> {
+        if let Some(key) = key {
+            // A retransmission keeps its original position, even in another host.
+            let token = serde_json::to_string(&("direct-key", &self.code, key))?;
+            self.store.begin_input(&self.code, &token)
+        } else {
+            self.store
+                .begin_user_input(&self.code, &format!("direct:{}:{request}", self.host))
+        }
+    }
+
+    pub fn confirm_user_input(&self, sequence: u64) -> io::Result<()> {
+        self.store.confirm_user_input(&self.code, sequence)
     }
 
     pub fn accept(&self, id: &str, at: u64, native: Option<&str>) -> io::Result<Message> {

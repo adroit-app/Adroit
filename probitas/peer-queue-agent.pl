@@ -54,7 +54,7 @@ sub request {
         ++$turn;
         my $blocks = $params->{prompt} // [];
         my $text = join '', map { $_->{text} // '' } @$blocks;
-        my $gated = $text =~ /HOLD_ROOT|Adroit peer message/;
+        my $gated = $text =~ /HOLD_ROOT|Adroit peer message|^\[user\] Adroit reviewed words\./;
         event('received', {turn => $turn, prompt => $blocks, idempotencyKey => $params->{idempotencyKey}, gated => $gated ? JSON::PP::true : JSON::PP::false});
         emit({id => $request->{id}, result => {messageId => "peer-user-$turn"}});
         update({sessionUpdate => 'user_message', messageId => "peer-user-$turn", content => $blocks});

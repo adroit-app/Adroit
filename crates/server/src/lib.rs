@@ -5,6 +5,7 @@ mod mcp;
 pub mod page;
 pub mod pairing;
 pub mod places;
+mod relays;
 mod repositories;
 pub mod requests;
 mod scratch;

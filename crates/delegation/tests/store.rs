@@ -11,6 +11,7 @@ fn party(code: &str, host: &str) -> Party {
 
 fn draft(id: &str, sender: &str, recipient: &str) -> Draft {
     Draft {
+        relay: None,
         kind: adroit_protocol::delegation::Kind::Message,
         id: id.into(),
         sender: party(sender, "old-sender"),
@@ -119,11 +120,13 @@ fn invalid_or_self_addressed_messages_leave_existing_correspondence_untouched() 
     for invalid in [
         draft("same", "abcd", "abcd"),
         Draft {
+            relay: None,
             kind: adroit_protocol::delegation::Kind::Message,
             body: " ".into(),
             ..draft("empty", "abcd", "efgh")
         },
         Draft {
+            relay: None,
             kind: adroit_protocol::delegation::Kind::Message,
             id: "".into(),
             ..draft("id", "abcd", "efgh")

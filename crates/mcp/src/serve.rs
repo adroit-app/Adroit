@@ -195,6 +195,7 @@ mod tests {
                 "start_session",
                 "send",
                 "request",
+                "propose_relay",
                 "read_session",
                 "rename_session",
                 "close_session",
@@ -239,6 +240,10 @@ mod tests {
                 json!({"cwd": "/work", "agent": "codex", "prompt": "do it"}),
             ),
             ("request", json!({"to":"other", "body":"do it"})),
+            (
+                "propose_relay",
+                json!({"to":["other"], "body":"User words"}),
+            ),
             ("stop_session", json!({"id": "other"})),
             ("rename_session", json!({"name":"Child name"})),
             ("close_session", json!({})),

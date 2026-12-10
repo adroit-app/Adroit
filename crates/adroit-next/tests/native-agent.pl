@@ -42,6 +42,12 @@ while (my $line = <STDIN>) {
             print $json->encode({method => 'session/update', params => {sessionId => 'native-1', update => {sessionUpdate => 'agent_message_chunk', content => {type => 'text', text => 'native history retained'}}}}), "\n";
         }
         print $json->encode({id => $request->{id}, result => {sessionId => 'native-1'}}), "\n";
+        if (-e File::Spec->catfile($directory, 'hold-initial-idle')) {
+            event('acp-opened-before-idle');
+            until (-e File::Spec->catfile($directory, 'release-initial-idle')) {
+                select undef, undef, undef, 0.02;
+            }
+        }
         print $json->encode({method => 'session/update', params => {sessionId => 'native-1', update => {sessionUpdate => 'state_update', state => 'idle', background => []}}}), "\n";
         next;
     } elsif ($method eq '_acp-adapter/session/tui') {

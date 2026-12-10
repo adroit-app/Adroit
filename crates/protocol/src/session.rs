@@ -81,6 +81,9 @@ pub enum SessionReply {
         /// This host applies live work-request grants at handover.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         requests: bool,
+        /// This host preserves window-approved words and direct input order.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        relays: bool,
     },
     Entry(Entry),
     /// The log no longer holds entries before `first`: the client starts
@@ -231,6 +234,15 @@ mod tests {
     }
 
     #[test]
+    fn a_work_request_host_does_not_claim_window_approved_relay_support() {
+        let hello: SessionReply = serde_json::from_value(json!({"op":"hello","acp":{"protocol":2,"sdk":"test"},"session":"native","correspondence":true,"requests":true})).unwrap();
+        let SessionReply::Hello { relays, .. } = hello else {
+            panic!("a hello")
+        };
+        assert!(!relays);
+    }
+
+    #[test]
     fn an_older_correspondence_host_does_not_claim_work_request_policy_support() {
         let hello: SessionReply = serde_json::from_value(json!({"op":"hello","acp":{"protocol":2,"sdk":"test"},"session":"native","correspondence":true})).unwrap();
         let SessionReply::Hello { requests, .. } = hello else {
@@ -251,6 +263,7 @@ mod tests {
                 read_only: false,
                 correspondence: false,
                 requests: false,
+                relays: false,
             },
             json!({"op": "hello", "acp": {"protocol": 2, "sdk": "5.6.1"}, "session": "sess-1"}),
         );

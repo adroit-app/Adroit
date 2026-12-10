@@ -79,3 +79,18 @@ export function textInput(type: "key_bytes" | "paste", text: string) {
     binary += String.fromCharCode(...bytes.subarray(at, at + 8192));
   return { type, bytes: btoa(binary) };
 }
+
+/** Enter is a submission; releasing it, composition and pasted newlines are not. */
+export function submits(input: unknown): boolean {
+  if (input === null || typeof input !== "object") return false;
+  const message = input as {
+    type?: unknown;
+    event?: { kind?: unknown; key?: { key?: unknown; named?: { name?: unknown } } };
+  };
+  return (
+    message.type === "key" &&
+    (message.event?.kind === "press" || message.event?.kind === "repeat") &&
+    message.event.key?.key === "named" &&
+    message.event.key.named?.name === "enter"
+  );
+}

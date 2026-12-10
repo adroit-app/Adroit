@@ -5,7 +5,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
-use adroit_protocol::sessions::{Fetched, SessionState, SessionsReply, SessionsRequest};
+use adroit_protocol::sessions::{Fetched, SessionsReply, SessionsRequest};
 use adroit_sessions::sessions::{Agent, Sessions};
 use adroit_sessions::worktrees::{Boxed, Worktrees};
 use adroit_term::{Host, Start};
@@ -253,12 +253,26 @@ impl State {
             .await
             .unwrap();
         eventually("initial ACP idle", async || {
-            self.sessions
-                .list()
-                .await
-                .unwrap()
-                .iter()
-                .any(|found| found.id == session.id && found.state == Some(SessionState::Idle))
+            // The launch snapshot starts idle; only the agent's notification
+            // establishes the boundary. A status probe would itself be a client
+            // that native preparation must wait to disconnect.
+            std::fs::read_to_string(self.sessions.dir.join(format!("{}.jsonl", session.id)))
+                .unwrap_or_default()
+                .split_inclusive('\n')
+                .filter(|line| line.ends_with('\n'))
+                .filter_map(|line| {
+                    serde_json::from_str::<adroit_protocol::session::Entry>(line).ok()
+                })
+                .any(|entry| {
+                    let acp = entry.acp;
+                    acp["method"] == "session/update"
+                        && acp["params"]["sessionId"] == "native-1"
+                        && acp["params"]["update"]["sessionUpdate"] == "state_update"
+                        && acp["params"]["update"]["state"] == "idle"
+                        && acp["params"]["update"]["background"]
+                            .as_array()
+                            .is_some_and(Vec::is_empty)
+                })
         })
         .await;
         session.id
@@ -286,6 +300,7 @@ impl State {
 impl Drop for State {
     fn drop(&mut self) {
         let _ = std::fs::write(self.dir.path().join("exit-native"), "exit");
+        let _ = std::fs::write(self.dir.path().join("release-initial-idle"), "release");
         let terminals = self.terminals.clone();
         let sessions = self.sessions.clone();
         std::thread::spawn(move || {
@@ -566,6 +581,28 @@ async fn a_native_terminal_excludes_acp_writers_survives_ctrl_c_and_preserves_na
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_handoff_waits_for_the_agents_initial_idle_instead_of_the_launch_snapshot() {
+    let state = State::new().await;
+    std::fs::write(state.dir.path().join("hold-initial-idle"), "hold").unwrap();
+    let session = state.session();
+    tokio::pin!(session);
+    tokio::select! {
+        _ = &mut session => panic!("the native fixture returned before the agent's initial idle"),
+        _ = eventually("the agent's opening reply", async || state.events().contains("acp-opened-before-idle")) => {},
+    }
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), &mut session)
+            .await
+            .is_err(),
+        "the agent is still holding its initial idle notification"
+    );
+    std::fs::write(state.dir.path().join("release-initial-idle"), "release").unwrap();
+    let id = session.await;
+    let handoff = state.sessions.prepare_native(&id).await.unwrap();
+    drop(handoff);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn abandoning_a_committed_handoff_revokes_a_terminal_that_starts_late() {
     let state = State::new().await;
     let original = state.session().await;
@@ -698,4 +735,113 @@ async fn retention_resolves_a_finished_native_generation_that_is_not_resumed() {
             .next()
             .is_none()
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_a_window_input_for_the_associated_live_native_console_clears_the_relay_guard() {
+    use adroit_delegation::{Party, Store};
+    let state = State::new().await;
+    let source = state.session().await;
+    let recipient = state.sessions.party(&source).unwrap();
+    let other = Party {
+        code: "other".into(),
+        session: "historical-other".into(),
+        name: Some("Other conversation".into()),
+        cwd: "/other".into(),
+    };
+    let store = Store::open(&state.dir.path().join("delegation")).unwrap();
+    store
+        .propose_relay(
+            "historical-relay",
+            &other,
+            std::slice::from_ref(&recipient),
+            "Previously approved user words",
+            1,
+        )
+        .unwrap();
+    store
+        .approve_relay(
+            "historical-relay",
+            std::slice::from_ref(&recipient.code),
+            std::slice::from_ref(&recipient),
+            2,
+        )
+        .unwrap();
+    let message = store.pending(&recipient.code).unwrap().remove(0);
+    store.begin(&message.draft.id, "prior-host", 3).unwrap();
+    store
+        .accept(
+            &message.draft.id,
+            "prior-host",
+            4,
+            Some("historical-native"),
+        )
+        .unwrap();
+    let can_propose = || {
+        store.propose_relay(
+            "next-proposal",
+            &recipient,
+            std::slice::from_ref(&other),
+            "New direct user words",
+            5,
+        )
+    };
+    assert!(can_propose().is_err());
+    let server = native_server(&state);
+    let link = native_link(&state).await;
+    let note = async |terminal: &str| {
+        let mut stream = link.open("relays").unwrap();
+        stream
+            .send(serde_json::json!({"op":"wrote","terminal":terminal}).to_string())
+            .await
+            .unwrap();
+        serde_json::from_slice::<adroit_protocol::relay::Reply>(
+            &stream.recv().await.unwrap().unwrap(),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        note("00000000000000000000000000000000").await,
+        adroit_protocol::relay::Reply::Written { conversation: None }
+    );
+    assert!(can_propose().is_err());
+    let native = native_ask(
+        &link,
+        SessionsRequest::Native {
+            id: source.clone(),
+            cols: 80,
+            rows: 24,
+        },
+    )
+    .await;
+    let SessionsReply::Native {
+        terminal: Some(terminal),
+        ..
+    } = native
+    else {
+        panic!("{native:?}")
+    };
+    eventually("native interface started", async || {
+        state.events().contains("native-started")
+    })
+    .await;
+    let input = link.open(format!("terminal/{terminal}")).unwrap();
+    let body = InputMsg::KeyBytes(b"\r".to_vec());
+    let frame = Frame {
+        kind: InputMsg::KIND.as_u16(),
+        body: &codec::encode(&body),
+    }
+    .encode()
+    .unwrap();
+    input.send(frame).await.unwrap();
+    assert_eq!(
+        note(&terminal).await,
+        adroit_protocol::relay::Reply::Written {
+            conversation: Some(recipient.code.clone())
+        }
+    );
+    assert!(can_propose().is_ok());
+    input.reset("the owned console input was recorded");
+    drop(link);
+    drop(server);
 }

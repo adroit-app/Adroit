@@ -17,6 +17,7 @@ pub enum Kind {
     #[default]
     Message,
     Request,
+    Relayed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +26,7 @@ pub enum Handling {
     Message,
     Work,
     Information,
+    UserWords,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +38,8 @@ pub struct Requester {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<crate::relay::Relayed>,
     #[serde(default)]
     pub kind: Kind,
     pub id: String,

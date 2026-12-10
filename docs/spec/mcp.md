@@ -71,3 +71,8 @@ The `request` tool takes `to` and `body` and returns a JSON receipt with
 `sent` (the retained message id), `taken_up` (the current work-request policy),
 and an optional explanatory `note`. The recipient checks the policy again
 at handover as described in [work requests](work-requests.md).
+
+The `propose_relay` tool takes `to`, an array of recipient codes, and `body`.
+It returns `proposed`, the retained proposal id, `to`, the resolved parties,
+and an explanatory `note`. It queues no message. Only the user's window can
+approve the words as described in [relays](relays.md).

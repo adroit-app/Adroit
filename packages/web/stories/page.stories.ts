@@ -1,4 +1,6 @@
 import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vite";
+import { relayReview } from "../src/relay-review.ts";
+import type { Proposal } from "../src/relays.ts";
 import { fileView } from "../src/file-view.ts";
 import { machineView } from "../src/machine-view.ts";
 import type { Session } from "../src/sessions.ts";
@@ -100,7 +102,15 @@ export const WorktreeStart: StoryObj = {
 
 /** A session shown, with `tab` chosen in the details. */
 function session(
-  tab: "overview" | "files" | "changes" | "added" | "correspondence" | "timeline" | "requests",
+  tab:
+    | "overview"
+    | "files"
+    | "changes"
+    | "added"
+    | "correspondence"
+    | "timeline"
+    | "requests"
+    | "relays",
   context: StoryContext,
   open?: string,
   narrow = false,
@@ -127,6 +137,10 @@ function session(
   const screen = sessionScreen(frame, "mac-studio", {
     session: displayed,
     requests: tab === "requests" ? requestExample() : undefined,
+    relays:
+      tab === "relays"
+        ? async () => ({ proposals: [relayExample()], next: null, pending: 1 })
+        : undefined,
     timeline: tab === "timeline" ? async () => timelineExample() : undefined,
     correspondence:
       tab === "correspondence"
@@ -189,7 +203,8 @@ function session(
       screen.update({ ...displayed, running: true });
     },
   });
-  if (tab === "requests")
+  if (tab === "relays") frame.details.querySelector<HTMLButtonElement>('[title="Relays"]')?.click();
+  else if (tab === "requests")
     frame.details.querySelector<HTMLButtonElement>('[title="Requests"]')?.click();
   else if (tab === "timeline")
     frame.details.querySelector<HTMLButtonElement>('[title="Timeline"]')?.click();
@@ -453,3 +468,67 @@ function requestExample(): (action: PolicyAction) => Promise<Policy> {
     return structuredClone(policy);
   };
 }
+
+function relayExample(): Proposal {
+  return {
+    sequence: 1,
+    id: "release-words",
+    proposer: {
+      code: "k7f3",
+      session: "release-plan",
+      name: "Plan the release",
+      cwd: "/src/adroit/next-Adroit",
+    },
+    recipients: [
+      {
+        code: "m4h2",
+        session: "adapter-review",
+        name: "Review the adapter",
+        cwd: "/src/adroit/acp-adapter",
+      },
+      {
+        code: "p9x6",
+        session: "chat-review",
+        name: "Review the conversation UI",
+        cwd: "/src/adroit/adroit-chat",
+      },
+    ],
+    body: "Please check the release candidate against the published API.\n\n日本語の入力と、再起動後の会話も確認してください。\nKeep <user words> exactly as written; do not publish a release yet.",
+    at: NOW,
+    decision: { state: "pending" },
+  };
+}
+
+export const SessionRelays: StoryObj = {
+  render: (_, context) => session("relays", context),
+};
+
+export const RelayReview: StoryObj = {
+  render: (_, context) => {
+    const root = session("overview", context);
+    const proposal = relayExample();
+    const review = relayReview(async (request) => {
+      if (request.op === "count")
+        return { op: "count", pending: proposal.decision.state === "pending" ? 1 : 0 };
+      if (request.op === "read") return { op: "proposal", proposal };
+      if (request.op === "approve") {
+        proposal.decision = {
+          state: "approved",
+          at: NOW,
+          selected: request.to,
+          sent: request.to.map((code) => `reviewed-${code}`),
+          missed: [],
+        };
+        return { op: "proposal", proposal };
+      }
+      if (request.op === "decline") {
+        proposal.decision = { state: "declined", at: NOW };
+        return { op: "proposal", proposal };
+      }
+      return { op: "proposals", proposals: [proposal], next: null, pending: 1 };
+    });
+    root.insertBefore(review.element, root.children[1] ?? null);
+    queueMicrotask(() => review.review(proposal.id));
+    return root;
+  },
+};

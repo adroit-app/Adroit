@@ -6,6 +6,8 @@ import "./page.css";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import type { RunCommand, ShowView } from "./added-view.ts";
+import { noteTerminalInput, relayReply } from "./relays.ts";
+import { relayReview } from "./relay-review.ts";
 import { requestPolicy } from "./requests.ts";
 import { readCorrespondence } from "./correspondence.ts";
 import { type ContentView, content } from "./content.ts";
@@ -109,6 +111,7 @@ async function main(): Promise<void> {
   applyTheme(keptTheme());
   const frame = shell(localStorage);
   let link: Link | undefined;
+  let relayNotices: ReturnType<typeof relayReview> | undefined;
   const sendInitial = (listed: Session[]) => {
     const linked = link;
     if (!linked) return;
@@ -246,6 +249,7 @@ async function main(): Promise<void> {
               machine: device.server,
               id: session.id,
             }),
+          (id) => relayNotices?.review(id),
         );
       if (resource.kind === "terminal") {
         const { terminalScreen } = await import("./terminal-screen.ts");
@@ -272,6 +276,7 @@ async function main(): Promise<void> {
               throw new Error("The machine did not confirm that the terminal stopped");
           },
           focused,
+          () => noteTerminalInput(linked, resource.id),
         );
         return {
           terminal: screen,
@@ -615,6 +620,9 @@ async function main(): Promise<void> {
     connect: () => connect(linkUrl, device.secret, device.server),
     linked: (made) => {
       link = made;
+      relayNotices?.close();
+      relayNotices = relayReview((request) => relayReply(made.open("relays"), request));
+      frame.element.insertBefore(relayNotices.element, frame.element.children[1] ?? null);
       banner.remove();
       watch?.close();
       watch = watchSessions(
@@ -679,6 +687,8 @@ async function main(): Promise<void> {
       void route();
     },
     lost: (reason) => {
+      relayNotices?.close();
+      relayNotices = undefined;
       picker?.close();
       link = undefined;
       contents.disconnect();
@@ -835,6 +845,7 @@ async function showSession(
   focused: () => boolean,
   showFile: (path: string) => void,
   retarget: (session: Session) => void,
+  reviewRelay: (id: string) => void,
 ): Promise<ContentView | undefined> {
   let session = sessions.find((one) => one.id === id);
   if (session === undefined) {
@@ -931,6 +942,13 @@ async function showSession(
     correspondence: (after) => readCorrespondence(link.open("correspondence"), id, after),
     timeline: () => readTimeline(link.open("timeline"), id),
     requests: (action) => requestPolicy(link.open("requests"), { ...action, session: id }),
+    relays: async (after) => {
+      const reply = await relayReply(link.open("relays"), { op: "list", session: id, after });
+      if (reply.op !== "proposals")
+        throw new Error("The machine did not return the relay history.");
+      return reply;
+    },
+    reviewRelay,
     chat,
     native,
     work: () => watchWork(link.open("work")),

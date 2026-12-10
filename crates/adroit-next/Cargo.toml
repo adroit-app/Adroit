@@ -31,6 +31,7 @@ toml_edit = "0.25.21"
 tokio.workspace = true
 
 [dev-dependencies]
+adroit-delegation.workspace = true
 tempfile.workspace = true
 adroit-term.workspace = true
 felis-client-core = { workspace = true, features = ["native"] }

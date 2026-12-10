@@ -1,5 +1,6 @@
 import type { Link } from "@next-adroit/link";
 import { TerminalView } from "@next-adroit/term";
+import { noteTerminalInput } from "./relays.ts";
 import { element } from "./dom.ts";
 import type { Session, SessionsReply } from "./sessions.ts";
 import type { TerminalsReply } from "./terminals.ts";
@@ -108,6 +109,9 @@ export function nativeSession(
     ended = false;
     region.dataset.terminalId = id;
     const attached = new TerminalView(link.open(`terminal/${id}`), 14, false);
+    attached.submitted = () => {
+      void noteTerminalInput(link, id).catch(fail);
+    };
     view = attached;
     viewport.replaceChildren(attached.element);
     status.textContent = "The native interface owns this conversation until it exits.";

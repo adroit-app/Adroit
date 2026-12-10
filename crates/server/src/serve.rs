@@ -114,7 +114,7 @@ pub(super) struct Shared {
     pub(super) server: Server,
     peers: Arc<PeerFile>,
     pub(super) sessions: Sessions,
-    terminals: Terminals,
+    pub(super) terminals: Terminals,
     clones: crate::cloning::Clones,
     blobs: Blobs,
     files: Arc<Files>,
@@ -331,12 +331,13 @@ async fn route(mut connection: Connection, shared: Arc<Shared>, origin: Origin) 
     }
 }
 
-async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
+async fn answer(stream: Stream, shared: &Arc<Shared>, origin: Origin) {
     match stream.name() {
         "sessions" => answer_sessions(stream, shared).await,
         "correspondence" => answer_correspondence(stream, shared).await,
         "timeline" => crate::timeline::serve(stream, shared).await,
         "requests" => crate::requests::serve(stream, shared).await,
+        "relays" => crate::relays::serve(stream, shared).await,
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
         "file" => answer_file(stream, shared).await,
         "work" => adroit_work::serve(stream, &shared.extensions).await,
