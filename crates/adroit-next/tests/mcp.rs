@@ -191,9 +191,14 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
         .as_str()
         .expect("sessions have a short code");
     assert_eq!(code.len(), 4);
+    let opened_by =
+        json!({"code": listed[1]["code"], "session": "calling", "name": null, "cwd": dir.path()});
+    assert_eq!(listed[0]["opened_by"], opened_by);
+    assert_eq!(listed[1]["opened_by"], Value::Null);
+    assert!(listed[1].get("opened_by").is_some());
     assert_eq!(
         listed[0],
-        json!({"id": id, "code": code, "cwd": dir.path(), "agent": "fake", "state": "waiting on the user", "yours": false})
+        json!({"id": id, "code": code, "cwd": dir.path(), "agent": "fake", "state": "waiting on the user", "yours": false, "opened_by": opened_by})
     );
     assert_eq!(listed[1]["id"], "calling");
     assert_eq!(listed[1]["yours"], true);
@@ -201,6 +206,10 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     let (stopped, failed) = mcp.call("stop_session", json!({"id": code})).await;
     assert!(!failed, "{stopped}");
     let (listed, _) = mcp.call("sessions", json!({})).await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&listed).unwrap()[0]["opened_by"],
+        opened_by
+    );
     assert_eq!(
         serde_json::from_str::<Value>(&listed).unwrap()[0]["state"],
         "released"
@@ -229,11 +238,13 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     // The socket pathname can survive a stopped server; wait for the new
     // process to accept connections rather than only for its pathname.
     for _ in 0..250 {
-        if mcp
+        let reply = mcp
             .ask("tools/call", json!({"name":"sessions", "arguments":{}}))
-            .await["isError"]
-            == false
-        {
+            .await;
+        if reply["isError"] == false {
+            let listed: Value =
+                serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+            assert_eq!(listed[0]["opened_by"], opened_by);
             return;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;

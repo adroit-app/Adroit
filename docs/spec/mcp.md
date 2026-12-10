@@ -7,7 +7,8 @@ there like any other.
 
 The agent can:
 
-- list the machine's sessions, each with its folder, its agent and whether it
+- list the machine's sessions, each with its folder, its agent, its recorded
+  opener and whether it
   runs, waits on the user, or was stopped or released, the calling session
   marked; the list can be narrowed to a repository across its worktrees,
   or to a folder and the folders below it;
@@ -71,6 +72,12 @@ The `request` tool takes `to` and `body` and returns a JSON receipt with
 `sent` (the retained message id), `taken_up` (the current work-request policy),
 and an optional explanatory `note`. The recipient checks the policy again
 at handover as described in [work requests](work-requests.md).
+
+Each `sessions` entry includes `opened_by`: the authenticated opener's
+`code`, `session`, nullable `name` and `cwd`, as recorded when the conversation
+was opened through MCP, or null when no opener was recorded. It belongs to
+the retained conversation, so stopping it, replacing its host or restarting
+the server does not change that identity snapshot.
 
 The `propose_relay` tool takes `to`, an array of recipient codes, and `body`.
 It returns `proposed`, the retained proposal id, `to`, the resolved parties,

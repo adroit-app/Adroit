@@ -2,6 +2,7 @@
 
 use std::future::Future;
 
+use adroit_protocol::delegation::Party;
 use adroit_protocol::sessions::Session;
 use adroit_protocol::timeline::{Op, Report, Tree};
 use serde_json::{Value, json};
@@ -25,6 +26,8 @@ pub trait Adroit {
         &self,
         filter: SessionsFilter<'_>,
     ) -> impl Future<Output = Result<Vec<Session>, String>>;
+    /// The authenticated opener snapshot kept for a stable conversation code.
+    fn opened_by(&self, code: &str) -> impl Future<Output = Result<Option<Party>, String>>;
     /// Starts a session running `agent` in `cwd`, in a new worktree named
     /// `worktree` when one is given; its id.
     fn start(
@@ -75,7 +78,7 @@ pub fn tools() -> Value {
     json!([
         {
             "name": "sessions",
-            "description": "List the machine's Adroit sessions: each one's id, folder, agent and state. The one marked `yours` is the session calling.",
+            "description": "List the machine's Adroit sessions: each one's id, folder, agent, state and recorded opener. The one marked `yours` is the session calling. `opened_by` is the authenticated identity snapshot from when it was opened through MCP, or null when none was recorded.",
             "inputSchema": {"type": "object", "properties": {
                 "repo":{"type":"string", "description":"An absolute folder in the repository to list, across its worktrees."},
                 "dir":{"type":"string", "description":"An absolute folder; include sessions working there or below it."}
@@ -184,25 +187,25 @@ pub async fn call(
                     dir: optional(arguments, "dir")?,
                 })
                 .await?;
-            let listed: Vec<Value> = sessions
-                .iter()
-                .map(|session| {
-                    let mut listed = json!({
-                        "id": session.id,
-                        "cwd": session.cwd,
-                        "agent": session.agent,
-                        "state": state(session),
-                        "yours": session.id == caller,
-                    });
-                    if let Some(code) = &session.code {
-                        listed["code"] = json!(code);
-                    }
-                    if let Some(title) = &session.title {
-                        listed["title"] = json!(title);
-                    }
-                    listed
-                })
-                .collect();
+            let mut listed = Vec::with_capacity(sessions.len());
+            for session in &sessions {
+                let mut entry = json!({
+                    "id": session.id,
+                    "cwd": session.cwd,
+                    "agent": session.agent,
+                    "state": state(session),
+                    "yours": session.id == caller,
+                    "opened_by": null,
+                });
+                if let Some(code) = &session.code {
+                    entry["code"] = json!(code);
+                    entry["opened_by"] = json!(adroit.opened_by(code).await?);
+                }
+                if let Some(title) = &session.title {
+                    entry["title"] = json!(title);
+                }
+                listed.push(entry);
+            }
             Ok(Value::Array(listed).to_string())
         }
         "start_session" => {
@@ -383,6 +386,7 @@ pub(crate) mod tests {
     #[derive(Default)]
     pub(crate) struct Fake {
         pub(crate) sessions: Vec<Session>,
+        pub(crate) openers: std::collections::HashMap<String, adroit_protocol::delegation::Party>,
         pub(crate) logged: Vec<Value>,
         pub(crate) asked: RefCell<Vec<String>>,
     }
@@ -402,6 +406,9 @@ pub(crate) mod tests {
                     .push(format!("sessions {:?} {:?}", filter.repo, filter.dir));
             }
             Ok(self.sessions.clone())
+        }
+        async fn opened_by(&self, code: &str) -> Result<Option<Party>, String> {
+            Ok(self.openers.get(code).cloned())
         }
         async fn start(
             &self,
@@ -515,6 +522,30 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn session_openers_are_the_recorded_identity_for_the_retained_code() {
+        let mut child = session("replacement", true, false);
+        child.code = Some("efgh".into());
+        let opener = adroit_protocol::delegation::Party {
+            code: "abcd".into(),
+            session: "original-opener".into(),
+            name: Some("Name when opened".into()),
+            cwd: "/src/parent".into(),
+        };
+        let fake = Fake {
+            sessions: vec![child, session("unrecorded", false, false)],
+            openers: [("efgh".into(), opener.clone())].into(),
+            ..Fake::default()
+        };
+        let listed = run(&fake, "sessions", json!({})).await.unwrap();
+        assert_eq!(listed[0]["opened_by"], json!(opener));
+        assert_eq!(listed[1]["opened_by"], Value::Null);
+        assert!(
+            listed[1].get("opened_by").is_some(),
+            "unknown origins are explicitly null"
+        );
+    }
+
+    #[tokio::test]
     async fn sessions_are_listed_with_their_state_and_the_caller_marked() {
         let fake = Fake {
             sessions: vec![
@@ -530,9 +561,9 @@ pub(crate) mod tests {
         assert_eq!(
             listed,
             json!([
-                {"id": "me", "cwd": "/src/me", "agent": "claude", "state": "running", "yours": true},
-                {"id": "other", "cwd": "/src/other", "agent": "claude", "state": "waiting on the user", "yours": false},
-                {"id": "old", "cwd": "/src/old", "agent": "claude", "state": "stopped", "yours": false},
+                {"id": "me", "cwd": "/src/me", "agent": "claude", "state": "running", "yours": true, "opened_by": null},
+                {"id": "other", "cwd": "/src/other", "agent": "claude", "state": "waiting on the user", "yours": false, "opened_by": null},
+                {"id": "old", "cwd": "/src/old", "agent": "claude", "state": "stopped", "yours": false, "opened_by": null},
             ])
         );
     }

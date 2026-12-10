@@ -296,6 +296,18 @@ impl Adroit for Machine {
         Ok(kept)
     }
 
+    async fn opened_by(
+        &self,
+        code: &str,
+    ) -> Result<Option<adroit_protocol::delegation::Party>, String> {
+        let store = self.shared.correspondence.clone();
+        let code = code.to_string();
+        tokio::task::spawn_blocking(move || store.opened_by(&code))
+            .await
+            .map_err(|_| "the recorded opener is unavailable".to_string())?
+            .map_err(|error| error.to_string())
+    }
+
     async fn start(
         &self,
         cwd: &str,
