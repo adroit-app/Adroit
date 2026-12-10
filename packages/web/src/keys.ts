@@ -15,6 +15,10 @@ export type Action =
   | "file.paste"
   | "file.trash"
   | "keys.help"
+  | "tree.toggle"
+  | "details.toggle"
+  | `details.tab ${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
+  | "settings.open"
   | "picker.open"
   | "tab.next"
   | "tab.prev"
@@ -52,6 +56,9 @@ type Bindings = Readonly<Record<string, Action>>;
 
 const GLOBAL: Bindings = {
   F1: "keys.help",
+  "Mod+b": "tree.toggle",
+  "Mod+d": "details.toggle",
+  "Mod+,": "settings.open",
   "Mod+p": "picker.open",
   "Ctrl+Tab": "tab.next",
   "Ctrl+Shift+Tab": "tab.prev",
@@ -107,7 +114,17 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
     h: "cursor.fold",
   },
   content: { i: "prompt.write", a: "prompt.write", R: "session.rename" },
-  details: {},
+  details: {
+    "1": "details.tab 1",
+    "2": "details.tab 2",
+    "3": "details.tab 3",
+    "4": "details.tab 4",
+    "5": "details.tab 5",
+    "6": "details.tab 6",
+    "7": "details.tab 7",
+    "8": "details.tab 8",
+    "9": "details.tab 9",
+  },
   files: {
     N: "file.new",
     K: "directory.new",
@@ -211,6 +228,20 @@ export interface Pressed {
  * Command on macOS, and Ctrl with Shift elsewhere, is `Mod`. After a prefix
  * held with Ctrl, a key held with Ctrl is the key alone, as after Vim's Ctrl-w.
  */
+const PUNCTUATION: Readonly<Record<string, string>> = {
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  Semicolon: ";",
+  Quote: "'",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  Minus: "-",
+  Equal: "=",
+  Backquote: "`",
+};
+
 export function keyName(pressed: Pressed, mac: boolean, prefixed = false): string | undefined {
   if (MODIFIERS.has(pressed.key)) return undefined;
   if (pressed.key === "Tab" && pressed.ctrlKey && !pressed.metaKey && !pressed.altKey)
@@ -227,7 +258,9 @@ export function keyName(pressed: Pressed, mac: boolean, prefixed = false): strin
   if (pressed.altKey) held.push("Alt");
   if (pressed.shiftKey && !character && !(mod && !mac)) held.push("Shift");
   const digit = mod && /^Digit[0-9]$/.test(pressed.code ?? "") ? pressed.code?.slice(5) : undefined;
-  const key = digit ?? (mod && !mac && character ? named.toLowerCase() : named);
+  // Off macOS Mod holds Shift, which turns a punctuation key into another.
+  const punctuation = mod && !mac ? PUNCTUATION[pressed.code ?? ""] : undefined;
+  const key = digit ?? punctuation ?? (mod && !mac && character ? named.toLowerCase() : named);
   return [...held, key].join("+");
 }
 
@@ -336,6 +369,18 @@ const DOES: Readonly<Record<Action, string>> = {
   "file.paste": "Paste what was copied or cut into the selected folder",
   "file.trash": "Move the marked or selected files to the trash, after asking",
   "keys.help": "Show the key list",
+  "tree.toggle": "Show or hide the tree",
+  "details.toggle": "Show or hide the details",
+  "details.tab 1": "Show the details' first tab",
+  "details.tab 2": "Show the details' second tab",
+  "details.tab 3": "Show the details' third tab",
+  "details.tab 4": "Show the details' fourth tab",
+  "details.tab 5": "Show the details' fifth tab",
+  "details.tab 6": "Show the details' sixth tab",
+  "details.tab 7": "Show the details' seventh tab",
+  "details.tab 8": "Show the details' eighth tab",
+  "details.tab 9": "Show the details' ninth tab",
+  "settings.open": "Open Settings",
   "picker.open": "Find a session or folder",
   "tab.next": "Show the next tab",
   "tab.prev": "Show the previous tab",

@@ -13,6 +13,8 @@ export interface KeyParts {
   /** Starts drafting a new session. */
   draft(): void;
   rename?(id?: string): void;
+  /** Takes the keys away from the page when aborted. */
+  signal?: AbortSignal;
 }
 
 export function bindKeys(frame: Shell, parts: KeyParts): void {
@@ -21,6 +23,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
   const where = () => areaOf(frame, deepActive());
   const run = (action: Action, area: Area) => {
     if (action.startsWith("tab.") || action.startsWith("pane.")) return parts.layout?.(action);
+    if (action.startsWith("details.tab ")) return detailsTab(frame, Number(action.slice(-1)));
     switch (action) {
       case "file.new":
       case "directory.new":
@@ -45,6 +48,13 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
         return;
       case "keys.help":
         return showKeyList(area);
+      case "tree.toggle":
+        return frame.toggle("sidebar");
+      case "details.toggle":
+        return frame.toggle("details");
+      case "settings.open":
+        location.hash = "#/settings";
+        return;
       case "picker.open":
         return parts.picker?.();
       case "window.left":
@@ -116,11 +126,15 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
     (event) => {
       if (where() === "terminal") takeKey(event);
     },
-    { capture: true },
+    { capture: true, signal: parts.signal },
   );
-  document.addEventListener("keydown", (event) => {
-    if (where() !== "terminal") takeKey(event);
-  });
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (where() !== "terminal") takeKey(event);
+    },
+    { signal: parts.signal },
+  );
   // The tree draws its rows afresh and gives the focus back to the same
   // row, which keeps the keys typed so far; any other move forgets them.
   let focused: string | undefined;
@@ -130,9 +144,11 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
     focused = key;
     frame.keysAt(where(), keys.pending);
   };
-  document.addEventListener("focusin", focusChanged);
+  document.addEventListener("focusin", focusChanged, { signal: parts.signal });
   // Disabling the focused input can leave focus on body without a focusin.
-  document.addEventListener("focusout", () => queueMicrotask(focusChanged));
+  document.addEventListener("focusout", () => queueMicrotask(focusChanged), {
+    signal: parts.signal,
+  });
   frame.keysAt(where());
 }
 
@@ -141,6 +157,16 @@ function deepActive(): HTMLElement | undefined {
   let active = document.activeElement;
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
   return active instanceof HTMLElement ? active : undefined;
+}
+
+// The details' tab numbered `number`, of those they have, and the details with it.
+function detailsTab(frame: Shell, number: number): void {
+  frame.toggle("details", true);
+  const tabs =
+    frame.details
+      .querySelector(".panel-tabs")
+      ?.querySelectorAll<HTMLButtonElement>(":scope > .panel-tab:not([hidden])") ?? [];
+  tabs[number - 1]?.click();
 }
 
 function areaOf(frame: Shell, active: HTMLElement | undefined): Area {

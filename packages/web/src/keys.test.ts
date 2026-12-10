@@ -57,6 +57,12 @@ describe("keyName", () => {
     expect(keyName(press("j", { ctrl: true }), true)).toBe("Ctrl+j");
   });
 
+  it("names a punctuation key held with Mod by the key, not what Shift makes of it", () => {
+    const comma = { ...press("<", { ctrl: true, shift: true }), code: "Comma" };
+    expect(keyName(comma, false)).toBe("Mod+,");
+    expect(keyName({ ...press(",", { meta: true }), code: "Comma" }, true)).toBe("Mod+,");
+  });
+
   it("names a key held with Ctrl after the prefix as the key alone, Shift and all", () => {
     expect(keyName(press("Q", { ctrl: true, shift: true }), false, true)).toBe("Q");
     expect(keyName(press("h", { ctrl: true }), true, true)).toBe("h");
@@ -278,5 +284,22 @@ j = "none"
   it("keeps Adroit's own bindings for an empty file", () => {
     used("");
     expect(boundKeys()).not.toContainEqual(expect.objectContaining({ changed: true }));
+  });
+});
+
+describe("showing and putting away the page's parts", () => {
+  it("shows or hides the tree and the details, and opens Settings, from every area", () => {
+    for (const area of ["tree", "content", "details", "files", "prompt", "terminal"] as const) {
+      expect(new Keys().press("Mod+b", area)).toEqual({ run: "tree.toggle" });
+      expect(new Keys().press("Mod+d", area)).toEqual({ run: "details.toggle" });
+      expect(new Keys().press("Mod+,", area)).toEqual({ run: "settings.open" });
+    }
+  });
+
+  it("shows the details' tab by its number in the details, as old keys.toml files name it", () => {
+    expect(new Keys().press("3", "details")).toEqual({ run: "details.tab 3" });
+    expect(new Keys().press("3", "tree")).toEqual({});
+    const file = keyFile('[tree]\n"Ctrl+3" = "details.tab 3"\n');
+    expect(typeof file).toBe("object");
   });
 });

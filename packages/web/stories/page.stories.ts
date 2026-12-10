@@ -21,11 +21,12 @@ import type { ProcessSource, SessionProcess } from "../src/processes.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
 import { useKeyFile } from "../src/keys.ts";
+import { bindKeys } from "../src/page-keys.ts";
 import { applyTheme, themeChoice } from "../src/theme.ts";
 import { namedTheme } from "../src/themes.ts";
 import type { AskSettings } from "../src/settings-fields.ts";
 import type { AskProfiles, ProfileCatalog } from "../src/profiles.ts";
-import { shell } from "../src/shell.ts";
+import { type Shell, shell } from "../src/shell.ts";
 import { sidebar } from "../src/sidebar.ts";
 import { draftScreen } from "../src/draft.ts";
 import { standing } from "../src/tree-rows.ts";
@@ -180,6 +181,7 @@ function session(
   extra: Partial<Session> = {},
 ) {
   const frame = framed("s-wait", stopped, title, extra);
+  FRAMES.set(frame.element, frame);
   if (narrow) {
     frame.toggle("sidebar", false, false);
     frame.toggle("details", false, false);
@@ -305,6 +307,47 @@ function session(
     );
   return frame.element;
 }
+
+// The page each session story drew, by its element, for a story that binds the keys.
+const FRAMES = new WeakMap<HTMLElement, Shell>();
+
+let unbind: AbortController | undefined;
+export const SessionByKeys: StoryObj = {
+  render: (_, context) => {
+    const drawn = session("overview", context);
+    const frame = FRAMES.get(drawn);
+    if (!frame) throw new Error("no page to bind the keys to");
+    unbind = new AbortController();
+    bindKeys(frame, { waiting() {}, draft() {}, signal: unbind.signal });
+    return drawn;
+  },
+  beforeEach: () => () => unbind?.abort(),
+  play: async ({ canvasElement }) => {
+    const app = canvasElement.querySelector<HTMLElement>(".app");
+    const press = (key: string, held: KeyboardEventInit = {}) =>
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...held }),
+      );
+    const mod = /Mac/.test(navigator.userAgent)
+      ? { metaKey: true }
+      : { ctrlKey: true, shiftKey: true };
+    press("b", mod);
+    if (!app?.classList.contains("no-sidebar")) throw new Error("the tree was not put away");
+    press("b", mod);
+    if (app.classList.contains("no-sidebar")) throw new Error("the tree was not shown again");
+    press("d", mod);
+    if (!app.classList.contains("no-details")) throw new Error("the details were not put away");
+    press("d", mod);
+    if (app.classList.contains("no-details")) throw new Error("the details were not shown");
+    canvasElement.querySelector<HTMLElement>(".details-panel .panel-tab")?.focus();
+    press("2");
+    const chosen = canvasElement.querySelector(".panel-tab.active")?.getAttribute("title");
+    const second = canvasElement
+      .querySelectorAll(".panel-tabs > .panel-tab")[1]
+      ?.getAttribute("title");
+    if (chosen !== second) throw new Error(`the details show ${chosen}, not ${second}`);
+  },
+};
 
 export const SessionWithOverview: StoryObj = {
   render: (_, context) => session("overview", context),
