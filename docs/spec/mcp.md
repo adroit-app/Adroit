@@ -14,13 +14,17 @@ The agent can:
   names, or else in its own folder with its own agent, and in a new worktree
   when it names one;
 - prompt another session, as the user would, without waiting for the answer;
-- read the last messages of a running session's conversation: what was
+- read the last messages of a session's conversation: what was
   prompted and what its agent answered, in words;
 - name its own session for its work, while preserving a name the user gave it;
 - close its own session, receiving the answer before its process stops and
   keeping the stopped conversation available to continue;
 - stop a session's agent, keeping the session to be continued; with no
   session named, its own, once it has been told so.
+
+Reading a stopped or sleeping conversation does not start its agent. When a
+host ends before answering a read, the committed cached conversation remains
+readable. An incomplete final log entry is never shown or rewritten.
 
 A session cannot prompt itself. What a tool cannot do is told to the agent as
 the tool's error, and changes nothing.

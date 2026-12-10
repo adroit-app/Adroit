@@ -224,32 +224,14 @@ impl Adroit for Machine {
 
     async fn logged(&self, id: &str, count: u64) -> Result<Vec<Value>, String> {
         let id = self.shared.sessions.resolve(id)?;
-        let id = id.as_str();
-        if self.shared.sessions.is_sleeping(id) {
-            let socket = socket_for(&self.shared.sessions.dir, &format!("session/{id}"))
-                .ok_or("invalid session id")?;
-            return adroit_sessions::archive::logged(&socket, count)
-                .await
-                .map_err(|error| error.to_string());
+        if self.shared.sessions.is_sleeping(&id) {
+            return self.cached_logged(&id, count).await;
         }
-        let (mut replies, _) = match self.subscribe(id, count, false).await {
-            Ok(subscribed) => subscribed,
-            Err(_) if self.shared.sessions.is_sleeping(id) => {
-                let socket = socket_for(&self.shared.sessions.dir, &format!("session/{id}"))
-                    .ok_or("invalid session id")?;
-                return adroit_sessions::archive::logged(&socket, count)
-                    .await
-                    .map_err(|error| error.to_string());
-            }
-            Err(error) => return Err(error),
-        };
-        let mut logged = Vec::new();
-        loop {
-            match replies.next().await? {
-                SessionReply::Entry(entry) => logged.push(entry.acp),
-                SessionReply::CaughtUp { .. } => return Ok(logged),
-                _ => {}
-            }
+        match self.live_logged(&id, count).await {
+            Ok(logged) => Ok(logged),
+            Err(live) => self.cached_logged(&id, count).await.map_err(|cached| {
+                format!("the conversation could not be read from its host ({live}) or its cache ({cached})")
+            }),
         }
     }
 
@@ -276,6 +258,26 @@ impl Adroit for Machine {
 }
 
 impl Machine {
+    async fn cached_logged(&self, id: &str, count: u64) -> Result<Vec<Value>, String> {
+        let socket = socket_for(&self.shared.sessions.dir, &format!("session/{id}"))
+            .ok_or("invalid session id")?;
+        adroit_sessions::archive::logged(&socket, count)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    async fn live_logged(&self, id: &str, count: u64) -> Result<Vec<Value>, String> {
+        let (mut replies, _) = self.subscribe(id, count, false).await?;
+        let mut logged = Vec::new();
+        loop {
+            match replies.next().await? {
+                SessionReply::Entry(entry) => logged.push(entry.acp),
+                SessionReply::CaughtUp { .. } => return Ok(logged),
+                _ => {}
+            }
+        }
+    }
+
     async fn end(&self, id: &str, released: bool) -> Result<(), String> {
         let id = self.shared.sessions.resolve(id)?;
         let id = id.as_str();

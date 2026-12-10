@@ -82,7 +82,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "read_session",
-            "description": "Read the last messages of a running Adroit session's conversation: what was prompted and what its agent answered.",
+            "description": "Read the last messages of an Adroit session's conversation: what was prompted and what its agent answered. Stopped and sleeping conversations are read from their saved history without starting their agents.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

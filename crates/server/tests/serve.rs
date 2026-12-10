@@ -13,6 +13,7 @@ use adroit_protocol::work::{Folder, Sight, WorkChange, WorkMessage};
 use adroit_server::serve::{Config, serve};
 use adroit_session_host::run::{Config as HostConfig, run};
 use adroit_sessions::sessions::Agent;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
 fn start_host(sessions: &Path, id: &str) {
@@ -1014,6 +1015,152 @@ async fn an_authenticated_subagent_cannot_act_as_the_native_parent_conversation(
         stream.finish();
         while recv(&mut stream).await.unwrap().is_some() {}
     }
+}
+
+#[tokio::test]
+async fn an_agent_reads_a_stopped_conversation_even_if_its_host_ends_during_the_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let operator = link(&state).await;
+    let sessions = state.join("sessions");
+    start_host(&sessions, "calling");
+    wait_for(&sessions.join("calling.sock")).await;
+    let identity = Identity::generate();
+    let secret: String = identity
+        .secret()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    std::fs::write(
+        sessions.join("calling.json"),
+        serde_json::json!({
+            "id":"calling", "cwd":"/work", "agent":"claude", "started":0,
+            "mcp_secret":secret, "pid":std::process::id()
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        sessions.join("stopped.json"),
+        serde_json::json!({
+            "id":"stopped", "cwd":"/work", "agent":"claude", "started":0,"stopped":true
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let hello = SessionReply::Hello {
+        acp: AcpRevision {
+            protocol: 2,
+            sdk: "test".into(),
+        },
+        session: "kept".into(),
+        read_only: false,
+    };
+    std::fs::write(
+        sessions.join("stopped.host.json"),
+        serde_json::json!({
+            "hello":hello, "initialized":{"protocolVersion":2,"agentInfo":{"name":"fake"}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let acps = [
+        serde_json::json!({"method":"session/prompt","params":{"prompt":[{"type":"text","text":"First"}]}}),
+        serde_json::json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Earlier"}}}}),
+        serde_json::json!({"method":"session/prompt","params":{"prompt":[{"type":"text","text":"Second"}]}}),
+        serde_json::json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Remembered 日本語"}}}}),
+    ];
+    let mut log = String::new();
+    for (index, acp) in acps.into_iter().enumerate() {
+        log.push_str(&format!(
+            "{}\n",
+            serde_json::json!({"seq":index+1,"at":0,"acp":acp})
+        ));
+    }
+    log.push_str("{torn");
+    std::fs::write(sessions.join("stopped.jsonl"), &log).unwrap();
+    let connection = agent_link(&state, &identity).await.unwrap();
+    for closes_during_read in [false, true] {
+        let interrupted = if closes_during_read {
+            let listener = tokio::net::UnixListener::bind(sessions.join("stopped.sock")).unwrap();
+            let hello = hello.clone();
+            Some(tokio::spawn(async move {
+                let (socket, _) = listener.accept().await.unwrap();
+                let (read, mut write) = socket.into_split();
+                let mut requests = tokio::io::BufReader::new(read).lines();
+                assert!(
+                    requests
+                        .next_line()
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .contains("status")
+                );
+                write
+                    .write_all(
+                        &line(&SessionReply::Status {
+                            waiting: false,
+                            last: 4,
+                            activity: None,
+                        })
+                        .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert!(
+                    requests
+                        .next_line()
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .contains("subscribe")
+                );
+                write.write_all(&line(&hello).unwrap()).await.unwrap();
+            }))
+        } else {
+            None
+        };
+        let mut stream = connection.open("mcp").unwrap();
+        stream.send(serde_json::json!({"id":1,"method":"tools/call","params":{
+            "name":"read_session","arguments":{"id":"stopped","last":1},"_meta":{"threadId":"child"}
+        }}).to_string()).await.unwrap();
+        stream.finish();
+        let answer: serde_json::Value =
+            serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+        if let Some(interrupted) = interrupted {
+            interrupted.await.unwrap();
+        }
+        assert_eq!(
+            answer["result"]["isError"], false,
+            "{closes_during_read}: {answer}"
+        );
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(
+                answer["result"]["content"][0]["text"].as_str().unwrap()
+            )
+            .unwrap(),
+            serde_json::json!([{"from":"agent","text":"Remembered 日本語"}])
+        );
+        assert_eq!(
+            std::fs::read_to_string(sessions.join("stopped.jsonl")).unwrap(),
+            log
+        );
+        let record: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(sessions.join("stopped.json")).unwrap()).unwrap();
+        assert_eq!(record["stopped"], true);
+        assert!(record.get("pid").is_none());
+        if !closes_during_read {
+            assert!(!sessions.join("stopped.sock").exists());
+        }
+    }
+    let mut caller = operator.open("session/calling").unwrap();
+    caller
+        .send(line(&SessionRequest::Stop).unwrap())
+        .await
+        .unwrap();
+    caller.finish();
+    while recv(&mut caller).await.unwrap().is_some() {}
 }
 
 #[tokio::test]
