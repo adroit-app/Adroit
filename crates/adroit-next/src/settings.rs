@@ -263,43 +263,46 @@ pub fn load_required(path: &Path) -> Result<Settings, String> {
 
 fn read_settings(path: &Path, missing_defaults: bool) -> Result<Settings, String> {
     match std::fs::read_to_string(path) {
-        Ok(text) => {
-            let mut settings: Settings =
-                toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-            if let Some(profile) = &settings.default_profile
-                && !settings.agents.contains_key(profile)
-            {
-                return Err(format!(
-                    "{}: default_profile must name a configured agent profile",
-                    path.display()
-                ));
-            }
-            let home = std::env::var_os("HOME").map(PathBuf::from);
-            for (name, agent) in &mut settings.agents {
-                if let Agent::Adapter(agent) = agent
-                    && let Some(value) = &agent.home
-                {
-                    agent.home = Some(account_home(value, home.as_deref()).map_err(|error| {
-                        format!("{}: agents.{name}.home: {error}", path.display())
-                    })?);
-                }
-                if let Agent::Adapter(agent) = agent
-                    && agent.adapter != Adapter::Claude
-                    && agent.permission_mode.is_some()
-                {
-                    return Err(format!(
-                        "{}: agents.{name}: permission_mode is Claude Code's alone",
-                        path.display()
-                    ));
-                }
-            }
-            Ok(settings)
-        }
+        Ok(text) => parse(&text, path),
         Err(e) if missing_defaults && e.kind() == io::ErrorKind::NotFound => {
             Ok(Settings::default())
         }
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
+}
+
+pub(crate) fn parse(text: &str, path: &Path) -> Result<Settings, String> {
+    let mut settings: Settings =
+        toml::from_str(text).map_err(|e| format!("{}: {e}", path.display()))?;
+    if let Some(profile) = &settings.default_profile
+        && !settings.agents.contains_key(profile)
+    {
+        return Err(format!(
+            "{}: default_profile must name a configured agent profile",
+            path.display()
+        ));
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    for (name, agent) in &mut settings.agents {
+        if let Agent::Adapter(agent) = agent
+            && let Some(value) = &agent.home
+        {
+            agent.home = Some(
+                account_home(value, home.as_deref())
+                    .map_err(|error| format!("{}: agents.{name}.home: {error}", path.display()))?,
+            );
+        }
+        if let Agent::Adapter(agent) = agent
+            && agent.adapter != Adapter::Claude
+            && agent.permission_mode.is_some()
+        {
+            return Err(format!(
+                "{}: agents.{name}: permission_mode is Claude Code's alone",
+                path.display()
+            ));
+        }
+    }
+    Ok(settings)
 }
 
 fn account_home(value: &str, home: Option<&Path>) -> Result<String, String> {

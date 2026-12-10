@@ -6,7 +6,7 @@ pub mod page;
 pub mod pairing;
 mod peer_starts;
 pub mod places;
-mod profiles;
+pub mod profiles;
 mod relays;
 mod repositories;
 pub mod requests;

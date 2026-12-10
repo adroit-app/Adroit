@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use adroit_server::settings::KeepSettings;
 use serde_json::Value;
 use toml_edit::{DocumentMut, Item, Table};
+mod profiles;
 
 /// The settings file at `path`.
 pub struct SettingsFile {

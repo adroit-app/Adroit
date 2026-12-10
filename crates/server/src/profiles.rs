@@ -3,6 +3,54 @@
 use adroit_sessions::sessions::Agent;
 use std::collections::BTreeMap;
 
+pub trait Store: Send + Sync {
+    fn read(&self) -> Result<adroit_protocol::profiles::Catalog, String>;
+    fn edit(
+        &self,
+        revision: &str,
+        change: adroit_protocol::profiles::Edit,
+    ) -> Result<adroit_protocol::profiles::Catalog, String>;
+}
+
+pub(crate) async fn answer(
+    asked: adroit_protocol::profiles::ProfilesRequest,
+    store: Option<&dyn Store>,
+    sessions: &adroit_sessions::sessions::Sessions,
+    terminals: &crate::terminals::Terminals,
+) -> adroit_protocol::profiles::ProfilesReply {
+    use adroit_protocol::profiles::{ProfilesReply, ProfilesRequest};
+    let result = async {
+        let store = store.ok_or("this machine keeps no editable profiles")?;
+        Ok::<_, String>(match asked {
+            ProfilesRequest::List => ProfilesReply::Listed {
+                catalog: store.read()?,
+            },
+            ProfilesRequest::Edit { revision, change } => ProfilesReply::Listed {
+                catalog: store.edit(&revision, change)?,
+            },
+            ProfilesRequest::Status { profile, revision } => {
+                let status = sessions.account_status(&profile, &revision).await?;
+                ProfilesReply::Status { profile, status }
+            }
+            ProfilesRequest::Login {
+                profile,
+                revision,
+                cols,
+                rows,
+            } => {
+                let command = sessions.account_login_command(&profile, &revision)?;
+                let home = std::env::home_dir()
+                    .ok_or("this machine names no home folder for signing in")?;
+                let cwd = home.to_str().ok_or("the sign-in folder cannot be named")?;
+                let terminal = terminals.start(cwd, command, cols, rows).await?;
+                ProfilesReply::Login { terminal }
+            }
+        })
+    }
+    .await;
+    result.unwrap_or_else(|reason| ProfilesReply::Refused { reason })
+}
+
 fn matches(id: &str, profile: &Agent, agent: &str) -> bool {
     id == agent || matches!(profile, Agent::Adapter(config) if config.adapter.name() == agent)
 }

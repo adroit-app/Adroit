@@ -71,6 +71,7 @@ pub fn terminals_in(state: &Path) -> PathBuf {
 }
 
 pub struct Config {
+    pub profile_settings: Option<Arc<dyn crate::profiles::Store>>,
     /// Supplies current account profiles for future launches and discovery.
     pub profile_source: Option<Arc<dyn adroit_sessions::profiles::Source>>,
     pub default_profile: Option<String>,
@@ -125,6 +126,7 @@ pub(super) struct Shared {
     tickets: Arc<Tickets>,
     extensions: Arc<adroit_extension_host::Host>,
     keep_settings: Option<Arc<dyn crate::settings::KeepSettings>>,
+    profile_settings: Option<Arc<dyn crate::profiles::Store>>,
     places: Option<Arc<dyn crate::places::Source>>,
     /// Told each time a device may have been forgotten, so the links it holds
     /// are cut rather than kept until it goes.
@@ -204,6 +206,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
         tickets: Arc::default(),
         extensions,
         keep_settings: config.keep_settings,
+        profile_settings: config.profile_settings,
         places: config.places,
         forgotten: tokio::sync::watch::Sender::new(()),
     });
@@ -341,6 +344,18 @@ async fn route(mut connection: Connection, shared: Arc<Shared>, origin: Origin) 
 async fn answer(stream: Stream, shared: &Arc<Shared>, origin: Origin) {
     match stream.name() {
         "sessions" => answer_sessions(stream, shared).await,
+        "profiles" => {
+            answer_once(stream, async |asked| {
+                crate::profiles::answer(
+                    asked,
+                    shared.profile_settings.as_deref(),
+                    &shared.sessions,
+                    &shared.terminals,
+                )
+                .await
+            })
+            .await;
+        }
         "correspondence" => answer_correspondence(stream, shared).await,
         "timeline" => crate::timeline::serve(stream, shared).await,
         "requests" => crate::requests::serve(stream, shared).await,

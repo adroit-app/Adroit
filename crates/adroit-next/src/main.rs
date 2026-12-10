@@ -258,10 +258,10 @@ enum Command {
         #[arg(long, conflicts_with_all = ["list", "socket", "log", "checkpoint", "config_options"])]
         options: bool,
         /// Print the configured native account's sign-in state without a session.
-        #[arg(long, requires = "adapter", conflicts_with_all = ["account_login", "list", "options", "socket", "log", "cwd", "resume", "checkpoint", "config_options", "startup_meta_stdin", "hibernate", "checkpoint_after_seconds", "keep_awake"])]
+        #[arg(long, requires = "adapter", conflicts_with_all = ["account_login", "list", "options", "socket", "log", "cwd", "resume", "checkpoint", "config_options", "startup_meta_stdin"])]
         account_status: bool,
         /// Sign in interactively using this terminal and the configured native account.
-        #[arg(long, requires = "adapter", conflicts_with_all = ["account_status", "list", "options", "socket", "log", "cwd", "resume", "checkpoint", "config_options", "startup_meta_stdin", "hibernate", "checkpoint_after_seconds", "keep_awake"])]
+        #[arg(long, requires = "adapter", conflicts_with_all = ["account_status", "list", "options", "socket", "log", "cwd", "resume", "checkpoint", "config_options", "startup_meta_stdin"])]
         account_login: bool,
         /// Initial ACP option entries as a JSON array.
         #[arg(long, conflicts_with_all = ["list", "options", "checkpoint"])]
@@ -453,6 +453,7 @@ fn run(command: Command) -> Result<(), String> {
             runtime
                 .block_on(adroit_server::serve::serve(adroit_server::serve::Config {
                     profile_source: Some(keep_settings.clone()),
+                    profile_settings: Some(keep_settings.clone()),
                     default_profile: settings.default_profile.clone(),
                     scratch: default_scratch(
                         std::env::var_os("XDG_DATA_HOME"),
@@ -559,7 +560,12 @@ fn run(command: Command) -> Result<(), String> {
             } else {
                 None
             };
-            if hibernate && !list && !adroit_sessions::sessions::owns_host_group() {
+            if hibernate
+                && !list
+                && !account_status
+                && !account_login
+                && !adroit_sessions::sessions::owns_host_group()
+            {
                 return Err("a hibernating host must lead its own process group".into());
             }
             let (agent, acp) = match adapter {
@@ -794,6 +800,26 @@ enum Bundled {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn account_operations_ignore_the_normal_session_hosts_idle_and_sleep_settings() {
+        for operation in ["--account-status", "--account-login"] {
+            assert!(
+                Cli::try_parse_from([
+                    "adroit-next",
+                    "session-host",
+                    operation,
+                    "--adapter",
+                    "claude",
+                    "--request-settings-source=/machine/settings-source.json",
+                    "--keep-awake",
+                    "--checkpoint-after-seconds=10",
+                    "--hibernate"
+                ])
+                .is_ok()
+            );
+        }
+    }
 
     #[test]
     fn account_operations_use_native_configuration_without_session_files_or_private_input() {

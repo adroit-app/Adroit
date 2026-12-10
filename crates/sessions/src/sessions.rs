@@ -26,6 +26,7 @@ use tokio::process::Command;
 use crate::worktrees::Worktrees;
 
 mod native;
+mod profiles;
 mod sleeping;
 pub use native::{NativeHandoff, run_native_tui};
 
@@ -1994,6 +1995,39 @@ mod tests {
         };
         std::fs::create_dir(&sessions.dir).unwrap();
         (sessions, dir)
+    }
+
+    #[test]
+    fn account_login_commands_keep_the_selected_snapshot_and_refuse_stale_contexts() {
+        let (mut sessions, _dir) = sessions(vec!["host with spaces".into(), "session-host".into()]);
+        let mut native = AdapterAgent::new(Adapter::Claude);
+        native.home = Some("/accounts/selected home".into());
+        native.args = vec!["--setting".into(), "one argument".into()];
+        sessions
+            .agents
+            .insert("work".into(), Agent::Adapter(native));
+        let revision = crate::profiles::revision("work", &sessions.agents["work"]);
+        let command = sessions.account_login_command("work", &revision).unwrap();
+        assert_eq!(
+            &command[..3],
+            ["host with spaces", "session-host", "--account-login"]
+        );
+        assert!(command.contains(&"--agent-home=/accounts/selected home".into()));
+        assert!(command.contains(&"--agent-arg=one argument".into()));
+        let Agent::Adapter(profile) = sessions.agents.get_mut("work").unwrap() else {
+            unreachable!();
+        };
+        profile.home = Some("/accounts/changed".into());
+        assert!(sessions.account_login_command("work", &revision).is_err());
+        let current = crate::profiles::revision("work", &sessions.agents["work"]);
+        assert!(
+            sessions
+                .account_login_command("work", &current)
+                .unwrap()
+                .contains(&"--agent-home=/accounts/changed".into())
+        );
+        let custom = crate::profiles::revision("claude", &sessions.agents["claude"]);
+        assert!(sessions.account_login_command("claude", &custom).is_err());
     }
 
     #[tokio::test]

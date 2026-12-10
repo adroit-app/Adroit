@@ -1,4 +1,20 @@
-# Profile account homes
+# Profiles
+
+An admitted window can list, create, edit and remove the machine's named
+profiles and choose the default used by peer launches. Edits preserve unrelated
+settings and comments. Creating the first explicit profile keeps the implicit
+built-in profiles; removing the selected default clears that selection.
+
+The `profiles` stream returns a catalog with its revision and each profile's
+id, raw definition and resolved launch revision. An `edit` request echoes the
+catalog revision and carries a `save`, `remove` or `default` change. Stale edits
+are refused rather than overwriting a newer profile choice. Invalid definitions
+and missing settings files are refused without changing or creating the file.
+
+Account `status` and `login` requests name a profile and echo its resolved
+revision. A changed profile is refused before contacting the provider or
+starting a terminal. A login request returns a terminal at the requested
+dimensions, using the selected snapshot and the serving user's home folder.
 
 A built-in Claude Code or Codex profile can name its own native account
 directory with `home` in `[agents.<profile>]`:
@@ -48,4 +64,5 @@ program or unreadable state is unknown rather than signed out.
 Login replaces the helper with the provider's login command, keeping its terminal
 input, output and exit status. The user completes the provider's interaction in
 that terminal. Account operations do not accept session files, startup metadata
-on standard input or session continuation options.
+on standard input, native resume ids or saved checkpoints. Session idle and
+sleep preferences do not apply to these account operations.

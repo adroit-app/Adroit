@@ -1,4 +1,5 @@
 //! Native account operations use the session profile without opening a conversation.
+mod common;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -239,4 +240,178 @@ async fn native_login_keeps_a_real_felis_terminal_for_the_user() {
             "native login must retain the user's PTY"
         );
     }
+}
+
+async fn ask_profile(
+    connection: &adroit_link::Connection,
+    request: adroit_protocol::profiles::ProfilesRequest,
+) -> adroit_protocol::profiles::ProfilesReply {
+    let mut stream = connection.open("profiles").unwrap();
+    stream
+        .send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    let reply = tokio::time::timeout(std::time::Duration::from_secs(10), stream.recv())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    serde_json::from_slice(&reply).unwrap()
+}
+
+#[tokio::test]
+async fn profile_edits_and_account_operations_share_the_live_machine_snapshot() {
+    use adroit_protocol::profiles::{Edit, ProfilesReply, ProfilesRequest};
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let machine_home = dir.path().join("machine-user");
+    std::fs::create_dir(&machine_home).unwrap();
+    let program = dir.path().join("native-account");
+    std::fs::write(&program, include_bytes!("account-agent.pl")).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let settings = dir.path().join("settings.toml");
+    std::fs::write(&settings, format!("keep_awake=false\ndefault_profile='work'\n[agents.work]\nadapter='claude'\nprogram={:?}\nhome={:?}\nargs=['--provider-setting', 'one value']\n", program.to_str().unwrap(), dir.path().join("account-A").to_str().unwrap())).unwrap();
+    let host = adroit_term::Host::new(state.join("terminals/host.sock"));
+    let mut server = Command::new(EXE);
+    server
+        .args(["serve", "--no-listen", "--no-listen-web", "--state"])
+        .arg(&state)
+        .arg("--settings")
+        .arg(&settings)
+        .env("HOME", &machine_home)
+        .env("ACCOUNT_FIXTURE_LOG", dir.path().join("events.jsonl"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _server = TerminalFixture {
+        host: host.clone(),
+        child: server.spawn().unwrap(),
+    };
+    let stream = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(stream) =
+                tokio::net::UnixStream::connect(state.join(adroit_link::local::SOCKET_FILE)).await
+            {
+                break stream;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let (read, write) = adroit_link::byte_stream(stream);
+    let connection = adroit_link::connect(
+        read,
+        write,
+        &adroit_link::Identity::generate(),
+        adroit_link::local::server_in(&state).unwrap(),
+    )
+    .await
+    .unwrap();
+    let ProfilesReply::Listed { catalog: before } =
+        ask_profile(&connection, ProfilesRequest::List).await
+    else {
+        panic!("expected editable profiles");
+    };
+    let profile = &before.profiles[0];
+    assert_eq!(profile.id, "work");
+    assert!(
+        matches!(ask_profile(&connection, ProfilesRequest::Status {profile: "work".into(), revision: profile.revision.clone()}).await, ProfilesReply::Status {status, ..} if status == "signed_out")
+    );
+    let mut definition = profile.definition.clone();
+    definition["home"] = serde_json::json!(dir.path().join("account-B"));
+    let ProfilesReply::Listed { catalog: after } = ask_profile(
+        &connection,
+        ProfilesRequest::Edit {
+            revision: before.revision.clone(),
+            change: Edit::Save {
+                id: "work".into(),
+                definition,
+            },
+        },
+    )
+    .await
+    else {
+        panic!("expected saved profiles");
+    };
+    let log = std::fs::read(dir.path().join("events.jsonl")).unwrap();
+    for request in [
+        ProfilesRequest::Status {
+            profile: "work".into(),
+            revision: profile.revision.clone(),
+        },
+        ProfilesRequest::Login {
+            profile: "work".into(),
+            revision: profile.revision.clone(),
+            cols: 80,
+            rows: 24,
+        },
+    ] {
+        assert!(matches!(
+            ask_profile(&connection, request).await,
+            ProfilesReply::Refused { .. }
+        ));
+    }
+    assert_eq!(std::fs::read(dir.path().join("events.jsonl")).unwrap(), log);
+    assert!(!host.answers().await);
+    assert!(matches!(
+        ask_profile(
+            &connection,
+            ProfilesRequest::Edit {
+                revision: before.revision,
+                change: Edit::Remove { id: "work".into() }
+            }
+        )
+        .await,
+        ProfilesReply::Refused { .. }
+    ));
+    let ProfilesReply::Login { terminal } = ask_profile(
+        &connection,
+        ProfilesRequest::Login {
+            profile: "work".into(),
+            revision: after.profiles[0].revision.clone(),
+            cols: 80,
+            rows: 24,
+        },
+    )
+    .await
+    else {
+        panic!("expected the selected account's login terminal");
+    };
+    host.input(
+        adroit_term::id_of(&terminal.id).unwrap(),
+        "OWNED_TERMINAL_INPUT",
+        &["enter".into()],
+        None,
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if events(dir.path())
+                .iter()
+                .any(|event| event["loginInputReceived"] == true)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let events = events(dir.path());
+    let login = events.iter().find(|event| event["tty"] == true).unwrap();
+    assert_eq!(
+        login["claude"],
+        dir.path().join("account-B").to_str().unwrap()
+    );
+    assert_eq!(login["home"], machine_home.to_str().unwrap());
+    assert_eq!(
+        std::fs::read_dir(state.join("sessions"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+            .count(),
+        0
+    );
 }

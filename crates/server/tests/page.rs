@@ -15,6 +15,7 @@ async fn start(state: &Path, page: Option<&Path>) -> SocketAddr {
     tokio::spawn(serve(Config {
         default_profile: None,
         profile_source: None,
+        profile_settings: None,
         state: state.to_path_buf(),
         host: vec![],
         terminal_host: vec![],
