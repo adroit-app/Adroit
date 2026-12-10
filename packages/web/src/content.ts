@@ -27,6 +27,7 @@ import {
   parseLayout,
   type Resource,
   replaceResource,
+  resizeFocused,
   resizeSplit,
   resourceKey,
   rotatePanes,
@@ -644,6 +645,23 @@ export function content(frame: Shell, parts: ContentParts) {
     },
     equalize() {
       update(equalize(layout));
+    },
+    /** Closes the tab shown; what it shows keeps running. */
+    closeTab() {
+      if (layout.active !== null) update(closeTab(layout, layout.active), true);
+    },
+    /** Shows the tab shown before the one shown now. */
+    lastTab() {
+      if (layout.previous !== null) update(selectTab(layout, layout.previous), true);
+    },
+    /** Moves the tab shown `step` places along the tabs. */
+    moveTab(step: number) {
+      const at = layout.tabs.findIndex((tab) => tab.id === layout.active);
+      if (at >= 0 && layout.active !== null) update(moveTab(layout, layout.active, at + step));
+    },
+    /** Grows the focused window by `step` along `axis`; a negative step shrinks it. */
+    resize(axis: "rows" | "columns", step: number) {
+      update(resizeFocused(layout, axis, step));
     },
     rearrange,
     navigate(action: string) {

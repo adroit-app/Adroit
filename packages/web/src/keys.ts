@@ -25,6 +25,14 @@ export type Action =
   | "picker.open"
   | "tab.next"
   | "tab.prev"
+  | "tab.close"
+  | "tab.last"
+  | "tab.move_next"
+  | "tab.move_prev"
+  | "window.wider"
+  | "window.narrower"
+  | "window.taller"
+  | "window.shorter"
   | `tab.${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
   | "pane.rows"
   | "pane.columns"
@@ -101,6 +109,14 @@ const GLOBAL: Bindings = {
   "Ctrl+q t": "window.top",
   "Ctrl+q b": "window.bottom",
   "Ctrl+q n": "session.new",
+  "Mod+w": "tab.close",
+  "Ctrl+q g Tab": "tab.last",
+  "Ctrl+q g >": "tab.move_next",
+  "Ctrl+q g <": "tab.move_prev",
+  "Ctrl+q >": "window.wider",
+  "Ctrl+q <": "window.narrower",
+  "Ctrl+q +": "window.taller",
+  "Ctrl+q -": "window.shorter",
   "Mod+j": "waiting.next",
   "Mod+k": "waiting.prev",
 };
@@ -174,6 +190,27 @@ function table(area: "global" | Area): Changes {
   const changes = changesTo(area);
   return changes === undefined ? own : { ...own, ...changes };
 }
+
+// The area's own bindings over the global ones, so that its none hides one.
+function boundIn(area: Area): Changes {
+  const global = table("global");
+  return { ...(area === "prompt" ? held(global) : global), ...table(area) };
+}
+
+// Actions that step through something, by what they step through: once a
+// sequence runs one, its last key alone, or a sibling's, runs it again.
+const STEPS: Partial<Record<Action, string>> = {
+  "tab.next": "tab",
+  "tab.prev": "tab",
+  "tab.move_next": "tab",
+  "tab.move_prev": "tab",
+  "window.wider": "size",
+  "window.narrower": "size",
+  "window.taller": "size",
+  "window.shorter": "size",
+  "waiting.next": "waiting",
+  "waiting.prev": "waiting",
+};
 
 /** After a prefix held with Ctrl, a key held with Ctrl is the key alone. */
 function laterKey(first: string | undefined, key: string): string {
@@ -283,6 +320,7 @@ export interface Pressing {
 /** The keys pressed one after another, read against Adroit's bindings. */
 export class Keys {
   #typed: string[] = [];
+  #repeat?: { before: string; steps: string };
 
   /** Whether the keys typed so far began with one held with Ctrl. */
   get prefixed(): boolean {
@@ -294,15 +332,38 @@ export class Keys {
     return this.#typed.length > 0 ? this.#typed.join(" ") : undefined;
   }
 
+  /** Whether the last key of a stepping sequence runs it again. */
+  get repeating(): boolean {
+    return this.#repeat !== undefined;
+  }
+
+  /** Whether `key` runs a step again rather than ending repeating. */
+  continues(key: string, area: Area): boolean {
+    return this.#again(key, boundIn(area)) !== undefined;
+  }
+
+  #again(key: string, bound: Changes): Action | undefined {
+    if (this.#repeat === undefined) return undefined;
+    // A key held with Ctrl repeats only as it is bound, so it is read as pressed.
+    const again = `${this.#repeat.before} ${key}`;
+    const run = Object.hasOwn(bound, again) ? bound[again] : undefined;
+    return run !== undefined && run !== "none" && STEPS[run] === this.#repeat.steps
+      ? run
+      : undefined;
+  }
+
   press(key: string, area: Area): Pressing {
+    const bound = boundIn(area);
+    const again = this.#again(key, bound);
+    if (again !== undefined) return { run: again };
+    this.#repeat = undefined;
     const begun = this.#typed.length > 0;
     const read = begun ? laterKey(this.#typed[0], key) : key;
     const typed = [...this.#typed, read].join(" ");
-    // The area's own bindings over the global ones, so that its none hides one.
-    const global = table("global");
-    const bound: Changes = { ...(area === "prompt" ? held(global) : global), ...table(area) };
     const run = Object.hasOwn(bound, typed) ? bound[typed] : undefined;
     if (run !== undefined && run !== "none") {
+      const steps = STEPS[run];
+      if (steps !== undefined && begun) this.#repeat = { before: this.#typed.join(" "), steps };
       this.#typed = [];
       return { run };
     }
@@ -317,8 +378,14 @@ export class Keys {
     return begun && run === undefined ? this.press(key, area) : {};
   }
 
-  /** Forgets the keys typed so far. */
+  /** Forgets the keys typed so far, and ends repeating. */
   reset(): void {
+    this.#typed = [];
+    this.#repeat = undefined;
+  }
+
+  /** Forgets the keys typed so far, still repeating. */
+  forgetTyped(): void {
     this.#typed = [];
   }
 }
@@ -401,6 +468,14 @@ const DOES: Readonly<Record<Action, string>> = {
   "picker.open": "Find a session or folder",
   "tab.next": "Show the next tab",
   "tab.prev": "Show the previous tab",
+  "tab.close": "Close the tab; what it shows keeps running",
+  "tab.last": "Show the tab shown before this one",
+  "tab.move_next": "Move the tab one place toward the last",
+  "tab.move_prev": "Move the tab one place toward the first",
+  "window.wider": "Make the focused window wider",
+  "window.narrower": "Make the focused window narrower",
+  "window.taller": "Make the focused window taller",
+  "window.shorter": "Make the focused window shorter",
   "tab.1": "Show tab 1",
   "tab.2": "Show tab 2",
   "tab.3": "Show tab 3",

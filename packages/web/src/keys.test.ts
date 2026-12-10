@@ -322,3 +322,69 @@ describe("shells, Neovim and stopping", () => {
     expect(new Keys().press("Mod+Backspace", "prompt")).toEqual({});
   });
 });
+
+describe("tabs and window sizes", () => {
+  const sequence = (keys: Keys, ...pressed: string[]) =>
+    pressed.map((key) => keys.press(key, "content"));
+
+  it("closes, returns to and moves tabs, and resizes the focused window", () => {
+    expect(new Keys().press("Mod+w", "prompt")).toEqual({ run: "tab.close" });
+    expect(sequence(new Keys(), "Ctrl+q", "g", "Tab").at(-1)).toEqual({ run: "tab.last" });
+    expect(sequence(new Keys(), "Ctrl+q", "g", ">").at(-1)).toEqual({ run: "tab.move_next" });
+    expect(sequence(new Keys(), "Ctrl+q", "g", "<").at(-1)).toEqual({ run: "tab.move_prev" });
+    expect(sequence(new Keys(), "Ctrl+q", ">").at(-1)).toEqual({ run: "window.wider" });
+    expect(sequence(new Keys(), "Ctrl+q", "<").at(-1)).toEqual({ run: "window.narrower" });
+    expect(sequence(new Keys(), "Ctrl+q", "+").at(-1)).toEqual({ run: "window.taller" });
+    expect(sequence(new Keys(), "Ctrl+q", "-").at(-1)).toEqual({ run: "window.shorter" });
+  });
+
+  it("repeats a stepping action on its last key, or a sibling's, until another key", () => {
+    const keys = new Keys();
+    expect(sequence(keys, "Ctrl+q", ">", ">", "<", "+")).toEqual([
+      { pending: "Ctrl+q" },
+      { run: "window.wider" },
+      { run: "window.wider" },
+      { run: "window.narrower" },
+      { run: "window.taller" },
+    ]);
+    expect(keys.repeating).toBe(true);
+    expect(keys.press("i", "content")).toEqual({ run: "prompt.write" });
+    expect(keys.repeating).toBe(false);
+  });
+
+  it("repeats a key held with Ctrl only as it is bound, and not a step through something else", () => {
+    const keys = new Keys();
+    sequence(keys, "Ctrl+q", "g", ">");
+    expect(keys.press("Ctrl+q", "content")).toEqual({ pending: "Ctrl+q" });
+    expect(keys.repeating).toBe(false);
+    const sizing = new Keys();
+    sequence(sizing, "Ctrl+q", ">");
+    expect(sizing.press("j", "content")).toEqual({});
+    expect(sizing.repeating).toBe(false);
+  });
+});
+
+describe("forgetting the keys typed", () => {
+  it("keeps repeating when only the keys typed so far are forgotten", () => {
+    const keys = new Keys();
+    keys.press("Ctrl+q", "content");
+    keys.press(">", "content");
+    keys.forgetTyped();
+    expect(keys.press(">", "content")).toEqual({ run: "window.wider" });
+    keys.reset();
+    expect(keys.repeating).toBe(false);
+  });
+});
+
+describe("ending repeating before anything takes the key", () => {
+  it("says whether a key continues repeating", () => {
+    const keys = new Keys();
+    keys.press("Ctrl+q", "content");
+    keys.press("+", "content");
+    expect(keys.continues("-", "content")).toBe(true);
+    expect(keys.continues("Escape", "files")).toBe(false);
+    expect(keys.continues("-", "files")).toBe(true);
+    keys.reset();
+    expect(keys.continues("-", "content")).toBe(false);
+  });
+});

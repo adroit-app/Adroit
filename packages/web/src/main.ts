@@ -105,6 +105,9 @@ const show: ShowView = (title, drawn, start) =>
     },
   );
 
+// How much of its split a step of `window.wider` and its kind gives the window.
+const RESIZE_STEP = 0.05;
+
 function shownId(): string | undefined {
   const id = /^#\/session\/(.+)$/.exec(location.hash)?.[1];
   return id === undefined ? undefined : decodeURIComponent(id);
@@ -599,12 +602,22 @@ async function main(): Promise<void> {
   bindKeys(frame, {
     picker: pick,
     layout(action) {
+      // Closing is for the tab in sight; the rest bring the tabs back into it.
+      if (action === "tab.close" && !frame.center.querySelector(".content-layout")) return;
       if (action.startsWith("tab.")) {
         if (contents.layout.tabs.length === 0) return;
         contents.show();
       } else if (!frame.center.querySelector(".content-layout")) return;
       if (action === "tab.next" || action === "tab.prev")
         contents.cycle(action === "tab.next" ? 1 : -1);
+      else if (action === "tab.close") contents.closeTab();
+      else if (action === "tab.last") contents.lastTab();
+      else if (action === "tab.move_next" || action === "tab.move_prev")
+        contents.moveTab(action === "tab.move_next" ? 1 : -1);
+      else if (action === "window.wider" || action === "window.narrower")
+        contents.resize("columns", action === "window.wider" ? RESIZE_STEP : -RESIZE_STEP);
+      else if (action === "window.taller" || action === "window.shorter")
+        contents.resize("rows", action === "window.taller" ? RESIZE_STEP : -RESIZE_STEP);
       else if (/^tab\.[1-9]$/.test(action)) contents.select(Number(action.slice(4)) - 1);
       else if (action === "pane.rows" || action === "pane.columns")
         contents.split(action === "pane.rows" ? "rows" : "columns");

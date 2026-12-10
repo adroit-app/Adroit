@@ -74,6 +74,11 @@ export const TabsAndSplits: StoryObj = {
       ["Open terminal B", () => fixture.open({ ...terminal, id: "terminal-b" })],
       ["Reset layout", reset],
       ["Refresh layout", () => fixture.refresh()],
+      ["Split beside", () => fixture.split("columns")],
+      ["Widen", () => fixture.resize("columns", 0.05)],
+      ["Move tab right", () => fixture.moveTab(1)],
+      ["Show last tab", () => fixture.lastTab()],
+      ["Close tab", () => fixture.closeTab()],
       [
         "Restore layout",
         () => {
@@ -92,5 +97,53 @@ export const TabsAndSplits: StoryObj = {
     frame.element.append(state);
     frame.element.dataset.layoutReady = "true";
     return frame.element;
+  },
+};
+export const TabsStepByStep: StoryObj = {
+  render: TabsAndSplits.render,
+  play: async ({ canvasElement }) => {
+    const click = (name: string) => {
+      const button = [...canvasElement.querySelectorAll("button")].find(
+        (one) => one.textContent === name,
+      );
+      if (!button) throw new Error(`no ${name}`);
+      button.click();
+    };
+    const layout = () =>
+      JSON.parse(canvasElement.querySelector(".layout-state")?.textContent || "{}") as {
+        tabs?: { id: string; root: { kind: string; ratio?: number } }[];
+        active?: string;
+      };
+    click("Reset layout");
+    // The reset leaves t2 shown, after t1.
+    click("Show last tab");
+    if (layout().active !== "t1") throw new Error(`shows ${layout().active}`);
+    click("Move tab right");
+    if (
+      layout()
+        .tabs?.map((tab) => tab.id)
+        .join() !== "t2,t1"
+    )
+      throw new Error(
+        `tabs are ${layout()
+          .tabs?.map((tab) => tab.id)
+          .join()}`,
+      );
+    click("Split beside");
+    click("Widen");
+    const shown = layout().tabs?.find((tab) => tab.id === layout().active);
+    if (shown?.root.kind !== "split" || shown.root.ratio !== 0.45)
+      throw new Error(`the split is ${JSON.stringify(shown?.root)}`);
+    click("Close tab");
+    if (
+      layout()
+        .tabs?.map((tab) => tab.id)
+        .join() !== "t2"
+    )
+      throw new Error(
+        `left ${layout()
+          .tabs?.map((tab) => tab.id)
+          .join()}`,
+      );
   },
 };

@@ -34,7 +34,12 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
   const keys = new Keys();
   const where = () => areaOf(frame, deepActive());
   const run = (action: Action, area: Area) => {
-    if (action.startsWith("tab.") || action.startsWith("pane.")) return parts.layout?.(action);
+    if (
+      action.startsWith("tab.") ||
+      action.startsWith("pane.") ||
+      /^window\.(wider|narrower|taller|shorter)$/.test(action)
+    )
+      return parts.layout?.(action);
     if (action.startsWith("details.tab ")) return detailsTab(frame, Number(action.slice(-1)));
     switch (action) {
       case "file.new":
@@ -116,7 +121,10 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
         return leave(frame);
     }
   };
+  // The keys the page took itself, which its other listener then sees taken.
+  const took = new WeakSet<Event>();
   const takeKey = (event: KeyboardEvent) => {
+    if (took.has(event)) return;
     // A key the focused part already took, one composing text, or one
     // pressed in a dialog over the page is not the page's.
     if (event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]"))
@@ -127,16 +135,30 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
     const pressed = keys.press(name, area);
     if (pressed.pending !== undefined) {
       event.preventDefault();
+      took.add(event);
       frame.keysAt(area, pressed.pending);
       return;
     }
     if (pressed.run !== undefined) {
       event.preventDefault();
+      took.add(event);
       if (pressed.run === "keys.help" && event.repeat) return;
       run(pressed.run, area);
     }
-    frame.keysAt(where());
+    frame.keysAt(where(), keys.repeating ? "REPEAT" : undefined);
   };
+  // Any key but a further step ends repeating, before a view can take it.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (!keys.repeating) return;
+      const name = keyName(event, mac, false);
+      if (name === undefined || keys.continues(name, where())) return;
+      keys.reset();
+      frame.keysAt(where());
+    },
+    { capture: true, signal: parts.signal },
+  );
   // A terminal encoder consumes ordinary keys, so reserve the app's bindings
   // before it. Other focused widgets retain their own first refusal.
   document.addEventListener(
@@ -158,11 +180,20 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
   let focused: string | undefined;
   const focusChanged = () => {
     const key = deepActive()?.dataset.key;
-    if (key === undefined || key !== focused) keys.reset();
+    // A step moves the focus itself, so only a key or a press ends repeating.
+    if (key === undefined || key !== focused) keys.forgetTyped();
     focused = key;
-    frame.keysAt(where(), keys.pending);
+    frame.keysAt(where(), keys.pending ?? (keys.repeating ? "REPEAT" : undefined));
   };
   document.addEventListener("focusin", focusChanged, { signal: parts.signal });
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      keys.reset();
+      frame.keysAt(where());
+    },
+    { capture: true, signal: parts.signal },
+  );
   // Disabling the focused input can leave focus on body without a focusin.
   document.addEventListener("focusout", () => queueMicrotask(focusChanged), {
     signal: parts.signal,

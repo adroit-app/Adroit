@@ -169,6 +169,29 @@ export function resizeSplit(layout: Layout, id: string, ratio: number): Layout {
   return changed ? { ...layout, tabs } : layout;
 }
 
+/** Grows the focused window by `step` of the nearest split of `axis` around it; a negative step shrinks it. */
+export function resizeFocused(layout: Layout, axis: SplitNode["axis"], step: number): Layout {
+  const tab = activeTab(layout);
+  if (!tab || !Number.isFinite(step)) return layout;
+  let around: { split: SplitNode; first: boolean } | undefined;
+  const find = (node: LayoutNode): boolean => {
+    if (node.kind === "pane") return node.id === tab.focused;
+    const first = find(node.first);
+    if (!first && !find(node.second)) return false;
+    if (around === undefined && node.axis === axis) around = { split: node, first };
+    return true;
+  };
+  find(tab.root);
+  if (around === undefined) return layout;
+  const now = around.split.ratio;
+  const moved = now + (around.first ? step : -step);
+  // Rounded so that steps there and back meet, and never closing either side;
+  // a window dragged past a bound is not moved back the other way.
+  const bounded = Math.min(0.9, Math.max(0.1, Math.round(moved * 100) / 100));
+  const ratio = moved > now ? Math.max(now, bounded) : Math.min(now, bounded);
+  return ratio === now ? layout : resizeSplit(layout, around.split.id, ratio);
+}
+
 function withoutPane(node: LayoutNode, id: string): { node: LayoutNode | null; neighbor?: string } {
   if (node.kind === "pane") return { node: node.id === id ? null : node };
   const first = withoutPane(node.first, id);

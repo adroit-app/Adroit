@@ -6,6 +6,13 @@ they apply, with the current area first. Closing it returns to the work
 without changing the text being written. The same list is available in
 Settings.
 
+An action that steps through something, such as the tabs, the waiting
+sessions or a window's size, repeats: once a sequence bound to it runs, its
+last key alone runs it again, and so does another key that completes, after
+the same keys before it, a binding stepping through the same. A key held with
+Ctrl repeats only as it is bound. The mode chip says `REPEAT` meanwhile, and
+any other key ends it and does what it does.
+
 The bindings can be changed with a `keys.toml`, written in Settings and kept
 by the browser:
 

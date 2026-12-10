@@ -23,6 +23,7 @@ import {
   pruneLayout,
   type Resource,
   replaceResource,
+  resizeFocused,
   resizeSplit,
   rotatePanes,
   selectTab,
@@ -328,4 +329,33 @@ it("rebinds one pane to a continued execution without changing its identity or s
   expect(activeTab(rebound)?.focused).toBe(activeTab(layout)?.focused);
   expect(replaceResource(rebound, "missing", source)).toBe(rebound);
   expect(parseLayout(serializeLayout(rebound))).toEqual(rebound);
+});
+
+describe("resizing the focused window", () => {
+  it("grows or shrinks the focused window along the nearest split of that axis", () => {
+    let layout = openResource(createLayout(), session, { tab: "t1", pane: "p1" });
+    layout = splitPane(layout, "p1", "columns", { split: "s1", pane: "p2" });
+    layout = splitPane(layout, "p2", "rows", { split: "s2", pane: "p3" }, terminal);
+    // p3 is right of p1, below p2: wider takes from the left, taller from above.
+    const wider = resizeFocused(layout, "columns", 0.1);
+    expect(activeTab(wider)?.root).toMatchObject({ id: "s1", ratio: 0.4 });
+    const taller = resizeFocused(layout, "rows", 0.1);
+    expect(activeTab(taller)?.root).toMatchObject({ second: { id: "s2", ratio: 0.4 } });
+    const narrower = resizeFocused(focusPane(layout, "p1"), "columns", -0.1);
+    expect(activeTab(narrower)?.root).toMatchObject({ ratio: 0.4 });
+  });
+
+  it("stops short of either edge, and leaves a window with no split of that axis as it is", () => {
+    let layout = openResource(createLayout(), session, { tab: "t1", pane: "p1" });
+    expect(resizeFocused(layout, "columns", 0.1)).toBe(layout);
+    layout = splitPane(layout, "p1", "columns", { split: "s1", pane: "p2" });
+    expect(resizeFocused(layout, "rows", 0.1)).toBe(layout);
+    let grown = layout;
+    for (let step = 0; step < 20; step++) grown = resizeFocused(grown, "columns", 0.1);
+    expect(activeTab(grown)?.root).toMatchObject({ ratio: 0.1 });
+    const dragged = resizeSplit(layout, "s1", 0.05);
+    expect(resizeFocused(focusPane(dragged, "p1"), "columns", -0.1)).toEqual(
+      focusPane(dragged, "p1"),
+    );
+  });
 });
