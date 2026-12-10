@@ -303,3 +303,22 @@ describe("showing and putting away the page's parts", () => {
     expect(typeof file).toBe("object");
   });
 });
+
+describe("shells, Neovim and stopping", () => {
+  it("opens a shell or Neovim and stops a session from every area, and with one key in the tree", () => {
+    for (const area of ["tree", "content", "details", "files", "prompt", "terminal"] as const) {
+      expect(new Keys().press("Mod+s", area)).toEqual({ run: "shell.open" });
+      expect(new Keys().press("Mod+e", area)).toEqual({ run: "neovim.open" });
+      if (area !== "prompt")
+        expect(new Keys().press("Mod+Backspace", area)).toEqual({ run: "session.stop" });
+    }
+    expect(new Keys().press("$", "tree")).toEqual({ run: "shell.open" });
+    expect(new Keys().press("e", "tree")).toEqual({ run: "neovim.open" });
+    expect(new Keys().press("X", "tree")).toEqual({ run: "session.stop" });
+    expect(new Keys().press("X", "content")).toEqual({});
+  });
+
+  it("leaves deleting with Mod to the text being written", () => {
+    expect(new Keys().press("Mod+Backspace", "prompt")).toEqual({});
+  });
+});

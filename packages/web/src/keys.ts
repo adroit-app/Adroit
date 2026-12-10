@@ -19,6 +19,9 @@ export type Action =
   | "details.toggle"
   | `details.tab ${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
   | "settings.open"
+  | "shell.open"
+  | "neovim.open"
+  | "session.stop"
   | "picker.open"
   | "tab.next"
   | "tab.prev"
@@ -59,6 +62,9 @@ const GLOBAL: Bindings = {
   "Mod+b": "tree.toggle",
   "Mod+d": "details.toggle",
   "Mod+,": "settings.open",
+  "Mod+s": "shell.open",
+  "Mod+e": "neovim.open",
+  "Mod+Backspace": "session.stop",
   "Mod+p": "picker.open",
   "Ctrl+Tab": "tab.next",
   "Ctrl+Shift+Tab": "tab.prev",
@@ -102,6 +108,9 @@ const GLOBAL: Bindings = {
 const AREAS: Readonly<Record<Area, Bindings>> = {
   tree: {
     R: "session.rename",
+    $: "shell.open",
+    e: "neovim.open",
+    X: "session.stop",
     j: "cursor.down",
     ArrowDown: "cursor.down",
     k: "cursor.up",
@@ -317,7 +326,12 @@ export class Keys {
 /** Modified shortcuts and the key list stay available while text is being written. */
 function held(bindings: Changes): Changes {
   return Object.fromEntries(
-    Object.entries(bindings).filter(([keys]) => /^((Mod|Cmd|Ctrl)\+|F1( |$))/.test(keys)),
+    Object.entries(bindings).filter(
+      ([keys]) =>
+        /^((Mod|Cmd|Ctrl)\+|F1( |$))/.test(keys) &&
+        // Deleting with a modifier is the text's own.
+        !/^(Mod|Cmd|Ctrl|Alt)(\+\w+)*\+(Backspace|Delete)$/.test(keys),
+    ),
   );
 }
 
@@ -381,6 +395,9 @@ const DOES: Readonly<Record<Action, string>> = {
   "details.tab 8": "Show the details' eighth tab",
   "details.tab 9": "Show the details' ninth tab",
   "settings.open": "Open Settings",
+  "shell.open": "Open a shell in the worktree",
+  "neovim.open": "Open Neovim in the worktree",
+  "session.stop": "Stop the session, keeping its conversation",
   "picker.open": "Find a session or folder",
   "tab.next": "Show the next tab",
   "tab.prev": "Show the previous tab",

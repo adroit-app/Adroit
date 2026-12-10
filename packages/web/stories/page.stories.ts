@@ -312,13 +312,22 @@ function session(
 const FRAMES = new WeakMap<HTMLElement, Shell>();
 
 let unbind: AbortController | undefined;
+const asked: string[] = [];
 export const SessionByKeys: StoryObj = {
   render: (_, context) => {
     const drawn = session("overview", context);
     const frame = FRAMES.get(drawn);
     if (!frame) throw new Error("no page to bind the keys to");
     unbind = new AbortController();
-    bindKeys(frame, { waiting() {}, draft() {}, signal: unbind.signal });
+    asked.length = 0;
+    bindKeys(frame, {
+      waiting() {},
+      draft() {},
+      signal: unbind.signal,
+      terminal: (command, row) =>
+        asked.push(`${command.join(" ") || "shell"} ${JSON.stringify(row)}`),
+      stop: (row) => asked.push(`stop ${JSON.stringify(row)}`),
+    });
     return drawn;
   },
   beforeEach: () => () => unbind?.abort(),
@@ -346,6 +355,16 @@ export const SessionByKeys: StoryObj = {
       .querySelectorAll(".panel-tabs > .panel-tab")[1]
       ?.getAttribute("title");
     if (chosen !== second) throw new Error(`the details show ${chosen}, not ${second}`);
+    const row = canvasElement.querySelector<HTMLElement>('.sidebar [data-key="session:s-wait"]');
+    if (!row) throw new Error("no row for the session");
+    row.focus();
+    press("X");
+    press("$");
+    canvasElement.querySelector<HTMLElement>(".sidebar [data-terminal-cwd]")?.focus();
+    press("e");
+    const said = asked.join(" | ");
+    if (!said.startsWith('stop {"session":"s-wait"} | shell {"session":"s-wait"} | nvim {"cwd":'))
+      throw new Error(`the keys asked for ${said}`);
   },
 };
 

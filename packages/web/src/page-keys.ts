@@ -4,6 +4,14 @@ import { type Action, type Area, Keys, keyName } from "./keys.ts";
 import type { Shell } from "./shell.ts";
 import { showKeyList } from "./key-list.ts";
 
+/** The tree row the keys are on: a session, a folder to start terminals in, or neither. */
+export interface Row {
+  session?: string;
+  terminal?: string;
+  /** Empty for a scratch folder, null to ask for one. */
+  cwd?: string | null;
+}
+
 export interface KeyParts {
   picker?(): void;
   layout?(action: Action): void;
@@ -13,6 +21,10 @@ export interface KeyParts {
   /** Starts drafting a new session. */
   draft(): void;
   rename?(id?: string): void;
+  /** Opens `command` in a terminal in the folder of the tree row selected, or of what is shown. */
+  terminal?(command: string[], row: Row | undefined): void;
+  /** Stops the session of the tree row selected, or the one shown. */
+  stop?(row: Row | undefined): void;
   /** Takes the keys away from the page when aborted. */
   signal?: AbortSignal;
 }
@@ -52,6 +64,12 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
         return frame.toggle("sidebar");
       case "details.toggle":
         return frame.toggle("details");
+      case "shell.open":
+        return parts.terminal?.([], selectedRow(frame));
+      case "neovim.open":
+        return parts.terminal?.(["nvim"], selectedRow(frame));
+      case "session.stop":
+        return parts.stop?.(selectedRow(frame));
       case "settings.open":
         location.hash = "#/settings";
         return;
@@ -157,6 +175,19 @@ function deepActive(): HTMLElement | undefined {
   let active = document.activeElement;
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
   return active instanceof HTMLElement ? active : undefined;
+}
+
+// The tree row the keys are on, when they are on one.
+function selectedRow(frame: Shell): Row | undefined {
+  const row = deepActive()?.closest<HTMLElement>("[data-key]");
+  if (!row || !frame.sidebar.contains(row)) return undefined;
+  const key = row.dataset.key ?? "";
+  const cwd = row.dataset.terminalChoose === undefined ? row.dataset.terminalCwd : null;
+  return {
+    ...(key.startsWith("session:") ? { session: key.slice("session:".length) } : {}),
+    ...(key.startsWith("terminal:") ? { terminal: key.slice("terminal:".length) } : {}),
+    ...(cwd === undefined ? {} : { cwd }),
+  };
 }
 
 // The details' tab numbered `number`, of those they have, and the details with it.

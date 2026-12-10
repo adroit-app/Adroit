@@ -268,7 +268,9 @@ function drawRow(
       drawn.append(chevron(), element("span", { className: "list-row-name" }, row.name));
       if (row.count > 0)
         drawn.append(element("span", { className: "list-row-meta" }, String(row.count)));
-      if (row.startTerminal !== undefined) drawn.dataset.terminalCwd = row.startTerminal ?? "";
+      // A row of terminals in no known folder asks for one, as its buttons do.
+      if (row.startTerminal === null) drawn.dataset.terminalChoose = "";
+      else if (row.startTerminal !== undefined) drawn.dataset.terminalCwd = row.startTerminal;
       if (openTerminal && row.startTerminal !== undefined)
         drawn.append(
           terminalStart(row.startTerminal, [], "Open shell here", openTerminal),
@@ -277,6 +279,7 @@ function drawRow(
       break;
     case "worktree":
       drawn.classList.add("dim", "mono");
+      drawn.dataset.terminalCwd = row.path;
       drawn.classList.toggle("vacant", row.vacant);
       drawn.title = row.path;
       drawn.append(

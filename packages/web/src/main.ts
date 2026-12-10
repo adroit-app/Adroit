@@ -638,6 +638,38 @@ async function main(): Promise<void> {
       } else if (shownSession !== undefined) shownSession.rename();
       else pendingRename = target;
     },
+    terminal(command, row) {
+      const session = row === undefined ? shownId() : row.session;
+      const terminal = row === undefined ? terminalId(location.hash) : row.terminal;
+      // A row that names no folder, no session and no terminal opens nothing.
+      if (
+        row !== undefined &&
+        row.cwd === undefined &&
+        row.session === undefined &&
+        row.terminal === undefined
+      )
+        return;
+      const cwd =
+        row?.cwd !== undefined
+          ? row.cwd
+          : (sessions.find((one) => one.id === session)?.cwd ??
+            terminals.find((one) => one.id === terminal)?.cwd ??
+            null);
+      openTerminal(cwd, command).catch((error: unknown) =>
+        console.warn("the terminal could not be opened", error),
+      );
+    },
+    stop(row) {
+      const id = row === undefined ? shownId() : row.session;
+      const linked = link;
+      if (id === undefined || !linked) return;
+      linked
+        .ask<SessionsReply>("sessions", { op: "stop", id })
+        .then((reply) => {
+          if (reply.op === "refused") console.warn("the session was not stopped", reply.reason);
+        })
+        .catch((error: unknown) => console.warn("the session was not stopped", error));
+    },
   });
   await keepLinked({
     connect: () => connect(linkUrl, device.secret, device.server),
