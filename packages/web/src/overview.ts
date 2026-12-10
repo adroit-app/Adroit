@@ -4,6 +4,7 @@
 import { tokens } from "@adroit-app/chat-core";
 import type { DetailView } from "./details.ts";
 import type { Digest } from "./digest.ts";
+import { type ProcessSource, processesSection } from "./processes.ts";
 import { element } from "./dom.ts";
 import { agentLabel, type Session } from "./sessions.ts";
 import { type SessionState, sessionState } from "./tree-rows.ts";
@@ -78,10 +79,21 @@ export interface OverviewView extends DetailView {
 // Only formats a browser draws without running anything.
 const SHOWN_IMAGE = /^image\/(png|jpeg|gif|webp)$/;
 
-export function overviewView(session: Session, digest?: Digest): OverviewView {
+export function overviewView(
+  session: Session,
+  digest?: Digest,
+  processes?: ProcessSource,
+): OverviewView {
   const facts = element("dl", { className: "details-facts" });
   const lists = element("div", { className: "details-lists" });
-  const panel = element("div", { className: "details-overview" }, facts, lists);
+  const running = processes ? processesSection(processes) : undefined;
+  const panel = element(
+    "div",
+    { className: "details-overview" },
+    facts,
+    ...(running ? [running.element] : []),
+    lists,
+  );
   let shown = session;
   let read = digest;
   const draw = () => {
@@ -112,15 +124,17 @@ export function overviewView(session: Session, digest?: Digest): OverviewView {
     },
     show() {
       panel.hidden = false;
+      running?.show();
     },
     hide() {
       panel.hidden = true;
+      running?.hide();
     },
   };
 }
 
 function digestLists(digest: Digest): HTMLElement[] {
-  const list = (title: string, items: HTMLElement[]) =>
+  const list = (title: string, items: HTMLElement[], className = "details-list-items") =>
     items.length === 0
       ? []
       : [
@@ -128,7 +142,7 @@ function digestLists(digest: Digest): HTMLElement[] {
             "section",
             { className: "details-list" },
             element("h3", { className: "details-list-title" }, `${title} (${items.length})`),
-            element("ul", {}, ...items),
+            element("ul", { className }, ...items),
           ),
         ];
   const line = (text: string, title = text, className = "") =>
@@ -168,9 +182,14 @@ function digestLists(digest: Digest): HTMLElement[] {
           element(
             "li",
             { className: "details-list-image" },
-            element("img", { src: `data:${image.mimeType};base64,${image.data}`, alt: "" }),
+            element("img", {
+              className: "details-list-thumb",
+              src: `data:${image.mimeType};base64,${image.data}`,
+              alt: "",
+            }),
           ),
         ),
+      "details-list-items images",
     ),
   ];
 }

@@ -999,6 +999,23 @@ async function showSession(
     reviewRelay,
     chat,
     conversation: (seen) => watched.subscribe(seen),
+    processes: {
+      list: async () => {
+        const reply = await link.ask<SessionsReply>("sessions", { op: "processes", id });
+        if (reply.op === "refused") throw new Error(reply.reason);
+        if (reply.op !== "processes") throw new Error("The machine did not list the processes.");
+        return reply.processes;
+      },
+      stop: async (one) => {
+        const reply = await link.ask<SessionsReply>("sessions", {
+          op: "stop_process",
+          id,
+          pid: one.pid,
+          started: one.started,
+        });
+        if (reply.op === "refused") throw new Error(reply.reason);
+      },
+    },
     native,
     work: () => watchWork(link.open("work")),
     find: () => link.ask<FileReply>("file", { op: "find", path: cwd }),

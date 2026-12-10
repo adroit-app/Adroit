@@ -8,6 +8,7 @@ import type { Policy, PolicyAction } from "../src/requests.ts";
 import type { Tree } from "../src/timeline.ts";
 import type { ImportedRecord } from "../src/correspondence.ts";
 import { ConversationWatch } from "../src/digest.ts";
+import type { ProcessSource, SessionProcess } from "../src/processes.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
 import type { AskSettings } from "../src/settings-fields.ts";
@@ -104,6 +105,26 @@ export const WorktreeStart: StoryObj = {
   },
 };
 
+/** A session's agent that runs a shell and a server, either of which can be stopped. */
+function fakeProcesses(): ProcessSource {
+  let running: SessionProcess[] = [
+    { pid: 102, started: 1_796_781_000, name: "zsh", command: "/bin/zsh -l", memory: 6_291_456 },
+    {
+      pid: 104,
+      started: 1_796_781_600,
+      name: "node",
+      command: "node node_modules/.bin/vite --port 5173",
+      memory: 52_428_800,
+    },
+  ];
+  return {
+    list: async () => running,
+    stop: async (one) => {
+      running = running.filter((each) => each.pid !== one.pid);
+    },
+  };
+}
+
 /** A session shown, with `tab` chosen in the details. */
 function session(
   tab:
@@ -143,6 +164,7 @@ function session(
   const screen = sessionScreen(frame, "mac-studio", {
     session: displayed,
     conversation: (seen) => watched.subscribe(seen),
+    processes: tab === "overview" && !stopped ? fakeProcesses() : undefined,
     requests: tab === "requests" ? requestExample() : undefined,
     relays:
       tab === "relays"
@@ -251,6 +273,23 @@ function session(
 
 export const SessionWithOverview: StoryObj = {
   render: (_, context) => session("overview", context),
+  play: async (context) => {
+    const canvas = context.canvasElement;
+    const listed = () =>
+      [...canvas.querySelectorAll(".details-process-name")].map((one) => one.textContent).join();
+    const until = async (done: () => boolean) => {
+      for (let attempt = 0; attempt < 200 && !done(); attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    };
+    await until(() => listed() !== "");
+    if (listed() !== "zsh,node") throw new Error(`listed ${listed()}`);
+    const stop = canvas.querySelector<HTMLButtonElement>('.details-process[title^="104:"] button');
+    if (!stop) throw new Error("no Stop for node");
+    stop.click();
+    await until(() => listed() === "zsh");
+    if (listed() !== "zsh") throw new Error(`still listed ${listed()}`);
+  },
 };
 export const NamedSession: StoryObj = {
   render: (_, context) =>

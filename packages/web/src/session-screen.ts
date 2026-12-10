@@ -19,6 +19,7 @@ import type { FileReply } from "./folders.ts";
 import { icon } from "./icons.ts";
 import type { Digest } from "./digest.ts";
 import { type OverviewView, overviewView } from "./overview.ts";
+import type { ProcessSource } from "./processes.ts";
 import type { Session } from "./sessions.ts";
 import { glyph, type Shell } from "./shell.ts";
 import { baseName, sessionCrumbs, sessionName, sessionState } from "./tree-rows.ts";
@@ -40,6 +41,8 @@ export interface SessionParts {
   chat: HTMLElement;
   /** Tells what the conversation holds, as the Chat reads it; returns a function that stops it. */
   conversation?(seen: (digest: Digest) => void): () => void;
+  /** The processes the session's agent started, read and stopped while the overview is shown. */
+  processes?: ProcessSource;
   native?: { element: HTMLElement; controls: HTMLElement; active(): boolean };
   /** The work stream, opened the first time the files or the changes are shown. */
   work(): WorkWatch;
@@ -77,6 +80,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   let session = parts.session;
   const cwd = session.cwd;
   let work: WorkWatch | undefined;
+  let overviewWasVisible = false;
   const watch = () => {
     work ??= parts.work();
     return work;
@@ -257,7 +261,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         label: "Overview",
         icon: "layout-dashboard",
         make: () => {
-          overview = overviewView(session);
+          overview = overviewView(session, undefined, parts.processes);
           stopDigest = parts.conversation?.((digest) => overview?.conversation(digest));
           return overview;
         },
@@ -341,6 +345,8 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       if (on === active) return;
       active = on;
       if (!on) {
+        overviewWasVisible = overview !== undefined && !overview.element.hidden;
+        overview?.hide();
         relaysWasVisible = relays !== undefined && !relays.element.hidden;
         relays?.hide();
         requestsWasVisible = requests !== undefined && !requests.element.hidden;
@@ -350,6 +356,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         timelineWasVisible = timeline !== undefined && !timeline.element.hidden;
         timeline?.hide();
       } else {
+        if (overviewWasVisible) overview?.show();
         if (relaysWasVisible) relays?.show();
         if (requestsWasVisible) requests?.show();
         if (correspondenceWasVisible) correspondence?.show();
@@ -366,6 +373,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     close() {
       relays?.close();
       stopDigest?.();
+      overview?.hide();
       requests?.close();
       correspondence?.close();
       timeline?.close();

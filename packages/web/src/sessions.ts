@@ -3,6 +3,7 @@
 
 import type { DraftAgent, DraftKept } from "./draft.ts";
 import type { ScratchPlace } from "./folders.ts";
+import type { SessionProcess } from "./processes.ts";
 
 export interface Session {
   reveal_from?: string;
@@ -53,6 +54,8 @@ export type SessionsReply =
   | { op: "seen"; id: string }
   | { op: "agents"; agents: string[] }
   | { op: "kept"; sessions: KeptSession[] }
+  | { op: "processes"; id: string; processes: SessionProcess[] }
+  | { op: "process_stopped"; id: string; pid: number }
   | { op: "refused"; reason: string };
 
 /** A stream that carries one JSON message per link message; a link's `Stream` is one. */
