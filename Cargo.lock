@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "acp-adapter"
 version = "0.0.0"
-source = "git+https://github.com/adroit-app/acp-adapter?rev=e26edab2ac04163e31c196df8bfe60caf8011ab5#e26edab2ac04163e31c196df8bfe60caf8011ab5"
+source = "git+https://github.com/adroit-app/acp-adapter?rev=681837792d3eb9d111efe1707ec7b5bd7f5657a1#681837792d3eb9d111efe1707ec7b5bd7f5657a1"
 dependencies = [
  "agent-client-protocol",
  "base64",
@@ -2593,7 +2593,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
