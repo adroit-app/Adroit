@@ -1532,6 +1532,12 @@ adroit-chat[hidden],
 .meter.memory {
   --meter: #81b29a;
 }
+.meter.graphics {
+  --meter: #b69ad9;
+}
+.meter.storage {
+  --meter: #c49963;
+}
 .meter.warn {
   --meter: var(--wait);
 }

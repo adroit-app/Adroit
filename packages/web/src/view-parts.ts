@@ -46,6 +46,7 @@ const VIEW_ICONS = new Map<string, IconName>([
   ["commit", "git-commit"],
   ["warning", "alert-triangle"],
   ["processor", "cpu"],
+  ["graphics", "cpu"],
   ["memory", "database"],
   ["storage", "database"],
   ["usage", "gauge"],

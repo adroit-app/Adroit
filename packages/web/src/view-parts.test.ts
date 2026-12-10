@@ -57,6 +57,7 @@ describe("viewIcon", () => {
       "commit",
       "warning",
       "processor",
+      "graphics",
       "memory",
       "storage",
       "usage",

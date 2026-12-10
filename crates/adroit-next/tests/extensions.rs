@@ -70,7 +70,7 @@ async fn changes(stream: &mut adroit_link::Stream) -> Vec<WorkChange> {
 }
 
 #[tokio::test]
-async fn a_window_looking_at_the_machine_is_shown_processor_memory_and_storage() {
+async fn a_window_looking_at_the_machine_is_shown_processor_memory_storage_and_graphics() {
     let dir = tempfile::tempdir().unwrap();
     let state = common::seeded(dir.path());
     let settings = dir.path().join("settings.toml");
@@ -113,7 +113,7 @@ async fn a_window_looking_at_the_machine_is_shown_processor_memory_and_storage()
             | Contribution::Command { id, .. } => id.as_str(),
         })
         .collect();
-    assert_eq!(meters, ["cpu", "memory", "storage"]);
+    assert_eq!(meters, ["cpu", "memory", "storage", "gpu"]);
     let storage = contributions
         .iter()
         .find_map(|contribution| match contribution {
@@ -134,6 +134,21 @@ async fn a_window_looking_at_the_machine_is_shown_processor_memory_and_storage()
     } else {
         assert_eq!(storage.0, "Unavailable");
         assert!(storage.2.as_ref().is_some_and(|note| !note.is_empty()));
+    }
+    let graphics = contributions
+        .iter()
+        .find_map(|contribution| match contribution {
+            Contribution::Status {
+                id, text, level, ..
+            } if id == "gpu" => Some((text, level)),
+            _ => None,
+        })
+        .unwrap();
+    if let Some(used) = graphics.1 {
+        assert!((0.0..=1.0).contains(used));
+        assert!(graphics.0.ends_with('%'));
+    } else {
+        assert_eq!(graphics.0, "Unavailable");
     }
 }
 

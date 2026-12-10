@@ -54,6 +54,16 @@ export const ADDED: Added[] = [
         level: 0.6,
         tone: "ok",
       },
+      {
+        kind: "status",
+        id: "gpu",
+        title: "Graphics",
+        text: "32%",
+        note: "Apple M4 Max",
+        icon: "graphics",
+        level: 0.32,
+        tone: "ok",
+      },
     ],
   },
   {

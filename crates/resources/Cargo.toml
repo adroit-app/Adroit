@@ -1,6 +1,6 @@
 [package]
 name = "adroit-resources"
-description = "adroit.resources: processor, memory and startup volume usage, as an Adroit extension"
+description = "adroit.resources: processor, graphics, memory and startup volume usage, as an Adroit extension"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ publish = false
 adroit-extension.workspace = true
 adroit-protocol.workspace = true
 serde_json.workspace = true
-sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+sysinfo = { version = "0.40.5", default-features = false, features = ["system", "gpu"] }
 tokio.workspace = true
 
 [target.'cfg(unix)'.dependencies]

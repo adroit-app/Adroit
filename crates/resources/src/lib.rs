@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use adroit_extension::{Event, Link, RpcError};
 use adroit_protocol::extension::{Contribution, Subject, Tone};
-use sysinfo::System;
+use sysinfo::{Gpus, System};
 
 /// Its manifest. The host replaces the program it names with the one it
 /// runs from.
@@ -34,6 +34,11 @@ subjects = ["machine"]
 [[contributes.status]]
 id = "storage"
 title = "Storage"
+subjects = ["machine"]
+
+[[contributes.status]]
+id = "gpu"
+title = "Graphics"
 subjects = ["machine"]
 
 [[contributes.settings]]
@@ -92,6 +97,7 @@ pub async fn run() -> io::Result<()> {
                     system.total_memory(),
                 );
                 meters.push(storage_meter(storage_capacity()));
+                meters.push(graphics());
                 link.update(Subject::Machine, meters).await?;
             }
         }
@@ -149,6 +155,49 @@ fn storage_meter(capacity: Option<(u64, u64)>) -> Contribution {
             |(used, total)| format!("{} of {}", gigabytes(used), gigabytes(total)),
         )),
         icon: Some("storage".into()),
+    }
+}
+
+fn graphics() -> Contribution {
+    // A fresh reading cannot retain a previous macOS usage value when the
+    // device's performance statistics stop answering.
+    let gpus = Gpus::new_with_refreshed_list().ok();
+    gpu_meter(
+        gpus.iter()
+            .flat_map(|gpus| gpus.iter())
+            .map(|gpu| (gpu.usage(), gpu.model())),
+    )
+}
+
+fn gpu_meter<'a>(
+    samples: impl IntoIterator<Item = (Option<f32>, Option<&'a str>)>,
+) -> Contribution {
+    let busiest = samples
+        .into_iter()
+        .filter_map(|(usage, model)| {
+            usage
+                .filter(|usage| usage.is_finite() && (0.0..=100.0).contains(usage))
+                .map(|usage| (usage, model))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0));
+    let level = busiest.map(|(usage, _)| f64::from(usage) / 100.0);
+    Contribution::Status {
+        id: "gpu".into(),
+        title: None,
+        text: level.map_or_else(
+            || "Unavailable".into(),
+            |level| format!("{:.0}%", level * 100.0),
+        ),
+        level,
+        tone: level.map(tone),
+        note: match busiest {
+            Some((_, model)) => model
+                .map(str::trim)
+                .filter(|model| !model.is_empty())
+                .map(str::to_owned),
+            None => Some("Graphics processor usage could not be read".into()),
+        },
+        icon: Some("graphics".into()),
     }
 }
 
@@ -324,5 +373,48 @@ mod tests {
     #[test]
     fn an_os_capacity_error_is_unavailable() {
         assert_eq!(capacity_at(c""), None);
+    }
+
+    #[test]
+    fn graphics_reports_the_busiest_readable_device_and_its_model() {
+        let reading = gpu_meter([
+            (Some(20.0), Some("Integrated")),
+            (Some(91.0), Some("Discrete")),
+            (None, Some("Unreadable")),
+        ]);
+        let ((text, level, tone), note, icon) = said(&[reading], "gpu");
+        assert_eq!(text, "91%");
+        assert_eq!(level, Some(0.91));
+        assert_eq!(tone, Some(Tone::Fail));
+        assert_eq!(note.as_deref(), Some("Discrete"));
+        assert_eq!(icon.as_deref(), Some("graphics"));
+    }
+
+    #[test]
+    fn absent_or_invalid_graphics_usage_is_unavailable_instead_of_idle() {
+        for samples in [
+            vec![],
+            vec![(None, None)],
+            vec![
+                (Some(f32::NAN), None),
+                (Some(-1.0), None),
+                (Some(101.0), None),
+            ],
+        ] {
+            let ((text, level, tone), note, _) = said(&[gpu_meter(samples)], "gpu");
+            assert_eq!(text, "Unavailable");
+            assert_eq!(level, None);
+            assert_eq!(tone, None);
+            assert!(note.is_some());
+        }
+    }
+
+    #[test]
+    fn idle_graphics_is_a_real_reading_even_without_a_model_name() {
+        let ((text, level, tone), note, _) = said(&[gpu_meter([(Some(0.0), None)])], "gpu");
+        assert_eq!(text, "0%");
+        assert_eq!(level, Some(0.0));
+        assert_eq!(tone, Some(Tone::Ok));
+        assert_eq!(note, None);
     }
 }
