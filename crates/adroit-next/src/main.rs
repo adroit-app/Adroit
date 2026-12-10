@@ -589,6 +589,33 @@ enum SessionCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Print what a session logged, one JSON object on a line.
+    Events {
+        #[command(flatten)]
+        state: State,
+        session: String,
+        /// The first entry to print, by its `seq`.
+        #[arg(long, default_value_t = 1)]
+        from: u64,
+        /// Go on printing each entry as it is logged.
+        #[arg(long)]
+        follow: bool,
+    },
+    /// Continue a session in its agent's own interface, in a terminal the
+    /// machine keeps, and print that terminal's id.
+    Tui {
+        #[command(flatten)]
+        state: State,
+        session: String,
+        /// How many columns wide it starts; a window resizes it.
+        #[arg(long, default_value_t = 80)]
+        cols: u16,
+        /// How many rows high it starts; a window resizes it.
+        #[arg(long, default_value_t = 24)]
+        rows: u16,
+        #[arg(long)]
+        json: bool,
+    },
     /// End a session, keeping its conversation to resume.
     End {
         #[command(flatten)]
@@ -791,6 +818,25 @@ fn session(command: SessionCommand) -> Result<(), session_cli::Failure> {
         } => {
             let state = state.resolve()?;
             runtime.block_on(session_cli::forget(&state, &session, json))
+        }
+        SessionCommand::Events {
+            state,
+            session,
+            from,
+            follow,
+        } => {
+            let state = state.resolve()?;
+            runtime.block_on(session_cli::events(&state, &session, from, follow))
+        }
+        SessionCommand::Tui {
+            state,
+            session,
+            cols,
+            rows,
+            json,
+        } => {
+            let state = state.resolve()?;
+            runtime.block_on(session_cli::tui(&state, &session, cols, rows, json))
         }
         SessionCommand::End {
             state,

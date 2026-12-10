@@ -15,12 +15,14 @@ $ adroit-next session show <session> [--turns <n>] [--json]
 $ adroit-next session send <session> [--from <name>] [--json] [-- <prompt>]
 $ adroit-next session wait <session> [--timeout <secs>] [--json]
 $ adroit-next session watch [--since <seq>] [--once]
+$ adroit-next session events <session> [--from <seq>] [--follow]
 $ adroit-next session answer <session> [--question <id>] (--allow | --deny | --option <id> | --reply <text>...) [--json]
 $ adroit-next session interrupt <session> [--json]
 $ adroit-next session end <session> [--json]
 $ adroit-next session rename <session> <name> [--json]
 $ adroit-next session resume <session> [--json]
 $ adroit-next session forget <session> [--json]
+$ adroit-next session tui <session> [--cols <n>] [--rows <n>] [--json]
 ```
 
 A session is named by its id or its code, or while it runs by a name no
@@ -64,6 +66,12 @@ so with `missed`, for the sessions to be listed anew. `--once` waits a
 while for a change and prints what there is as one object with the `next`
 number to ask after.
 
+`events` prints what the session logged, the ACP messages every window
+reads, one JSON object on a line with its `seq`, `at_ms` and `acp`, from
+`--from` on; with `--follow` it goes on printing each as it is logged. When
+those asked for are no longer kept, a line with `truncated` and the `first`
+that is says so.
+
 `wait` returns when the session's turn ends, it waits on the user, or it
 ends, and prints it as it then stands. A turn asked for just before is
 waited for, with agents that tell when their turns run and end.
@@ -81,7 +89,10 @@ as the stop in a window does. Both return once the session has taken them.
 `end` stops the session's agent and keeps its conversation; `resume` runs it
 on in a new session of the same conversation. `forget` lets an ended session go:
 listed no longer, and its log gone; its agent's own record stays, for a
-new session to resume.
+new session to resume. `tui` continues the conversation in its agent's
+own interface, in a terminal the machine keeps, and prints that
+terminal's id for the terminal commands below; it is refused for an agent
+that offers no interface of its own, and while the session works.
 
 `--json` prints each session as an object with its `id`, `code`, `name`,
 `agent`, `dir`, `state` and `started_ms`; `show` adds `turns` and

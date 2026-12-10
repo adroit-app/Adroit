@@ -750,6 +750,57 @@ pub async fn end(state: &Path, name: &str, as_json: bool) -> Result<(), Failure>
     report(&connection, &id, as_json).await
 }
 
+pub async fn events(state: &Path, name: &str, from: u64, follow: bool) -> Result<(), Failure> {
+    let connection = link(state).await?;
+    let sessions = listed(&connection).await?;
+    let session = resolve(&sessions, name)?;
+    let mut conversation = Conversation::open(&connection, &session.id)?;
+    conversation
+        .send(&SessionRequest::Subscribe { from })
+        .await?;
+    loop {
+        match conversation.next().await? {
+            // What is logged live comes whatever `from` said.
+            Some(SessionReply::Entry(entry)) if entry.seq >= from => {
+                print(&json!({"seq": entry.seq, "at_ms": entry.at, "acp": entry.acp}));
+            }
+            Some(SessionReply::Truncated { first }) => {
+                print(&json!({"truncated": true, "first": first}))
+            }
+            Some(SessionReply::CaughtUp { .. }) if !follow => return Ok(()),
+            Some(_) => {}
+            None => return Ok(()),
+        }
+    }
+}
+
+pub async fn tui(
+    state: &Path,
+    name: &str,
+    cols: u16,
+    rows: u16,
+    as_json: bool,
+) -> Result<(), Failure> {
+    let connection = link(state).await?;
+    let sessions = listed(&connection).await?;
+    let session = resolve(&sessions, name)?;
+    let request = SessionsRequest::Native {
+        id: session.id.clone(),
+        cols,
+        rows,
+    };
+    let SessionsReply::Native { id, terminal } = changed(ask(&connection, request).await)? else {
+        return Err("the server answered something other than the native terminal".into());
+    };
+    let terminal = terminal.ok_or("its agent offers no interface of its own")?;
+    if as_json {
+        print(&json!({"id": id, "terminal": terminal}));
+    } else {
+        println!("{terminal}");
+    }
+    Ok(())
+}
+
 pub async fn forget(state: &Path, name: &str, as_json: bool) -> Result<(), Failure> {
     let connection = link(state).await?;
     let sessions = listed(&connection).await?;

@@ -306,3 +306,41 @@ async fn a_program_answers_what_a_session_asks_and_interrupts_its_turn() {
     let interrupted = json(&session(&state, &["interrupt", &id, "--json"]));
     assert_eq!(interrupted["id"], id.as_str());
 }
+
+#[tokio::test]
+async fn a_program_reads_a_sessions_log_and_is_told_why_it_cannot_continue_it_natively() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, _server) = serve(dir.path());
+    let id = start(&state, dir.path()).await;
+    json(&session(&state, &["send", &id, "--json", "--", "Go"]));
+
+    let read = session(&state, &["events", &id]);
+    assert!(read.status.success());
+    let entries: Vec<Value> = String::from_utf8_lossy(&read.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let prompt = entries
+        .iter()
+        .find(|one| one["acp"]["method"] == "session/prompt")
+        .expect("the prompt is logged");
+    let later = session(
+        &state,
+        &[
+            "events",
+            &id,
+            "--from",
+            &(prompt["seq"].as_u64().unwrap() + 1).to_string(),
+        ],
+    );
+    assert!(
+        !String::from_utf8_lossy(&later.stdout).contains("session/prompt"),
+        "an entry before --from is printed"
+    );
+
+    // The fake agent offers no interface of its own: the machine's refusal
+    // reaches the program. The handover itself is pinned in `native.rs`.
+    let refused = session(&state, &["tui", &id, "--json"]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("native"));
+}
