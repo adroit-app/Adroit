@@ -112,6 +112,8 @@ function linksIn(blocks: readonly ContentBlock[]): string[] {
  */
 export class ConversationWatch {
   #state: ChatState | undefined;
+  /** The connection closed: nothing in the conversation is at work any more. */
+  #closed = false;
   #digest: Digest | undefined;
   #scheduled = false;
   #asked = 0;
@@ -126,6 +128,7 @@ export class ConversationWatch {
   /** `connection`, telling this watch what it tells the Chat. */
   tee(connection: ChatConnection): ChatConnection {
     this.#state = initialState(connection.sessionId);
+    this.#closed = false;
     this.#changed();
     const take = (event: ChatEvent) => {
       if (this.#state === undefined) return;
@@ -155,7 +158,11 @@ export class ConversationWatch {
             });
           },
           authStatus: (status) => client.authStatus?.(status),
-          closed: (error) => client.closed?.(error),
+          closed: (error) => {
+            client.closed?.(error);
+            this.#closed = true;
+            this.#changed();
+          },
         }),
     };
   }
@@ -173,7 +180,14 @@ export class ConversationWatch {
     this.schedule(() => {
       this.#scheduled = false;
       if (this.#state === undefined) return;
-      const digest = conversationDigest(this.#state);
+      const read = conversationDigest(this.#state);
+      const digest = this.#closed
+        ? {
+            ...read,
+            subagents: read.subagents.map((one) => ({ ...one, working: false })),
+            background: [],
+          }
+        : read;
       this.#digest = digest;
       for (const seen of this.#seen) seen(digest);
     });

@@ -311,3 +311,38 @@ describe("watching a conversation through the Chat's connection", () => {
     expect(digests.at(-1)?.prompts).toEqual([]);
   });
 });
+
+describe("a watched conversation whose connection closed", () => {
+  it("says nothing is working any more", () => {
+    let client: ChatClient | undefined;
+    const connection: ChatConnection = {
+      sessionId: "main",
+      prompt: async () => ({ stopReason: "end_turn", messageId: "m" }),
+      cancel: async () => {},
+      connect(given) {
+        client = given;
+        return () => {};
+      },
+    };
+    const watch = new ConversationWatch((run) => run());
+    const digests: Digest[] = [];
+    watch.subscribe((digest) => digests.push(digest));
+    watch.tee(connection).connect({
+      sessionUpdate: () => {},
+      requestPermission: async () => ({ outcome: { outcome: "cancelled" } }),
+      createElicitation: async () => ({ action: "cancel" }),
+    });
+    client?.sessionUpdate({
+      sessionId: "main",
+      update: {
+        sessionUpdate: "subagent_update",
+        sessionId: "sub1",
+        title: "Explore",
+        state: { state: "running" },
+      },
+    });
+    expect(digests.at(-1)?.subagents).toEqual([{ id: "sub1", title: "Explore", working: true }]);
+    client?.closed?.("the host ended");
+    expect(digests.at(-1)?.subagents).toEqual([{ id: "sub1", title: "Explore", working: false }]);
+  });
+});
