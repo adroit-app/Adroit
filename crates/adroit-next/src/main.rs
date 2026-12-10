@@ -20,6 +20,7 @@ mod history_import;
 mod kept_settings;
 mod mcp;
 mod operator;
+mod questions;
 mod session_cli;
 mod settings;
 mod terminal_cli;
@@ -550,6 +551,36 @@ enum SessionCommand {
         #[arg(long)]
         once: bool,
     },
+    /// Answer what a session asks, in the user's stead.
+    Answer {
+        #[command(flatten)]
+        state: State,
+        session: String,
+        /// What is answered, by the id `show` gives it [default: the one
+        /// thing it asks].
+        #[arg(long)]
+        question: Option<String>,
+        #[arg(long, group = "given")]
+        allow: bool,
+        #[arg(long, group = "given")]
+        deny: bool,
+        /// One of its options, by its id.
+        #[arg(long, group = "given")]
+        option: Option<String>,
+        /// An answer in words: `field=text`, or an option's name.
+        #[arg(long, group = "given")]
+        reply: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Stop a session's turn, as the user would.
+    Interrupt {
+        #[command(flatten)]
+        state: State,
+        session: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// End a session, keeping its conversation to resume.
     End {
         #[command(flatten)]
@@ -705,6 +736,45 @@ fn session(command: SessionCommand) -> Result<(), session_cli::Failure> {
         SessionCommand::Watch { state, since, once } => {
             let state = state.resolve()?;
             runtime.block_on(session_cli::watch(&state, since, once))
+        }
+        SessionCommand::Answer {
+            state,
+            session,
+            question,
+            allow,
+            deny,
+            option,
+            reply,
+            json,
+        } => {
+            let state = state.resolve()?;
+            let given = match (allow, deny, option) {
+                (true, _, _) => questions::Given::Allow,
+                (_, true, _) => questions::Given::Deny,
+                (_, _, Some(option)) => questions::Given::Option(option),
+                _ if !reply.is_empty() => questions::Given::Replies(reply),
+                _ => {
+                    return Err(session_cli::Failure {
+                        code: 2,
+                        message: "say the answer with --allow, --deny, --option or --reply".into(),
+                    });
+                }
+            };
+            runtime.block_on(session_cli::answer(
+                &state,
+                &session,
+                question.as_deref(),
+                &given,
+                json,
+            ))
+        }
+        SessionCommand::Interrupt {
+            state,
+            session,
+            json,
+        } => {
+            let state = state.resolve()?;
+            runtime.block_on(session_cli::interrupt(&state, &session, json))
         }
         SessionCommand::End {
             state,

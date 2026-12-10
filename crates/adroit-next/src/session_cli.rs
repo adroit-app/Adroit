@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::questions::Given;
 use adroit_link::{Connection, Stream};
 use adroit_mcp::{Speaker, messages};
 use adroit_protocol::session::{Lines, SessionReply, SessionRequest, line};
@@ -38,6 +39,8 @@ impl From<&str> for Failure {
 /// `wait` ran out of time.
 const TIMED_OUT: u8 = 3;
 /// The connection was lost once a change was sent: it may have been made.
+/// What was to be answered is no longer asked.
+const NOT_ASKED: u8 = 4;
 const MAYBE_DONE: u8 = 6;
 
 /// Whether a session has ended, as opposed to stopping between turns.
@@ -347,6 +350,14 @@ pub async fn show(state: &Path, name: &str, count: usize, as_json: bool) -> Resu
     let (_, entries) = conversation.catch_up(1).await?;
     let mut shown = described(session);
     shown["turns"] = Value::Array(turns(&entries, count));
+    // A question left in the log of a host that has gone is asked no more.
+    shown["question"] = if session.waiting {
+        crate::questions::open(&entries)
+            .last()
+            .map_or(Value::Null, |asked| crate::questions::described(asked))
+    } else {
+        Value::Null
+    };
     if as_json {
         print(&shown);
     } else {
@@ -417,35 +428,47 @@ async fn prompted(connection: &Connection, id: &str, text: &str) -> Result<Strin
             "idempotencyKey": sent,
         },
     });
-    conversation
-        .send(&SessionRequest::Acp { acp: request })
-        .await?;
-    // Back once the session has taken it: it is in the log every window reads.
+    acted(&mut conversation, request, "prompt", |entry| {
+        entry["method"] == "session/prompt" && entry["params"]["idempotencyKey"] == sent
+    })
+    .await?;
+    Ok(sent)
+}
+
+/// Sends `acp` to the session, returning once its log holds what `ours`
+/// picks out: the log every window reads.
+async fn acted(
+    conversation: &mut Conversation,
+    acp: Value,
+    what: &str,
+    ours: impl Fn(&Value) -> bool,
+) -> Result<(), Failure> {
+    conversation.send(&SessionRequest::Acp { acp }).await?;
     let lost = || Failure {
         code: MAYBE_DONE,
-        message:
-            "the connection was lost after the prompt was sent; it may have reached the session"
-                .into(),
+        message: format!(
+            "the connection was lost after the {what} was sent; it may have reached the session"
+        ),
     };
     loop {
         match conversation.next().await.map_err(|_| lost())? {
-            Some(SessionReply::Entry(entry))
-                if entry.acp["method"] == "session/prompt"
-                    && entry.acp["params"]["idempotencyKey"] == sent =>
-            {
-                break;
+            Some(SessionReply::Entry(entry)) if ours(&entry.acp) => return Ok(()),
+            Some(SessionReply::AlreadyAnswered { .. }) => {
+                return Err(Failure {
+                    code: NOT_ASKED,
+                    message: "it was answered already".into(),
+                });
             }
             Some(SessionReply::Acp { acp }) if acp.get("error").is_some() => {
                 let reason = acp["error"]["message"]
                     .as_str()
                     .unwrap_or("the agent refused it");
-                return Err(format!("the prompt was refused: {reason}").into());
+                return Err(format!("the {what} was refused: {reason}").into());
             }
             Some(_) => {}
             None => return Err(lost()),
         }
     }
-    Ok(sent)
 }
 
 /// A name for a new worktree out of the words that start `text`.
@@ -636,6 +659,80 @@ pub async fn watch(state: &Path, since: Option<u64>, once: bool) -> Result<(), F
         since = next;
         tokio::time::sleep(WATCH_EVERY).await;
     }
+}
+
+pub async fn answer(
+    state: &Path,
+    name: &str,
+    question: Option<&str>,
+    given: &Given,
+    as_json: bool,
+) -> Result<(), Failure> {
+    let connection = link(state).await?;
+    let sessions = listed(&connection).await?;
+    let session = resolve(&sessions, name)?;
+    let not_asked = |message: String| Failure {
+        code: NOT_ASKED,
+        message,
+    };
+    if ended(session) {
+        return Err(not_asked(format!("{name} has ended")));
+    }
+    if !session.waiting {
+        return Err(not_asked(format!("{name} asks nothing now")));
+    }
+    let mut conversation = Conversation::open(&connection, &session.id)?;
+    let (_, entries) = conversation.catch_up(1).await?;
+    let open = crate::questions::open(&entries);
+    let asked = match (question, open.as_slice()) {
+        (Some(id), _) => open
+            .iter()
+            .find(|one| one["id"].as_str() == Some(id))
+            .ok_or_else(|| not_asked(format!("{name} asks no question {id} now")))?,
+        (None, [one]) => one,
+        (None, []) => return Err(not_asked(format!("{name} asks nothing now"))),
+        (None, _) => {
+            return Err("it asks several things; say which with --question".into());
+        }
+    };
+    let id = asked["id"].clone();
+    let result = crate::questions::answer(asked, given)?;
+    let reply = json!({"jsonrpc": "2.0", "id": id, "result": result});
+    // Another window's answer to the same question is logged too; only
+    // this one means it was taken.
+    acted(&mut conversation, reply, "answer", |entry| {
+        entry.get("method").is_none() && entry["id"] == id && entry["result"] == result
+    })
+    .await?;
+    if as_json {
+        print(&json!({
+            "answered": id,
+            "session": {"id": session.id, "code": session.code, "name": session.title},
+        }));
+    }
+    Ok(())
+}
+
+pub async fn interrupt(state: &Path, name: &str, as_json: bool) -> Result<(), Failure> {
+    let connection = link(state).await?;
+    let sessions = listed(&connection).await?;
+    let session = resolve(&sessions, name)?;
+    if ended(session) {
+        return Err(format!("{name} has ended").into());
+    }
+    let mut conversation = Conversation::open(&connection, &session.id)?;
+    let (_, last, _, _) = conversation.status().await?;
+    let (hello, _) = conversation.catch_up(last + 1).await?;
+    let cancel = json!({
+        "jsonrpc": "2.0",
+        "method": "session/cancel",
+        "params": {"sessionId": hello.session},
+    });
+    acted(&mut conversation, cancel, "interrupt", |entry| {
+        entry["method"] == "session/cancel"
+    })
+    .await?;
+    report(&connection, &session.id, as_json).await
 }
 
 pub async fn end(state: &Path, name: &str, as_json: bool) -> Result<(), Failure> {

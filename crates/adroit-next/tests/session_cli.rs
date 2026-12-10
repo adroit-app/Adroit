@@ -261,3 +261,34 @@ async fn a_program_follows_how_sessions_stand_from_where_it_left_off() {
     assert_eq!(events.last().unwrap()["state"], "ended", "{after}");
     assert!(events[0]["seq"].as_u64().unwrap() > next.parse().unwrap());
 }
+
+#[tokio::test]
+async fn a_program_answers_what_a_session_asks_and_interrupts_its_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, _server) = serve(dir.path());
+    let id = start(&state, dir.path()).await;
+    json(&session(&state, &["send", &id, "--json", "--", "Go"]));
+    json(&session(
+        &state,
+        &["wait", &id, "--timeout", "10", "--json"],
+    ));
+
+    let asked = json(&session(&state, &["show", &id, "--json"]))["question"].clone();
+    assert_eq!(asked["kind"], "permission", "{asked}");
+    let question = asked["id"].as_str().unwrap();
+    let answered = json(&session(
+        &state,
+        &["answer", &id, "--question", question, "--deny", "--json"],
+    ));
+    assert_eq!(answered["answered"], question);
+    assert_eq!(
+        json(&session(&state, &["show", &id, "--json"]))["question"],
+        Value::Null
+    );
+    let again = session(&state, &["answer", &id, "--question", question, "--deny"]);
+    assert_eq!(again.status.code(), Some(4));
+
+    json(&session(&state, &["send", &id, "--json", "--", "Again"]));
+    let interrupted = json(&session(&state, &["interrupt", &id, "--json"]));
+    assert_eq!(interrupted["id"], id.as_str());
+}

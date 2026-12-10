@@ -15,6 +15,8 @@ $ adroit-next session show <session> [--turns <n>] [--json]
 $ adroit-next session send <session> [--from <name>] [--json] [-- <prompt>]
 $ adroit-next session wait <session> [--timeout <secs>] [--json]
 $ adroit-next session watch [--since <seq>] [--once]
+$ adroit-next session answer <session> [--question <id>] (--allow | --deny | --option <id> | --reply <text>...) [--json]
+$ adroit-next session interrupt <session> [--json]
 $ adroit-next session end <session> [--json]
 $ adroit-next session rename <session> <name> [--json]
 $ adroit-next session resume <session> [--json]
@@ -27,6 +29,8 @@ of Adroit's own, so a script written for one works with the other:
 - a command that fails says why on standard error and exits with 1, and with
   2 when it was not asked properly;
 - `wait` exits with 3 when its time runs out;
+- `answer` exits with 4 when what it answers is no longer asked: answered
+  already, or taken back;
 - a command that changes something exits with 6 when the connection is lost
   after it was asked: it may have been done, and it is not asked again.
 
@@ -63,12 +67,29 @@ number to ask after.
 ends, and prints it as it then stands. A turn asked for just before is
 waited for, with agents that tell when their turns run and end.
 
+`answer` answers, in the user's stead, what the session asks: by the id
+`show` gives it, or the one thing it asks when no `--question` says which.
+`--allow` and `--deny` answer a permission by the options it offers to
+allow and to reject, and `--option` chooses one of them by its id.
+`--reply` answers in words: a question asked as a form takes one
+`field=text` for each field, repeated for a field that takes several, or a
+bare text when it asks one thing; a permission takes the name of one of its
+options. `--deny` declines a form. `interrupt` stops the session's turn,
+as the stop in a window does. Both return once the session has taken them.
+
 `end` stops the session's agent and keeps its conversation; `resume` runs it
 on in a new session of the same conversation.
 
 `--json` prints each session as an object with its `id`, `code`, `name`,
-`agent`, `dir`, `state` and `started_ms`; `show` adds `turns` and `wait`
-adds `timed_out`.
+`agent`, `dir`, `state` and `started_ms`; `show` adds `turns` and
+`question`, and `wait` adds `timed_out`. `question` is what the session
+asks and no one has answered yet, the latest of them, and null while it
+asks nothing: its `id`, and its `kind`, `permission` with the `tool` it
+would use, its `input` and its `options`, or `question` with its
+`message` and the `fields` of its form, each as the form describes it,
+with its `name`. A field's reply is a number or yes-or-no where the form
+asks for one, and one of its choices, by its value or its title, where it
+offers them.
 
 ## Terminals
 
