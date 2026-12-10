@@ -5,6 +5,11 @@ conversation can still be opened and read after the host has ended or the
 machine has restarted. A stopped conversation accepts no prompts or answers
 to old permission requests.
 
+A running session lists the processes its agent started, such as shells
+and servers, and any of them can be asked to end. The agent itself ends
+only with its session, and a process is never stopped for another that
+took its process id.
+
 An agent can ask a form through ACP and receive its structured answer.
 A question left open after a turn completes remains answerable until it
 is answered or withdrawn.

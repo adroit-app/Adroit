@@ -1,0 +1,15 @@
+[package]
+name = "adroit-processes"
+description = "The processes a session's agent started, and stopping one of them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

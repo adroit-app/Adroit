@@ -78,6 +78,11 @@ pub enum SessionsRequest {
     Stop { id: String },
     /// Sets a user name, or lets the agent name it again when empty.
     Rename { id: String, title: String },
+    /// The processes the running session's agent started.
+    Processes { id: String },
+    /// Asks one of them to end: `pid`, started at `started`, so a reused pid
+    /// names no other process.
+    StopProcess { id: String, pid: u32, started: u64 },
 }
 
 /// What a new worktree is made on, resolved by its version-control provider.
@@ -135,10 +140,31 @@ pub enum SessionsReply {
     Seen {
         id: String,
     },
+    /// What the session's agent started, each followed by what it started.
+    Processes {
+        id: String,
+        processes: Vec<SessionProcess>,
+    },
+    ProcessStopped {
+        id: String,
+        pid: u32,
+    },
     /// The request was not carried out, and why, in words for the user.
     Refused {
         reason: String,
     },
+}
+
+/// A process a session's agent started.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionProcess {
+    pub pid: u32,
+    /// When it started, in seconds since the epoch.
+    pub started: u64,
+    pub name: String,
+    pub command: String,
+    /// Resident memory, in bytes.
+    pub memory: u64,
 }
 
 /// A session an agent kept, as it names it.
@@ -465,6 +491,44 @@ mod tests {
         round_trip_reply(
             SessionsReply::Stopped { id: "s1".into() },
             json!({"op":"stopped", "id":"s1"}),
+        );
+    }
+
+    #[test]
+    fn a_session_lists_and_stops_the_processes_its_agent_started() {
+        round_trip_request(
+            SessionsRequest::Processes { id: "s1".into() },
+            json!({"op":"processes", "id":"s1"}),
+        );
+        round_trip_reply(
+            SessionsReply::Processes {
+                id: "s1".into(),
+                processes: vec![SessionProcess {
+                    pid: 104,
+                    started: 1_796_781_600,
+                    name: "node".into(),
+                    command: "node server.js".into(),
+                    memory: 52_428_800,
+                }],
+            },
+            json!({"op":"processes", "id":"s1", "processes":[
+                {"pid":104, "started":1_796_781_600, "name":"node", "command":"node server.js", "memory":52_428_800}
+            ]}),
+        );
+        round_trip_request(
+            SessionsRequest::StopProcess {
+                id: "s1".into(),
+                pid: 104,
+                started: 1_796_781_600,
+            },
+            json!({"op":"stop_process", "id":"s1", "pid":104, "started":1_796_781_600}),
+        );
+        round_trip_reply(
+            SessionsReply::ProcessStopped {
+                id: "s1".into(),
+                pid: 104,
+            },
+            json!({"op":"process_stopped", "id":"s1", "pid":104}),
         );
     }
 

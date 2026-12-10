@@ -26,6 +26,7 @@ use tokio::process::Command;
 use crate::worktrees::Worktrees;
 
 mod native;
+mod processes;
 mod profiles;
 mod sleeping;
 pub use native::{NativeHandoff, run_native_tui};
@@ -433,6 +434,14 @@ impl Sessions {
                 Ok(_) => SessionsReply::Stopped { id },
                 Err(reason) => SessionsReply::Refused { reason },
             },
+            SessionsRequest::Processes { id } => self
+                .processes(&id)
+                .await
+                .unwrap_or_else(|reason| SessionsReply::Refused { reason }),
+            SessionsRequest::StopProcess { id, pid, started } => self
+                .stop_process(&id, pid, started)
+                .await
+                .unwrap_or_else(|reason| SessionsReply::Refused { reason }),
             SessionsRequest::Release { id } => match self.release(&id).await {
                 Ok(reply) => reply,
                 Err(reason) => SessionsReply::Refused { reason },

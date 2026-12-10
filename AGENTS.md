@@ -68,6 +68,7 @@ Run `just ci` before reporting a change as done. CI runs the same recipe.
 | `crates/vcs-provider/` | adroit.git and adroit.jj: version control, provided to the core as extensions |
 | `crates/server/` | what a machine serves over Adroit Link: admitting clients, routing each stream they open, and its terminals, kept in its terminal host |
 | `crates/sessions/` | the sessions a machine runs, each in a session host of its own: their records, their images, the copies of the program their hosts run from, and reaching one through its host |
+| `crates/processes/` | the processes a session's agent started, read from the machine's process table, and stopping one |
 | `crates/files/` | the machine's folders as clients look through them: the `file` stream, and the folders the work stream shows |
 | `crates/work/` | the `work` stream: what a window shows of the machine's work, kept current while it is shown |
 | `crates/mcp/` | the MCP server each session gives its agent: the tools that reach the machine's other sessions |
@@ -127,6 +128,7 @@ Scoped Commits:
 | `app` | `crates/adroit-next/` |
 | `mcp` | `crates/mcp/` |
 | `delegation` | `crates/delegation/` |
+| `processes` | `crates/processes/` |
 | `link` | `crates/link/`, `crates/link-web/`, `packages/link/` |
 | `chat` | `packages/chat/` |
 | `web` | `packages/web/` |

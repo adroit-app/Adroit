@@ -168,6 +168,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "adroit-processes"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "serde",
+ "sysinfo",
+]
+
+[[package]]
 name = "adroit-protocol"
 version = "0.0.0"
 dependencies = [
@@ -232,6 +241,7 @@ dependencies = [
  "acp-adapter",
  "adroit-files",
  "adroit-link",
+ "adroit-processes",
  "adroit-protocol",
  "adroit-session-host",
  "hex",

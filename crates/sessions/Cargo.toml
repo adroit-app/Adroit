@@ -11,6 +11,7 @@ publish = false
 acp-adapter.workspace = true
 adroit-files.workspace = true
 adroit-link = { workspace = true, features = ["native"] }
+adroit-processes.workspace = true
 adroit-protocol.workspace = true
 hex.workspace = true
 libc.workspace = true
