@@ -4,10 +4,10 @@
 
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
-import { boundKeys } from "./keys.ts";
+import { keyList } from "./key-list.ts";
 import type { SettingsReply } from "./settings.ts";
 import { type AskSettings, extensionFields } from "./settings-fields.ts";
-import { type Shell, shownKey } from "./shell.ts";
+import type { Shell } from "./shell.ts";
 import { keepTheme, keptTheme, type ThemeChoice } from "./theme.ts";
 import { profilesView } from "./profiles-view.ts";
 import type { AskProfiles } from "./profiles.ts";
@@ -108,7 +108,7 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
   const listed = read();
 
   if (place === "appearance") pane.replaceChildren(head("Appearance"), appearance());
-  else if (place === "keys") pane.replaceChildren(head("Keys"), keys());
+  else if (place === "keys") pane.replaceChildren(head("Keys"), keyList());
   else if (place === "profiles")
     pane.replaceChildren(
       head("Profiles"),
@@ -170,48 +170,5 @@ function appearance(): HTMLElement {
       radio.addEventListener("change", () => keepTheme(choice));
       return element("label", { className: "settings-choice" }, radio, label);
     }),
-  );
-}
-
-const WHERE: Readonly<Record<string, string>> = {
-  global: "Everywhere",
-  tree: "The tree",
-  content: "The content",
-  details: "The details",
-  prompt: "Writing",
-};
-
-function keys(): HTMLElement {
-  return element(
-    "table",
-    { className: "settings-keys" },
-    element(
-      "thead",
-      {},
-      element(
-        "tr",
-        {},
-        element("th", {}, "Keys"),
-        element("th", {}, "Does"),
-        element("th", {}, "Where"),
-      ),
-    ),
-    element(
-      "tbody",
-      {},
-      ...boundKeys().map((bound) =>
-        element(
-          "tr",
-          {},
-          element(
-            "td",
-            { className: "settings-keys-keys" },
-            ...bound.keys.split(" ").map((key) => element("kbd", {}, shownKey(key))),
-          ),
-          element("td", {}, bound.does),
-          element("td", { className: "settings-keys-where" }, WHERE[bound.area] ?? bound.area),
-        ),
-      ),
-    ),
   );
 }

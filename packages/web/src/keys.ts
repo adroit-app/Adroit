@@ -5,6 +5,7 @@
 export type Area = "tree" | "content" | "details" | "prompt" | "terminal";
 
 export type Action =
+  | "keys.help"
   | "picker.open"
   | "tab.next"
   | "tab.prev"
@@ -41,6 +42,7 @@ export type Action =
 type Bindings = Readonly<Record<string, Action>>;
 
 const GLOBAL: Bindings = {
+  F1: "keys.help",
   "Mod+p": "picker.open",
   "Ctrl+Tab": "tab.next",
   "Ctrl+Shift+Tab": "tab.prev",
@@ -187,10 +189,10 @@ export class Keys {
   }
 }
 
-/** The global bindings a text being written leaves to the page: those begun with a held key. */
+/** Modified shortcuts and the key list stay available while text is being written. */
 function held(bindings: Bindings): Bindings {
   return Object.fromEntries(
-    Object.entries(bindings).filter(([keys]) => /^(Mod|Cmd|Ctrl)\+/.test(keys)),
+    Object.entries(bindings).filter(([keys]) => /^(Mod|Cmd|Ctrl)\+/.test(keys) || keys === "F1"),
   );
 }
 
@@ -227,6 +229,7 @@ export function hints(area: Area, mac = true): Hint[] {
 }
 
 const DOES: Readonly<Record<Action, string>> = {
+  "keys.help": "Show the key list",
   "picker.open": "Find a session or folder",
   "tab.next": "Show the next tab",
   "tab.prev": "Show the previous tab",

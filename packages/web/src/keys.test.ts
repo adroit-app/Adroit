@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hints, Keys, keyName } from "./keys.ts";
+import { boundKeys, hints, Keys, keyName } from "./keys.ts";
 
 const press = (
   key: string,
@@ -10,6 +10,18 @@ const press = (
   metaKey: held.meta ?? false,
   altKey: held.alt ?? false,
   shiftKey: held.shift ?? false,
+});
+
+describe("the key list", () => {
+  it("opens from every area, including while writing or using a terminal", () => {
+    for (const area of ["tree", "content", "details", "prompt", "terminal"] as const)
+      expect(new Keys().press("F1", area)).toEqual({ run: "keys.help" });
+    expect(boundKeys()).toContainEqual({
+      area: "global",
+      keys: "F1",
+      does: "Show the key list",
+    });
+  });
 });
 
 describe("keyName", () => {

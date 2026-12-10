@@ -4,12 +4,20 @@ import { pairScreen } from "../src/pair-screen.ts";
 import { showView } from "../src/view-dialog.ts";
 import { viewed } from "../src/added-view.ts";
 import { ROOT, SESSIONS } from "./machine.ts";
+import { keyList } from "../src/key-list.ts";
 
 const meta: Meta = { title: "Screens" };
 export default meta;
 
 export const Pairing: StoryObj = { render: () => pairScreen("7K4-Q9P") };
 export const PairingFromItsAddress: StoryObj = { render: () => pairScreen(undefined) };
+
+export const KeyList: StoryObj = {
+  render: () => {
+    showView("Keys", keyList());
+    return document.createElement("div");
+  },
+};
 
 export const ChoosingAFolder: StoryObj = {
   render: () => {

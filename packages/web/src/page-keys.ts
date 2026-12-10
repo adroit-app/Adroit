@@ -2,6 +2,7 @@
 
 import { type Action, type Area, Keys, keyName } from "./keys.ts";
 import type { Shell } from "./shell.ts";
+import { showKeyList } from "./key-list.ts";
 
 export interface KeyParts {
   picker?(): void;
@@ -21,6 +22,8 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
   const run = (action: Action, area: Area) => {
     if (action.startsWith("tab.") || action.startsWith("pane.")) return parts.layout?.(action);
     switch (action) {
+      case "keys.help":
+        return showKeyList(area);
       case "picker.open":
         return parts.picker?.();
       case "window.left":
@@ -80,6 +83,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
     }
     if (pressed.run !== undefined) {
       event.preventDefault();
+      if (pressed.run === "keys.help" && event.repeat) return;
       run(pressed.run, area);
     }
     frame.keysAt(where());

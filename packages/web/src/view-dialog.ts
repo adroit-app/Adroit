@@ -13,7 +13,11 @@ export interface ViewAction {
  * Shows `drawn`, a view drawn, under `title` until the user closes it, with
  * `action` offered beside, which closes it too.
  */
-export function showView(title: string, drawn: HTMLElement, action?: ViewAction): void {
+export function showView(
+  title: string,
+  drawn: HTMLElement,
+  action?: ViewAction,
+): HTMLDialogElement {
   const close = element(
     "button",
     { type: "button", className: "view-close", autofocus: true },
@@ -40,4 +44,5 @@ export function showView(title: string, drawn: HTMLElement, action?: ViewAction)
   dialog.addEventListener("close", () => dialog.remove());
   document.body.append(dialog);
   dialog.showModal();
+  return dialog;
 }
