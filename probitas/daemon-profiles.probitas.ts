@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, scenario } from "@probitas-test/probitas";
@@ -97,7 +97,12 @@ async function clean(d: DaemonCase) {
   const b = d.browser as NonNullable<typeof d.browser>;
   expect(await readFile(join(d.folder, "unrelated-agent.jsonl"), "utf8").catch(() => "")).toBe("");
   b.evidence.native = await native(d);
-  b.evidence.unrelatedRawAgentNeverRan = true;
+  b.evidence.unrelatedRawAgentHadNoConversationEvents = true;
+  const sessionRecords = (await readdir(join(d.state, "sessions")).catch(() => [])).filter(
+    (name) => !name.startsWith(".") && name.endsWith(".json"),
+  );
+  expect(sessionRecords).toHaveLength(0);
+  b.evidence.sessionRecordsBeforeCleanup = sessionRecords;
   expect(b.errors).toHaveLength(0);
   expect(await readFile(d.settings, "utf8"))
     .toContain(preserved)
@@ -124,7 +129,40 @@ export default [
         ).toEqual(literalCommand);
         for (const name of ["Check sign-in", "Sign in"])
           expect(await pane.getByRole("button", { name, exact: true }).isDisabled()).toBe(true);
+        const beforeDuplicate = await readFile(d.settings, "utf8");
+        await pane.getByRole("button", { name: "New profile", exact: true }).click();
+        await pane.getByLabel("Profile name", { exact: true }).fill("literal-profile");
+        await pane.getByLabel("Agent type", { exact: true }).selectOption("command");
+        const duplicateCommand = JSON.stringify([
+          ...literalCommand,
+          "DUPLICATE_MUST_NOT_OVERWRITE",
+        ]);
+        await pane.getByLabel("ACP command", { exact: true }).fill(duplicateCommand);
+        await pane.getByLabel("ACP SDK revision", { exact: true }).fill("5.6.1");
+        await pane.getByRole("button", { name: "Save profile", exact: true }).click();
+        await pane
+          .getByRole("alert")
+          .filter({ hasText: "already exists" })
+          .waitFor({ state: "visible", timeout: 5000 });
+        expect(await pane.getByLabel("Profile name", { exact: true }).inputValue()).toBe(
+          "literal-profile",
+        );
+        expect(await pane.getByLabel("ACP command", { exact: true }).inputValue()).toBe(
+          duplicateCommand,
+        );
+        expect(await readFile(d.settings, "utf8")).toBe(beforeDuplicate);
+        b.evidence.duplicateNewRefused = {
+          name: "literal-profile",
+          typedCommand: duplicateCommand,
+          settingsUnchanged: true,
+        };
+        await pane.getByRole("button", { name: "Reload profiles", exact: true }).click();
         await make(b.page, d, "work-profile", "claude");
+        await d.until(async () =>
+          pane.getByRole("button", { name: "Check sign-in", exact: true }).isEnabled(),
+        );
+        expect(await native(d)).toHaveLength(0);
+        b.evidence.noImplicitNativeProbe = true;
         await pane.getByLabel("Default profile", { exact: true }).selectOption("work-profile");
         await d.until(async () =>
           (await readFile(d.settings, "utf8")).includes('default_profile = "work-profile"'),
@@ -294,6 +332,109 @@ export default [
           account: join(d.folder, "selected account"),
           noConversationStarted: true,
         };
+        await clean(d);
+      },
+    )
+    .build(),
+  scenario("profiles-unsaved-form-survives-link-reconnect", {
+    tags: ["profiles", "settings", "reconnect", "browser", "daemon"],
+    timeout: 120000,
+  })
+    .resource("daemon", () => open("reconnect"), { timeout: 90000 })
+    .step(
+      "Keep the exact unsaved form through a live Link reconnect and save through its replacement sender",
+      async ({ resources: { daemon: d } }) => {
+        const b = d.browser as NonNullable<typeof d.browser>;
+        const pane = await profiles(b.page);
+        await pane.getByLabel("Profile", { exact: true }).selectOption(rawId);
+        const command = pane.getByLabel("ACP command", { exact: true });
+        const unsaved = '["UNSAVED_RECONNECT"';
+        await command.fill(unsaved);
+        const beforeHash = new URL(b.page.url()).hash;
+        const server = d.children[0];
+        const args = server.spawnargs.slice(1);
+        const origin = new URL(b.page.url()).origin;
+        const disconnectErrorStart = b.errors.length;
+        server.kill("SIGTERM");
+        await d.until(async () => server.exitCode !== null || server.signalCode !== null);
+        await b.page.locator(".banner").waitFor({ state: "visible", timeout: 15000 });
+        const restarted = d.start(args);
+        await d.until(async () =>
+          fetch(origin).then(
+            (response) => response.ok,
+            () => false,
+          ),
+        );
+        await b.page.locator(".banner").waitFor({ state: "detached", timeout: 20000 });
+        const disconnectDiagnostics = b.errors.slice(disconnectErrorStart);
+        const socket = new URL(origin);
+        socket.protocol = socket.protocol === "https:" ? "wss:" : "ws:";
+        const refusedConnection = `WebSocket connection to '${socket.href}' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED`;
+        const expectedDiagnostics = disconnectDiagnostics.filter(
+          (message) => message === refusedConnection,
+        );
+        const unexpectedDiagnostics = disconnectDiagnostics.filter(
+          (message) => message !== refusedConnection,
+        );
+        b.evidence.expectedDisconnectDiagnostics = {
+          origin,
+          interval: "owned server termination through the reconnected banner removal",
+          messages: expectedDiagnostics,
+          unexpected: unexpectedDiagnostics,
+        };
+        expect(unexpectedDiagnostics).toHaveLength(0);
+        // Only this exact owned endpoint's refused connection during the intentional outage is expected.
+        b.errors.splice(disconnectErrorStart, disconnectDiagnostics.length);
+        await pane.getByRole("heading", { name: "Profiles", exact: true }).waitFor();
+        b.evidence.reconnect = {
+          oldServer: server.pid,
+          newServer: restarted.pid,
+          beforeHash,
+          afterHash: new URL(b.page.url()).hash,
+          expectedDraft: unsaved,
+          actualDraft: await command.inputValue(),
+        };
+        await d.capture("daemon-profiles-unsaved-after-reconnect");
+        expect(new URL(b.page.url()).hash).toBe(beforeHash);
+        expect(await command.inputValue()).toBe(unsaved);
+        const changed = [...literalCommand, "NEW_LINK_SAVE"];
+        await command.fill(JSON.stringify(changed));
+        await pane.getByRole("button", { name: "Save profile", exact: true }).click();
+        await d.until(async () => (await readFile(d.settings, "utf8")).includes("NEW_LINK_SAVE"));
+        expect(JSON.parse(await command.inputValue())).toEqual(changed);
+        b.evidence.replacementLinkSave = { command: changed, persisted: true };
+        await clean(d);
+      },
+    )
+    .build(),
+  scenario("profiles-mobile-form-has-usable-width", {
+    tags: ["profiles", "settings", "mobile", "browser", "daemon"],
+    timeout: 120000,
+  })
+    .resource("daemon", () => open("mobile"), { timeout: 90000 })
+    .step(
+      "Keep the profile name field usable and entirely on screen at a phone viewport",
+      async ({ resources: { daemon: d } }) => {
+        const b = d.browser as NonNullable<typeof d.browser>;
+        await b.page.setViewportSize({ width: 375, height: 812 });
+        const pane = await profiles(b.page);
+        await pane.getByRole("button", { name: "New profile", exact: true }).click();
+        const name = pane.getByLabel("Profile name", { exact: true });
+        await name.fill("mobile-unsaved-profile");
+        await name.scrollIntoViewIfNeeded();
+        const box = await name.boundingBox();
+        b.evidence.mobileForm = {
+          viewport: b.page.viewportSize(),
+          box,
+          value: await name.inputValue(),
+        };
+        await d.capture("daemon-profiles-mobile-form");
+        expect(box).not.toBe(null);
+        expect(box?.width ?? 0).toBeGreaterThanOrEqual(280);
+        expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+        expect((box?.x ?? 0) + (box?.width ?? 0) <= 375).toBe(true);
+        expect(box?.y ?? -1).toBeGreaterThanOrEqual(0);
+        expect((box?.y ?? 0) + (box?.height ?? 0) <= 812).toBe(true);
         await clean(d);
       },
     )

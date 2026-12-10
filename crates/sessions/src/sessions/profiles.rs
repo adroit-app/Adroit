@@ -13,7 +13,8 @@ impl Sessions {
             .agents
             .get(profile)
             .ok_or("the profile is not configured")?;
-        crate::profiles::check(profile, found, Some(revision))?;
+        crate::profiles::check(profile, found, Some(revision))
+            .map_err(|_| "the profile changed; reload profiles before checking or signing in")?;
         if !matches!(found, Agent::Adapter(_)) {
             return Err("native account operations are unavailable for this profile".into());
         }

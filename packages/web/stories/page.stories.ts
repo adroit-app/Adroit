@@ -10,6 +10,7 @@ import type { ImportedRecord } from "../src/correspondence.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
 import type { AskSettings } from "../src/settings-fields.ts";
+import type { AskProfiles, ProfileCatalog } from "../src/profiles.ts";
 import { shell } from "../src/shell.ts";
 import { sidebar } from "../src/sidebar.ts";
 import { draftScreen } from "../src/draft.ts";
@@ -346,6 +347,120 @@ export const SettingsAppearance: StoryObj = { render: () => settings("appearance
 export const SettingsKeys: StoryObj = { render: () => settings("keys") };
 export const SettingsOfAnExtension: StoryObj = {
   render: () => settings("extension:adroit.resources"),
+};
+
+function profileSettings(state: "native" | "command" | "empty" | "unknown" | "unsupported") {
+  const frame = framed(undefined);
+  let serial = 0;
+  let catalog: ProfileCatalog = {
+    revision: "initial",
+    default_profile: state === "empty" ? null : "work",
+    profiles:
+      state === "empty"
+        ? []
+        : [
+            {
+              id: "work",
+              revision: "work-account",
+              definition:
+                state === "command"
+                  ? { command: ["my-acp-v2-agent", "--profile", "work account"], acp_sdk: "5.6.1" }
+                  : state === "unsupported"
+                    ? { adapter: "future-provider", policy: { scope: "work" } }
+                    : {
+                        adapter: "claude",
+                        home: "~/accounts/work-claude",
+                        program: "/opt/homebrew/bin/claude",
+                        args: ["--verbose"],
+                        model: null,
+                        permission_mode: "plan",
+                      },
+            },
+          ],
+  };
+  const ask: AskProfiles = async (request) => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (request.op === "status")
+      return {
+        op: "status",
+        profile: request.profile,
+        status: state === "unknown" ? "unknown" : "signed_in",
+      };
+    if (request.op === "login")
+      return {
+        op: "login",
+        terminal: {
+          id: "0123456789abcdef0123456789abcdef",
+          cwd: "/Users/me",
+          title: "Native sign-in",
+          running: true,
+          cols: 80,
+          rows: 24,
+        },
+      };
+    if (request.op === "edit") {
+      const change = request.change;
+      const revision = `edit-${++serial}`;
+      if (change.kind === "save")
+        catalog = {
+          ...catalog,
+          revision,
+          profiles: [
+            ...catalog.profiles.filter((one) => one.id !== change.id),
+            { id: change.id, definition: change.definition, revision },
+          ],
+        };
+      else if (change.kind === "remove")
+        catalog = {
+          ...catalog,
+          revision,
+          default_profile: catalog.default_profile === change.id ? null : catalog.default_profile,
+          profiles: catalog.profiles.filter((one) => one.id !== change.id),
+        };
+      else catalog = { ...catalog, revision, default_profile: change.profile };
+    }
+    return { op: "listed", catalog };
+  };
+  settingsScreen(frame, "profiles", {
+    machine: "mac-studio",
+    ask: ASK_SETTINGS,
+    profileAsk: ask,
+    profileKey: `storybook-profiles-${state}`,
+    openTerminal: () => {},
+  });
+  return frame.element;
+}
+
+async function checkProfileStory(context: StoryContext) {
+  const canvas = context.canvasElement;
+  let clicked = false;
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const check = [...canvas.querySelectorAll<HTMLButtonElement>("button")].find(
+      (one) => one.textContent === "Check sign-in",
+    );
+    if (!clicked && check && !check.disabled) {
+      check.click();
+      clicked = true;
+    }
+    const state = canvas.querySelector('[aria-label="Sign-in status"]')?.textContent;
+    if (clicked && (state === "Signed in" || state === "Unknown")) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("The profile story did not finish its explicit sign-in check");
+}
+
+export const SettingsProfilesNative: StoryObj = {
+  render: () => profileSettings("native"),
+  play: checkProfileStory,
+};
+export const SettingsProfilesCustomCommand: StoryObj = { render: () => profileSettings("command") };
+export const SettingsProfilesEmpty: StoryObj = { render: () => profileSettings("empty") };
+export const SettingsProfilesUnknownAccount: StoryObj = {
+  render: () => profileSettings("unknown"),
+  play: checkProfileStory,
+};
+export const SettingsProfilesUnsupported: StoryObj = {
+  render: () => profileSettings("unsupported"),
 };
 
 export const SessionCorrespondence: StoryObj = {

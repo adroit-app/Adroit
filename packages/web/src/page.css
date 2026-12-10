@@ -3160,3 +3160,177 @@ adroit-chat[hidden] {
     padding: 0 20px 18px;
   }
 }
+
+.profiles-view {
+  max-width: 680px;
+  margin: 16px auto 0;
+  display: grid;
+  gap: 16px;
+  font-size: 13px;
+}
+.profiles-intro {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.profiles-toolbar,
+.profiles-save-row,
+.profiles-account-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.profiles-toolbar {
+  align-items: flex-end;
+}
+.profiles-form,
+.profiles-section {
+  display: grid;
+  gap: 14px;
+}
+.profiles-two-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+}
+.profiles-field {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.profiles-toolbar > .profiles-field {
+  flex: 1;
+  min-width: 140px;
+}
+.profiles-field-name {
+  font-weight: 500;
+}
+.profiles-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-height: 34px;
+  min-width: 0;
+  padding: 7px 9px;
+  font-size: 13px;
+}
+.profiles-field .profiles-argv {
+  min-height: 72px;
+  resize: vertical;
+  font: 12px / 1.6 var(--mono);
+}
+.profiles-hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.profiles-section {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.profiles-heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.profiles-button {
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.profiles-button:focus-visible,
+.profiles-input:focus-visible {
+  outline: 2px solid var(--run);
+  outline-offset: 2px;
+}
+.profiles-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.profiles-button:hover:not(:disabled) {
+  background: var(--select);
+}
+.profiles-view .profiles-primary {
+  border-color: var(--run);
+  background: var(--select);
+  color: var(--text);
+}
+.profiles-view .profiles-primary:hover:not(:disabled) {
+  background: var(--select);
+  filter: brightness(1.08);
+}
+.profiles-view .profiles-delete {
+  color: var(--text-2);
+  background: transparent;
+}
+.profiles-save-row > .profiles-hint {
+  flex: 1;
+}
+.profiles-problem {
+  margin: 0;
+  color: var(--fail);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.profiles-status {
+  margin-right: auto;
+  font-weight: 500;
+}
+.profiles-status[data-state="signed_in"] {
+  color: var(--done);
+}
+.profiles-status[data-state="unknown"] {
+  color: var(--wait);
+}
+.profiles-definition {
+  margin: 0;
+  padding: 10px;
+  background: var(--ground);
+  overflow-x: auto;
+  font: 12px / 1.6 var(--mono);
+}
+@media (max-width: 720px) {
+  .settings-page {
+    flex-direction: column;
+    min-width: 0;
+  }
+  .settings-nav {
+    width: auto;
+    max-height: 160px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    padding: 10px 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .settings-nav-heading {
+    flex-basis: 100%;
+    margin: 4px 0 0;
+  }
+  .settings-nav-group {
+    display: contents;
+  }
+  .settings-pane {
+    min-height: 0;
+    padding: 0 16px 24px;
+  }
+  .profiles-two-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .profiles-toolbar {
+    align-items: stretch;
+  }
+  .profiles-toolbar > .profiles-field {
+    flex-basis: 100%;
+  }
+  .profiles-save-row > .profiles-hint {
+    flex-basis: 100%;
+  }
+}

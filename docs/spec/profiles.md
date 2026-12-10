@@ -5,6 +5,19 @@ profiles and choose the default used by peer launches. Edits preserve unrelated
 settings and comments. Creating the first explicit profile keeps the implicit
 built-in profiles; removing the selected default clears that selection.
 
+Settings has a Profiles page for the connected machine. Saving is explicit;
+invalid definitions and refused stale saves keep the user's form values. Reload
+reads the saved definitions again. Account checks and sign-in use saved native
+profiles, so unsaved changes must be saved or reloaded before those actions.
+Displaying or saving a definition does not execute its configured program.
+Checking sign-in and opening its terminal are explicit actions. A Link
+reconnection preserves the current form without reloading its saved values.
+
+Command and argument fields are JSON arrays of literal strings, without shell
+expansion. A custom ACP command supplies its SDK revision and manages its own
+sign-in. A profile shape the client cannot edit is shown read-only; fields from
+a newer server are preserved when editing the same supported profile type.
+
 The `profiles` stream returns a catalog with its revision and each profile's
 id, raw definition and resolved launch revision. An `edit` request echoes the
 catalog revision and carries a `save`, `remove` or `default` change. Stale edits

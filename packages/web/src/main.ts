@@ -37,7 +37,8 @@ import {
   watchSessions,
 } from "./sessions.ts";
 import { askSettings } from "./settings.ts";
-import { settingsPlace, settingsScreen } from "./settings-page.ts";
+import { settingsPlace, settingsScreen, refreshSettings } from "./settings-page.ts";
+import { askProfiles } from "./profiles.ts";
 import { type Shell, shell } from "./shell.ts";
 import { newSessionHref, sidebar } from "./sidebar.ts";
 import {
@@ -552,10 +553,24 @@ async function main(): Promise<void> {
         });
       } else if (settings !== undefined) {
         contents.hide();
-        const linked = link;
+        if (settings === "profiles" && frame.center.querySelector(".profiles-view")) {
+          refreshSettings(frame);
+          return;
+        }
         settingsScreen(frame, settings, {
           machine,
-          ask: (request) => askSettings(linked.open("settings"), request),
+          ask: (request) =>
+            link
+              ? askSettings(link.open("settings"), request)
+              : Promise.resolve({ op: "refused", reason: "The machine is not linked" }),
+          profileAsk: (request) =>
+            link
+              ? askProfiles(link.open("profiles"), request)
+              : Promise.resolve({ op: "refused", reason: "The machine is not linked" }),
+          profileKey: device.server,
+          openTerminal: (terminal) => {
+            location.hash = `#/terminal/${encodeURIComponent(terminal.id)}`;
+          },
         });
       } else {
         const fresh = location.hash.startsWith("#/new");
@@ -693,7 +708,10 @@ async function main(): Promise<void> {
       machineWork.watch((work) => machineAdded.update(addedAbout(work, { kind: "machine" })));
       const watched = watch;
       void watched.ended.then((reason) => {
-        if (reason !== null && watch === watched) failed(frame, reason);
+        if (reason !== null && watch === watched) {
+          if (settingsPlace(location.hash) === "profiles") tree.error(reason);
+          else failed(frame, reason);
+        }
       });
       void route();
     },

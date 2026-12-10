@@ -9,14 +9,17 @@ import type { SettingsReply } from "./settings.ts";
 import { type AskSettings, extensionFields } from "./settings-fields.ts";
 import { type Shell, shownKey } from "./shell.ts";
 import { keepTheme, keptTheme, type ThemeChoice } from "./theme.ts";
+import { profilesView } from "./profiles-view.ts";
+import type { AskProfiles } from "./profiles.ts";
+import type { Terminal } from "./terminals.ts";
 
-export type SettingsPlace = "appearance" | "keys" | `extension:${string}`;
+export type SettingsPlace = "appearance" | "keys" | "profiles" | `extension:${string}`;
 
 /** The page of the settings an address names; the appearance when it names none. */
 export function settingsPlace(hash: string): SettingsPlace | undefined {
   if (hash === "#/settings") return "appearance";
   const page = /^#\/settings\/(.+)$/.exec(hash)?.[1];
-  if (page === "appearance" || page === "keys") return page;
+  if (page === "appearance" || page === "keys" || page === "profiles") return page;
   const extension = page === undefined ? undefined : /^extension\/(.+)$/.exec(page)?.[1];
   return extension === undefined ? undefined : `extension:${decodeURIComponent(extension)}`;
 }
@@ -30,6 +33,16 @@ function href(place: SettingsPlace): string {
 export interface SettingsParts {
   machine: string;
   ask: AskSettings;
+  profileAsk?: AskProfiles;
+  profileKey?: string;
+  openTerminal?: (terminal: Terminal) => void;
+}
+
+const refreshers = new WeakMap<Shell, () => void>();
+
+/** Refresh machine navigation while a profile form keeps its unsaved values. */
+export function refreshSettings(frame: Shell): void {
+  refreshers.get(frame)?.();
 }
 
 export function settingsScreen(frame: Shell, place: SettingsPlace, parts: SettingsParts): void {
@@ -51,6 +64,7 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
     item("appearance", "palette", "Appearance"),
     item("keys", "keyboard", "Keys"),
     element("p", { className: "settings-nav-heading" }, `This machine: ${parts.machine}`),
+    item("profiles", "code", "Profiles"),
     machineItems,
   );
   const pane = element("main", { className: "settings-pane" });
@@ -61,28 +75,55 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
     { icon: "settings", text: "Settings" },
   ]);
 
-  const listed = parts.ask({ op: "list" }).catch(
-    (error: unknown): SettingsReply => ({
-      op: "refused",
-      reason: error instanceof Error ? error.message : String(error),
-    }),
-  );
-  void listed.then((reply) => {
-    if (reply.op !== "listed") {
-      machineItems.replaceChildren(
-        note(reply.op === "refused" ? reply.reason : "The settings cannot be read"),
+  let navigationEpoch = 0;
+  const read = () => {
+    const epoch = ++navigationEpoch;
+    const listed = Promise.resolve()
+      .then(() => parts.ask({ op: "list" }))
+      .catch(
+        (error: unknown): SettingsReply => ({
+          op: "refused",
+          reason: error instanceof Error ? error.message : String(error),
+        }),
       );
-      return;
-    }
-    machineItems.replaceChildren(
-      ...(reply.extensions.length === 0
-        ? [note("No extension running here has settings")]
-        : reply.extensions.map((one) => item(`extension:${one.id}`, "puzzle", one.id))),
-    );
+    void listed.then((reply) => {
+      if (epoch !== navigationEpoch || frame.center.querySelector(".settings-nav") !== nav) return;
+      if (reply.op !== "listed") {
+        machineItems.replaceChildren(
+          note(reply.op === "refused" ? reply.reason : "The settings cannot be read"),
+        );
+        return;
+      }
+      machineItems.replaceChildren(
+        ...(reply.extensions.length === 0
+          ? [note("No extension running here has settings")]
+          : reply.extensions.map((one) => item(`extension:${one.id}`, "puzzle", one.id))),
+      );
+    });
+    return listed;
+  };
+  refreshers.set(frame, () => {
+    void read();
   });
+  const listed = read();
 
   if (place === "appearance") pane.replaceChildren(head("Appearance"), appearance());
   else if (place === "keys") pane.replaceChildren(head("Keys"), keys());
+  else if (place === "profiles")
+    pane.replaceChildren(
+      head("Profiles"),
+      profilesView({
+        machine: parts.machine,
+        key: parts.profileKey,
+        ask:
+          parts.profileAsk ??
+          (async () => ({
+            op: "refused",
+            reason: "This machine has no profile settings connection",
+          })),
+        openTerminal: parts.openTerminal,
+      }),
+    );
   else {
     const id = place.slice("extension:".length);
     const body = element("div", { className: "settings-fields" }, note("Reading the settings…"));
