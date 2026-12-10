@@ -783,6 +783,7 @@ async function showDraft(
     cwd: offer?.cwd ?? draftPlace(hash) ?? "",
     worktree: offer?.worktree ?? "",
     from: offer?.from,
+    prompt: offer?.prompt,
     kept: async (agent, cwd) => {
       const folder = cwd || (await scratchDirectory(link, false));
       return keptChoices(

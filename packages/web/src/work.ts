@@ -115,6 +115,8 @@ export interface StartOffer {
   cwd: string;
   worktree: string;
   from?: Fetched;
+  /** The first prompt it suggests, for the user to edit before sending. */
+  prompt?: string;
 }
 
 /**

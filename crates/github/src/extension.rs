@@ -372,11 +372,16 @@ where
         .await?
         .ok_or("the repository has no remote on GitHub")?;
     let read = thread(&root, &remote.slug, chosen.listing, chosen.number).await?;
-    let start = read
-        .item
-        .pull
-        .as_ref()
-        .map(|pull| offered(&root, &remote, chosen.number, pull));
+    let start = match (chosen.listing, read.item.pull.as_ref()) {
+        (_, Some(pull)) => Some(offered(&root, &remote, chosen.number, pull)),
+        (Listing::Issues, None) => Some(issue_offered(
+            &root,
+            chosen.number,
+            &read.item.title,
+            &read.item.url,
+        )),
+        (Listing::Pulls, None) => None,
+    };
     Ok(Commanded {
         message: None,
         view: Some(viewed(&read, THREAD_BOUND)?),
@@ -405,6 +410,18 @@ fn offered(root: &Path, remote: &Remote, number: u64, pull: &Pull) -> StartOffer
         cwd: root.display().to_string(),
         worktree,
         from: Some(from),
+        prompt: None,
+    }
+}
+
+/// A session on the issue `number`, in a new worktree of the repository at
+/// `root` made on what it works on, its first prompt naming the issue.
+fn issue_offered(root: &Path, number: u64, title: &str, url: &str) -> StartOffer {
+    StartOffer {
+        cwd: root.display().to_string(),
+        worktree: format!("issue-{number}"),
+        from: None,
+        prompt: Some(format!("Resolve #{number}: {title}\n\n{url}")),
     }
 }
 
@@ -452,6 +469,7 @@ mod tests {
                     remote: "upstream".into(),
                     branch: "fix-login".into()
                 }),
+                prompt: None,
             }
         );
         assert_eq!(
@@ -463,6 +481,30 @@ mod tests {
                     remote: "upstream".into(),
                     reference: "refs/pull/13/head".into()
                 }),
+                prompt: None,
+            }
+        );
+    }
+
+    #[test]
+    fn an_issue_is_offered_in_a_worktree_of_its_own_with_a_prompt_naming_it() {
+        let offer = issue_offered(
+            Path::new("/src/r"),
+            7,
+            "Login token expires early",
+            "https://github.com/o/r/issues/7",
+        );
+
+        assert_eq!(
+            offer,
+            StartOffer {
+                cwd: "/src/r".into(),
+                worktree: "issue-7".into(),
+                from: None,
+                prompt: Some(
+                    "Resolve #7: Login token expires early\n\nhttps://github.com/o/r/issues/7"
+                        .into()
+                ),
             }
         );
     }

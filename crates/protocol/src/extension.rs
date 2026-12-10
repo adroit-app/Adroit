@@ -104,6 +104,9 @@ pub struct StartOffer {
     pub worktree: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<Fetched>,
+    /// The first prompt it suggests, for the user to edit before sending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
 }
 
 /// How a meter stands, for the window to colour it by.
@@ -401,10 +404,24 @@ mod tests {
                         remote: "origin".into(),
                         reference: "refs/pull/12/head".into(),
                     }),
+                    prompt: None,
                 }),
             },
             json!({"op": "done", "start": {"cwd": "/src/r", "worktree": "pr-12",
                 "from": {"kind": "reference", "remote": "origin", "reference": "refs/pull/12/head"}}}),
+        );
+        round_trip(
+            CommandReply::Done {
+                message: None,
+                view: None,
+                start: Some(StartOffer {
+                    cwd: "/src/r".into(),
+                    worktree: "issue-7".into(),
+                    from: None,
+                    prompt: Some("Resolve #7".into()),
+                }),
+            },
+            json!({"op": "done", "start": {"cwd": "/src/r", "worktree": "issue-7", "prompt": "Resolve #7"}}),
         );
         round_trip(
             CommandReply::Refused {

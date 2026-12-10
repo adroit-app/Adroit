@@ -59,6 +59,8 @@ export interface DraftParts {
   cwd: string;
   worktree?: string;
   from?: Fetched;
+  /** The first prompt, written in already for the user to edit. */
+  prompt?: string;
   /** The sessions `agent` kept in `cwd`, to continue one. */
   kept(agent: string, cwd: string): Promise<DraftKept[]>;
   /** The agent's ACP snapshot; null when the capability is unavailable. */
@@ -184,6 +186,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     placeholder: "Write the first prompt",
     rows: 3,
     spellcheck: false,
+    value: parts.prompt ?? "",
   });
   const send = element(
     "button",

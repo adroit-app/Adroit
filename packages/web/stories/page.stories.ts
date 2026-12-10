@@ -114,6 +114,29 @@ export const WorktreeStart: StoryObj = {
   },
 };
 
+export const IssueStart: StoryObj = {
+  render: () => {
+    const frame = framed(undefined);
+    draftScreen(frame, {
+      focus: false,
+      machine: "mac-studio",
+      agents: [{ id: "claude", label: "Claude Code" }],
+      cwd: "/Users/me/src/next-Adroit",
+      worktree: "issue-7",
+      prompt: "Resolve #7: Login token expires early\n\nhttps://github.com/o/r/issues/7",
+      kept: async () => [],
+      choose: async () => null,
+      start: async () => undefined,
+    });
+    return frame.element;
+  },
+  play: async (context) => {
+    const text = context.canvasElement.querySelector<HTMLTextAreaElement>(".draft-input");
+    if (!text?.value.startsWith("Resolve #7: Login token expires early"))
+      throw new Error(`the prompt reads ${text?.value}`);
+  },
+};
+
 /** A session's agent that runs a shell and a server, either of which can be stopped. */
 function fakeProcesses(): ProcessSource {
   let running: SessionProcess[] = [

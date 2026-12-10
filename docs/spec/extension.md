@@ -238,9 +238,11 @@ beside the extension's meter. Running it sends
 declare for the subject's kind is refused, and one not answered within 60
 seconds is given up. An item's command is run the same way, with the item's
 `argument`. A `view` in the answer is shown to the user in a viewer of its
-own. A `start`, `{"cwd": "…", "worktree": "…", "from": …}` with `from` as
-`create_worktree` takes it, is offered to the user there as a session to
-start in a new worktree; the user chooses the agent and whether to start it.
+own. A `start`, `{"cwd": "…", "worktree": "…", "from": …, "prompt": "…"}` with
+`from` as `create_worktree` takes it, is offered to the user there as a
+session to start in a new worktree, with `prompt`, when given, written in as
+its first prompt; the user chooses the agent, edits the prompt, and decides
+whether to start it.
 
 ## Providers
 
