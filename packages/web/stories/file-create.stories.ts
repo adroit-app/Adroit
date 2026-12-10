@@ -132,6 +132,9 @@ export const EscapeReturnsCreationToRoot: StoryObj = {
     await userEvent.click(row(state, `${ROOT}/clicked`) as HTMLButtonElement);
     await userEvent.keyboard("{Escape}");
     expect(row(state, `${ROOT}/clicked`)?.classList.contains("active")).toBe(false);
+    state.work.emit(state.work.folders);
+    await waitFor(() => expect(document.activeElement).toBe(row(state, `${ROOT}/clicked`)));
+    expect(row(state, `${ROOT}/clicked`)?.classList.contains("active")).toBe(false);
     await userEvent.click(canvas.getByRole("button", { name: "New file" }));
     expect(canvas.getByText(`Create in ${ROOT}`)).toBeVisible();
     await userEvent.type(canvas.getByRole("textbox", { name: "Name" }), "top.txt");

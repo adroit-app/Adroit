@@ -38,6 +38,7 @@ export function fileTree(
   let selected: SelectedEntry | undefined;
   let pending: string | undefined;
   let revealing: string | undefined;
+  let restoring = false;
   let notice: string | null = null;
   const element = document.createElement("aside");
   element.className = "files";
@@ -251,7 +252,11 @@ export function fileTree(
   const draw = () => {
     // Drawn again when shown: the work stream keeps telling while it is hidden.
     if (element.hidden) return;
-    const restoreFocus = list.contains(document.activeElement);
+    const active = document.activeElement;
+    const restoreFocus =
+      active instanceof HTMLElement && list.contains(active)
+        ? (active.dataset.path ?? selected?.path)
+        : undefined;
     if (search.value.trim() !== "") {
       list.replaceChildren(...results());
       return;
@@ -280,7 +285,7 @@ export function fileTree(
       if (row.name.startsWith(".")) classes.push("hidden");
       button.className = classes.join(" ");
       button.addEventListener("focus", () => {
-        pick(button, { path: row.path, directory: row.directory });
+        if (!restoring) pick(button, { path: row.path, directory: row.directory });
       });
       button.addEventListener("click", () => {
         pick(button, { path: row.path, directory: row.directory });
@@ -303,10 +308,13 @@ export function fileTree(
     list.replaceChildren(rows);
     const listedRows = [...list.querySelectorAll<HTMLButtonElement>("button[data-path]")];
     if (listedRows.some((row) => row.dataset.path === revealing)) revealing = undefined;
-    const target = pending ?? (restoreFocus ? selected?.path : undefined);
+    const target = pending ?? restoreFocus;
     const focus = listedRows.find((row) => row.dataset.path === target);
     if (focus !== undefined && element.isConnected && element.getClientRects().length > 0) {
+      // Focus that only returns to its row leaves an unselected row unselected.
+      restoring = target !== pending;
       focus.focus();
+      restoring = false;
       if (target === pending) pending = undefined;
     }
   };
