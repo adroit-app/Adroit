@@ -60,9 +60,10 @@ function addDialog(adding: MachineAdding): void {
   );
   const shown = dialog("Add a machine", form);
   let pairing = false;
-  cancel.addEventListener("click", () => {
+  cancel.addEventListener("click", () => shown.close());
+  // However it closes, Escape included, it withdraws the request.
+  shown.addEventListener("close", () => {
     pairing = false;
-    shown.close();
   });
   form.addEventListener("submit", (event) => {
     event.preventDefault();

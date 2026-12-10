@@ -3602,6 +3602,22 @@ adroit-chat[hidden] {
 .standing-dot.off {
   background: var(--text-3);
 }
-.machine-details[hidden] {
+.machine-details[hidden],
+.machine-meters[hidden] {
   display: none;
+}
+/* Each machine's part of the tree takes a share of the side and scrolls on its own. */
+.sidebar-machines {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.sidebar-machines > .sidebar-content {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.sidebar-foot {
+  flex: none;
+  padding: 6px 8px;
 }

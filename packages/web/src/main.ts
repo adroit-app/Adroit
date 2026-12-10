@@ -109,6 +109,8 @@ interface Place {
   url: string;
   link?: Link;
   sessions: Session[];
+  /** Whether the machine has listed its sessions since the page opened. */
+  listed?: boolean;
   terminals: Terminal[];
   tree: Sidebar;
   details: ReturnType<typeof machineView>;
@@ -639,6 +641,7 @@ async function main(): Promise<void> {
   const current = (): Place => here().place ?? (places.get(home) as Place);
   const showDetails = () => {
     const shown = current();
+    frame.settings.href = on(shown, "#/settings");
     for (const place of places.values()) place.details.shown(place === shown);
   };
   const trees = element("div", { className: "sidebar-machines" });
@@ -720,6 +723,8 @@ async function main(): Promise<void> {
       frame.toggle("sidebar", false, false);
   });
   app.replaceChildren(frame.element);
+  // The machine whose settings the center shows, so a view of another's is not reused.
+  let settingsOf: string | undefined;
   // `relinked` when a machine linked again rather than the user moving.
   const route = async (relinked = false) => {
     // Each move leaves what was shown before, and only the latest move
@@ -759,10 +764,15 @@ async function main(): Promise<void> {
           );
           return;
         }
-        if (settings === "profiles" && frame.center.querySelector(".profiles-view")) {
+        if (
+          settings === "profiles" &&
+          settingsOf === place.server &&
+          frame.center.querySelector(".profiles-view")
+        ) {
           refreshSettings(frame);
           return;
         }
+        settingsOf = place.server;
         settingsScreen(frame, settings, {
           machine: place.name,
           ask: (request) =>
@@ -845,7 +855,10 @@ async function main(): Promise<void> {
       if (one) location.hash = on(one.place, `#/session/${encodeURIComponent(one.session.id)}`);
     },
     draft: () => scratchDraft(current()),
-    resume: () => resumeDraft(current()),
+    resume: (machine) => resumeDraft((machine && places.get(machine)) || current()),
+    settings: () => {
+      location.hash = on(current(), "#/settings");
+    },
     rename(id, machine) {
       const place = (machine && places.get(machine)) || current();
       const target = id ?? shownId(place);
@@ -911,12 +924,16 @@ async function main(): Promise<void> {
             frame.contentVisible() &&
             !document.querySelector("dialog[open]"),
         );
-        readings.retain([
-          ...[...places.values()]
-            .filter((other) => other !== place)
-            .flatMap((other) => other.sessions.map((session) => session.id)),
-          ...listed.map((session) => session.id),
-        ]);
+        place.listed = true;
+        // Positions are let go only once every machine has said what it keeps,
+        // so one listing first does not drop another's.
+        if ([...places.values()].every((one) => one.listed))
+          readings.retain([
+            ...[...places.values()]
+              .filter((other) => other !== place)
+              .flatMap((other) => other.sessions.map((session) => session.id)),
+            ...listed.map((session) => session.id),
+          ]);
         // A new page restores positions this window already displayed.
         for (const session of listed) {
           const through = Math.min(readings.through(session.id), session.completed ?? 0);

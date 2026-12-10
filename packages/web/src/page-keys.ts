@@ -23,7 +23,9 @@ export interface KeyParts {
   /** Starts drafting a new session. */
   draft(): void;
   /** Starts drafting a new session that continues a kept conversation. */
-  resume?(): void;
+  resume?(machine?: string): void;
+  /** Opens the settings of the machine the window is on. */
+  settings?(): void;
   rename?(id?: string, machine?: string): void;
   /** Opens `command` in a terminal in the folder of the tree row selected, or of what is shown. */
   terminal?(command: string[], row: Row | undefined): void;
@@ -82,10 +84,11 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
         frame.sidebar.querySelector<HTMLInputElement>(".filter-field-input")?.focus();
         return;
       case "session.resume":
-        return parts.resume?.();
+        return parts.resume?.(selectedRow(frame)?.machine);
       case "session.stop":
         return parts.stop?.(selectedRow(frame));
       case "settings.open":
+        if (parts.settings) return parts.settings();
         location.hash = "#/settings";
         return;
       case "picker.open":

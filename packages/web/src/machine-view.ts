@@ -67,12 +67,14 @@ export function machineView(
     server,
     sections.element,
   );
-  frame.detailsFoot.append(meters.element);
+  // Its own box: the meters hide and show themselves as they fill and empty.
+  const foot = element("div", { className: "machine-meters" }, meters.element);
+  frame.detailsFoot.append(foot);
   frame.detailsIdle.append(idle);
   return {
     shown(on) {
       idle.hidden = !on;
-      meters.element.hidden = !on;
+      foot.hidden = !on;
     },
     rename(name) {
       title.textContent = name;

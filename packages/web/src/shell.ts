@@ -26,6 +26,8 @@ export interface Shell {
   detailsIdle: HTMLElement;
   /** The foot of the details, shown whatever they describe. */
   detailsFoot: HTMLElement;
+  /** The header's link to the settings, of the machine the window is on. */
+  settings: HTMLAnchorElement;
   /** Says where the content is, after the machine. */
   crumbs(parts: Crumb[]): void;
   /** Says how many sessions wait on the user, and how many are working. */
@@ -56,6 +58,11 @@ export function shell(keep?: Keep): Shell {
     sidebar: paneToggle("layout-sidebar", "Show or hide the sessions"),
     details: paneToggle("layout-sidebar-right", "Show or hide the details"),
   };
+  const settings = element(
+    "a",
+    { className: "pane-toggle", href: "#/settings", title: "Settings", ariaLabel: "Settings" },
+    icon("settings", 16),
+  );
   const header = element(
     "header",
     { className: "header" },
@@ -63,11 +70,7 @@ export function shell(keep?: Keep): Shell {
     crumbs,
     element("span", { className: "flex-spacer" }),
     chips,
-    element(
-      "a",
-      { className: "pane-toggle", href: "#/settings", title: "Settings", ariaLabel: "Settings" },
-      icon("settings", 16),
-    ),
+    settings,
     toggles.details,
   );
   const sidebar = element("aside", { className: "app-panel sidebar" });
@@ -140,6 +143,7 @@ export function shell(keep?: Keep): Shell {
   }
 
   const made: Shell = {
+    settings,
     element: app,
     sidebar,
     center,
