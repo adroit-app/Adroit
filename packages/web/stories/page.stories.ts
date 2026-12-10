@@ -20,6 +20,7 @@ import {
 import type { ProcessSource, SessionProcess } from "../src/processes.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
+import { useKeyFile } from "../src/keys.ts";
 import { applyTheme, themeChoice } from "../src/theme.ts";
 import { namedTheme } from "../src/themes.ts";
 import type { AskSettings } from "../src/settings-fields.ts";
@@ -539,6 +540,41 @@ export const SessionWithArrangedDetails: StoryObj = {
   },
 };
 export const SettingsKeys: StoryObj = { render: () => settings("keys") };
+export const SettingsKeysFile: StoryObj = {
+  beforeEach: () => () => {
+    localStorage.removeItem("adroit.keys");
+    localStorage.removeItem("adroit.keys.used");
+    useKeyFile(undefined);
+  },
+  render: () => {
+    localStorage.removeItem("adroit.keys");
+    localStorage.removeItem("adroit.keys.used");
+    return settings("keys");
+  },
+  play: async ({ canvasElement }) => {
+    const file = canvasElement.querySelector<HTMLTextAreaElement>(".settings-keys-file");
+    const keep = [...canvasElement.querySelectorAll<HTMLButtonElement>("button")].find(
+      (one) => one.textContent === "Keep",
+    );
+    if (!file || !keep) throw new Error("no keys.toml to write");
+    const changed = () =>
+      [...canvasElement.querySelectorAll(".settings-keys-changed kbd")].map(
+        (key) => key.textContent,
+      );
+    const wrong = () => canvasElement.querySelector(".settings-keys-wrong")?.textContent ?? "";
+    file.value = '[tree]\n"Ctrl+n" = "cursor.down"\nj = "none"\n';
+    keep.click();
+    if (wrong() !== "") throw new Error(wrong());
+    if (changed().join() !== "Ctrl+n") throw new Error(`changed: ${changed().join()}`);
+    file.value = '[tree]\n"Ctrl+n" = "cursor.sideways"\n';
+    keep.click();
+    if (!wrong().includes("cursor.sideways")) throw new Error(`said ${wrong()}`);
+    if (changed().length === 0) throw new Error("a mistaken file changed the bindings");
+    // Left as the screenshot shows it; put back when the story is left.
+    file.value = '[tree]\n"Ctrl+n" = "cursor.down"\nj = "none"\n';
+    keep.click();
+  },
+};
 export const SettingsOfAnExtension: StoryObj = {
   render: () => settings("extension:adroit.resources"),
 };

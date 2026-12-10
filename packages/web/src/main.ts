@@ -52,6 +52,7 @@ import {
   terminalId,
 } from "./terminals.ts";
 import { applyFont, applyTheme, chatTheme, keptTheme } from "./theme.ts";
+import { useKeys } from "./kept-keys.ts";
 import { machineName, standing } from "./tree-rows.ts";
 import { showView } from "./view-dialog.ts";
 import { readTimeline } from "./timeline.ts";
@@ -116,6 +117,7 @@ async function main(): Promise<void> {
   const device = loadDevice(localStorage) ?? (await pairDevice(given));
   applyTheme(keptTheme());
   applyFont();
+  useKeys();
   const frame = shell(localStorage);
   let link: Link | undefined;
   let relayNotices: ReturnType<typeof relayReview> | undefined;

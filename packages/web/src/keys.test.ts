@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { boundKeys, hints, Keys, keyName } from "./keys.ts";
+import { afterEach, describe, expect, it } from "vitest";
+import { boundKeys, hints, Keys, keyFile, keyName, useKeyFile } from "./keys.ts";
 
 const press = (
   key: string,
@@ -19,6 +19,7 @@ describe("the key list", () => {
     expect(boundKeys()).toContainEqual({
       area: "global",
       keys: "F1",
+      action: "keys.help",
       does: "Show the key list",
     });
   });
@@ -196,4 +197,86 @@ it("reserves pane rearrangement and vertical navigation even while typing in a t
     keys.press("Ctrl+q", "terminal");
     expect(keys.press(key as string, "terminal")).toEqual({ run: action });
   }
+});
+
+describe("keys.toml", () => {
+  afterEach(() => useKeyFile(undefined));
+  const used = (text: string) => {
+    const file = keyFile(text);
+    if (typeof file === "string") throw new Error(file);
+    useKeyFile(file);
+  };
+
+  it("replaces, adds and takes away bindings area by area, the rest staying Adroit's", () => {
+    used(`
+# mine
+[tree]
+"Ctrl+n" = "cursor.down"
+j = "none"
+
+[global]
+"Ctrl+q w" = "window.next"
+`);
+    expect(new Keys().press("Ctrl+n", "tree")).toEqual({ run: "cursor.down" });
+    expect(new Keys().press("j", "tree")).toEqual({});
+    expect(new Keys().press("k", "tree")).toEqual({ run: "cursor.up" });
+    const keys = new Keys();
+    keys.press("Ctrl+q", "content");
+    expect(keys.press("w", "content")).toEqual({ run: "window.next" });
+    expect(boundKeys()).toContainEqual({
+      area: "tree",
+      keys: "Ctrl+n",
+      action: "cursor.down",
+      does: "Move to the next row",
+      changed: true,
+    });
+    expect(boundKeys().some((bound) => bound.area === "tree" && bound.keys === "j")).toBe(false);
+  });
+
+  it("lets an area take away a global binding there alone", () => {
+    used('[files]\n"Mod+p" = "none"\n');
+    expect(new Keys().press("Mod+p", "files")).toEqual({});
+    expect(new Keys().press("Mod+p", "tree")).toEqual({ run: "picker.open" });
+  });
+
+  it("refuses a file naming an area or action Adroit does not have, or that is not TOML", () => {
+    expect(keyFile('[console]\nx = "cursor.down"\n')).toMatch(/console/);
+    expect(keyFile('[tree]\nx = "cursor.sideways"\n')).toMatch(/cursor\.sideways/);
+    expect(keyFile("[tree]\nx = 1\n")).toMatch(/x/);
+    expect(keyFile("[tree\n")).toMatch(/line 1/);
+    expect(keyFile('tree = "cursor.down"\n')).toMatch(/tree/);
+    expect(keyFile("tree = 2026-01-01\n")).toMatch(/tree/);
+  });
+
+  it("lets an area's none hide a global sequence there, its first key and all", () => {
+    used('[global]\n"z x" = "window.next"\n[terminal]\n"z x" = "none"\n');
+    expect(new Keys().press("z", "terminal")).toEqual({});
+    expect(new Keys().press("z", "tree")).toEqual({ pending: "z" });
+  });
+
+  it("does nothing for a sequence taken away, rather than reading its last key afresh", () => {
+    used('[tree]\n"Ctrl+q j" = "none"\n');
+    const keys = new Keys();
+    expect(keys.press("Ctrl+q", "tree")).toEqual({ pending: "Ctrl+q" });
+    expect(keys.press("j", "tree")).toEqual({});
+  });
+
+  it("reads a later key written with Ctrl after the prefix as the key alone, as it is pressed", () => {
+    used('[global]\n"Ctrl+q Ctrl+x" = "keys.help"\n');
+    const keys = new Keys();
+    keys.press("Ctrl+q", "content");
+    expect(keys.press("Ctrl+x", "content")).toEqual({ run: "keys.help" });
+  });
+
+  it("keeps a global sequence beginning with F1 while writing", () => {
+    used('[global]\nF1 = "none"\n"F1 x" = "keys.help"\n');
+    const keys = new Keys();
+    keys.press("F1", "prompt");
+    expect(keys.press("x", "prompt")).toEqual({ run: "keys.help" });
+  });
+
+  it("keeps Adroit's own bindings for an empty file", () => {
+    used("");
+    expect(boundKeys()).not.toContainEqual(expect.objectContaining({ changed: true }));
+  });
 });

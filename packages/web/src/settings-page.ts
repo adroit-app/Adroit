@@ -4,10 +4,17 @@
 
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
+import { keepKeys, keptKeys } from "./kept-keys.ts";
 import { keyList } from "./key-list.ts";
+import { keyFile } from "./keys.ts";
+import { forgetPanel, keepPanel, keptPanel } from "./panel.ts";
+import { panelEditor } from "./panel-editor.ts";
+import type { AskProfiles } from "./profiles.ts";
+import { profilesView } from "./profiles-view.ts";
 import type { SettingsReply } from "./settings.ts";
 import { type AskSettings, extensionFields } from "./settings-fields.ts";
 import type { Shell } from "./shell.ts";
+import type { Terminal } from "./terminals.ts";
 import {
   keepFont,
   keepNamedTheme,
@@ -15,15 +22,10 @@ import {
   keptFont,
   keptTheme,
   keptThemes,
-  terminalFont,
   type ThemeChoice,
+  terminalFont,
 } from "./theme.ts";
 import { THEMES, type ThemeKind } from "./themes.ts";
-import { forgetPanel, keepPanel, keptPanel } from "./panel.ts";
-import { panelEditor } from "./panel-editor.ts";
-import { profilesView } from "./profiles-view.ts";
-import type { AskProfiles } from "./profiles.ts";
-import type { Terminal } from "./terminals.ts";
 
 export type SettingsPlace = "appearance" | "keys" | "profiles" | `extension:${string}`;
 
@@ -120,7 +122,7 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
   const listed = read();
 
   if (place === "appearance") pane.replaceChildren(head("Appearance"), appearance());
-  else if (place === "keys") pane.replaceChildren(head("Keys"), keyList());
+  else if (place === "keys") pane.replaceChildren(head("Keys"), ...keysEditor());
   else if (place === "profiles")
     pane.replaceChildren(
       head("Profiles"),
@@ -155,6 +157,44 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
       );
     });
   }
+}
+
+// The kept keys.toml, written here, and the bindings it leaves in force.
+function keysEditor(): HTMLElement[] {
+  const file = element("textarea", {
+    className: "settings-keys-file",
+    name: "keys-file",
+    spellcheck: false,
+    rows: 10,
+    placeholder: '[tree]\n"Ctrl+n" = "cursor.down"\nj = "none"',
+  });
+  file.value = keptKeys();
+  const wrong = element("output", { className: "settings-keys-wrong" });
+  const kept = keyFile(file.value);
+  if (typeof kept === "string") wrong.textContent = kept;
+  let list = keyList();
+  const keep = element("button", { type: "button", className: "button" }, "Keep");
+  keep.addEventListener("click", () => {
+    const mistake = keepKeys(file.value);
+    wrong.textContent = mistake ?? "";
+    if (mistake !== undefined) return;
+    const next = keyList();
+    list.replaceWith(next);
+    list = next;
+  });
+  return [
+    element(
+      "fieldset",
+      { className: "settings-fields" },
+      element("legend", { className: "settings-legend" }, "keys.toml"),
+      note(
+        "Each table is an area, as the list below names it, binding keys to an action by its name there; none takes them away. A file with a mistake is kept, and the bindings stay as they were.",
+      ),
+      file,
+      element("div", { className: "settings-keys-keep" }, keep, wrong),
+    ),
+    list,
+  ];
 }
 
 function head(title: string): HTMLElement {

@@ -33,10 +33,21 @@ describe("boundKeys", () => {
     expect(bound).toContainEqual({
       area: "global",
       keys: "Ctrl+q h",
+      action: "window.left",
       does: "Move to the pane to the left",
     });
-    expect(bound).toContainEqual({ area: "tree", keys: "j", does: "Move to the next row" });
-    expect(bound).toContainEqual({ area: "prompt", keys: "Escape", does: "Leave the prompt" });
+    expect(bound).toContainEqual({
+      area: "tree",
+      keys: "j",
+      action: "cursor.down",
+      does: "Move to the next row",
+    });
+    expect(bound).toContainEqual({
+      area: "prompt",
+      keys: "Escape",
+      action: "prompt.leave",
+      does: "Leave the prompt",
+    });
   });
 });
 

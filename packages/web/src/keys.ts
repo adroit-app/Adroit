@@ -1,6 +1,8 @@
 // The keys the page takes itself, bound as Adroit binds them: each sequence
 // of keys runs a named action, in the area the keys are in or everywhere.
 
+import { parse, TomlError } from "smol-toml";
+
 /** Where the keys are: the tree, the content, the details, or a text being written. */
 export type Area = "tree" | "content" | "details" | "files" | "prompt" | "terminal";
 
@@ -121,6 +123,78 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
 
 const AREA_NAMES: readonly Area[] = ["tree", "content", "details", "files", "prompt", "terminal"];
 
+/** Bindings a `keys.toml` changes: keys to an action, or `none` to take them away. */
+type Changes = Readonly<Record<string, Action | "none">>;
+
+/** What a `keys.toml` changes, the global table and the areas'. */
+export interface KeyFile {
+  global: Changes;
+  areas: Partial<Record<Area, Changes>>;
+}
+
+let changing: KeyFile | undefined;
+
+/** Puts `file`'s changes over Adroit's bindings; none puts Adroit's back. */
+export function useKeyFile(file: KeyFile | undefined): void {
+  changing = file;
+}
+
+function changesTo(area: "global" | Area): Changes | undefined {
+  return area === "global" ? changing?.global : changing?.areas[area];
+}
+
+function table(area: "global" | Area): Changes {
+  const own = area === "global" ? GLOBAL : AREAS[area];
+  const changes = changesTo(area);
+  return changes === undefined ? own : { ...own, ...changes };
+}
+
+/** After a prefix held with Ctrl, a key held with Ctrl is the key alone. */
+function laterKey(first: string | undefined, key: string): string {
+  return first?.startsWith("Ctrl+") && key.startsWith("Ctrl+") && key !== "Ctrl+Tab"
+    ? key.slice("Ctrl+".length)
+    : key;
+}
+
+/** The changes `text` makes, or what is wrong with it. */
+export function keyFile(text: string): KeyFile | string {
+  let read: Record<string, unknown>;
+  try {
+    read = parse(text);
+  } catch (error) {
+    if (error instanceof TomlError)
+      return `line ${error.line}: ${error.message.split("\n")[0] ?? "not TOML"}`;
+    return String(error);
+  }
+  const file: { global: Changes; areas: Partial<Record<Area, Changes>> } = {
+    global: {},
+    areas: {},
+  };
+  const areas: readonly ("global" | Area)[] = ["global", ...AREA_NAMES];
+  for (const [name, entries] of Object.entries(read)) {
+    const area = areas.find((one) => one === name);
+    if (area === undefined) return `[${name}] is not an area; the areas are ${areas.join(", ")}`;
+    if (
+      typeof entries !== "object" ||
+      entries === null ||
+      Array.isArray(entries) ||
+      entries instanceof Date
+    )
+      return `${name} is not a table of keys`;
+    const changes: Record<string, Action | "none"> = {};
+    for (const [keys, action] of Object.entries(entries)) {
+      if (typeof action !== "string") return `${keys} in [${name}] is bound to no action`;
+      const known = action === "none" ? action : ACTIONS.find((one) => one === action);
+      if (known === undefined) return `${action}, bound to ${keys} in [${name}], is not an action`;
+      const [first, ...later] = keys.split(" ");
+      changes[[first, ...later.map((key) => laterKey(first, key))].join(" ")] = known;
+    }
+    if (area === "global") file.global = changes;
+    else file.areas[area] = changes;
+  }
+  return file;
+}
+
 const MODIFIERS = new Set(["Control", "Meta", "Alt", "Shift", "AltGraph", "CapsLock", "OS"]);
 
 export interface Pressed {
@@ -180,23 +254,25 @@ export class Keys {
 
   press(key: string, area: Area): Pressing {
     const begun = this.#typed.length > 0;
-    const read =
-      begun && this.#typed[0]?.startsWith("Ctrl+") && key.startsWith("Ctrl+") && key !== "Ctrl+Tab"
-        ? key.slice("Ctrl+".length)
-        : key;
+    const read = begun ? laterKey(this.#typed[0], key) : key;
     const typed = [...this.#typed, read].join(" ");
-    const tables = [AREAS[area], area === "prompt" ? held(GLOBAL) : GLOBAL];
-    const run = tables.map((table) => table[typed]).find((action) => action !== undefined);
-    if (run !== undefined) {
+    // The area's own bindings over the global ones, so that its none hides one.
+    const global = table("global");
+    const bound: Changes = { ...(area === "prompt" ? held(global) : global), ...table(area) };
+    const run = Object.hasOwn(bound, typed) ? bound[typed] : undefined;
+    if (run !== undefined && run !== "none") {
       this.#typed = [];
       return { run };
     }
-    if (tables.some((table) => Object.keys(table).some((keys) => keys.startsWith(`${typed} `)))) {
+    const begins = ([keys, action]: [string, string]) =>
+      action !== "none" && keys.startsWith(`${typed} `);
+    if (Object.entries(bound).some(begins)) {
       this.#typed.push(read);
       return { pending: typed };
     }
     this.#typed = [];
-    return begun ? this.press(key, area) : {};
+    // Keys taken away do nothing, rather than being read again from the last.
+    return begun && run === undefined ? this.press(key, area) : {};
   }
 
   /** Forgets the keys typed so far. */
@@ -206,9 +282,9 @@ export class Keys {
 }
 
 /** Modified shortcuts and the key list stay available while text is being written. */
-function held(bindings: Bindings): Bindings {
+function held(bindings: Changes): Changes {
   return Object.fromEntries(
-    Object.entries(bindings).filter(([keys]) => /^(Mod|Cmd|Ctrl)\+/.test(keys) || keys === "F1"),
+    Object.entries(bindings).filter(([keys]) => /^((Mod|Cmd|Ctrl)\+|F1( |$))/.test(keys)),
   );
 }
 
@@ -309,12 +385,30 @@ export interface Bound {
   /** Where it holds: everywhere, or an area. */
   area: "global" | Area;
   keys: string;
+  /** The action, as a `keys.toml` names it. */
+  action: Action;
   does: string;
+  /** Whether a `keys.toml` bound the keys so. */
+  changed?: true;
 }
 
 /** Every binding the page takes, where it holds and what it does. */
 export function boundKeys(): Bound[] {
-  const listed = (area: Bound["area"], bindings: Bindings) =>
-    Object.entries(bindings).map(([keys, action]) => ({ area, keys, does: DOES[action] }));
-  return [...listed("global", GLOBAL), ...AREA_NAMES.flatMap((area) => listed(area, AREAS[area]))];
+  const listed = (area: Bound["area"]): Bound[] =>
+    Object.entries(table(area)).flatMap(([keys, action]) =>
+      action === "none"
+        ? []
+        : [
+            {
+              area,
+              keys,
+              action,
+              does: DOES[action],
+              ...(changesTo(area)?.[keys] === undefined ? {} : { changed: true as const }),
+            },
+          ],
+    );
+  return [...listed("global"), ...AREA_NAMES.flatMap(listed)];
 }
+
+const ACTIONS = Object.keys(DOES).filter((one): one is Action => one in DOES);

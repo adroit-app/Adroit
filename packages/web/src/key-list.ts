@@ -54,14 +54,24 @@ export function keyList(area?: Area): HTMLElement {
       ...bindings.map((bound) =>
         element(
           "tr",
-          {},
+          bound.changed ? { className: "settings-keys-changed", title: "Bound by keys.toml" } : {},
           element(
             "td",
             { className: "settings-keys-keys" },
             ...bound.keys.split(" ").map((key) => element("kbd", {}, shownKey(key))),
           ),
-          element("td", {}, bound.does),
-          element("td", { className: "settings-keys-where" }, WHERE[bound.area] ?? bound.area),
+          element(
+            "td",
+            {},
+            bound.does,
+            element("code", { className: "settings-keys-action" }, bound.action),
+          ),
+          element(
+            "td",
+            { className: "settings-keys-where" },
+            WHERE[bound.area] ?? bound.area,
+            element("code", { className: "settings-keys-action" }, `[${bound.area}]`),
+          ),
         ),
       ),
     ),

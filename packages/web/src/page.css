@@ -3551,3 +3551,32 @@ adroit-chat[hidden] {
     flex-basis: 100%;
   }
 }
+.settings-keys-file {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--ground);
+  color: inherit;
+  font-family: var(--mono);
+  font-size: 12px;
+  resize: vertical;
+}
+.settings-keys-keep {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.settings-keys-wrong {
+  color: var(--fail);
+  font-size: 12px;
+}
+.settings-keys-changed > td:first-child {
+  box-shadow: inset 2px 0 0 var(--wait);
+}
+.settings-keys-action {
+  display: block;
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 11px;
+}
