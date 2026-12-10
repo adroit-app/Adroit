@@ -59,6 +59,13 @@ impl AdapterArg {
     /// The agent acp-adapter serves, with Claude Code asking permission
     /// through this program.
     fn agent(self, run_as: RunAs) -> Result<Agent, String> {
+        if run_as
+            .agent_home
+            .as_ref()
+            .is_some_and(|home| !home.is_absolute())
+        {
+            return Err("--agent-home must be an absolute directory".into());
+        }
         let args = run_as.agent_arg.into_iter().map(OsString::from).collect();
         Ok(match self {
             Self::Claude => {
@@ -70,6 +77,7 @@ impl AdapterArg {
                     config.program = program;
                 }
                 config.model = run_as.model;
+                config.config_dir = run_as.agent_home;
                 config.permission_mode = run_as.permission_mode;
                 config.args = args;
                 Agent::Claude(config)
@@ -83,6 +91,7 @@ impl AdapterArg {
                     config.program = program;
                 }
                 config.model = run_as.model;
+                config.home = run_as.agent_home;
                 config.args = args;
                 Agent::Codex(config)
             }
@@ -93,6 +102,9 @@ impl AdapterArg {
 /// How a session host runs the agent acp-adapter serves.
 #[derive(Debug, clap::Args)]
 struct RunAs {
+    /// The native account's configuration and history directory.
+    #[arg(long, requires = "adapter")]
+    agent_home: Option<PathBuf>,
     /// The agent's program [default: the one on PATH].
     #[arg(long, requires = "adapter")]
     program: Option<PathBuf>,
@@ -748,6 +760,35 @@ enum Bundled {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_profile_home_reaches_each_published_native_backend_configuration() {
+        for provider in ["claude", "codex"] {
+            let cli = Cli::try_parse_from([
+                "adroit-next",
+                "session-host",
+                "--options",
+                "--adapter",
+                provider,
+                "--agent-home=/profiles/work",
+            ])
+            .unwrap();
+            let Command::SessionHost {
+                adapter: Some(adapter),
+                run_as,
+                ..
+            } = cli.command
+            else {
+                panic!("expected an adapter host")
+            };
+            let home = match adapter.agent(*run_as).unwrap() {
+                Agent::Claude(config) => config.config_dir,
+                Agent::Codex(config) => config.home,
+                _ => panic!("expected a built-in native backend"),
+            };
+            assert_eq!(home, Some(PathBuf::from("/profiles/work")));
+        }
+    }
 
     #[test]
     fn scratch_work_lives_in_data_home_without_colliding_with_classic_adroit() {

@@ -141,6 +141,14 @@ impl PickerSettings {
 }
 
 fn directory(value: &str, setting: &str, home: Option<&Path>) -> Result<Option<PathBuf>, String> {
+    Ok(absolute_directory(value, setting, home)?.map(adroit_files::normalize))
+}
+
+fn absolute_directory(
+    value: &str,
+    setting: &str,
+    home: Option<&Path>,
+) -> Result<Option<PathBuf>, String> {
     let value = value.trim();
     if value.is_empty() {
         return Ok(None);
@@ -164,7 +172,7 @@ fn directory(value: &str, setting: &str, home: Option<&Path>) -> Result<Option<P
             "{setting}: {value} is not an absolute path or a path under ~/"
         ));
     }
-    Ok(Some(adroit_files::normalize(path)))
+    Ok(Some(path))
 }
 
 fn keep_awake() -> bool {
@@ -256,7 +264,7 @@ pub fn load_required(path: &Path) -> Result<Settings, String> {
 fn read_settings(path: &Path, missing_defaults: bool) -> Result<Settings, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => {
-            let settings: Settings =
+            let mut settings: Settings =
                 toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
             if let Some(profile) = &settings.default_profile
                 && !settings.agents.contains_key(profile)
@@ -266,7 +274,15 @@ fn read_settings(path: &Path, missing_defaults: bool) -> Result<Settings, String
                     path.display()
                 ));
             }
-            for (name, agent) in &settings.agents {
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            for (name, agent) in &mut settings.agents {
+                if let Agent::Adapter(agent) = agent
+                    && let Some(value) = &agent.home
+                {
+                    agent.home = Some(account_home(value, home.as_deref()).map_err(|error| {
+                        format!("{}: agents.{name}.home: {error}", path.display())
+                    })?);
+                }
                 if let Agent::Adapter(agent) = agent
                     && agent.adapter != Adapter::Claude
                     && agent.permission_mode.is_some()
@@ -284,6 +300,14 @@ fn read_settings(path: &Path, missing_defaults: bool) -> Result<Settings, String
         }
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
+}
+
+fn account_home(value: &str, home: Option<&Path>) -> Result<String, String> {
+    absolute_directory(value, "home", home)?
+        .ok_or_else(|| "home must name an absolute directory or a path under ~/".to_string())?
+        .into_os_string()
+        .into_string()
+        .map_err(|_| "home is not UTF-8".into())
 }
 
 /// The settings file when none is given.
@@ -305,6 +329,64 @@ pub fn base(xdg: Option<OsString>, home: Option<OsString>, fallback: &str) -> Op
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn account_home_parent_components_follow_the_selected_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let accounts = dir.path().join("accounts");
+        let actual = dir.path().join("actual");
+        for path in [
+            accounts.join("personal"),
+            actual.join("native"),
+            actual.join("personal"),
+        ] {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        std::os::unix::fs::symlink(actual.join("native"), accounts.join("current")).unwrap();
+        let selected = accounts.join("current/../personal");
+        let resolved = account_home(selected.to_str().unwrap(), None).unwrap();
+        assert_eq!(
+            std::fs::canonicalize(resolved).unwrap(),
+            std::fs::canonicalize(actual.join("personal")).unwrap()
+        );
+    }
+    #[test]
+    fn account_homes_expand_only_the_named_users_home_and_never_fall_back() {
+        assert_eq!(
+            account_home("~/accounts/work", Some(Path::new("/people/me"))).unwrap(),
+            "/people/me/accounts/work"
+        );
+        for value in [
+            "",
+            "   ",
+            "relative",
+            "~other/work",
+            "$HOME/work",
+            "/accounts/\0work",
+        ] {
+            assert!(
+                account_home(value, Some(Path::new("/people/me"))).is_err(),
+                "{value:?}"
+            );
+        }
+        assert!(account_home("~/work", None).is_err());
+    }
+    #[test]
+    fn profiles_keep_their_own_native_account_homes_in_retained_launches() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path,"[agents.work]\nadapter = \"claude\"\nhome = \"/accounts/work\"\n[agents.personal]\nadapter = \"codex\"\nhome = \"/accounts/personal\"\n").unwrap();
+        let settings = super::load(&path).unwrap();
+        for (profile, expected) in [
+            ("work", "/accounts/work"),
+            ("personal", "/accounts/personal"),
+        ] {
+            let agent = &settings.agents[profile];
+            let record = serde_json::to_value(agent).unwrap();
+            assert_eq!(record["home"], expected);
+            assert_eq!(serde_json::from_value::<Agent>(record).unwrap(), *agent);
+        }
+    }
     use std::path::PathBuf;
 
     use adroit_sessions::sessions::{Adapter, AdapterAgent, Agent};

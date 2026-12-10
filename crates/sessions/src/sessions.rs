@@ -78,6 +78,9 @@ impl Agent {
 #[serde(deny_unknown_fields)]
 pub struct AdapterAgent {
     pub adapter: Adapter,
+    /// The native account's own configuration and history directory.
+    #[serde(default)]
+    pub home: Option<String>,
     /// The agent's program; the one on `PATH` without one.
     #[serde(default)]
     pub program: Option<String>,
@@ -98,6 +101,7 @@ impl AdapterAgent {
     pub fn new(adapter: Adapter) -> Self {
         Self {
             adapter,
+            home: None,
             program: None,
             model: None,
             permission_mode: None,
@@ -110,6 +114,7 @@ impl AdapterAgent {
         // not read as one of the host's own flags.
         let mut args = vec!["--adapter".to_string(), self.adapter.name().into()];
         for (flag, value) in [
+            ("--agent-home", &self.home),
             ("--program", &self.program),
             ("--model", &self.model),
             ("--permission-mode", &self.permission_mode),
@@ -2095,6 +2100,7 @@ mod tests {
     #[test]
     fn an_agent_acp_adapter_serves_names_its_program_model_mode_and_arguments_to_the_host() {
         let agent = Agent::Adapter(AdapterAgent {
+            home: Some("/accounts/Work account".into()),
             program: Some("/opt/claude".into()),
             model: Some("opus".into()),
             permission_mode: Some("plan".into()),
@@ -2107,6 +2113,7 @@ mod tests {
             [
                 "--adapter",
                 "claude",
+                "--agent-home=/accounts/Work account",
                 "--program=/opt/claude",
                 "--model=opus",
                 "--permission-mode=plan",
