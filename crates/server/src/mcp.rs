@@ -313,10 +313,15 @@ impl Adroit for Machine {
         cwd: &str,
         agent: &str,
         worktree: Option<&str>,
+        name: Option<&str>,
+        base: Option<&str>,
     ) -> Result<String, String> {
         if !self.preferences()?.enabled {
             return Err("starting sessions through MCP is disabled in delegation settings".into());
         }
+        let name = name
+            .map(adroit_sessions::sessions::agent_name)
+            .transpose()?;
         let opener = self.shared.sessions.party(&self.own)?;
         let request = SessionsRequest::Start {
             options_cwd: None,
@@ -325,7 +330,9 @@ impl Adroit for Machine {
             agent: agent.into(),
             resume: None,
             worktree: worktree.map(str::to_string),
-            from: None,
+            from: base.map(|revision| adroit_protocol::sessions::Fetched::Revision {
+                revision: revision.into(),
+            }),
         };
         match ask_sessions(&self.shared, request).await? {
             SessionsReply::Started { session } => {
@@ -345,6 +352,18 @@ impl Adroit for Machine {
                             session.id
                         )
                     })?;
+                if let Some(name) = name {
+                    self.shared
+                        .sessions
+                        .name_from_agent(&session.id, name)
+                        .await
+                        .map_err(|error| {
+                            format!(
+                                "the session {} started, but could not be named: {error}",
+                                session.id
+                            )
+                        })?;
+                }
                 Ok(session.id)
             }
             _ => Err("the server answered something other than the session started".into()),

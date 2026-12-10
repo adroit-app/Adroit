@@ -312,6 +312,11 @@ impl Sessions {
                 worktree,
                 from,
             } => {
+                if from.is_some() && worktree.is_none() {
+                    return SessionsReply::Refused {
+                        reason: "a base revision needs a new worktree".into(),
+                    };
+                }
                 let initial = Initial {
                     values: &config_options,
                     cwd: options_cwd.as_deref(),
@@ -1627,6 +1632,11 @@ fn listens(socket: &Path) -> bool {
     std::os::unix::net::UnixStream::connect(socket).is_ok()
 }
 
+/// Validates and trims an agent's proposed name before creating its session.
+pub fn agent_name(asked: &str) -> Result<&str, String> {
+    crate::labels::agent_name(asked)
+}
+
 fn directory(cwd: &str) -> Result<(), String> {
     let path = Path::new(cwd);
     if !path.is_absolute() {
@@ -1680,6 +1690,29 @@ mod tests {
         };
         std::fs::create_dir(&sessions.dir).unwrap();
         (sessions, dir)
+    }
+
+    #[tokio::test]
+    async fn a_start_with_a_base_but_no_worktree_is_refused_before_agent_or_host_lookup() {
+        let (sessions, dir) = sessions(Vec::new());
+        let reply = sessions
+            .answer(SessionsRequest::Start {
+                cwd: dir.path().display().to_string(),
+                agent: "not-configured".into(),
+                resume: None,
+                worktree: None,
+                from: Some(Fetched::Revision {
+                    revision: "main~2".into(),
+                }),
+                config_options: Vec::new(),
+                options_cwd: None,
+            })
+            .await;
+        assert!(
+            matches!(reply, SessionsReply::Refused { reason } if reason.contains("base") && reason.contains("worktree")),
+            "a base must never be silently dropped"
+        );
+        assert_eq!(std::fs::read_dir(sessions.dir).unwrap().count(), 0);
     }
 
     /// Records a session no host serves, its files last written at `at`,

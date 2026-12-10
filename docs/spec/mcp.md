@@ -83,3 +83,9 @@ The `propose_relay` tool takes `to`, an array of recipient codes, and `body`.
 It returns `proposed`, the retained proposal id, `to`, the resolved parties,
 and an explanatory `note`. It queues no message. Only the user's window can
 approve the words as described in [relays](relays.md).
+
+`start_session` accepts an initial `name` and a `base` revision for its named
+new worktree. The revision uses the owning version-control provider's syntax.
+A base without a new worktree, or an invalid name, refuses the start before
+creating a launch. The initial name is agent-provided and preserves any name
+the user gives the session.

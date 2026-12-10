@@ -137,3 +137,5 @@ A draft for a new worktree lets the user keep the current work as its base,
 keep the base offered by an extension, or enter a different revision in the
 owning version-control provider's syntax. An invalid base refuses the start
 and keeps the draft; it never falls back to the current work.
+A start that supplies a base without asking for a new worktree is refused
+before creating a session.

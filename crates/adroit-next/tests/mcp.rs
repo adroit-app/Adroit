@@ -22,6 +22,26 @@ impl Drop for Running {
     }
 }
 
+fn jj(cwd: &Path, args: &[&str]) -> String {
+    let output = Command::new("jj")
+        .args([
+            "--config",
+            "user.name=\"Native Test\"",
+            "--config",
+            "user.email=\"native@example.test\"",
+        ])
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "jj {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
 /// The `adroit-next mcp` an agent runs, spoken to as the agent would.
 struct Mcp {
     _child: tokio::process::Child,
@@ -91,6 +111,16 @@ async fn wait_for(what: impl Fn() -> bool, waited: &str) {
 #[tokio::test]
 async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    jj(dir.path(), &["git", "init", "--colocate", "project"]);
+    std::fs::write(project.join("base-marker"), "requested base\n").unwrap();
+    jj(&project, &["describe", "-m", "base fixture"]);
+    jj(&project, &["new", "-m", "later fixture"]);
+    std::fs::write(project.join("base-marker"), "later working copy\n").unwrap();
+    let base = jj(
+        &project,
+        &["log", "-r", "@-", "--no-graph", "-T", "commit_id"],
+    );
     let state = common::seeded(dir.path());
     let agent: PathBuf = [
         env!("CARGO_MANIFEST_DIR"),
@@ -159,10 +189,38 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
         .await;
     assert_eq!(initialized["serverInfo"]["name"], "adroit");
 
+    for (extra, reason) in [
+        (json!({"name":"bad\nname"}), "name"),
+        (json!({"base":base}), "worktree"),
+    ] {
+        let mut arguments = json!({"prompt":"Must not start", "cwd":project, "agent":"fake"});
+        arguments
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let (reply, failed) = mcp.call("start_session", arguments).await;
+        if !failed {
+            let id: Value = serde_json::from_str(&reply).unwrap();
+            mcp.call("stop_session", json!({"id":id["id"]})).await;
+        }
+        assert!(failed, "invalid startup choice was accepted: {reply}");
+        assert!(reply.contains(reason), "{reply}");
+        let (listed, _) = mcp.call("sessions", json!({})).await;
+        assert_eq!(
+            serde_json::from_str::<Value>(&listed)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            1,
+            "invalid choices must not create a launch"
+        );
+    }
+
     let (started, failed) = mcp
         .call(
             "start_session",
-            json!({"prompt": "Hello there", "cwd": dir.path(), "agent": "fake"}),
+            json!({"prompt": "Hello there", "cwd": project, "agent": "fake", "name": "Investigate retry 日本語", "worktree":"review-base", "base":base}),
         )
         .await;
     assert!(!failed, "{started}");
@@ -191,6 +249,16 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
         .as_str()
         .expect("sessions have a short code");
     assert_eq!(code.len(), 4);
+    let cwd = listed[0]["cwd"].as_str().unwrap();
+    assert_ne!(Path::new(cwd), project);
+    assert_eq!(
+        std::fs::read_to_string(Path::new(cwd).join("base-marker")).unwrap(),
+        "requested base\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.join("base-marker")).unwrap(),
+        "later working copy\n"
+    );
     let opened_by =
         json!({"code": listed[1]["code"], "session": "calling", "name": null, "cwd": dir.path()});
     assert_eq!(listed[0]["opened_by"], opened_by);
@@ -198,7 +266,7 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     assert!(listed[1].get("opened_by").is_some());
     assert_eq!(
         listed[0],
-        json!({"id": id, "code": code, "cwd": dir.path(), "agent": "fake", "state": "waiting on the user", "yours": false, "opened_by": opened_by})
+        json!({"id": id, "code": code, "cwd": cwd, "agent": "fake", "state": "waiting on the user", "yours": false, "opened_by": opened_by, "title": "Investigate retry 日本語"})
     );
     assert_eq!(listed[1]["id"], "calling");
     assert_eq!(listed[1]["yours"], true);

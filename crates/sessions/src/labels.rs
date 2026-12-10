@@ -56,12 +56,7 @@ pub(crate) fn rename(dir: &Path, id: &str, asked: &str) -> Result<(), String> {
 }
 
 pub(crate) fn rename_by_agent(dir: &Path, id: &str, asked: &str) -> Result<(), String> {
-    let asked = asked.trim();
-    if asked.is_empty() || asked.chars().count() > 256 || asked.chars().any(char::is_control) {
-        return Err(
-            "an agent's session name must be one nonempty line of at most 256 characters".into(),
-        );
-    }
+    let asked = agent_name(asked)?;
     let _lock = lock(dir, id)?;
     let manual = match std::fs::read(dir.join(format!("{id}.name.json"))) {
         Ok(bytes) => {
@@ -89,6 +84,16 @@ pub(crate) fn rename_by_agent(dir: &Path, id: &str, asked: &str) -> Result<(), S
         },
     )
     .map_err(|error| format!("the session could not be named: {error}"))
+}
+
+pub(crate) fn agent_name(asked: &str) -> Result<&str, String> {
+    let asked = asked.trim();
+    if asked.is_empty() || asked.chars().count() > 256 || asked.chars().any(char::is_control) {
+        return Err(
+            "an agent's session name must be one nonempty line of at most 256 characters".into(),
+        );
+    }
+    Ok(asked)
 }
 
 fn lock(dir: &Path, id: &str) -> Result<std::fs::File, String> {

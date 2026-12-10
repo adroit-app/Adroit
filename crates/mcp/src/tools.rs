@@ -35,6 +35,8 @@ pub trait Adroit {
         cwd: &str,
         agent: &str,
         worktree: Option<&str>,
+        name: Option<&str>,
+        base: Option<&str>,
     ) -> impl Future<Output = Result<String, String>>;
     /// Prompts the session `id` with `text`, not waiting for its answer.
     fn prompt(&self, id: &str, text: &str) -> impl Future<Output = Result<(), String>>;
@@ -94,6 +96,8 @@ pub fn tools() -> Value {
                     "cwd": {"type": "string", "description": "The folder it works in; this session's when left out."},
                     "agent": {"type": "string", "description": "The agent it runs, as `sessions` names agents; this session's when left out."},
                     "worktree": {"type": "string", "description": "A name for a new worktree of the folder's repository to work in, instead of the folder itself."},
+                    "name": {"type": "string", "description": "A short initial name for the new session."},
+                    "base": {"type": "string", "description": "The revision for the new worktree, in its version-control provider's syntax. Requires worktree."},
                 },
                 "required": ["prompt"],
             },
@@ -225,7 +229,13 @@ pub async fn call(
                 }
             };
             let id = adroit
-                .start(&cwd, &agent, optional(arguments, "worktree")?)
+                .start(
+                    &cwd,
+                    &agent,
+                    optional(arguments, "worktree")?,
+                    optional(arguments, "name")?,
+                    optional(arguments, "base")?,
+                )
                 .await?;
             adroit
                 .prompt(&id, prompt)
@@ -415,10 +425,14 @@ pub(crate) mod tests {
             cwd: &str,
             agent: &str,
             worktree: Option<&str>,
+            name: Option<&str>,
+            base: Option<&str>,
         ) -> Result<String, String> {
-            self.asked
-                .borrow_mut()
-                .push(format!("start {cwd} {agent} {worktree:?}"));
+            let mut description = format!("start {cwd} {agent} {worktree:?}");
+            if name.is_some() || base.is_some() {
+                description.push_str(&format!(" name={name:?} base={base:?}"));
+            }
+            self.asked.borrow_mut().push(description);
             Ok("new".into())
         }
         async fn prompt(&self, id: &str, text: &str) -> Result<(), String> {
@@ -565,6 +579,19 @@ pub(crate) mod tests {
                 {"id": "other", "cwd": "/src/other", "agent": "claude", "state": "waiting on the user", "yours": false, "opened_by": null},
                 {"id": "old", "cwd": "/src/old", "agent": "claude", "state": "stopped", "yours": false, "opened_by": null},
             ])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_session_start_keeps_its_requested_name_and_worktree_base() {
+        let fake = Fake::default();
+        run(&fake, "start_session", json!({"cwd":"/src/project", "agent":"claude", "prompt":"Fix the retry", "worktree":"retry-fix", "base":"main~2", "name":"Fix retry 日本語"})).await.unwrap();
+        assert_eq!(
+            *fake.asked.borrow(),
+            [
+                "start /src/project claude Some(\"retry-fix\") name=Some(\"Fix retry 日本語\") base=Some(\"main~2\")",
+                "prompt new Fix the retry"
+            ]
         );
     }
 
