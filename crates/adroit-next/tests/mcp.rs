@@ -113,7 +113,9 @@ async fn wait_for(what: impl Fn() -> bool, waited: &str) {
 #[tokio::test]
 async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     let dir = tempfile::tempdir().unwrap();
-    let project = dir.path().join("project");
+    // The server names folders by their real path, and a temporary folder
+    // on macOS is reached through a link.
+    let project = dir.path().canonicalize().unwrap().join("project");
     jj(dir.path(), &["git", "init", "--colocate", "project"]);
     std::fs::write(project.join("base-marker"), "requested base\n").unwrap();
     jj(&project, &["describe", "-m", "base fixture"]);

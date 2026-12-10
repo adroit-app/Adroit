@@ -65,3 +65,8 @@ tokio-util = { version = "0.7.20", features = ["compat"] }
 # Exactly the version of the wasm-bindgen CLI the development shell brings:
 # the two must match to the patch.
 wasm-bindgen = "=0.2.130"
+
+# A debug server hashes its own program before it listens; unoptimized,
+# that alone takes seconds, and every test that starts a server waits on it.
+[profile.dev.package.sha2]
+opt-level = 3
