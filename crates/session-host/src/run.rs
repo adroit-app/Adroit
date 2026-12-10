@@ -34,6 +34,8 @@ pub struct Correspondence {
 }
 
 pub struct Config {
+    /// Read at handover, including while the supervising server is absent.
+    pub requests: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// Machine correspondence shared with the server, bound to this conversation.
     pub correspondence: Option<Correspondence>,
     /// Hold the platform's idle-sleep inhibitors for this host's lifetime.
@@ -350,6 +352,9 @@ pub async fn run(config: Config) -> io::Result<End> {
             acp: config.acp.clone(),
             session: opened.session.clone(),
             read_only: false,
+            requests: correspondence.is_some()
+                && (config.acp.protocol != 2
+                    || opened.initialized["_meta"]["acpAdapter"]["idle"] == 1),
             correspondence: correspondence.is_some()
                 && (config.acp.protocol != 2
                     || opened.initialized["_meta"]["acpAdapter"]["idle"] == 1),
@@ -377,6 +382,7 @@ pub async fn run(config: Config) -> io::Result<End> {
     if let Some(correspondence) = correspondence {
         hub = hub.with_inbox(correspondence)?;
     }
+    hub = hub.with_requests(config.requests);
 
     let served: io::Result<End> = async {
         let (events, mut inbox) = mpsc::unbounded_channel();

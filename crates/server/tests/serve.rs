@@ -54,6 +54,7 @@ fn start_host_with_inbox(sessions: &Path, id: &str, code: Option<&str>) {
         instance: None,
         checkpoint_after: None,
         checkpoint: None,
+        requests: None,
         correspondence: code.map(|code| adroit_session_host::run::Correspondence {
             dir: sessions.parent().unwrap().join("delegation"),
             code: code.into(),
@@ -76,6 +77,7 @@ fn config(state: &Path) -> Config {
         extensions: Vec::new(),
         keep_settings: None,
         places: None,
+        requests: None,
         scratch: Some(state.join("scratch")),
     }
 }
@@ -320,16 +322,43 @@ async fn a_watching_client_is_sent_the_list_then_each_change_to_it() {
 
 #[tokio::test]
 async fn a_second_server_on_the_same_state_is_refused_and_leaves_the_first_serving() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    struct Source(Arc<AtomicUsize>);
+    impl adroit_server::requests::Preferences for Source {
+        fn activate(&self, _: &Path) -> Result<(), String> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn read(&self) -> Result<adroit_protocol::delegation::Settings, String> {
+            Ok(Default::default())
+        }
+        fn set(&self, _: adroit_server::requests::Key, _: bool) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let activations = Arc::new(AtomicUsize::new(0));
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
-    tokio::spawn(serve(config(&state)));
+    let mut first = config(&state);
+    first.requests = Some(Arc::new(Source(activations.clone())));
+    tokio::spawn(serve(first));
     let _first = link(&state).await;
 
-    let second = tokio::time::timeout(Duration::from_secs(5), serve(config(&state)))
+    let mut contender = config(&state);
+    contender.requests = Some(Arc::new(Source(activations.clone())));
+    let second = tokio::time::timeout(Duration::from_secs(5), serve(contender))
         .await
         .expect("the second server gives up at once");
 
     assert!(second.is_err());
+    assert_eq!(
+        activations.load(Ordering::SeqCst),
+        1,
+        "a refused server must not change the live policy source"
+    );
     let connection = link(&state).await;
     assert!(matches!(
         ask(&connection, SessionsRequest::List).await,
@@ -1127,6 +1156,7 @@ async fn an_agent_reads_a_stopped_conversation_even_if_its_host_ends_during_the_
         session: "kept".into(),
         read_only: false,
         correspondence: false,
+        requests: false,
     };
     std::fs::write(
         sessions.join("stopped.host.json"),
@@ -1490,4 +1520,104 @@ async fn an_authenticated_session_records_only_its_own_timeline_and_windows_read
             assert_eq!(response["trees"], trees["trees"]);
         }
     }
+}
+
+#[tokio::test]
+async fn windows_own_directional_work_grants_and_agents_receive_only_enqueue_receipts() {
+    use std::sync::{Arc, Mutex};
+    struct Preferences(Mutex<adroit_protocol::delegation::Settings>);
+    impl adroit_server::requests::Preferences for Preferences {
+        fn read(&self) -> Result<adroit_protocol::delegation::Settings, String> {
+            Ok(*self.0.lock().unwrap())
+        }
+        fn set(&self, key: adroit_server::requests::Key, value: bool) -> Result<(), String> {
+            let mut settings = self.0.lock().unwrap();
+            match key {
+                adroit_server::requests::Key::Enabled => settings.enabled = value,
+                adroit_server::requests::Key::Requests => settings.requests = value,
+            }
+            Ok(())
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let mut configured = config(&state);
+    configured.requests = Some(Arc::new(Preferences(Mutex::new(Default::default()))));
+    tokio::spawn(serve(configured));
+    let operator = link(&state).await;
+    start_host(&state.join("sessions"), "calling");
+    start_host_with_inbox(&state.join("sessions"), "recipient", Some("efgh"));
+    wait_for(&state.join("sessions/calling.sock")).await;
+    wait_for(&state.join("sessions/recipient.sock")).await;
+    let identity = Identity::generate();
+    let secret: String = identity
+        .secret()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    for (id, secret) in [("calling", secret.as_str()), ("recipient", "")] {
+        std::fs::write(state.join(format!("sessions/{id}.json")), serde_json::json!({"id":id,"cwd":"/work","agent":format!("test-{id}"),"started":0,"mcp_secret":secret,"pid":std::process::id()}).to_string()).unwrap();
+    }
+    std::fs::write(state.join("sessions/.codes.json"), serde_json::json!({"codes":{"abcd":["calling"],"efgh":["recipient"]},"sessions":{"calling":"abcd","recipient":"efgh"},"conversations":{}}).to_string()).unwrap();
+    let connection = agent_link(&state, &identity).await.unwrap();
+    let policy = async |request: serde_json::Value| {
+        let mut stream = operator.open("requests").unwrap();
+        stream.send(request.to_string()).await.unwrap();
+        stream.finish();
+        serde_json::from_slice::<serde_json::Value>(&recv(&mut stream).await.unwrap().unwrap())
+            .unwrap()
+    };
+    let read = policy(serde_json::json!({"op":"read","session":"efgh"})).await;
+    assert_eq!(read["op"], "policy");
+    let grant =
+        policy(serde_json::json!({"op":"grant","session":"efgh","sender":"abcd","allowed":true}))
+            .await;
+    assert_eq!(grant["requesters"][0]["sender"]["code"], "abcd");
+    assert_eq!(grant["requesters"][0]["allowed"], true);
+    let ask = async |name: &str, arguments: serde_json::Value| {
+        let mut stream = connection.open("mcp").unwrap();
+        stream.send(serde_json::json!({"id":1,"method":"tools/call","params":{"name":name,"arguments":arguments,"_meta":{"threadId":"fake-1"}}}).to_string()).await.unwrap();
+        stream.finish();
+        serde_json::from_slice::<serde_json::Value>(&recv(&mut stream).await.unwrap().unwrap())
+            .unwrap()
+    };
+    let queued = ask(
+        "request",
+        serde_json::json!({"to":"efgh","body":"Verify this change"}),
+    )
+    .await;
+    assert_eq!(queued["result"]["isError"], false, "{queued}");
+    let receipt: serde_json::Value =
+        serde_json::from_str(queued["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(receipt["taken_up"], true);
+    let store = adroit_delegation::Store::open(&state.join("delegation")).unwrap();
+    let message = store
+        .message(receipt["sent"].as_str().unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(message.draft.sender.code, "abcd");
+    assert_eq!(message.draft.kind, adroit_delegation::Kind::Request);
+    let mut forbidden = connection.open("requests").unwrap();
+    forbidden
+        .send(
+            serde_json::json!({"op":"grant","session":"efgh","sender":"abcd","allowed":true})
+                .to_string(),
+        )
+        .await
+        .unwrap();
+    forbidden.finish();
+    assert!(recv(&mut forbidden).await.is_err());
+    policy(serde_json::json!({"op":"configure","session":"efgh","key":"enabled","value":false}))
+        .await;
+    let stopped = ask(
+        "start_session",
+        serde_json::json!({"prompt":"Try to start"}),
+    )
+    .await;
+    assert_eq!(stopped["result"]["isError"], true);
+    let reverse = policy(serde_json::json!({"op":"read","session":"abcd"})).await;
+    assert_eq!(reverse["requesters"], serde_json::json!([]));
+    std::fs::remove_file(state.join("sessions/calling.json")).unwrap();
+    let retained = policy(serde_json::json!({"op":"read","session":"efgh"})).await;
+    assert_eq!(retained["requesters"][0]["allowed"], true, "{retained}");
 }

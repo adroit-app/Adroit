@@ -192,6 +192,9 @@ enum Command {
     },
     /// Run one session: its agent, its log, and every client that watches it.
     SessionHost {
+        /// The machine's live work-request settings source.
+        #[arg(long)]
+        request_settings_source: Option<PathBuf>,
         /// Inhibit idle system sleep while the session runs.
         #[arg(long)]
         keep_awake: bool,
@@ -237,7 +240,7 @@ enum Command {
         #[arg(long, value_enum, conflicts_with_all = ["acp_sdk", "agent"])]
         adapter: Option<AdapterArg>,
         #[command(flatten)]
-        run_as: RunAs,
+        run_as: Box<RunAs>,
         /// The revision of ACP the agent program speaks.
         #[arg(long, default_value_t = 2)]
         acp_protocol: u32,
@@ -398,7 +401,12 @@ fn run(command: Command) -> Result<(), String> {
             let program =
                 adroit_sessions::hosts::install(&exe, &adroit_server::serve::hosts_in(&state))
                     .map_err(|e| format!("cannot copy {} for session hosts: {e}", exe.display()))?;
-            let mut host = vec![program.display().to_string(), "session-host".into()];
+            let mut host = vec![
+                program.display().to_string(),
+                "session-host".into(),
+                "--request-settings-source".into(),
+                settings::request_source(&state).display().to_string(),
+            ];
             if settings.keep_awake {
                 host.push("--keep-awake".into());
             }
@@ -431,6 +439,7 @@ fn run(command: Command) -> Result<(), String> {
                     page,
                     extensions: extensions::turned_on(&settings.extensions, &folder, &program)?,
                     places: Some(keep_settings.clone()),
+                    requests: Some(keep_settings.clone()),
                     keep_settings: Some(keep_settings),
                 }))
                 .map_err(|e| e.to_string())
@@ -464,6 +473,7 @@ fn run(command: Command) -> Result<(), String> {
             runtime.block_on(operator::forget(&state, client))
         }
         Command::SessionHost {
+            request_settings_source,
             keep_awake,
             checkpoint_after_seconds,
             hibernate,
@@ -487,7 +497,7 @@ fn run(command: Command) -> Result<(), String> {
                 return Err("a hibernating host must lead its own process group".into());
             }
             let (agent, acp) = match adapter {
-                Some(adapter) => (adapter.agent(run_as)?, adapter_revision()),
+                Some(adapter) => (adapter.agent(*run_as)?, adapter_revision()),
                 None => (
                     Agent::Program(agent),
                     AcpRevision {
@@ -556,6 +566,10 @@ fn run(command: Command) -> Result<(), String> {
             runtime
                 .block_on(adroit_session_host::run::run(
                     adroit_session_host::run::Config {
+                        requests: request_settings_source.map(|path| {
+                            std::sync::Arc::new(move || settings::receives_requests(&path))
+                                as std::sync::Arc<dyn Fn() -> bool + Send + Sync>
+                        }),
                         correspondence: match (
                             std::env::var_os("ADROIT_CORRESPONDENCE_DIR"),
                             std::env::var("ADROIT_CONVERSATION_CODE").ok(),
@@ -762,7 +776,7 @@ mod tests {
             panic!("expected a session host of an adapter");
         };
 
-        let Agent::Claude(config) = adapter.agent(run_as).unwrap() else {
+        let Agent::Claude(config) = adapter.agent(*run_as).unwrap() else {
             panic!("expected Claude Code");
         };
 

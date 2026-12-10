@@ -6,6 +6,7 @@ pub mod page;
 pub mod pairing;
 pub mod places;
 mod repositories;
+pub mod requests;
 mod scratch;
 pub mod serve;
 pub mod settings;

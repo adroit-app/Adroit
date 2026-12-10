@@ -78,6 +78,9 @@ pub enum SessionReply {
         /// This host reads correspondence from the machine store.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         correspondence: bool,
+        /// This host applies live work-request grants at handover.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        requests: bool,
     },
     Entry(Entry),
     /// The log no longer holds entries before `first`: the client starts
@@ -228,6 +231,15 @@ mod tests {
     }
 
     #[test]
+    fn an_older_correspondence_host_does_not_claim_work_request_policy_support() {
+        let hello: SessionReply = serde_json::from_value(json!({"op":"hello","acp":{"protocol":2,"sdk":"test"},"session":"native","correspondence":true})).unwrap();
+        let SessionReply::Hello { requests, .. } = hello else {
+            panic!("a hello")
+        };
+        assert!(!requests);
+    }
+
+    #[test]
     fn hello_names_the_protocol_the_sdk_release_and_the_agent_s_session() {
         round_trip_reply(
             SessionReply::Hello {
@@ -238,6 +250,7 @@ mod tests {
                 session: "sess-1".into(),
                 read_only: false,
                 correspondence: false,
+                requests: false,
             },
             json!({"op": "hello", "acp": {"protocol": 2, "sdk": "5.6.1"}, "session": "sess-1"}),
         );

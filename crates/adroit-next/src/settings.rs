@@ -46,8 +46,26 @@ use std::path::{Path, PathBuf};
 use adroit_sessions::sessions::{Adapter, AdapterAgent, Agent};
 use serde::Deserialize;
 
+pub fn request_source(state: &Path) -> PathBuf {
+    state.join("request-settings.json")
+}
+
+/// Hosts follow the active server's settings, including while it is absent.
+pub fn receives_requests(source: &Path) -> bool {
+    let read = || -> Option<bool> {
+        let path: PathBuf = serde_json::from_slice(&std::fs::read(source).ok()?).ok()?;
+        if !path.is_absolute() {
+            return None;
+        }
+        Some(load_required(&path).ok()?.delegation.requests)
+    };
+    read().unwrap_or(false)
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Settings {
+    #[serde(default)]
+    pub delegation: adroit_protocol::delegation::Settings,
     #[serde(default)]
     pub scratch_dir: String,
     #[serde(default)]
@@ -71,6 +89,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            delegation: adroit_protocol::delegation::Settings::default(),
             scratch_dir: String::new(),
             picker: PickerSettings::default(),
             keep_awake: keep_awake(),
@@ -222,6 +241,15 @@ fn kept_days() -> u64 {
 /// The settings in `path`; none when there is no file, since a machine that
 /// only serves needs none.
 pub fn load(path: &Path) -> Result<Settings, String> {
+    read_settings(path, true)
+}
+
+/// Authorization never turns a lost settings file into default permission.
+pub fn load_required(path: &Path) -> Result<Settings, String> {
+    read_settings(path, false)
+}
+
+fn read_settings(path: &Path, missing_defaults: bool) -> Result<Settings, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => {
             let settings: Settings =
@@ -239,7 +267,9 @@ pub fn load(path: &Path) -> Result<Settings, String> {
             }
             Ok(settings)
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Settings::default()),
+        Err(e) if missing_defaults && e.kind() == io::ErrorKind::NotFound => {
+            Ok(Settings::default())
+        }
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
 }
@@ -268,6 +298,15 @@ mod tests {
     use adroit_sessions::sessions::{Adapter, AdapterAgent, Agent};
 
     use super::*;
+
+    #[test]
+    fn delegation_defaults_on_but_wrongly_typed_policy_is_refused() {
+        let defaults: Settings = toml::from_str("").unwrap();
+        assert!(defaults.delegation.enabled && defaults.delegation.requests);
+        let off: Settings = toml::from_str("[delegation]\nenabled=false\nrequests=false").unwrap();
+        assert!(!off.delegation.enabled && !off.delegation.requests);
+        assert!(toml::from_str::<Settings>("[delegation]\nrequests='true'").is_err());
+    }
 
     #[test]
     fn scratch_uses_the_machine_default_or_expands_an_absolute_home_path() {

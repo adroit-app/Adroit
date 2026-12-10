@@ -59,6 +59,7 @@ pub(crate) async fn sleeping_replies(
                 session,
                 read_only: false,
                 correspondence: false,
+                requests: false,
             }];
             if let Some(first) = entries
                 .first()
@@ -277,6 +278,7 @@ async fn replay_with(
                             session: session.clone(),
                             read_only: sleeping.is_none(),
                             correspondence: false,
+                            requests: false,
                         },
                     )
                     .await?;

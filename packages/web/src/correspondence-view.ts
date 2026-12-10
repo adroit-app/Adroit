@@ -46,6 +46,20 @@ function card(message: Message): HTMLElement {
     party("To", message.recipient),
     element("p", { className: "correspondence-body" }, message.body),
   );
+  made.dataset.kind = message.kind ?? "message";
+  if (message.handling) made.dataset.handling = message.handling;
+  if (message.kind === "request")
+    made.append(
+      element(
+        "p",
+        { className: "correspondence-handling" },
+        message.handling === "work"
+          ? "Work request"
+          : message.handling === "information"
+            ? "Information only"
+            : "Awaiting handover",
+      ),
+    );
   made.dataset.id = message.id;
   made.dataset.state = message.delivery.state;
   if (message.delivery.state === "uncertain")

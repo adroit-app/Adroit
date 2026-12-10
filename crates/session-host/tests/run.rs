@@ -123,6 +123,7 @@ fn config(dir: &Path) -> Config {
         checkpoint_after: None,
         checkpoint: None,
         correspondence: None,
+        requests: None,
     }
 }
 

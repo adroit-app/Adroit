@@ -2859,3 +2859,52 @@ adroit-chat[hidden] {
 .timeline-history time {
   color: var(--text-3);
 }
+
+.requests-panel {
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.requests-controls {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.requests-controls legend {
+  font-weight: 600;
+  margin-block: 12px;
+}
+.requests-toggle {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  margin-block: 12px;
+}
+.requests-checkbox {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.requests-sender {
+  border-top: 1px solid var(--line);
+  padding-block: 14px;
+}
+.requests-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.requests-add {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  display: grid;
+  gap: 8px;
+}
+.requests-add-label {
+  display: grid;
+  gap: 8px;
+}
+.requests-opener .correspondence-folder {
+  display: block;
+}
+.correspondence-handling {
+  font-weight: 600;
+}

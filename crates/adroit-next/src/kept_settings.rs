@@ -4,6 +4,7 @@
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use adroit_server::settings::KeepSettings;
 use serde_json::Value;
@@ -15,6 +16,7 @@ pub struct SettingsFile {
     /// Held while the file is read and written again, so that two changes
     /// at once do not lose one.
     writing: Mutex<()>,
+    active: AtomicBool,
 }
 
 impl SettingsFile {
@@ -22,6 +24,7 @@ impl SettingsFile {
         Self {
             path: path.into(),
             writing: Mutex::new(()),
+            active: AtomicBool::new(false),
         }
     }
 }
@@ -43,39 +46,142 @@ impl adroit_server::places::Source for SettingsFile {
 
 impl KeepSettings for SettingsFile {
     fn keep(&self, extension: &str, key: &str, value: &Value) -> Result<(), String> {
+        self.edit(|document| {
+            let shown = self.path.display();
+            let table = |item: &mut Item| -> Result<(), String> {
+                if item.is_none() {
+                    let mut made = Table::new();
+                    made.set_implicit(true);
+                    *item = Item::Table(made);
+                }
+                item.is_table_like()
+                    .then_some(())
+                    .ok_or_else(|| format!("{shown}: a setting's place holds something else"))
+            };
+            let extensions = &mut document["extensions"];
+            table(extensions)?;
+            let own = &mut extensions[extension];
+            table(own)?;
+            own[key] = Item::Value(toml_value(value)?);
+            Ok(())
+        })
+    }
+}
+
+impl adroit_server::requests::Preferences for SettingsFile {
+    fn activate(&self, state: &std::path::Path) -> Result<(), String> {
+        let publish = || -> std::io::Result<()> {
+            let path = std::path::absolute(&self.path)?;
+            let source = crate::settings::request_source(state);
+            if source.try_exists()? && !path.try_exists()? {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "the active settings file is missing",
+                ));
+            }
+            // Anchor initial defaults in a file so losing it later fails closed.
+            let target = destination(&path);
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let mut initial = std::fs::OpenOptions::new();
+            initial.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                initial.mode(0o600);
+            }
+            match initial.open(&target) {
+                Ok(file) => file.sync_all()?,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (),
+                Err(error) => return Err(error),
+            }
+            crate::settings::load_required(&path).map_err(std::io::Error::other)?;
+            let encoded = serde_json::to_vec(&path).map_err(std::io::Error::other)?;
+            let temporary = source.with_extension("json.new");
+            match std::fs::remove_file(&temporary) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+                _ => (),
+            }
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut file = options.open(&temporary)?;
+            file.write_all(&encoded)?;
+            file.sync_all()?;
+            std::fs::rename(temporary, source)?;
+            std::fs::File::open(state)?.sync_all()
+        };
+        publish().map_err(|_| {
+            "the live work-request settings source could not be published".to_string()
+        })?;
+        self.active.store(true, Ordering::Release);
+        Ok(())
+    }
+
+    fn read(&self) -> Result<adroit_protocol::delegation::Settings, String> {
+        let _writing = self
+            .writing
+            .lock()
+            .map_err(|_| "the settings lock is unavailable")?;
+        crate::settings::load_required(&self.path)
+            .map(|settings| settings.delegation)
+            .map_err(|_| "the delegation settings cannot be read".into())
+    }
+    fn set(&self, key: adroit_server::requests::Key, value: bool) -> Result<(), String> {
+        self.edit_existing(|document| {
+            let delegation = &mut document["delegation"];
+            if delegation.is_none() {
+                *delegation = Item::Table(Table::new());
+            }
+            if !delegation.is_table_like() {
+                return Err("delegation settings must be a table".into());
+            }
+            delegation[key.as_str()] = toml_edit::value(value);
+            Ok(())
+        })
+        .map_err(|_| "the delegation settings could not be saved".into())
+    }
+}
+
+impl SettingsFile {
+    fn edit(
+        &self,
+        update: impl FnOnce(&mut DocumentMut) -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.edit_file(!self.active.load(Ordering::Acquire), update)
+    }
+
+    fn edit_existing(
+        &self,
+        update: impl FnOnce(&mut DocumentMut) -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.edit_file(false, update)
+    }
+
+    fn edit_file(
+        &self,
+        create: bool,
+        update: impl FnOnce(&mut DocumentMut) -> Result<(), String>,
+    ) -> Result<(), String> {
         let _writing = self.writing.lock().map_err(|e| e.to_string())?;
         let shown = self.path.display();
         // Written where a link leads, so a settings file kept elsewhere and
         // linked here stays the one written.
-        let path = std::fs::canonicalize(&self.path)
-            .or_else(|_| {
-                let led = std::fs::read_link(&self.path)?;
-                Ok::<_, std::io::Error>(self.path.parent().map_or(led.clone(), |at| at.join(led)))
-            })
-            .unwrap_or_else(|_| self.path.clone());
+        let path = destination(&self.path);
         let text = match std::fs::read_to_string(&self.path) {
             Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) if create && e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(format!("cannot read {shown}: {e}")),
         };
         let mut document: DocumentMut = text
             .parse()
             .map_err(|e| format!("{shown} does not read: {e}"))?;
-        let table = |item: &mut Item| -> Result<(), String> {
-            if item.is_none() {
-                let mut made = Table::new();
-                made.set_implicit(true);
-                *item = Item::Table(made);
-            }
-            item.is_table_like()
-                .then_some(())
-                .ok_or_else(|| format!("{shown}: a setting's place holds something else"))
-        };
-        let extensions = &mut document["extensions"];
-        table(extensions)?;
-        let own = &mut extensions[extension];
-        table(own)?;
-        own[key] = Item::Value(toml_value(value)?);
+        update(&mut document)?;
         // Written beside it and moved over it, so a machine that stops
         // halfway leaves the file as it was.
         if let Some(folder) = path.parent() {
@@ -103,6 +209,15 @@ impl KeepSettings for SettingsFile {
     }
 }
 
+fn destination(path: &std::path::Path) -> PathBuf {
+    std::fs::canonicalize(path)
+        .or_else(|_| {
+            let led = std::fs::read_link(path)?;
+            Ok::<_, std::io::Error>(path.parent().map_or(led.clone(), |at| at.join(led)))
+        })
+        .unwrap_or_else(|_| path.to_path_buf())
+}
+
 fn toml_value(value: &Value) -> Result<toml_edit::Value, String> {
     match value {
         Value::Bool(b) => Ok((*b).into()),
@@ -121,6 +236,105 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn changing_policy_in_a_settings_file_without_a_delegation_table_keeps_it_readable() {
+        use adroit_server::requests::{Key, Preferences};
+        let state = tempfile::tempdir().unwrap();
+        let path = state.path().join("settings.toml");
+        std::fs::write(&path, "[agents.fixture]\ncommand=['perl','/tmp/fake-agent.pl']\nacp_sdk='5.6.1'\n[picker]\nroots=[]\nghq=false\n").unwrap();
+        let source = SettingsFile::new(&path);
+        Preferences::activate(&source, state.path()).unwrap();
+        Preferences::set(&source, Key::Requests, false).unwrap();
+        assert!(
+            !Preferences::read(&source).unwrap().requests,
+            "{}",
+            std::fs::read_to_string(&path).unwrap()
+        );
+    }
+
+    #[test]
+    fn an_extension_setting_cannot_recreate_a_lost_active_authorization_file() {
+        use adroit_server::requests::Preferences;
+        let state = tempfile::tempdir().unwrap();
+        let path = state.path().join("settings.toml");
+        std::fs::write(&path, "[delegation]\nenabled=false\nrequests=false\n").unwrap();
+        let source = SettingsFile::new(&path);
+        Preferences::activate(&source, state.path()).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(
+            source
+                .keep("adroit.resources", "every", &json!(10))
+                .is_err()
+        );
+        assert!(!path.exists());
+        assert!(Preferences::read(&source).is_err());
+    }
+
+    #[test]
+    fn starting_without_a_settings_file_keeps_defaults_but_later_loss_disables_requests() {
+        use adroit_server::requests::Preferences;
+        let state = tempfile::tempdir().unwrap();
+        let path = state.path().join("config/settings.toml");
+        let source = SettingsFile::new(&path);
+        Preferences::activate(&source, state.path()).unwrap();
+        assert!(path.is_file());
+        assert!(Preferences::read(&source).unwrap().requests);
+        std::fs::remove_file(&path).unwrap();
+        assert!(Preferences::read(&source).is_err());
+        assert!(!crate::settings::receives_requests(
+            &crate::settings::request_source(state.path())
+        ));
+        assert!(Preferences::activate(&source, state.path()).is_err());
+        assert!(!path.exists());
+        assert!(Preferences::set(&source, adroit_server::requests::Key::Requests, true).is_err());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn retained_hosts_follow_the_active_settings_file_after_a_server_restart() {
+        use adroit_server::requests::Preferences;
+        let state = tempfile::tempdir().unwrap();
+        let source = state.path().join("request-settings.json");
+        let first = state.path().join("first.toml");
+        let second = state.path().join("second.toml");
+        std::fs::write(&first, "[delegation]\nrequests=true\n").unwrap();
+        std::fs::write(&second, "[delegation]\nrequests=false\n").unwrap();
+        Preferences::activate(&SettingsFile::new(&first), state.path()).unwrap();
+        assert!(crate::settings::receives_requests(&source));
+        Preferences::activate(&SettingsFile::new(&second), state.path()).unwrap();
+        assert!(!crate::settings::receives_requests(&source));
+        std::fs::remove_file(&second).unwrap();
+        assert!(!crate::settings::receives_requests(&source));
+        assert!(Preferences::read(&SettingsFile::new(&second)).is_err());
+        std::fs::write(&second, "[delegation]\nrequests=true\n").unwrap();
+        assert!(crate::settings::receives_requests(&source));
+        std::fs::write(&source, "broken").unwrap();
+        assert!(!crate::settings::receives_requests(&source));
+        std::fs::remove_file(&source).unwrap();
+        assert!(!crate::settings::receives_requests(&source));
+    }
+
+    #[test]
+    fn work_request_preferences_keep_comments_and_fail_closed_on_invalid_settings() {
+        use adroit_server::requests::{Key, Preferences};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            "# Retain me\nkeep_awake=false\n[delegation]\nenabled=true\nrequests=true\n",
+        )
+        .unwrap();
+        let source = SettingsFile::new(&path);
+        assert!(Preferences::read(&source).unwrap().requests);
+        Preferences::set(&source, Key::Requests, false).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("# Retain me") && text.contains("keep_awake=false"));
+        assert!(!Preferences::read(&source).unwrap().requests);
+        assert!(Preferences::read(&source).unwrap().enabled);
+        std::fs::write(&path, "keep_awake='wrong'\n[delegation]\nrequests=true\n").unwrap();
+        assert!(Preferences::read(&source).is_err());
+    }
 
     #[test]
     fn scratch_reads_the_current_setting_without_creating_or_rewriting_it() {

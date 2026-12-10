@@ -71,6 +71,7 @@ pub fn terminals_in(state: &Path) -> PathBuf {
 }
 
 pub struct Config {
+    pub requests: Option<Arc<dyn crate::requests::Preferences>>,
     /// The default scratch folder, unless the live setting overrides it.
     pub scratch: Option<PathBuf>,
     /// The server's state folder.
@@ -107,6 +108,7 @@ pub struct Config {
 
 /// What every link is served with.
 pub(super) struct Shared {
+    pub(super) requests: Option<Arc<dyn crate::requests::Preferences>>,
     pub(super) correspondence: Arc<adroit_delegation::Store>,
     scratch: Arc<crate::scratch::Scratch>,
     pub(super) server: Server,
@@ -160,12 +162,16 @@ pub async fn serve(config: Config) -> io::Result<()> {
     let agent = UnixListener::bind(agent_socket)?;
     let tcp = config.tcp.map(listener).transpose()?;
     let web = config.web.map(listener).transpose()?;
+    if let Some(source) = &config.requests {
+        source.activate(&state).map_err(io::Error::other)?;
+    }
     let extensions = Arc::new(adroit_extension_host::Host::start(config.extensions));
     let scratch = Arc::new(crate::scratch::Scratch::new(
         config.scratch,
         config.places.clone(),
     ));
     let shared = Arc::new(Shared {
+        requests: config.requests,
         scratch: scratch.clone(),
         server: Server::new(identity, peers.clone()).with_limits(config.link),
         peers,
@@ -330,6 +336,7 @@ async fn answer(stream: Stream, shared: &Shared, origin: Origin) {
         "sessions" => answer_sessions(stream, shared).await,
         "correspondence" => answer_correspondence(stream, shared).await,
         "timeline" => crate::timeline::serve(stream, shared).await,
+        "requests" => crate::requests::serve(stream, shared).await,
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
         "file" => answer_file(stream, shared).await,
         "work" => adroit_work::serve(stream, &shared.extensions).await,

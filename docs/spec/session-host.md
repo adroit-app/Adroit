@@ -42,6 +42,10 @@ to notify it of a record already committed to that inbox. It answers with
 its inbox. The notification carries no message body or sender identity.
 The host also discovers committed records without a notification.
 
+A host also advertises `"requests":true` when it applies live work-request
+grants at handover. Missing or false means it cannot receive work requests;
+clients must refuse them before committing a request to its inbox.
+
 Correspondence remains in the machine store when either connection ends.
 The receiving host keeps the native insertion receipt there even while the
 server is absent. Taking over an interrupted handover preserves an uncertain

@@ -14,7 +14,8 @@ The agent can:
 - start a session with a first prompt, in a folder and with an agent it
   names, or else in its own folder with its own agent, and in a new worktree
   when it names one;
-- queue a peer message for another session without waiting for its answer;
+- queue a peer message or work request for another session without waiting
+  for its answer;
 - read the last messages of a session's conversation: what was
   prompted and what its agent answered, in words;
 - record and read its own task timeline, with weighted steps, progress and
@@ -65,3 +66,8 @@ The MCP process survives a machine server restart. An operation that loses
 its connection is reported as failed and is never retried automatically;
 later calls connect to the restarted server. A session host run on its own,
 outside a server, gives its agent no such server.
+
+The `request` tool takes `to` and `body` and returns a JSON receipt with
+`sent` (the retained message id), `taken_up` (the current work-request policy),
+and an optional explanatory `note`. The recipient checks the policy again
+at handover as described in [work requests](work-requests.md).

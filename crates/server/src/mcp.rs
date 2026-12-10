@@ -91,6 +91,70 @@ struct Machine {
 }
 
 impl Machine {
+    fn preferences(&self) -> Result<adroit_protocol::delegation::Settings, String> {
+        self.shared.requests.as_ref().map_or_else(|| Ok(Default::default()), |source| source.read())
+            .map_err(|_| "the delegation settings cannot be read; starting sessions and work requests are disabled".into())
+    }
+
+    async fn post(
+        &self,
+        id: &str,
+        text: &str,
+        kind: adroit_protocol::delegation::Kind,
+    ) -> Result<adroit_protocol::delegation::Asked, String> {
+        let id = self.shared.sessions.resolve(id)?;
+        if id == self.own {
+            return Err("a session cannot prompt itself".into());
+        }
+        let id = id.as_str();
+        if self.shared.sessions.is_sleeping(id) {
+            self.shared.sessions.wake(id).await?;
+        }
+        let (mut replies, _) = self.subscribe(id, 0, true).await?;
+        if !replies.correspondence {
+            return Err("this host must be restarted with correspondence support before receiving peer messages".into());
+        }
+        if kind == adroit_protocol::delegation::Kind::Request && !replies.requests {
+            return Err("this host must be restarted with work-request policy support before receiving requests".into());
+        }
+        let draft = adroit_protocol::delegation::Draft {
+            kind,
+            id: unique(),
+            sender: self.shared.sessions.party(&self.own)?,
+            recipient: self.shared.sessions.party(id)?,
+            body: text.into(),
+            at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+                .try_into()
+                .unwrap_or(u64::MAX),
+        };
+        let requests_enabled = kind == adroit_protocol::delegation::Kind::Request
+            && self.preferences().is_ok_and(|settings| settings.requests);
+        let store = self.shared.correspondence.clone();
+        let (message, taken_up) = tokio::task::spawn_blocking(move || {
+            let taken_up = requests_enabled
+                && store.takes_requests(&draft.sender.code, &draft.recipient.code)?;
+            store.append(draft).map(|message| (message, taken_up))
+        })
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+        let receipt = adroit_protocol::delegation::Asked {
+            sent: message.draft.id.clone(), taken_up,
+            note: (!taken_up).then(|| "Information only under the current work-request settings. Handling is checked again at handover; this grants no native permissions.".into()),
+        };
+        // The commit is the receipt. Notification is only a wake hint: the
+        // host also discovers pending rows when this connection disappears.
+        let _ = replies
+            .send(&SessionRequest::Deliver {
+                id: message.draft.id,
+            })
+            .await;
+        Ok(receipt)
+    }
+
     /// The session `id`'s stream, subscribed from `from`, once its host has
     /// named the agent's session; and that name.
     async fn subscribe(
@@ -121,6 +185,7 @@ impl Machine {
             write,
             read: BufReader::new(read).lines(),
             correspondence: false,
+            requests: false,
         };
         replies.send(&SessionRequest::Status).await?;
         let last = loop {
@@ -134,10 +199,12 @@ impl Machine {
             if let SessionReply::Hello {
                 session,
                 correspondence,
+                requests,
                 ..
             } = replies.next().await?
             {
                 replies.correspondence = correspondence;
+                replies.requests = requests;
                 return Ok((replies, session));
             }
         }
@@ -227,6 +294,10 @@ impl Adroit for Machine {
         agent: &str,
         worktree: Option<&str>,
     ) -> Result<String, String> {
+        if !self.preferences()?.enabled {
+            return Err("starting sessions through MCP is disabled in delegation settings".into());
+        }
+        let opener = self.shared.sessions.party(&self.own)?;
         let request = SessionsRequest::Start {
             options_cwd: None,
             config_options: Vec::new(),
@@ -237,49 +308,42 @@ impl Adroit for Machine {
             from: None,
         };
         match ask_sessions(&self.shared, request).await? {
-            SessionsReply::Started { session } => Ok(session.id),
+            SessionsReply::Started { session } => {
+                let code = self.shared.sessions.conversation_code(&session.id)?;
+                let store = self.shared.correspondence.clone();
+                tokio::task::spawn_blocking(move || store.remember_opener(&code, &opener))
+                    .await
+                    .map_err(|_| {
+                        format!(
+                            "the session {} started but its opener could not be recorded",
+                            session.id
+                        )
+                    })?
+                    .map_err(|error| {
+                        format!(
+                            "the session {} started but its opener could not be recorded: {error}",
+                            session.id
+                        )
+                    })?;
+                Ok(session.id)
+            }
             _ => Err("the server answered something other than the session started".into()),
         }
     }
 
     async fn prompt(&self, id: &str, text: &str) -> Result<(), String> {
-        let id = self.shared.sessions.resolve(id)?;
-        if id == self.own {
-            return Err("a session cannot prompt itself".into());
-        }
-        let id = id.as_str();
-        if self.shared.sessions.is_sleeping(id) {
-            self.shared.sessions.wake(id).await?;
-        }
-        let (mut replies, _) = self.subscribe(id, 0, true).await?;
-        if !replies.correspondence {
-            return Err("this host must be restarted with correspondence support before receiving peer messages".into());
-        }
-        let draft = adroit_protocol::delegation::Draft {
-            id: unique(),
-            sender: self.shared.sessions.party(&self.own)?,
-            recipient: self.shared.sessions.party(id)?,
-            body: text.into(),
-            at: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis()
-                .try_into()
-                .unwrap_or(u64::MAX),
-        };
-        let store = self.shared.correspondence.clone();
-        let message = tokio::task::spawn_blocking(move || store.append(draft))
+        self.post(id, text, adroit_protocol::delegation::Kind::Message)
             .await
-            .map_err(|error| error.to_string())?
-            .map_err(|error| error.to_string())?;
-        // The commit is the receipt. Notification is only a wake hint: the
-        // host also discovers pending rows when this connection disappears.
-        let _ = replies
-            .send(&SessionRequest::Deliver {
-                id: message.draft.id,
-            })
-            .await;
-        Ok(())
+            .map(|_| ())
+    }
+
+    async fn request(
+        &self,
+        id: &str,
+        text: &str,
+    ) -> Result<adroit_protocol::delegation::Asked, String> {
+        self.post(id, text, adroit_protocol::delegation::Kind::Request)
+            .await
     }
 
     async fn logged(&self, id: &str, count: u64) -> Result<Vec<Value>, String> {
@@ -426,6 +490,7 @@ struct Replies {
     write: tokio::net::unix::OwnedWriteHalf,
     read: tokio::io::Lines<BufReader<tokio::net::unix::OwnedReadHalf>>,
     correspondence: bool,
+    requests: bool,
 }
 
 impl Replies {

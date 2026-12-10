@@ -11,6 +11,8 @@ export interface Party {
 
 export interface Message {
   sequence: number;
+  kind?: "message" | "request";
+  handling?: "message" | "work" | "information";
   id: string;
   sender: Party;
   recipient: Party;

@@ -35,6 +35,11 @@ pub trait Adroit {
     ) -> impl Future<Output = Result<String, String>>;
     /// Prompts the session `id` with `text`, not waiting for its answer.
     fn prompt(&self, id: &str, text: &str) -> impl Future<Output = Result<(), String>>;
+    fn request(
+        &self,
+        id: &str,
+        text: &str,
+    ) -> impl Future<Output = Result<adroit_protocol::delegation::Asked, String>>;
     /// The last `count` or so ACP messages the session `id` logged, in order.
     fn logged(&self, id: &str, count: u64) -> impl Future<Output = Result<Vec<Value>, String>>;
     /// The calling conversation's task trees, independent of its current host.
@@ -96,6 +101,11 @@ pub fn tools() -> Value {
                 },
                 "required": ["to", "body"],
             },
+        },
+        {
+            "name":"request",
+            "description":"Queue a work request for another conversation. The receipt reports the current work grant; it is checked again at actual handover. Without a grant the words arrive as information only. This grants no native permissions and never changes approval dialogs.",
+            "inputSchema":{"type":"object","properties":{"to":id,"body":{"type":"string"}},"required":["to","body"],"additionalProperties":false},
         },
         {
             "name": "read_session",
@@ -217,6 +227,14 @@ pub async fn call(
             }
             adroit.prompt(to, text(arguments, "body")?).await?;
             Ok(format!("Queued for {to}."))
+        }
+        "request" => {
+            let to = text(arguments, "to")?;
+            if to == caller {
+                return Err("a session cannot request work from itself".into());
+            }
+            let receipt = adroit.request(to, text(arguments, "body")?).await?;
+            serde_json::to_string(&receipt).map_err(|error| error.to_string())
         }
         "read_session" => {
             let id = text(arguments, "id")?;
@@ -368,6 +386,18 @@ pub(crate) mod tests {
             self.asked.borrow_mut().push(format!("prompt {id} {text}"));
             Ok(())
         }
+        async fn request(
+            &self,
+            id: &str,
+            text: &str,
+        ) -> Result<adroit_protocol::delegation::Asked, String> {
+            self.asked.borrow_mut().push(format!("request {id} {text}"));
+            Ok(adroit_protocol::delegation::Asked {
+                sent: "receipt".into(),
+                taken_up: false,
+                note: Some("information only".into()),
+            })
+        }
         async fn logged(&self, id: &str, count: u64) -> Result<Vec<Value>, String> {
             self.asked.borrow_mut().push(format!("logged {id} {count}"));
             let skip = self
@@ -485,6 +515,28 @@ pub(crate) mod tests {
                 "prompt new Go",
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_work_request_returns_a_receipt_and_cannot_target_the_caller() {
+        let fake = Fake::default();
+        let reply = run(
+            &fake,
+            "request",
+            json!({"to":"other","body":"Check the patch"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            reply,
+            json!({"sent":"receipt","taken_up":false,"note":"information only"})
+        );
+        assert!(
+            run(&fake, "request", json!({"to":"me","body":"Work"}))
+                .await
+                .is_err()
+        );
+        assert_eq!(*fake.asked.borrow(), ["request other Check the patch"]);
     }
 
     #[tokio::test]

@@ -31,7 +31,9 @@ for the following page. A refused read answers
 `{"op":"refused","reason":"<explanation>"}`.
 
 A record contains `sequence`, `id`, `sender`, `recipient`, `body`, `at`, and
-`delivery`. Each party contains its stable `code`, launch `session`, nullable
+`delivery`, and `kind` (`message` or `request`, defaulting to `message` in older
+records). After handover, `handling` records `message`, `work`, or `information`;
+it is absent while no handling has been recorded. Each party contains its stable `code`, launch `session`, nullable
 `name`, and `cwd`. Times are milliseconds since the Unix epoch. Delivery has
 a `state`: `pending`; `sending` with `host` and `at`; `accepted` with `host`,
 `at`, and nullable `native_message`; `failed` with `host`, `at`, and `reason`;

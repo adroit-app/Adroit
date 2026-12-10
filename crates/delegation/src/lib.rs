@@ -1,8 +1,9 @@
 //! Correspondence kept by a machine, not by either conversation's process.
 
+mod requests;
 pub mod timeline;
 
-pub use adroit_protocol::delegation::{Delivery, Draft, Message, Party};
+pub use adroit_protocol::delegation::{Delivery, Draft, Handling, Kind, Message, Party, Requester};
 
 use std::fs;
 use std::io;
@@ -13,7 +14,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 const APPLICATION: i64 = 0x4144_4c47;
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 const SCHEMA: &str = "
 CREATE TABLE messages (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -103,14 +104,19 @@ impl Store {
         } else if application != APPLICATION {
             return Err(invalid("the database is not a correspondence store"));
         }
-        if version < VERSION {
+        if version < 2 {
             transaction
                 .execute_batch(TIMELINE_SCHEMA)
                 .map_err(database)?;
+        }
+        if version < 3 {
             transaction
-                .pragma_update(None, "user_version", VERSION)
+                .execute_batch(requests::SCHEMA)
                 .map_err(database)?;
         }
+        transaction
+            .pragma_update(None, "user_version", VERSION)
+            .map_err(database)?;
         transaction.commit().map_err(database)?;
         connection
             .query_row("PRAGMA journal_mode=WAL", [], |row| row.get::<_, String>(0))
@@ -220,6 +226,7 @@ impl Store {
             if existing.draft.sender.code == draft.sender.code
                 && existing.draft.recipient.code == draft.recipient.code
                 && existing.draft.body == draft.body
+                && existing.draft.kind == draft.kind
             {
                 return Ok(existing);
             }
@@ -238,6 +245,7 @@ impl Store {
             sequence,
             draft,
             delivery,
+            handling: None,
         })
     }
 
@@ -247,7 +255,7 @@ impl Store {
 
     fn next(&self, recipient: &str) -> io::Result<Option<Message>> {
         self.connection()?.query_row(
-            "SELECT sequence,message,delivery FROM messages WHERE recipient=?1 AND state IN ('pending','sending','uncertain') ORDER BY sequence LIMIT 1",
+            "SELECT sequence,message,delivery,handling FROM messages WHERE recipient=?1 AND state IN ('pending','sending','uncertain') ORDER BY sequence LIMIT 1",
             [recipient], row).optional().map_err(database)?.map(decode).transpose()
     }
 
@@ -257,7 +265,7 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(database)?;
         let stranded = {
-            let mut statement = transaction.prepare("SELECT sequence,message,delivery FROM messages WHERE recipient=?1 AND state='sending'").map_err(database)?;
+            let mut statement = transaction.prepare("SELECT sequence,message,delivery,handling FROM messages WHERE recipient=?1 AND state='sending'").map_err(database)?;
             let rows = statement.query_map([recipient], row).map_err(database)?;
             rows.map(|row| decode(row.map_err(database)?))
                 .collect::<io::Result<Vec<_>>>()?
@@ -281,7 +289,7 @@ impl Store {
     }
 
     pub fn messages_of(&self, code: &str) -> io::Result<Vec<Message>> {
-        self.list("SELECT sequence,message,delivery FROM messages WHERE sender=?1 OR recipient=?1 ORDER BY sequence", code)
+        self.list("SELECT sequence,message,delivery,handling FROM messages WHERE sender=?1 OR recipient=?1 ORDER BY sequence", code)
     }
 
     pub fn page(&self, code: &str, after: u64, limit: usize) -> io::Result<Vec<Message>> {
@@ -289,7 +297,7 @@ impl Store {
             i64::try_from(after).map_err(|_| invalid("the correspondence cursor is too large"))?;
         let limit = i64::try_from(limit.min(100)).map_err(io::Error::other)?;
         let connection = self.connection()?;
-        let mut statement = connection.prepare("SELECT sequence,message,delivery FROM messages WHERE (sender=?1 OR recipient=?1) AND sequence>?2 ORDER BY sequence LIMIT ?3").map_err(database)?;
+        let mut statement = connection.prepare("SELECT sequence,message,delivery,handling FROM messages WHERE (sender=?1 OR recipient=?1) AND sequence>?2 ORDER BY sequence LIMIT ?3").map_err(database)?;
         let rows = statement
             .query_map(params![code, after, limit], row)
             .map_err(database)?;
@@ -297,7 +305,7 @@ impl Store {
     }
 
     pub fn pending(&self, recipient: &str) -> io::Result<Vec<Message>> {
-        self.list("SELECT sequence,message,delivery FROM messages WHERE recipient=?1 AND state='pending' ORDER BY sequence", recipient)
+        self.list("SELECT sequence,message,delivery,handling FROM messages WHERE recipient=?1 AND state='pending' ORDER BY sequence", recipient)
     }
 
     fn list(&self, sql: &str, code: &str) -> io::Result<Vec<Message>> {
@@ -308,12 +316,27 @@ impl Store {
     }
 
     pub fn begin(&self, id: &str, host: &str, at: u64) -> io::Result<Message> {
+        self.begin_with_policy(id, host, at, false)
+    }
+
+    pub fn begin_with_policy(
+        &self,
+        id: &str,
+        host: &str,
+        at: u64,
+        requests_enabled: bool,
+    ) -> io::Result<Message> {
         self.change(id, host, |transaction, message| match &message.delivery {
             Delivery::Pending => {
                 let earlier: bool = transaction.query_row(
                     "SELECT EXISTS(SELECT 1 FROM messages WHERE recipient=?1 AND sequence<?2 AND state IN ('pending','sending','uncertain'))",
                     params![message.draft.recipient.code, i64::try_from(message.sequence).map_err(io::Error::other)?], |row| row.get(0)).map_err(database)?;
                 if earlier { return Err(invalid("an earlier message still awaits delivery")); }
+                message.handling = Some(match message.draft.kind {
+                    Kind::Message => Handling::Message,
+                    Kind::Request if requests_enabled && requests::takes(transaction, &message.draft.sender.code, &message.draft.recipient.code)? => Handling::Work,
+                    Kind::Request => Handling::Information,
+                });
                 Ok(Delivery::Sending { host: host.into(), at })
             },
             Delivery::Sending { host: owner, .. } if owner == host => Ok(message.delivery.clone()),
@@ -376,7 +399,7 @@ impl Store {
         &self,
         id: &str,
         host: &str,
-        next: impl FnOnce(&Connection, &Message) -> io::Result<Delivery>,
+        next: impl FnOnce(&Connection, &mut Message) -> io::Result<Delivery>,
     ) -> io::Result<Message> {
         if host.is_empty() || host.len() > 256 {
             return Err(invalid("a delivery needs its host's identity"));
@@ -387,13 +410,18 @@ impl Store {
             .map_err(database)?;
         let mut message = read(&transaction, id)?
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no message has this id"))?;
-        message.delivery = next(&transaction, &message)?;
+        message.delivery = next(&transaction, &mut message)?;
         transaction
             .execute(
-                "UPDATE messages SET delivery=?1 WHERE id=?2",
+                "UPDATE messages SET delivery=?1,handling=?3 WHERE id=?2",
                 params![
                     serde_json::to_string(&message.delivery).map_err(io::Error::other)?,
-                    id
+                    id,
+                    message
+                        .handling
+                        .map(|value| serde_json::to_string(&value))
+                        .transpose()
+                        .map_err(io::Error::other)?
                 ],
             )
             .map_err(database)?;
@@ -402,22 +430,28 @@ impl Store {
     }
 }
 
-fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, String, String)> {
-    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, String, String, Option<String>)> {
+    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
 }
 
-fn decode((sequence, draft, delivery): (i64, String, String)) -> io::Result<Message> {
+fn decode(
+    (sequence, draft, delivery, handling): (i64, String, String, Option<String>),
+) -> io::Result<Message> {
     Ok(Message {
         sequence: u64::try_from(sequence).map_err(io::Error::other)?,
         draft: serde_json::from_str(&draft).map_err(io::Error::other)?,
         delivery: serde_json::from_str(&delivery).map_err(io::Error::other)?,
+        handling: handling
+            .map(|value| serde_json::from_str(&value))
+            .transpose()
+            .map_err(io::Error::other)?,
     })
 }
 
 fn read(connection: &Connection, id: &str) -> io::Result<Option<Message>> {
     connection
         .query_row(
-            "SELECT sequence,message,delivery FROM messages WHERE id=?1",
+            "SELECT sequence,message,delivery,handling FROM messages WHERE id=?1",
             [id],
             row,
         )
@@ -484,6 +518,11 @@ impl Inbox {
     pub fn begin(&self, id: &str, at: u64) -> io::Result<Message> {
         self.message(id)?;
         self.store.begin(id, &self.host, at)
+    }
+
+    pub fn begin_with_policy(&self, id: &str, at: u64, enabled: bool) -> io::Result<Message> {
+        self.message(id)?;
+        self.store.begin_with_policy(id, &self.host, at, enabled)
     }
 
     pub fn accept(&self, id: &str, at: u64, native: Option<&str>) -> io::Result<Message> {

@@ -11,8 +11,33 @@ pub struct Party {
     pub cwd: String,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    #[default]
+    Message,
+    Request,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Handling {
+    Message,
+    Work,
+    Information,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Requester {
+    pub sender: Party,
+    pub allowed: bool,
+    pub choice: Option<bool>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
+    #[serde(default)]
+    pub kind: Kind,
     pub id: String,
     pub sender: Party,
     pub recipient: Party,
@@ -50,6 +75,8 @@ pub struct Message {
     #[serde(flatten)]
     pub draft: Draft,
     pub delivery: Delivery,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handling: Option<Handling>,
 }
 
 /// A window reads both ends of a conversation's correspondence in pages.
@@ -69,6 +96,77 @@ pub enum Reply {
     Messages {
         messages: Vec<Message>,
         next: Option<u64>,
+    },
+    Refused {
+        reason: String,
+    },
+}
+
+/// Enqueue-time policy snapshot; actual handling is decided at handover.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asked {
+    pub sent: String,
+    pub taken_up: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub enabled: bool,
+    pub requests: bool,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            requests: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Key {
+    Enabled,
+    Requests,
+}
+
+impl Key {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Enabled => "enabled",
+            Self::Requests => "requests",
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PolicyRequest {
+    Read {
+        session: String,
+    },
+    Grant {
+        session: String,
+        sender: String,
+        allowed: Option<bool>,
+    },
+    Configure {
+        session: String,
+        key: Key,
+        value: bool,
+    },
+}
+
+#[derive(serde::Serialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum PolicyReply {
+    Policy {
+        settings: Settings,
+        opened_by: Option<Party>,
+        requesters: Vec<Requester>,
     },
     Refused {
         reason: String,

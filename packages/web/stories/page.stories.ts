@@ -2,6 +2,7 @@ import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vit
 import { fileView } from "../src/file-view.ts";
 import { machineView } from "../src/machine-view.ts";
 import type { Session } from "../src/sessions.ts";
+import type { Policy, PolicyAction } from "../src/requests.ts";
 import type { Tree } from "../src/timeline.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
@@ -99,7 +100,7 @@ export const WorktreeStart: StoryObj = {
 
 /** A session shown, with `tab` chosen in the details. */
 function session(
-  tab: "overview" | "files" | "changes" | "added" | "correspondence" | "timeline",
+  tab: "overview" | "files" | "changes" | "added" | "correspondence" | "timeline" | "requests",
   context: StoryContext,
   open?: string,
   narrow = false,
@@ -125,6 +126,7 @@ function session(
   };
   const screen = sessionScreen(frame, "mac-studio", {
     session: displayed,
+    requests: tab === "requests" ? requestExample() : undefined,
     timeline: tab === "timeline" ? async () => timelineExample() : undefined,
     correspondence:
       tab === "correspondence"
@@ -187,7 +189,9 @@ function session(
       screen.update({ ...displayed, running: true });
     },
   });
-  if (tab === "timeline")
+  if (tab === "requests")
+    frame.details.querySelector<HTMLButtonElement>('[title="Requests"]')?.click();
+  else if (tab === "timeline")
     frame.details.querySelector<HTMLButtonElement>('[title="Timeline"]')?.click();
   else if (tab === "correspondence")
     frame.details.querySelector<HTMLButtonElement>('[title="Correspondence"]')?.click();
@@ -408,3 +412,44 @@ function timelineExample(): Tree[] {
 export const SessionTimeline: StoryObj = {
   render: (_, context) => session("timeline", context),
 };
+
+export const SessionRequests: StoryObj = {
+  render: (_, context) => session("requests", context),
+};
+
+function requestExample(): (action: PolicyAction) => Promise<Policy> {
+  const parent = {
+    code: "k7f3",
+    session: "parent-runtime",
+    name: "Plan the release",
+    cwd: "/src/adroit/next-Adroit",
+  };
+  const policy: Policy = {
+    settings: { enabled: true, requests: true },
+    opened_by: parent,
+    requesters: [
+      { sender: parent, allowed: true, choice: null },
+      {
+        sender: {
+          code: "m4h2",
+          session: "peer-runtime",
+          name: "Review the packaging",
+          cwd: "/src/adroit/acp-adapter",
+        },
+        allowed: false,
+        choice: false,
+      },
+    ],
+  };
+  return async (action) => {
+    if (action.op === "configure") policy.settings[action.key] = action.value;
+    if (action.op === "grant") {
+      const sender = policy.requesters.find((one) => one.sender.code === action.sender);
+      if (sender) {
+        sender.choice = action.allowed;
+        sender.allowed = action.allowed ?? sender.sender.code === parent.code;
+      }
+    }
+    return structuredClone(policy);
+  };
+}
