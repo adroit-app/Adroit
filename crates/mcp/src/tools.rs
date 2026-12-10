@@ -47,8 +47,8 @@ pub trait Adroit {
     /// The authenticated opener snapshot kept for a stable conversation code.
     fn opened_by(&self, code: &str) -> impl Future<Output = Result<Option<Party>, String>>;
     /// Starts a session running `agent` in `cwd`, in a new worktree named
-    /// `worktree` when one is given; its id.
-    fn start(&self, choices: StartSession<'_>) -> impl Future<Output = Result<String, String>>;
+    /// `worktree` when one is given; its public retained identity.
+    fn start(&self, choices: StartSession<'_>) -> impl Future<Output = Result<Party, String>>;
     /// Prompts the session `id` with `text`, not waiting for its answer.
     fn prompt(&self, id: &str, text: &str) -> impl Future<Output = Result<(), String>>;
     fn request(
@@ -260,7 +260,7 @@ pub async fn call(
                     own.cwd.clone()
                 }
             };
-            let id = adroit
+            let started = adroit
                 .start(StartSession {
                     cwd: &cwd,
                     agent,
@@ -272,11 +272,15 @@ pub async fn call(
                     background,
                 })
                 .await?;
+            let id = &started.session;
             adroit
-                .prompt(&id, prompt)
+                .prompt(id, prompt)
                 .await
                 .map_err(|e| format!("the session {id} started, but was not prompted: {e}"))?;
-            Ok(json!({"id": id}).to_string())
+            Ok(
+                json!({"id":id,"code":started.code,"name":started.name,"cwd":started.cwd})
+                    .to_string(),
+            )
         }
         "send" => {
             let to = text(arguments, "to")?;
@@ -462,7 +466,7 @@ pub(crate) mod tests {
         async fn opened_by(&self, code: &str) -> Result<Option<Party>, String> {
             Ok(self.openers.get(code).cloned())
         }
-        async fn start(&self, choices: StartSession<'_>) -> Result<String, String> {
+        async fn start(&self, choices: StartSession<'_>) -> Result<Party, String> {
             let StartSession {
                 cwd,
                 agent,
@@ -488,7 +492,12 @@ pub(crate) mod tests {
                 description.push_str(" background");
             }
             self.asked.borrow_mut().push(description);
-            Ok("new".into())
+            Ok(Party {
+                session: "new".into(),
+                code: "abcd".into(),
+                name: name.map(str::to_string),
+                cwd: cwd.into(),
+            })
         }
         async fn prompt(&self, id: &str, text: &str) -> Result<(), String> {
             self.asked.borrow_mut().push(format!("prompt {id} {text}"));
@@ -662,6 +671,22 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_started_session_returns_its_public_identity_and_actual_folder() {
+        let fake = Fake::default();
+        let started = run(
+            &fake,
+            "start_session",
+            json!({"cwd":"/src/target","agent":"claude","name":"Inspect retry","prompt":"Work"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            started,
+            json!({"id":"new","code":"abcd","name":"Inspect retry","cwd":"/src/target"})
+        );
+    }
+
+    #[tokio::test]
     async fn an_explicit_startup_model_reaches_the_launch_unchanged() {
         let fake = Fake::default();
         run(&fake,"start_session",json!({"prompt":"Work","cwd":"/src/target","profile":"work","model":"provider/native-large"})).await.unwrap();
@@ -755,7 +780,10 @@ pub(crate) mod tests {
         .await
         .unwrap();
 
-        assert_eq!(started, json!({"id": "new"}));
+        assert_eq!(
+            started,
+            json!({"id":"new","code":"abcd","name":null,"cwd":"/src/me"})
+        );
         assert_eq!(
             *fake.asked.borrow(),
             [

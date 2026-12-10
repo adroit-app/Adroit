@@ -124,3 +124,6 @@ model option in the intended folder. An unknown model refuses the launch.
 Adroit confirms the native setup's actual model before sending the first
 prompt. If the agent substitutes another model or cannot confirm its choice,
 the tool reports the already-started session's id and sends no first prompt.
+
+A successful `start_session` returns `id`, its retained `code`, its nullable
+`name` and its actual `cwd`, including the new worktree when one was requested.

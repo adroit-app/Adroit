@@ -324,6 +324,10 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     );
     let opened_by =
         json!({"code": listed[1]["code"], "session": "calling", "name": null, "cwd": dir.path()});
+    assert_eq!(
+        serde_json::from_str::<Value>(&started).unwrap(),
+        json!({"id":id,"code":code,"name":"Investigate retry 日本語","cwd":cwd})
+    );
     assert_eq!(listed[0]["opened_by"], opened_by);
     assert_eq!(listed[1]["opened_by"], Value::Null);
     assert!(listed[1].get("opened_by").is_some());

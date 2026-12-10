@@ -358,7 +358,10 @@ impl Adroit for Machine {
             .map_err(|error| error.to_string())
     }
 
-    async fn start(&self, choices: StartSession<'_>) -> Result<String, String> {
+    async fn start(
+        &self,
+        choices: StartSession<'_>,
+    ) -> Result<adroit_protocol::delegation::Party, String> {
         let StartSession {
             cwd,
             agent,
@@ -450,10 +453,11 @@ impl Adroit for Machine {
                         ));
                     }
                 }
+                let started = self.shared.sessions.party(&session.id).map_err(|_|format!("the session {} started, but its public identity could not be read; no first prompt was sent",session.id))?;
                 if let Some(parent) = reveal_from {
                     self.shared.peer_starts.record(&session.id, &parent);
                 }
-                Ok(session.id)
+                Ok(started)
             }
             _ => Err("the server answered something other than the session started".into()),
         }
