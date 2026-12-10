@@ -119,6 +119,37 @@ impl Repo {
         git::files(self.path()).await
     }
 
+    /// The branches the worktree is on: git's checked out one, or the jj
+    /// bookmarks nearest what is being worked on; none when it cannot tell.
+    pub async fn branches(&self) -> Vec<String> {
+        let read = match self {
+            Repo::Git(root) => run("git", &["branch", "--show-current"], Some(root)).await,
+            Repo::Jj(root) => {
+                run(
+                    "jj",
+                    &[
+                        "log",
+                        "--no-graph",
+                        "--ignore-working-copy",
+                        "-r",
+                        "heads(::@ & bookmarks())",
+                        "-T",
+                        r#"local_bookmarks.map(|b| b.name() ++ "\n").join("")"#,
+                    ],
+                    Some(root),
+                )
+                .await
+            }
+        };
+        let mut names: Vec<String> = Vec::new();
+        for name in read.unwrap_or_default().lines().map(str::trim) {
+            if !name.is_empty() && !names.iter().any(|known| known == name) {
+                names.push(name.into());
+            }
+        }
+        names
+    }
+
     /// The repository's remotes, each once: read by git, which a jj
     /// workspace colocates with, and by jj where git cannot read them.
     pub async fn remotes(&self) -> Result<Vec<Remote>, Error> {
@@ -440,5 +471,52 @@ mod tests {
             run_head("false", &[], None, 3, 100).await,
             Err(Error::Failed { .. })
         ));
+    }
+
+    fn sh(dir: &Path, program: &str, args: &[&str]) {
+        let ok = std::process::Command::new(program)
+            .args(args)
+            .current_dir(dir)
+            .env("JJ_USER", "t")
+            .env("JJ_EMAIL", "t@example.com")
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.com")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.com")
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "{program} {args:?}");
+    }
+
+    #[tokio::test]
+    async fn a_git_worktree_is_on_the_branch_it_checked_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = canonicalize(dir.path()).unwrap();
+        sh(&root, "git", &["init", "-q", "-b", "fix-login"]);
+        sh(
+            &root,
+            "git",
+            &["commit", "-q", "--allow-empty", "-m", "base"],
+        );
+
+        assert_eq!(Repo::open(&root).branches().await, ["fix-login"]);
+
+        sh(&root, "git", &["checkout", "-q", "--detach"]);
+        assert!(Repo::open(&root).branches().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_jj_workspace_is_on_the_bookmarks_nearest_what_it_works_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = canonicalize(dir.path()).unwrap();
+        sh(&root, "jj", &["git", "init", "--colocate"]);
+        sh(&root, "jj", &["describe", "-m", "base"]);
+        sh(&root, "jj", &["bookmark", "create", "old", "-r", "@"]);
+        sh(&root, "jj", &["new", "-m", "topic"]);
+        sh(&root, "jj", &["bookmark", "create", "topic", "-r", "@"]);
+        sh(&root, "jj", &["new"]);
+
+        assert_eq!(Repo::open(&root).branches().await, ["topic"]);
     }
 }

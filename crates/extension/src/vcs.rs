@@ -27,6 +27,10 @@ pub enum Request {
     /// The remotes of the repository the worktree at `root` belongs to;
     /// answered with a list of [`Remote`].
     Remotes { root: String },
+    /// The branches the worktree at `root` is on: git's checked out one, or
+    /// jj's bookmarks nearest what is being worked on; answered with a list
+    /// of names.
+    Branches { root: String },
     /// The future worktree folder, without creating or reserving it;
     /// answered with [`Planned`].
     PlanWorktree {
@@ -91,6 +95,9 @@ pub struct Repository {
     /// The version control's name.
     pub vcs: String,
     pub remotes: Vec<Remote>,
+    /// The branches its worktree is on, as [`Request::Branches`] answers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<String>,
 }
 
 /// The folder a worktree would use now; the name is not reserved.
@@ -162,5 +169,16 @@ mod tests {
             .unwrap(),
             json!({"path":"/future/topic"})
         );
+    }
+
+    #[test]
+    fn a_repository_names_the_branches_its_worktree_is_on_and_none_when_left_out() {
+        let wire = json!({"call":"branches", "root":"/repo"});
+        let request: Request = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(request).unwrap(), wire);
+
+        let older: Repository =
+            serde_json::from_value(json!({"root":"/repo", "vcs":"git", "remotes":[]})).unwrap();
+        assert!(older.branches.is_empty());
     }
 }

@@ -661,7 +661,7 @@ async fn an_extension_permitted_to_is_told_the_repository_a_folder_lies_in() {
     assert_eq!(
         asked,
         json!({"result": {"root": "/w", "vcs": "fake", "remotes": [
-            {"name": "origin", "url": "git@github.com:me/fake.git"}]}})
+            {"name": "origin", "url": "git@github.com:me/fake.git"}], "branches": ["fix-login"]}})
     );
     assert!(refused.get("error").is_some(), "{refused}");
     host.shutdown().await;

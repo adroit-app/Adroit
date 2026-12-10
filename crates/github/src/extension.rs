@@ -18,7 +18,10 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::view::viewed;
-use crate::{Checks, Counts, Item, Listing, Pull, Read, Remote, choose, count, list, thread};
+use crate::{
+    Checks, Counts, Item, Listing, Pull, Read, Remote, choose, count, list, on_branch, slugs,
+    thread,
+};
 
 /// Its manifest. The host replaces the program it names with the one it
 /// runs from.
@@ -42,6 +45,11 @@ subjects = ["worktree"]
 [[contributes.providers]]
 kind = "repository-search"
 rank = 0
+
+[[contributes.details]]
+id = "branch"
+title = "This branch"
+subjects = ["worktree"]
 
 [[contributes.details]]
 id = "pulls"
@@ -195,10 +203,21 @@ fn refused(why: &str) -> RpcError {
     }
 }
 
-/// The root of the worktree holding `path`, where `gh` is run, and the
-/// remote of the repository on GitHub it belongs to; `None` when it is on no
+/// Where a worktree is on GitHub.
+struct Located {
+    /// The root of the worktree, where `gh` is run.
+    root: PathBuf,
+    /// The remote pull requests and issues are read of.
+    remote: Remote,
+    /// Every repository on GitHub it has as a remote, a fork of its own too.
+    own: Vec<String>,
+    /// The branches the worktree is on.
+    branches: Vec<String>,
+}
+
+/// Where the worktree holding `path` is on GitHub; `None` when it is on no
 /// GitHub.
-async fn located<W>(replier: &Replier<W>, path: &str) -> Result<Option<(PathBuf, Remote)>, String>
+async fn located<W>(replier: &Replier<W>, path: &str) -> Result<Option<Located>, String>
 where
     W: tokio::io::AsyncWrite + Unpin,
 {
@@ -210,7 +229,31 @@ where
         .into_iter()
         .map(|remote| (remote.name, remote.url))
         .collect();
-    Ok(choose(&remotes).map(|remote| (PathBuf::from(repository.root), remote)))
+    Ok(choose(&remotes).map(|remote| Located {
+        root: PathBuf::from(repository.root),
+        remote,
+        own: slugs(&remotes),
+        branches: repository.branches,
+    }))
+}
+
+/// Of `found`, the pull requests from one of `branches` of a repository in
+/// `own`: a stranger's fork's branch of the same name is another branch.
+fn branch_pulls(found: Vec<Item>, branches: &[String], own: &[String]) -> Vec<Item> {
+    let mut kept: Vec<Item> = Vec::new();
+    for item in found {
+        let ours = item.pull.as_ref().is_some_and(|pull| {
+            branches.contains(&pull.head)
+                && pull
+                    .head_repository
+                    .as_ref()
+                    .is_some_and(|repository| own.contains(repository))
+        });
+        if ours && !kept.iter().any(|one| one.number == item.number) {
+            kept.push(item);
+        }
+    }
+    kept
 }
 
 /// What it adds about the worktree holding `path`: nothing when it is on no
@@ -233,23 +276,39 @@ where
             refresh(),
         ]
     };
-    let (root, slug) = match located(replier, path).await {
-        Ok(Some((root, remote))) => (root, remote.slug),
+    let located = match located(replier, path).await {
+        Ok(Some(located)) => located,
         Ok(None) => return Vec::new(),
         Err(reason) => return failed(reason),
     };
-    let (counted, pulls, issues) = tokio::join!(
-        count(&root, &slug),
-        list(&root, &slug, Listing::Pulls),
-        list(&root, &slug, Listing::Issues),
+    let (root, slug) = (&located.root, &located.remote.slug);
+    // Asked by branch, as the listing reads only the most recent ones.
+    let on_branches = async {
+        let mut found = Vec::new();
+        for branch in &located.branches {
+            found.extend(on_branch(root, slug, branch).await.unwrap_or_default());
+        }
+        branch_pulls(found, &located.branches, &located.own)
+    };
+    let (counted, pulls, issues, ours) = tokio::join!(
+        count(root, slug),
+        list(root, slug, Listing::Pulls),
+        list(root, slug, Listing::Issues),
+        on_branches,
     );
     match counted {
-        Ok(counted) => contributions(&slug, counted, pulls, issues),
+        Ok(counted) => contributions(slug, counted, pulls, issues, &ours),
         Err(reason) => failed(reason),
     }
 }
 
-fn contributions(slug: &str, counted: Counts, pulls: Read, issues: Read) -> Vec<Contribution> {
+fn contributions(
+    slug: &str,
+    counted: Counts,
+    pulls: Read,
+    issues: Read,
+    ours: &[Item],
+) -> Vec<Contribution> {
     let plural = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let status = Contribution::Status {
         id: "open".into(),
@@ -277,12 +336,24 @@ fn contributions(slug: &str, counted: Counts, pulls: Read, issues: Read) -> Vec<
             Err(reason) => View::Text { text: reason },
         },
     };
-    vec![
-        status,
-        refresh(),
+    let mut added = vec![status, refresh()];
+    if !ours.is_empty() {
+        added.push(Contribution::Details {
+            id: "branch".into(),
+            title: "This branch".into(),
+            view: View::Tree {
+                items: ours
+                    .iter()
+                    .map(|item| tree_item(item, Listing::Pulls))
+                    .collect(),
+            },
+        });
+    }
+    added.extend([
         section("pulls", "Pull requests", Listing::Pulls, pulls),
         section("issues", "Issues", Listing::Issues, issues),
-    ]
+    ]);
+    added
 }
 
 fn refresh() -> Contribution {
@@ -368,7 +439,7 @@ where
 {
     let chosen: Chosen =
         serde_json::from_value(argument).map_err(|e| format!("no item chosen: {e}"))?;
-    let (root, remote) = located(replier, path)
+    let Located { root, remote, .. } = located(replier, path)
         .await?
         .ok_or("the repository has no remote on GitHub")?;
     let read = thread(&root, &remote.slug, chosen.listing, chosen.number).await?;
@@ -510,6 +581,62 @@ mod tests {
     }
 
     #[test]
+    fn the_pull_request_of_the_branch_the_worktree_is_on_is_shown_on_its_own() {
+        let on = |number: u64, head: &str, repository: &str| Item {
+            number,
+            title: format!("Pull {number}"),
+            pull: Some(Pull {
+                head: head.into(),
+                head_repository: Some(repository.into()),
+                ..Pull::default()
+            }),
+            ..Item::default()
+        };
+        let found = vec![
+            on(11, "other", "o/r"),
+            on(12, "fix-login", "someone/r"),
+            on(13, "fix-login", "o/r"),
+            on(14, "fix-login", "me/r"),
+            on(13, "fix-login", "o/r"),
+        ];
+        let own = ["o/r".to_string(), "me/r".to_string()];
+        let counted = Counts {
+            pulls: 3,
+            issues: 0,
+        };
+
+        let ours = branch_pulls(found.clone(), &["fix-login".into()], &own);
+        let added = contributions("o/r", counted, Ok(Vec::new()), Ok(Vec::new()), &ours);
+        let elsewhere = contributions(
+            "o/r",
+            counted,
+            Ok(Vec::new()),
+            Ok(Vec::new()),
+            &branch_pulls(found, &["main".into()], &own),
+        );
+
+        let branch = added.iter().find_map(|one| match one {
+            Contribution::Details { id, view, .. } if id == "branch" => Some(view),
+            _ => None,
+        });
+        let Some(View::Tree { items }) = branch else {
+            panic!("{added:?}");
+        };
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| item.label.as_str())
+                .collect::<Vec<_>>(),
+            ["#13 Pull 13", "#14 Pull 14"]
+        );
+        assert!(
+            !elsewhere
+                .iter()
+                .any(|one| matches!(one, Contribution::Details { id, .. } if id == "branch"))
+        );
+    }
+
+    #[test]
     fn what_is_open_is_counted_and_each_item_opens_by_its_number() {
         let pull = Item {
             number: 12,
@@ -547,6 +674,7 @@ mod tests {
             counted,
             Ok(vec![pull]),
             Err("gh is not logged in".into()),
+            &[],
         );
 
         let [

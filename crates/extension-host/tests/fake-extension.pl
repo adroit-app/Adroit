@@ -77,6 +77,10 @@ while (my $line = <STDIN>) {
             }
             next;
         }
+        if ($msg->{params}{request}{call} eq 'branches') {
+            send_line({id => $msg->{id}, result => ['fix-login']});
+            next;
+        }
         if ($msg->{params}{request}{call} eq 'remotes') {
             send_line({id => $msg->{id}, result => [{name => 'origin', url => 'git@github.com:me/fake.git'}]});
             next;

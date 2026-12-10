@@ -141,7 +141,7 @@ is kept as its log.
 | Method | Kind | Params | Answer |
 | --- | --- | --- | --- |
 | `update` | notification | `subject`, `contributions` | |
-| `repository` | request | `path` | `{"root": "…", "vcs": "git", "remotes": [{"name": "…", "url": "…"}]}`, or `null` |
+| `repository` | request | `path` | `{"root": "…", "vcs": "git", "remotes": [{"name": "…", "url": "…"}], "branches": ["…"]}`, or `null` |
 
 `update` is everything the extension adds about a subject now, replacing what
 it told before; an empty list takes it all away. What its manifest does not
@@ -281,6 +281,7 @@ name their `call`:
 | `identify` | `path` | an opaque repository identity string |
 | `files` | `root` | `{"paths": […], "truncated": false}` |
 | `remotes` | `root` | `[{"name": "origin", "url": "…"}]`, each remote once |
+| `branches` | `root` | `["…"]`: the branch checked out, or the bookmarks nearest what is being worked on; none when it cannot tell |
 | `plan_worktree` | `path`, `name`, and optional `from`, as for creation | `{"path": "…"}` |
 | `create_worktree` | `path`, `name`, and optional `from` naming its base | `{"path": "…", "worktree": …}` |
 | `remove_worktree` | `worktree` | `null` |

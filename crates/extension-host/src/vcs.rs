@@ -100,10 +100,19 @@ impl Shared {
             root: kept.root.clone(),
         };
         let remotes: Vec<Remote> = self.ask_within(&kept.provider, &asked, PATIENCE).await?;
+        let asked = Request::Branches {
+            root: kept.root.clone(),
+        };
+        // A provider that cannot tell its branches still tells the rest.
+        let branches: Vec<String> = self
+            .ask_within(&kept.provider, &asked, PATIENCE)
+            .await
+            .unwrap_or_default();
         Ok(Some(Repository {
             root: kept.root,
             vcs: kept.vcs,
             remotes,
+            branches,
         }))
     }
 

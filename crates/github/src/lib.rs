@@ -32,21 +32,33 @@ pub struct Remote {
 
 /// What is open of `listing` in the repository `slug`, asked in `root`.
 pub async fn list(root: impl AsRef<Path>, slug: impl AsRef<str>, listing: Listing) -> Read {
-    let (root, slug) = (root.as_ref(), slug.as_ref());
+    listed(root.as_ref(), slug.as_ref(), listing, None).await
+}
+
+/// The pull requests open in the repository `slug` from a branch named
+/// `branch`, of whichever repository, asked in `root`.
+pub async fn on_branch(root: impl AsRef<Path>, slug: impl AsRef<str>, branch: &str) -> Read {
+    listed(root.as_ref(), slug.as_ref(), Listing::Pulls, Some(branch)).await
+}
+
+async fn listed(root: &Path, slug: &str, listing: Listing, head: Option<&str>) -> Read {
     let limit = LIMIT.to_string();
     let (command, fields) = match listing {
         Listing::Pulls => (
             "pr",
-            "number,title,url,author,isDraft,createdAt,updatedAt,labels,assignees,milestone,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,reviewRequests,statusCheckRollup",
+            "number,title,url,author,isDraft,createdAt,updatedAt,labels,assignees,milestone,headRefName,headRepository,headRepositoryOwner,baseRefName,additions,deletions,changedFiles,reviewDecision,reviewRequests,statusCheckRollup",
         ),
         Listing::Issues => (
             "issue",
             "number,title,url,author,createdAt,updatedAt,labels,assignees,milestone",
         ),
     };
-    let args = [
+    let mut args = vec![
         command, "list", "--repo", slug, "--state", "open", "--limit", &limit, "--json", fields,
     ];
+    if let Some(head) = head {
+        args.extend(["--head", head]);
+    }
     match command::run("gh", &args, Some(root)).await {
         Ok(out) => items(&out),
         Err(Error::Failed { stderr, .. }) => Err(reason(&stderr)),
@@ -137,6 +149,17 @@ pub fn choose(remotes: &[(String, String)]) -> Option<Remote> {
         .min_by_key(|r| rank(&r.name))
 }
 
+/// `owner/name` of every remote on GitHub, each once.
+pub fn slugs(remotes: &[(String, String)]) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for slug in remotes.iter().filter_map(|(_, url)| slug_of(url)) {
+        if !found.contains(&slug) {
+            found.push(slug);
+        }
+    }
+    found
+}
+
 /// `owner/name` of a URL of a repository on github.com, in any form git
 /// takes it.
 fn slug_of(url: &str) -> Option<String> {
@@ -176,6 +199,10 @@ fn items(out: &str) -> Read {
         title: String,
     }
     #[derive(Deserialize)]
+    struct Named {
+        name: String,
+    }
+    #[derive(Deserialize)]
     struct Requested {
         login: Option<String>,
         name: Option<String>,
@@ -207,6 +234,10 @@ fn items(out: &str) -> Read {
         assignees: Vec<Login>,
         milestone: Option<Titled>,
         head_ref_name: Option<String>,
+        #[serde(default)]
+        head_repository: Option<Named>,
+        #[serde(default)]
+        head_repository_owner: Option<Login>,
         #[serde(default)]
         base_ref_name: String,
         #[serde(default)]
@@ -265,7 +296,10 @@ fn items(out: &str) -> Read {
             milestone: l.milestone.map(|m| m.title),
             pull: l.head_ref_name.map(|head| Pull {
                 head,
-                head_repository: None,
+                head_repository: l
+                    .head_repository
+                    .zip(l.head_repository_owner)
+                    .map(|(repository, owner)| format!("{}/{}", owner.login, repository.name)),
                 base: l.base_ref_name,
                 additions: l.additions,
                 deletions: l.deletions,
@@ -342,6 +376,7 @@ mod tests {
             ("upstream", "git@github.com:them/r.git"),
         ]);
         assert_eq!(choose(&fork).map(|r| r.slug).as_deref(), Some("them/r"));
+        assert_eq!(slugs(&fork), ["me/r", "them/r"]);
         let elsewhere = named(&[
             ("origin", "git@gitlab.com:me/r.git"),
             ("mirror", "https://github.com/me/r"),
@@ -380,6 +415,7 @@ mod tests {
             "labels": [{"name": "bug", "color": "d73a4a"}],
             "assignees": [{"login": "you"}], "milestone": {"title": "v1"},
             "headRefName": "fix", "baseRefName": "main",
+            "headRepository": {"id": "R_1", "name": "r"}, "headRepositoryOwner": {"id": "U_1", "login": "o"},
             "additions": 10, "deletions": 2, "changedFiles": 3,
             "reviewDecision": "CHANGES_REQUESTED",
             "reviewRequests": [{"__typename": "User", "login": "rev"}, {"__typename": "Team", "name": "core"}],
@@ -408,7 +444,7 @@ mod tests {
             item.pull,
             Some(Pull {
                 head: "fix".into(),
-                head_repository: None,
+                head_repository: Some("o/r".into()),
                 base: "main".into(),
                 additions: 10,
                 deletions: 2,

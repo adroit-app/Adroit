@@ -175,6 +175,10 @@ impl Provider {
                     truncated: files.truncated,
                 })
             }
+            Request::Branches { root } => {
+                let repo = self.vcs.repo(absolute(&root)?);
+                serde_json::to_value(repo.branches().await)
+            }
             Request::Remotes { root } => {
                 let repo = self.vcs.repo(absolute(&root)?);
                 let remotes = repo.remotes().await.map_err(failed)?;
@@ -339,6 +343,23 @@ mod tests {
             remotes,
             Ok(json!([{"name": "origin", "url": "https://github.com/o/r.git"}]))
         );
+    }
+
+    #[tokio::test]
+    async fn the_branch_a_worktree_is_on_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        repository(dir.path());
+        git(dir.path(), &["checkout", "-q", "-b", "fix-login"]);
+
+        let branches = ask(
+            Provider { vcs: Vcs::Git },
+            Request::Branches {
+                root: dir.path().display().to_string(),
+            },
+        )
+        .await;
+
+        assert_eq!(branches, Ok(json!(["fix-login"])));
     }
 
     #[test]
