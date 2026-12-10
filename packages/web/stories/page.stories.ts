@@ -6,6 +6,7 @@ import { machineView } from "../src/machine-view.ts";
 import type { Session } from "../src/sessions.ts";
 import type { Policy, PolicyAction } from "../src/requests.ts";
 import type { Tree } from "../src/timeline.ts";
+import type { ImportedRecord } from "../src/correspondence.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
 import type { AskSettings } from "../src/settings-fields.ts";
@@ -108,6 +109,7 @@ function session(
     | "changes"
     | "added"
     | "correspondence"
+    | "imported"
     | "timeline"
     | "requests"
     | "relays",
@@ -143,46 +145,62 @@ function session(
         : undefined,
     timeline: tab === "timeline" ? async () => timelineExample() : undefined,
     correspondence:
-      tab === "correspondence"
+      tab === "correspondence" || tab === "imported"
         ? async () => ({
-            messages: [
-              {
-                sequence: 1,
-                id: "review-letter",
-                sender: {
-                  code: "abcd",
-                  session: "sender",
-                  name: "Review the login fix",
-                  cwd: ROOT,
-                },
-                recipient: { code: "efgh", session: "recipient", name: "Fix the login", cwd: ROOT },
-                body: "Please check the retry path.\n日本語の入力も確認してください。",
-                at: 1796781600000,
-                delivery: {
-                  state: "accepted",
-                  host: "host",
-                  at: 1796781601000,
-                  native_message: "native-letter",
-                },
-              },
-              {
-                sequence: 2,
-                id: "uncertain-letter",
-                sender: { code: "efgh", session: "recipient", name: "Fix the login", cwd: ROOT },
-                recipient: {
-                  code: "abcd",
-                  session: "sender",
-                  name: "Review the login fix",
-                  cwd: ROOT,
-                },
-                body: "The patch is ready to review.",
-                at: 1796781660000,
-                delivery: { state: "uncertain", host: "old-host", at: 1796781661000 },
-              },
-            ],
+            messages:
+              tab === "imported"
+                ? []
+                : [
+                    {
+                      sequence: 1,
+                      id: "review-letter",
+                      sender: {
+                        code: "abcd",
+                        session: "sender",
+                        name: "Review the login fix",
+                        cwd: ROOT,
+                      },
+                      recipient: {
+                        code: "efgh",
+                        session: "recipient",
+                        name: "Fix the login",
+                        cwd: ROOT,
+                      },
+                      body: "Please check the retry path.\n日本語の入力も確認してください。",
+                      at: 1796781600000,
+                      delivery: {
+                        state: "accepted",
+                        host: "host",
+                        at: 1796781601000,
+                        native_message: "native-letter",
+                      },
+                    },
+                    {
+                      sequence: 2,
+                      id: "uncertain-letter",
+                      sender: {
+                        code: "efgh",
+                        session: "recipient",
+                        name: "Fix the login",
+                        cwd: ROOT,
+                      },
+                      recipient: {
+                        code: "abcd",
+                        session: "sender",
+                        name: "Review the login fix",
+                        cwd: ROOT,
+                      },
+                      body: "The patch is ready to review.",
+                      at: 1796781660000,
+                      delivery: { state: "uncertain", host: "old-host", at: 1796781661000 },
+                    },
+                  ],
             next: null,
+            has_imported: tab === "imported",
           })
         : undefined,
+    importedHistory:
+      tab === "imported" ? async () => ({ records: importedExample(), next: null }) : undefined,
     chat,
     work: fakeWork,
     find: fakeFind,
@@ -208,7 +226,7 @@ function session(
     frame.details.querySelector<HTMLButtonElement>('[title="Requests"]')?.click();
   else if (tab === "timeline")
     frame.details.querySelector<HTMLButtonElement>('[title="Timeline"]')?.click();
-  else if (tab === "correspondence")
+  else if (tab === "correspondence" || tab === "imported")
     frame.details.querySelector<HTMLButtonElement>('[title="Correspondence"]')?.click();
   else
     frame.details
@@ -333,6 +351,81 @@ export const SettingsOfAnExtension: StoryObj = {
 export const SessionCorrespondence: StoryObj = {
   render: (_, context) => session("correspondence", context),
 };
+
+export const SessionImportedHistory: StoryObj = {
+  render: (_, context) => session("imported", context),
+};
+
+function importedExample(): ImportedRecord[] {
+  const sender = {
+    id: "old-review",
+    code: "ab23",
+    agent: "claude",
+    name: "Review the login",
+    cwd: ROOT,
+  };
+  const recipient = {
+    id: "old-fix",
+    code: "cd45",
+    agent: "codex",
+    name: "Fix the retry path",
+    cwd: ROOT,
+  };
+  const base = { source: "Previous Adroit", at: 1796781600000 };
+  return [
+    {
+      ...base,
+      sequence: 1,
+      key: "message:old-request",
+      kind: "message",
+      sender,
+      outside: null,
+      recipient,
+      message_kind: "request",
+      body: "以前の依頼です。再送せず、記録として読み返せます。",
+      delivered: false,
+      delivered_at: null,
+    },
+    {
+      ...base,
+      sequence: 2,
+      key: "relay:old-approved",
+      kind: "relay",
+      proposer: sender,
+      recipients: [recipient],
+      body: "Check the reconnect path with Japanese input.",
+      decision: "approved",
+      decided_at: 1796781601000,
+    },
+    {
+      ...base,
+      sequence: 3,
+      key: "grant:old",
+      at: null,
+      kind: "grant",
+      sender,
+      recipient,
+      allowed: true,
+    },
+    {
+      ...base,
+      sequence: 4,
+      key: "timeline:old",
+      kind: "timeline",
+      conversation: recipient,
+      ops: [
+        {
+          op: "add",
+          id: "review",
+          title: "Review the old reconnect flow",
+          status: "completed",
+          weight: 2.5,
+          note: "Verified before migration.",
+        },
+      ],
+    },
+  ];
+}
 
 function timelineExample(): Tree[] {
   const step = (

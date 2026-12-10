@@ -1,5 +1,6 @@
 //! Correspondence kept by a machine, not by either conversation's process.
 
+pub mod imports;
 mod relay;
 mod requests;
 pub mod timeline;
@@ -15,7 +16,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 const APPLICATION: i64 = 0x4144_4c47;
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 const SCHEMA: &str = "
 CREATE TABLE messages (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -117,6 +118,11 @@ impl Store {
         }
         if version < 4 {
             transaction.execute_batch(relay::SCHEMA).map_err(database)?;
+        }
+        if version < 5 {
+            transaction
+                .execute_batch(imports::SCHEMA)
+                .map_err(database)?;
         }
         transaction
             .pragma_update(None, "user_version", VERSION)

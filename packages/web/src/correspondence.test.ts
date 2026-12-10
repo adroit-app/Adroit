@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readCorrespondence } from "./correspondence.ts";
+import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
 
 function channel(parts: string[]) {
   const sent: unknown[] = [];
@@ -24,6 +24,25 @@ function channel(parts: string[]) {
 }
 
 describe("correspondence pages", () => {
+  it("keeps imported read failures visible and closes their stream", async () => {
+    const stream = channel(['{"op":"refused","reason":"history is unavailable"}\n']);
+    await expect(readImportedHistory(stream, "current")).rejects.toThrow("history is unavailable");
+    expect(stream.closed).toBe(true);
+  });
+  it("retains the imported history indicator without changing current records", async () => {
+    const stream = channel(['{"op":"messages","messages":[],"next":null,"has_imported":true}\n']);
+    expect(await readCorrespondence(stream, "current")).toEqual({
+      messages: [],
+      next: null,
+      has_imported: true,
+    });
+  });
+  it("reads inactive history through its own entrance without changing the current message cursor", async () => {
+    const stream = channel(['{"op":"imported","records":[],', '"next":22}\n']);
+    expect(await readImportedHistory(stream, "current", 10)).toEqual({ records: [], next: 22 });
+    expect(stream.sent).toEqual([{ op: "imported", session: "current", after: 10 }]);
+    expect(stream.closed).toBe(true);
+  });
   it("reads one complete reply across Link message boundaries and closes its stream", async () => {
     const stream = channel(['{"op":"messages","mes', 'sages":[],"next":20}\n']);
     expect(await readCorrespondence(stream, "abcd", 10)).toEqual({ messages: [], next: 20 });

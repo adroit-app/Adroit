@@ -23,7 +23,7 @@ An admitted window opens `correspondence` and sends one JSON request:
 one newline-terminated JSON object, possibly split across Link messages:
 
 ```json
-{"op":"messages","messages":[],"next":null}
+{"op":"messages","messages":[],"next":null,"has_imported":false}
 ```
 
 The records follow their shared sequence. A non-null `next` is the cursor
@@ -42,3 +42,60 @@ they grant no authority to a window or an agent.
 
 This stream is read-only and belongs to admitted windows. A session's private
 MCP entrance does not expose it or allow a caller to replace a stored sender.
+
+## Imported history
+
+The local owner can import old Adroit correspondence into conversations that
+already exist here. Messages, requests, relay proposals and their past decisions,
+task changes, openers and work-request permissions remain readable as history.
+Importing never delivers a message, opens an agent, restores a current task plan,
+or grants permission to request work. A past relay approval does not establish
+which recipients received it.
+
+Use `adroit-next import-correspondence --state <state> --from <old database>
+--map <mapping.json>`. The source must be a closed, checkpointed database or
+a consistent SQLite backup. A source with a write-ahead log or rollback
+journal is refused; stop old Adroit or export a backup before importing.
+The source is read without migration or modification, including auxiliary files.
+An unsupported source is refused. The command writes all selected history
+atomically; repeating an unchanged import does not duplicate it. Conflicting
+records or changing an established mapping refuses the import.
+
+The mapping is a JSON object with `source`, a nonempty name identifying this
+source across imports, and `conversations`, an object from old conversation
+codes to current session ids or conversation codes. Only records involving an
+explicitly mapped old conversation are retained. Keep the same source name
+when importing that database again. For example:
+
+```json
+{"source":"old-laptop","conversations":{"ab23":"<current session id>"}}
+```
+
+The command prints a JSON report containing `inserted`, `existing`, and
+`skipped` record counts. Credentials and launch configuration are not imported.
+
+The Correspondence tab shows imported history separately, with its old
+identities and past states. It is read-only. Its pagination is independent
+of current correspondence. The `messages` response's `has_imported` indicates
+whether this conversation has imported records; older servers omit it.
+
+A window reads imported records through the same stream with
+`{"op":"imported","session":"<id or code>","after":0}`. It receives
+`{"op":"imported","records":[],"next":null}` or the same refused response
+as a current read. The cursor and newline framing follow the current read.
+
+Each imported record has `sequence`, `source`, opaque source-local `key`,
+nullable `at` in Unix milliseconds, and a tagged `kind`. Its old parties have
+`id`, `code`, `agent`, `name`, and `cwd`, all strings. The kind supplies:
+
+- `opener`: `parent` and `child` parties.
+- `message`: nullable `sender` party, nullable `outside` sender label,
+  `recipient` party, `message_kind`, `body`, `delivered`, and nullable
+  `delivered_at`. Message kinds are `message`, `request`, `declined`, and
+  `relayed`; outside labels take precedence when present.
+- `relay`: `proposer` party, proposed `recipients` parties, `body`, nullable
+  `decision` (`approved` or `declined`), and nullable `decided_at`.
+- `timeline`: `conversation` party and `ops`, historical task operations as
+  defined by [the timeline format](timeline.md). These are not applied to the
+  current timeline.
+- `grant`: `sender` and `recipient` parties and past `allowed` boolean.

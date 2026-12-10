@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod imported;
+
 /// The sender or recipient as it was named when the message was recorded.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Party {
@@ -87,6 +89,11 @@ pub struct Message {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
+    Imported {
+        session: String,
+        #[serde(default)]
+        after: u64,
+    },
     List {
         session: String,
         #[serde(default)]
@@ -99,6 +106,12 @@ pub enum Request {
 pub enum Reply {
     Messages {
         messages: Vec<Message>,
+        next: Option<u64>,
+        #[serde(default)]
+        has_imported: bool,
+    },
+    Imported {
+        records: Vec<imported::Record>,
         next: Option<u64>,
     },
     Refused {

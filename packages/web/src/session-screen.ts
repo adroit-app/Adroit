@@ -8,7 +8,7 @@ import type { RelayPage } from "./relays.ts";
 import type { Policy, PolicyAction } from "./requests.ts";
 import type { ShowView } from "./added-view.ts";
 import { correspondenceView } from "./correspondence-view.ts";
-import type { Page } from "./correspondence.ts";
+import type { ImportedPage, Page } from "./correspondence.ts";
 import { changesView } from "./changes-view.ts";
 import { details } from "./details.ts";
 import { element } from "./dom.ts";
@@ -29,6 +29,7 @@ import { worktreeAdded } from "./worktree-added.ts";
 export interface SessionParts {
   session: Session;
   correspondence?(after?: number): Promise<Page>;
+  importedHistory?(after?: number): Promise<ImportedPage>;
   timeline?(): Promise<TimelineTree[]>;
   requests?(action: PolicyAction): Promise<Policy>;
   relays?(after?: number): Promise<RelayPage>;
@@ -312,7 +313,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
               label: "Correspondence",
               icon: "message" as const,
               make: () => {
-                correspondence = correspondenceView(readCorrespondence);
+                correspondence = correspondenceView(readCorrespondence, parts.importedHistory);
                 return correspondence;
               },
             },

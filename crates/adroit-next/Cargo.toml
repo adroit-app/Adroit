@@ -8,6 +8,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+adroit-delegation.workspace = true
 adroit-files.workspace = true
 acp-adapter.workspace = true
 adroit-link = { workspace = true, features = ["native"] }
@@ -31,7 +32,6 @@ toml_edit = "0.25.21"
 tokio.workspace = true
 
 [dev-dependencies]
-adroit-delegation.workspace = true
 tempfile.workspace = true
 adroit-term.workspace = true
 felis-client-core = { workspace = true, features = ["native"] }

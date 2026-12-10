@@ -9,7 +9,7 @@ import type { RunCommand, ShowView } from "./added-view.ts";
 import { noteTerminalInput, relayReply } from "./relays.ts";
 import { relayReview } from "./relay-review.ts";
 import { requestPolicy } from "./requests.ts";
-import { readCorrespondence } from "./correspondence.ts";
+import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
 import { type ContentView, content } from "./content.ts";
 import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { element } from "./dom.ts";
@@ -951,6 +951,7 @@ async function showSession(
   screen = sessionScreen(frame, machine, {
     session,
     correspondence: (after) => readCorrespondence(link.open("correspondence"), id, after),
+    importedHistory: (after) => readImportedHistory(link.open("correspondence"), id, after),
     timeline: () => readTimeline(link.open("timeline"), id),
     requests: (action) => requestPolicy(link.open("requests"), { ...action, session: id }),
     relays: async (after) => {

@@ -2745,6 +2745,46 @@ adroit-chat[hidden] {
   padding-top: 12px;
 }
 
+.imported-history {
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+  padding-top: 16px;
+}
+.imported-history[hidden] {
+  display: none;
+}
+.imported-heading {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.imported-record {
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.imported-record header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+.imported-record time {
+  color: var(--text-2);
+}
+.imported-record .correspondence-direction {
+  width: auto;
+}
+.imported-record .correspondence-folder {
+  margin-left: 0;
+}
+.imported-operation + .imported-operation {
+  border-top: 1px solid var(--line);
+}
+.imported-history .correspondence-pages {
+  flex-wrap: wrap;
+}
+
 .timeline-panel {
   padding: 12px;
 }

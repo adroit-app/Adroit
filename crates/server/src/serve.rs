@@ -854,19 +854,38 @@ async fn answer_correspondence(mut stream: Stream, shared: &Shared) {
     let Ok(Some(bytes)) = stream.recv().await else {
         return;
     };
-    let Ok(Request::List { session, after }) = serde_json::from_slice(&bytes) else {
+    let Ok(request) = serde_json::from_slice::<Request>(&bytes) else {
         stream.reset("the correspondence request does not read");
         return;
+    };
+    let (session, after, imported) = match request {
+        Request::List { session, after } => (session, after, false),
+        Request::Imported { session, after } => (session, after, true),
     };
     let reply = match shared.sessions.conversation_code(&session) {
         Ok(code) => {
             let store = shared.correspondence.clone();
-            match tokio::task::spawn_blocking(move || store.page(&code, after, 20)).await {
-                Ok(Ok(messages)) => {
+            match tokio::task::spawn_blocking(move || -> io::Result<Reply> {
+                if imported {
+                    let mut records = store.imported_page(&code, after, 21)?;
+                    let more = records.len() > 20;
+                    records.truncate(20);
+                    let next = more.then(|| records.last().expect("a full imported page").sequence);
+                    Ok(Reply::Imported { records, next })
+                } else {
+                    let messages = store.page(&code, after, 20)?;
                     let next = (messages.len() == 20)
                         .then(|| messages.last().expect("a full page").sequence);
-                    Reply::Messages { messages, next }
+                    Ok(Reply::Messages {
+                        messages,
+                        next,
+                        has_imported: store.has_imported(&code)?,
+                    })
                 }
+            })
+            .await
+            {
+                Ok(Ok(reply)) => reply,
                 Ok(Err(error)) => Reply::Refused {
                     reason: error.to_string(),
                 },

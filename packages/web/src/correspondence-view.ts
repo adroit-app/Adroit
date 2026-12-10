@@ -1,6 +1,7 @@
 // The shared correspondence, read only while its details tab is visible.
 
-import type { Message, Page, Party } from "./correspondence.ts";
+import type { ImportedPage, Message, Page, Party } from "./correspondence.ts";
+import { importedHistoryView } from "./imported-history-view.ts";
 import type { DetailView } from "./details.ts";
 import { element } from "./dom.ts";
 
@@ -79,6 +80,7 @@ function card(message: Message): HTMLElement {
 
 export function correspondenceView(
   read: (after?: number) => Promise<Page>,
+  readImported?: (after?: number) => Promise<ImportedPage>,
 ): DetailView & { close(): void } {
   const list = element("div", { className: "correspondence-list" });
   const problem = element("p", { className: "problem", role: "status" });
@@ -96,6 +98,8 @@ export function correspondenceView(
       next,
     ),
   );
+  const imported = readImported ? importedHistoryView(readImported) : undefined;
+  if (imported) panel.append(imported.element);
   const history: number[] = [];
   let after = 0;
   let following: number | null = null;
@@ -108,14 +112,22 @@ export function correspondenceView(
       const page = await read(after);
       if (!active || epoch !== generation) return;
       problem.textContent = "";
+      if (page.has_imported) imported?.show();
+      else imported?.hide();
       following = page.next;
-      const signature = JSON.stringify(page.messages);
+      const signature = JSON.stringify([page.messages, page.has_imported ?? false]);
       if (signature !== displayed) {
         displayed = signature;
         list.replaceChildren(
           ...(page.messages.length
             ? page.messages.map(card)
-            : [element("p", { className: "note" }, "No correspondence yet.")]),
+            : [
+                element(
+                  "p",
+                  { className: "note" },
+                  page.has_imported ? "No current correspondence yet." : "No correspondence yet.",
+                ),
+              ]),
         );
       }
       previous.disabled = history.length === 0;
@@ -149,6 +161,7 @@ export function correspondenceView(
     generation++;
     clearTimeout(timer);
     panel.hidden = true;
+    imported?.hide();
   };
   return {
     element: panel,

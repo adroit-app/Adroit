@@ -16,6 +16,7 @@ use adroit_vcs_provider::Vcs;
 use clap::{Args, Parser, Subcommand};
 
 mod extensions;
+mod history_import;
 mod kept_settings;
 mod mcp;
 mod operator;
@@ -117,6 +118,17 @@ fn adapter_revision() -> AcpRevision {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Import explicitly mapped old correspondence as inactive history.
+    ImportCorrespondence {
+        #[command(flatten)]
+        state: State,
+        /// The old Adroit schema-12 delegation database, read without changing it.
+        #[arg(long)]
+        from: PathBuf,
+        /// JSON with a stable source name and old-code to current-session mappings.
+        #[arg(long)]
+        map: PathBuf,
+    },
     /// Serve this machine's sessions to this user's clients and paired
     /// devices.
     Serve {
@@ -459,6 +471,14 @@ fn run(command: Command) -> Result<(), String> {
         } => {
             let state = state.resolve()?;
             runtime.block_on(operator::open(&state, &page, minutes))
+        }
+        Command::ImportCorrespondence { state, from, map } => {
+            let report = history_import::import(&state.resolve()?, &from, &map)?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|error| error.to_string())?
+            );
+            Ok(())
         }
         Command::Sessions { state } => {
             let state = state.resolve()?;

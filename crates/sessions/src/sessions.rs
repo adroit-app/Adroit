@@ -245,23 +245,7 @@ impl Sessions {
 
     /// A public identity snapshot; credentials never leave the manager.
     pub fn party(&self, id: &str) -> Result<adroit_protocol::delegation::Party, String> {
-        let id = self.resolve(id)?;
-        let path = crate::relay::socket_for(&self.dir, &format!("session/{id}"))
-            .ok_or("invalid session id")?
-            .with_extension("json");
-        let record: Record =
-            serde_json::from_slice(&std::fs::read(path).map_err(|error| error.to_string())?)
-                .map_err(|error| error.to_string())?;
-        if record.id != id {
-            return Err("the session record has another identity".into());
-        }
-        let code = crate::codes::assign(&self.dir, &id, None).map_err(|error| error.to_string())?;
-        Ok(adroit_protocol::delegation::Party {
-            code,
-            session: id.clone(),
-            name: crate::labels::title(&self.dir, &id),
-            cwd: record.cwd,
-        })
+        retained_party(&self.dir, id)
     }
 
     /// The session that owns this authenticated Link key, while its launch
@@ -1702,6 +1686,43 @@ async fn write_startup(
             .map_err(|_| io::Error::other("the host did not read its startup context in time"))??;
     }
     Ok(())
+}
+
+/// Resolve a conversation even after its launch cache has been swept.
+pub fn retained_conversation_code(dir: &Path, selector: &str) -> Result<String, String> {
+    let id = crate::codes::resolve(dir, selector)
+        .map_err(|error| error.to_string())?
+        .unwrap_or_else(|| selector.to_owned());
+    if let Some(code) = crate::codes::lookup(dir, &id).map_err(|error| error.to_string())? {
+        return Ok(code);
+    }
+    retained_party(dir, &id).map(|party| party.code)
+}
+
+/// Resolve a retained public identity without opening an agent.
+pub fn retained_party(
+    dir: &Path,
+    selector: &str,
+) -> Result<adroit_protocol::delegation::Party, String> {
+    let id = crate::codes::resolve(dir, selector)
+        .map_err(|error| error.to_string())?
+        .unwrap_or_else(|| selector.to_string());
+    let path = crate::relay::socket_for(dir, &format!("session/{id}"))
+        .ok_or("invalid session id")?
+        .with_extension("json");
+    let record: Record =
+        serde_json::from_slice(&std::fs::read(path).map_err(|error| error.to_string())?)
+            .map_err(|error| error.to_string())?;
+    if record.id != id {
+        return Err("the session record has another identity".into());
+    }
+    let code = crate::codes::assign(dir, &id, None).map_err(|error| error.to_string())?;
+    Ok(adroit_protocol::delegation::Party {
+        code,
+        session: id.clone(),
+        name: crate::labels::title(dir, &id),
+        cwd: record.cwd,
+    })
 }
 
 /// Admits a managed host only after its parent recorded this exact process.
