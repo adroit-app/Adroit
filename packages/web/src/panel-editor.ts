@@ -64,7 +64,11 @@ export function panelEditor(keeping: PanelKeeping): HTMLElement {
       fieldset.dataset.side = which;
       return fieldset;
     };
-    const reset = element("button", { type: "button", className: "button" }, "Put Adroit's back");
+    const reset = element(
+      "button",
+      { type: "button", className: "button panel-editor-reset" },
+      "Put Adroit's back",
+    );
     reset.disabled = JSON.stringify(now) === JSON.stringify(panelArrangement(null));
     reset.addEventListener("click", () => {
       keeping.forget();

@@ -1787,7 +1787,7 @@ adroit-chat[hidden],
   width: 100%;
   margin: 0 auto;
 }
-.panel-editor > .button {
+.panel-editor-reset {
   justify-self: start;
 }
 .panel-editor-side {
