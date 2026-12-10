@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@adroit-app/chat-ui": "0.4.1",
+    "@adroit-app/chat-ui": "0.5.1",
     "@arto-app/markdown": "0.50.1",
     "@next-adroit/chat": "workspace:*",
     "@next-adroit/link": "workspace:*",
