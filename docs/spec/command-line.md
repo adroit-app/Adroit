@@ -7,6 +7,9 @@ in its terminals with `adroit-next terminal`. What it does
 is shown in every window as if it were done there.
 
 ```console
+$ adroit-next session start [--dir <path>] [--worktree [<name>] [--base <rev>]] [--name <name>]
+      [--profile <id>] [--agent <agent>] [--model <model>]
+      [--permissions default|read_only | --permissions-file <path>] [--json] [-- <prompt>]
 $ adroit-next session list [--dir <path>] [--ended] [--json]
 $ adroit-next session show <session> [--turns <n>] [--json]
 $ adroit-next session send <session> [--from <name>] [--json] [-- <prompt>]
@@ -25,6 +28,15 @@ of Adroit's own, so a script written for one works with the other:
 - `wait` exits with 3 when its time runs out;
 - a command that changes something exits with 6 when the connection is lost
   after it was asked: it may have been done, and it is not asked again.
+
+`start` starts a session and prints its name, or with `--json` its `id`,
+`code`, `name` and `dir`. It chooses the profile, model, permissions,
+worktree and name as an agent's start does ([the tools](mcp.md)), and
+works in the current folder unless `--dir` says otherwise. `--worktree`
+without a name names the worktree after the session's name, or else its
+prompt. The prompt, read from
+standard input when none follows `--` and that is not a terminal, is sent
+as `send` sends it. A start never moves a window.
 
 `list` shows the sessions that run; `--ended` adds those that have ended,
 and `--dir` keeps those working in that folder or below it. `show` adds the

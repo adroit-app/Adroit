@@ -34,6 +34,9 @@ pub enum SessionsRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         profile_revision: Option<String>,
     },
+    /// Starts a session as an agent's start through MCP does, choosing its
+    /// profile, model, permissions, worktree and name.
+    Launch(Launch),
     /// Continues this Adroit session, keeping its name.
     Resume { id: String },
     /// Continues this conversation in the agent's native terminal interface.
@@ -83,6 +86,34 @@ pub enum SessionsRequest {
     /// Asks one of them to end: `pid`, started at `started`, so a reused pid
     /// names no other process.
     StopProcess { id: String, pid: u32, started: u64 },
+}
+
+/// What a launch chooses. Each choice left out is the machine's default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Launch {
+    /// Where it works, an absolute path on the machine.
+    pub cwd: String,
+    /// The profile, by its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    /// The agent the profile runs: with no profile, its default profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// A model the profile offers in `cwd`, for this launch only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// acp-adapter's launch permission profile, passed on unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<serde_json::Value>,
+    /// A new worktree of `cwd`'s repository to work in, by its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    /// The revision the new worktree starts from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    /// Its first name, which the user's naming outranks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// What a new worktree is made on, resolved by its version-control provider.
@@ -311,6 +342,20 @@ mod tests {
         round_trip_request(
             SessionsRequest::Watch { viewer: None },
             json!({"op": "watch"}),
+        );
+    }
+
+    #[test]
+    fn a_launch_carries_only_the_choices_made() {
+        round_trip_request(
+            SessionsRequest::Launch(Launch {
+                cwd: "/src/api".into(),
+                agent: Some("codex".into()),
+                model: Some("gpt".into()),
+                permissions: Some(json!("read_only")),
+                ..Launch::default()
+            }),
+            json!({"op": "launch", "cwd": "/src/api", "agent": "codex", "model": "gpt", "permissions": "read_only"}),
         );
     }
 

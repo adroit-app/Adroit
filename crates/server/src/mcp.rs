@@ -1,7 +1,7 @@
 //! Session-authenticated MCP: only its tools cross this entrance.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -378,100 +378,41 @@ impl Adroit for Machine {
         if !self.preferences()?.enabled {
             return Err("starting sessions through MCP is disabled in delegation settings".into());
         }
-        let configured = self.shared.sessions.configured()?;
-        let agent = crate::profiles::select(
-            &configured.agents,
-            configured.default_profile.as_deref(),
-            profile,
-            agent,
-        )?;
-        let name = name
-            .map(adroit_sessions::sessions::agent_name)
-            .transpose()?;
-        if base.is_some() && worktree.is_none() {
-            return Err("a base revision needs a new worktree".into());
-        }
-        let from = base.map(|revision| adroit_protocol::sessions::Fetched::Revision {
-            revision: revision.into(),
-        });
-        if model.is_some() || permissions.is_some() {
-            filter_directory(cwd).await?;
-        }
+        let launch = adroit_protocol::sessions::Launch {
+            cwd: cwd.into(),
+            profile: profile.map(str::to_string),
+            agent: agent.map(str::to_string),
+            model: model.map(str::to_string),
+            permissions: permissions.cloned(),
+            worktree: worktree.map(str::to_string),
+            base: base.map(str::to_string),
+            name: name.map(str::to_string),
+        };
         let opener = self.shared.sessions.party(&self.own)?;
         let reveal_from = (!background).then(|| opener.code.clone());
-        let request = SessionsRequest::Start {
-            options_cwd: None,
-            profile_revision: None,
-            config_options: Vec::new(),
-            cwd: cwd.into(),
-            agent: agent.into(),
-            resume: None,
-            worktree: worktree.map(str::to_string),
-            from: from.clone(),
-        };
-        let meta = permissions
-            .map(|permissions| serde_json::json!({"acpAdapter":{"permissions":permissions}}));
-        let reply = match (model, meta.as_ref()) {
-            (model, meta) if model.is_some() || meta.is_some() => SessionsReply::Started {
-                session: configured
-                    .start_selected(
-                        cwd,
-                        agent,
-                        worktree,
-                        from.as_ref(),
-                        adroit_sessions::sessions::Startup { model, meta },
-                    )
-                    .await?,
-            },
-            _ => configured_sessions(&configured, request).await?,
-        };
-        match reply {
-            SessionsReply::Started { session } => {
-                let code = self.shared.sessions.conversation_code(&session.id)?;
-                let store = self.shared.correspondence.clone();
-                tokio::task::spawn_blocking(move || store.remember_opener(&code, &opener))
-                    .await
-                    .map_err(|_| {
-                        format!(
-                            "the session {} started but its opener could not be recorded",
-                            session.id
-                        )
-                    })?
-                    .map_err(|error| {
-                        format!(
-                            "the session {} started but its opener could not be recorded: {error}",
-                            session.id
-                        )
-                    })?;
-                if let Some(name) = name {
-                    self.shared
-                        .sessions
-                        .name_from_agent(&session.id, name)
-                        .await
-                        .map_err(|error| {
-                            format!(
-                                "the session {} started, but could not be named: {error}",
-                                session.id
-                            )
-                        })?;
-                }
-                if let Some(model) = model {
-                    let logged = self.cached_logged(&session.id,u64::MAX).await.map_err(|_|format!("the session {} started, but its actual model could not be confirmed; no first prompt was sent",session.id))?;
-                    if !adroit_sessions::startup::applied(&logged, model) {
-                        return Err(format!(
-                            "the session {} started, but the native setup did not accept the requested model; no first prompt was sent",
-                            session.id
-                        ));
-                    }
-                }
-                let started = self.shared.sessions.party(&session.id).map_err(|_|format!("the session {} started, but its public identity could not be read; no first prompt was sent",session.id))?;
-                if let Some(parent) = reveal_from {
-                    self.shared.peer_starts.record(&session.id, &parent);
-                }
-                Ok(started)
-            }
-            _ => Err("the server answered something other than the session started".into()),
+        let session = crate::launch::start(&self.shared.sessions, &launch).await?;
+        let code = self.shared.sessions.conversation_code(&session.id)?;
+        let store = self.shared.correspondence.clone();
+        tokio::task::spawn_blocking(move || store.remember_opener(&code, &opener))
+            .await
+            .map_err(|_| {
+                format!(
+                    "the session {} started but its opener could not be recorded",
+                    session.id
+                )
+            })?
+            .map_err(|error| {
+                format!(
+                    "the session {} started but its opener could not be recorded: {error}",
+                    session.id
+                )
+            })?;
+        crate::launch::settle(&self.shared.sessions, &session, &launch).await?;
+        let started = self.shared.sessions.party(&session.id).map_err(|_|format!("the session {} started, but its public identity could not be read; no first prompt was sent",session.id))?;
+        if let Some(parent) = reveal_from {
+            self.shared.peer_starts.record(&session.id, &parent);
         }
+        Ok(started)
     }
 
     async fn prompt(&self, id: &str, text: &str) -> Result<(), String> {
@@ -649,20 +590,7 @@ async fn end(shared: &Shared, id: &str, released: bool) -> Result<(), String> {
 }
 
 async fn filter_directory(path: &str) -> Result<PathBuf, String> {
-    if !Path::new(path).is_absolute() {
-        return Err("session filters require absolute directories".into());
-    }
-    let real = tokio::fs::canonicalize(path)
-        .await
-        .map_err(|error| format!("cannot read directory {path}: {error}"))?;
-    if !tokio::fs::metadata(&real)
-        .await
-        .map_err(|error| error.to_string())?
-        .is_dir()
-    {
-        return Err(format!("{path} is not a directory"));
-    }
-    Ok(real)
+    crate::launch::directory(path).await
 }
 
 async fn ask_sessions(shared: &Shared, request: SessionsRequest) -> Result<SessionsReply, String> {

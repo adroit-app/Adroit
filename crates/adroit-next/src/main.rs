@@ -443,6 +443,48 @@ enum TerminalCommand {
 
 #[derive(Subcommand)]
 enum SessionCommand {
+    /// Start a session, and print its name.
+    Start {
+        #[command(flatten)]
+        state: State,
+        /// Where it works [default: this folder].
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Work in a new worktree of that folder, named so or after the
+        /// prompt.
+        #[arg(long, num_args = 0..=1, default_missing_value = "")]
+        worktree: Option<String>,
+        /// The revision the new worktree starts from.
+        #[arg(long, requires = "worktree")]
+        base: Option<String>,
+        /// Its name.
+        #[arg(long)]
+        name: Option<String>,
+        /// The profile it starts from.
+        #[arg(long)]
+        profile: Option<String>,
+        /// The agent it runs, from that agent's default profile.
+        #[arg(long)]
+        agent: Option<String>,
+        /// The model, for this launch only.
+        #[arg(long)]
+        model: Option<String>,
+        /// The launch's permissions: default or read_only.
+        #[arg(long, conflicts_with = "permissions_file")]
+        permissions: Option<String>,
+        /// Custom permissions, as the agent's own JSON.
+        #[arg(long)]
+        permissions_file: Option<PathBuf>,
+        /// Accepted as Adroit's was: a start never moves a window.
+        #[arg(long)]
+        background: bool,
+        #[arg(long)]
+        json: bool,
+        /// Its first prompt [default: read from standard input, if not a
+        /// terminal].
+        #[arg(last = true)]
+        prompt: Vec<String>,
+    },
     /// List the sessions that run.
     List {
         #[command(flatten)]
@@ -531,6 +573,63 @@ fn session(command: SessionCommand) -> Result<(), session_cli::Failure> {
     use std::io::Read;
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     match command {
+        SessionCommand::Start {
+            state,
+            dir,
+            worktree,
+            base,
+            name,
+            profile,
+            agent,
+            model,
+            permissions,
+            permissions_file,
+            background: _,
+            json,
+            prompt,
+        } => {
+            use std::io::IsTerminal;
+            let state = state.resolve()?;
+            let dir = match dir {
+                Some(dir) => dir,
+                None => std::env::current_dir().map_err(|e| e.to_string())?,
+            };
+            let dir = std::path::absolute(&dir).map_err(|e| e.to_string())?;
+            let permissions = match (permissions, permissions_file) {
+                (Some(named), _) => Some(serde_json::Value::String(named)),
+                (None, Some(file)) => {
+                    let read =
+                        std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+                    Some(
+                        serde_json::from_slice(&read)
+                            .map_err(|e| format!("{}: {e}", file.display()))?,
+                    )
+                }
+                (None, None) => None,
+            };
+            let prompt = if !prompt.is_empty() {
+                Some(prompt.join(" "))
+            } else if std::io::stdin().is_terminal() {
+                None
+            } else {
+                let mut read = String::new();
+                std::io::stdin()
+                    .read_to_string(&mut read)
+                    .map_err(|e| e.to_string())?;
+                Some(read)
+            };
+            let launch = adroit_protocol::sessions::Launch {
+                cwd: dir.display().to_string(),
+                profile,
+                agent,
+                model,
+                permissions,
+                worktree,
+                base,
+                name,
+            };
+            runtime.block_on(session_cli::start(&state, launch, prompt.as_deref(), json))
+        }
         SessionCommand::List {
             state,
             dir,

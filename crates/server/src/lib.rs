@@ -1,6 +1,7 @@
 //! What a machine serves over Adroit Link.
 
 mod cloning;
+mod launch;
 mod mcp;
 pub mod page;
 pub mod pairing;

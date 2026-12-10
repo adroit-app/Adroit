@@ -459,6 +459,12 @@ async fn answer_session_action(
         SessionsRequest::Native { id, cols, rows } => {
             open_native(sessions, terminals, &id, cols, rows).await
         }
+        SessionsRequest::Launch(launch) => match crate::launch::start(sessions, &launch).await {
+            Ok(session) => crate::launch::settle(sessions, &session, &launch)
+                .await
+                .map(|()| SessionsReply::Started { session }),
+            Err(reason) => Err(reason),
+        },
         SessionsRequest::NativeStatus { id } => sessions
             .native_terminal(&id)
             .map(|terminal| SessionsReply::Native { id, terminal }),

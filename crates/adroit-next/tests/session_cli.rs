@@ -195,3 +195,44 @@ fn a_command_not_asked_properly_exits_with_2_and_one_that_fails_with_1() {
     let failed = session(dir.path(), &["list"]);
     assert_eq!(failed.status.code(), Some(1));
 }
+
+#[tokio::test]
+async fn a_program_starts_a_named_session_with_its_first_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, _server) = serve(dir.path());
+    let folder = dir.path().display().to_string();
+    for _ in 0..500 {
+        if tokio::net::UnixStream::connect(state.join(adroit_link::local::SOCKET_FILE))
+            .await
+            .is_ok()
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let started = json(&session(
+        &state,
+        &[
+            "start",
+            "--dir",
+            &folder,
+            "--agent",
+            "fake",
+            "--name",
+            "fix-login",
+            "--json",
+            "--",
+            "Fix",
+            "the",
+            "login",
+        ],
+    ));
+    assert_eq!(started["name"], "fix-login");
+    assert_eq!(started["dir"], folder.as_str());
+    let shown = json(&session(&state, &["show", "fix-login", "--json"]));
+    assert_eq!(shown["turns"][0]["prompt"], "Fix the login");
+
+    let refused = session(&state, &["start", "--dir", &folder, "--profile", "nothing"]);
+    assert_eq!(refused.status.code(), Some(1));
+}

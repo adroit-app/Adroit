@@ -321,6 +321,9 @@ impl Sessions {
             | SessionsRequest::ReturnNative { .. } => SessionsReply::Refused {
                 reason: "native terminals must be opened through the machine server".into(),
             },
+            SessionsRequest::Launch(_) => SessionsReply::Refused {
+                reason: "a launch must go through the machine server".into(),
+            },
             // A watch is answered first with the list; serve sends the rest.
             SessionsRequest::List => self.listing(None).await,
             SessionsRequest::Watch { viewer } => self.listing(viewer.as_deref()).await,

@@ -9,7 +9,7 @@ use std::time::Duration;
 use adroit_link::{Connection, Stream};
 use adroit_mcp::{Speaker, messages};
 use adroit_protocol::session::{Lines, SessionReply, SessionRequest, line};
-use adroit_protocol::sessions::{Session, SessionState, SessionsReply, SessionsRequest};
+use adroit_protocol::sessions::{Launch, Session, SessionState, SessionsReply, SessionsRequest};
 use serde_json::{Value, json};
 
 use crate::operator::{link, state_name};
@@ -377,13 +377,26 @@ pub async fn send(
     if ended(session) {
         return Err(format!("{name} has ended; resume it to ask it again").into());
     }
-    let mut conversation = Conversation::open(&connection, &session.id)?;
-    let (_, last, _, _) = conversation.status().await?;
-    let (hello, _) = conversation.catch_up(last + 1).await?;
     let text = match from {
         Some(from) => format!("From {from}, a program outside Adroit:\n\n{prompt}"),
         None => prompt.to_string(),
     };
+    let sent = prompted(&connection, &session.id, &text).await?;
+    if as_json {
+        print(&json!({
+            "sent": sent,
+            "session": {"id": session.id, "code": session.code, "name": session.title},
+        }));
+    }
+    Ok(())
+}
+
+/// Prompts the session `id` with `text`, returning once the session holds
+/// it, with what tells this prompt from another.
+async fn prompted(connection: &Connection, id: &str, text: &str) -> Result<String, Failure> {
+    let mut conversation = Conversation::open(connection, id)?;
+    let (_, last, _, _) = conversation.status().await?;
+    let (hello, _) = conversation.catch_up(last + 1).await?;
     let sent = format!(
         "cli-{}-{}",
         std::process::id(),
@@ -430,11 +443,68 @@ pub async fn send(
             None => return Err(lost()),
         }
     }
+    Ok(sent)
+}
+
+/// A name for a new worktree out of the words that start `text`.
+fn slug(text: &str) -> String {
+    let words: Vec<String> = text
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .take(4)
+        .map(str::to_ascii_lowercase)
+        .collect();
+    if words.is_empty() {
+        "session".into()
+    } else {
+        words.join("-")
+    }
+}
+
+pub async fn start(
+    state: &Path,
+    mut launch: Launch,
+    prompt: Option<&str>,
+    as_json: bool,
+) -> Result<(), Failure> {
+    if launch.worktree.as_deref() == Some("") {
+        launch.worktree = Some(slug(launch.name.as_deref().or(prompt).unwrap_or_default()));
+    }
+    let connection = link(state).await?;
+    let reply = changed(ask(&connection, SessionsRequest::Launch(launch)).await)?;
+    let SessionsReply::Started { session } = reply else {
+        return Err("the server answered something other than the session started".into());
+    };
+    if let Some(prompt) = prompt.filter(|prompt| !prompt.trim().is_empty()) {
+        prompted(&connection, &session.id, prompt)
+            .await
+            .map_err(|failure| Failure {
+                code: failure.code,
+                message: format!(
+                    "the session {} started, but {}",
+                    session.id, failure.message
+                ),
+            })?;
+    }
+    // The name the agent gave it, if it has; the start stands without it.
+    let sessions = listed(&connection).await.unwrap_or_default();
+    let session = sessions
+        .iter()
+        .find(|one| one.id == session.id)
+        .unwrap_or(&session);
     if as_json {
         print(&json!({
-            "sent": sent,
-            "session": {"id": session.id, "code": session.code, "name": session.title},
+            "id": session.id, "code": session.code, "name": session.title, "dir": session.cwd,
         }));
+    } else {
+        println!(
+            "{}",
+            session
+                .title
+                .as_deref()
+                .or(session.code.as_deref())
+                .unwrap_or(&session.id)
+        );
     }
     Ok(())
 }
@@ -613,6 +683,15 @@ mod tests {
             session("b", "bbbb", Some("same"), true),
         ];
         assert!(resolve(&sessions, "same").is_err());
+    }
+
+    #[test]
+    fn a_worktree_is_named_from_the_first_words_of_the_prompt() {
+        assert_eq!(
+            slug("Find why the login test is flaky"),
+            "find-why-the-login"
+        );
+        assert_eq!(slug("日本語だけ"), "session");
     }
 
     #[test]
