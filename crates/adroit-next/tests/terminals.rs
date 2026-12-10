@@ -542,3 +542,42 @@ async fn the_terminal_commands_start_list_and_stop_a_terminal() {
     let refused = state.terminal("stop", &["0123456789abcdef0123456789abcdef"]);
     assert!(!refused.status.success());
 }
+
+#[tokio::test]
+async fn a_program_types_into_a_terminal_waits_for_its_output_and_reads_its_screen() {
+    let state = State::new();
+    let _server = state.serve();
+    let connection = link(&state.path()).await;
+    let terminal = start(
+        &connection,
+        state.dir.path(),
+        "stty -echo; echo ready; exec cat",
+    )
+    .await;
+    let id = terminal.id.as_str();
+    let ready = state.terminal("wait", &[id, "--text", "ready", "--timeout", "10"]);
+    assert!(ready.status.success(), "{ready:?}");
+    assert_eq!(String::from_utf8_lossy(&ready.stdout), "ready\n");
+
+    let typed = state.terminal("input", &[id, "--text", "echoed\n", "--json"]);
+    assert!(typed.status.success(), "{typed:?}");
+    let waited = state.terminal(
+        "wait",
+        &[id, "--regex", "^ech.ed$", "--timeout", "10", "--json"],
+    );
+    assert!(waited.status.success(), "{waited:?}");
+    let waited: serde_json::Value = serde_json::from_slice(&waited.stdout).unwrap();
+    assert_eq!(waited["line"], "echoed");
+
+    let screen = state.terminal("screen", &[id]);
+    assert_eq!(String::from_utf8_lossy(&screen.stdout), "ready\nechoed\n");
+
+    let never = state.terminal("wait", &[id, "--text", "never", "--timeout", "1"]);
+    assert_eq!(never.status.code(), Some(1));
+    let old = state.terminal("wait", &[id, "--text", "ready", "--new", "--timeout", "1"]);
+    assert_eq!(old.status.code(), Some(1));
+    let held = state.terminal("input", &[id, "--keys", "Cmd+c"]);
+    assert_eq!(held.status.code(), Some(1));
+    let unasked = state.terminal("wait", &[id]);
+    assert_eq!(unasked.status.code(), Some(2));
+}

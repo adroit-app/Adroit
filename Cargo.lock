@@ -160,12 +160,14 @@ dependencies = [
  "clap",
  "felis-client-core",
  "felis-protocol",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "toml",
  "toml_edit",
+ "unicode-width",
 ]
 
 [[package]]

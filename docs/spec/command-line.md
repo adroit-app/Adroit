@@ -2,7 +2,8 @@
 
 A program that runs as the machine's user, such as an assistant or a
 script, reads the machine's sessions and asks them to go on with
-`adroit-next session`, through the machine's running server. What it does
+`adroit-next session`, through the machine's running server, and works
+in its terminals with `adroit-next terminal`. What it does
 is shown in every window as if it were done there.
 
 ```console
@@ -45,3 +46,39 @@ on in a new session of the same conversation.
 `--json` prints each session as an object with its `id`, `code`, `name`,
 `agent`, `dir`, `state` and `started_ms`; `show` adds `turns` and `wait`
 adds `timed_out`.
+
+## Terminals
+
+```console
+$ adroit-next terminal list
+$ adroit-next terminal start [--cwd <path>] [-- <program> <args>...]
+$ adroit-next terminal stop <id>
+$ adroit-next terminal input <id> [--text <text>] [--paste <text>] [--keys <key>...] [--json]
+$ adroit-next terminal screen <id> [--json]
+$ adroit-next terminal wait <id> (--text <text> | --regex <regex>) [--new] [--timeout <secs>] [--json]
+```
+
+A terminal is named by its id, as `list` and `start` print it.
+
+`input` sends what it is given to the terminal's program, in the order
+given, and returns once the terminal has taken it. `--text` is typed as it
+is, so a newline in it is Enter; `--paste` is pasted, bracketed when the
+program asks for it; `--keys` presses each key it names, written as the keys
+file writes one: `Tab`, `Shift+Tab`, `Ctrl+g`, `Escape`, `Enter`. A key
+held with Command never reaches a program; it is refused, and nothing is
+sent.
+
+`screen` prints the screen as it is, without the empty lines it ends with,
+and does not wait.
+
+`wait` waits for a line of the terminal's output that holds `--text` as it
+is written, or that matches `--regex`, and prints it. It looks at the screen
+and at the lines scrolled off it, as text without colours, so it returns at
+once for a line written before it was called. With `--new` it counts only
+lines written after it was called, so a line written between an earlier
+command and the call is missed. When no line comes in time, 60 seconds
+unless `--timeout` says otherwise, or the terminal ends first, it exits
+with 1.
+
+`--json` prints `input` as its `resource_id` and `sent`, `screen` as its
+`resource_id` and `lines`, and `wait` as its `resource_id` and `line`.

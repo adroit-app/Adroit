@@ -22,6 +22,7 @@ mod mcp;
 mod operator;
 mod session_cli;
 mod settings;
+mod terminal_cli;
 
 #[derive(Parser)]
 #[command(name = "adroit-next", version, about)]
@@ -337,7 +338,8 @@ enum Command {
         #[command(subcommand)]
         command: SessionCommand,
     },
-    /// List, start and stop this machine's terminals.
+    /// List, start, stop, type into, read and wait on this machine's
+    /// terminals.
     Terminal {
         #[command(subcommand)]
         command: TerminalCommand,
@@ -386,6 +388,56 @@ enum TerminalCommand {
         state: State,
         /// The terminal's id, as `terminal list` lists it.
         id: String,
+    },
+    /// Type, paste and press keys into a terminal, in the order given, and
+    /// return once it has taken them.
+    Input {
+        #[command(flatten)]
+        state: State,
+        /// The terminal's id, as `terminal list` lists it.
+        id: String,
+        /// Typed as it is: a newline is Enter.
+        #[arg(long)]
+        text: Vec<String>,
+        /// Pasted, bracketed when the program asks for it.
+        #[arg(long)]
+        paste: Vec<String>,
+        /// Keys pressed, as the keys file writes them: Tab, Shift+Tab, Ctrl+g.
+        #[arg(long, num_args = 1..)]
+        keys: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print a terminal's screen as it is, without waiting.
+    Screen {
+        #[command(flatten)]
+        state: State,
+        /// The terminal's id, as `terminal list` lists it.
+        id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Wait for a line of a terminal's output, on its screen or scrolled off
+    /// it, and print it.
+    Wait {
+        #[command(flatten)]
+        state: State,
+        /// The terminal's id, as `terminal list` lists it.
+        id: String,
+        /// A line holding this, as it is written.
+        #[arg(long, required_unless_present = "regex", conflicts_with = "regex")]
+        text: Option<String>,
+        /// A line this regular expression matches.
+        #[arg(long)]
+        regex: Option<String>,
+        /// Only a line written or changed after the wait began.
+        #[arg(long)]
+        new: bool,
+        /// How many seconds to wait.
+        #[arg(long, default_value_t = 60)]
+        timeout: u64,
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -984,6 +1036,44 @@ fn run(command: Command) -> Result<(), String> {
             TerminalCommand::Stop { state, id } => {
                 let state = state.resolve()?;
                 runtime.block_on(operator::stop_terminal(&state, id))
+            }
+            TerminalCommand::Input {
+                state, id, json, ..
+            } => {
+                let state = state.resolve()?;
+                let args: Vec<String> = std::env::args().skip_while(|arg| arg != "input").collect();
+                let parts = terminal_cli::parts(&args);
+                runtime.block_on(terminal_cli::input(&state, &id, &parts, json))
+            }
+            TerminalCommand::Screen { state, id, json } => {
+                let state = state.resolve()?;
+                runtime.block_on(terminal_cli::screen(&state, &id, json))
+            }
+            TerminalCommand::Wait {
+                state,
+                id,
+                text,
+                regex,
+                new,
+                timeout,
+                json,
+            } => {
+                let state = state.resolve()?;
+                let wanted = match (text, regex) {
+                    (Some(text), _) => terminal_cli::Wanted::Text(text),
+                    (None, Some(regex)) => terminal_cli::Wanted::Regex(
+                        regex::Regex::new(&regex).map_err(|e| e.to_string())?,
+                    ),
+                    (None, None) => return Err("give --text or --regex".into()),
+                };
+                runtime.block_on(terminal_cli::wait(
+                    &state,
+                    &id,
+                    &wanted,
+                    new,
+                    std::time::Duration::from_secs(timeout),
+                    json,
+                ))
             }
         },
         // Run above, apart from this runtime.
