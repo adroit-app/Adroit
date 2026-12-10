@@ -20,6 +20,7 @@ $ adroit-next session interrupt <session> [--json]
 $ adroit-next session end <session> [--json]
 $ adroit-next session rename <session> <name> [--json]
 $ adroit-next session resume <session> [--json]
+$ adroit-next session forget <session> [--json]
 ```
 
 A session is named by its id or its code, or while it runs by a name no
@@ -78,7 +79,9 @@ options. `--deny` declines a form. `interrupt` stops the session's turn,
 as the stop in a window does. Both return once the session has taken them.
 
 `end` stops the session's agent and keeps its conversation; `resume` runs it
-on in a new session of the same conversation.
+on in a new session of the same conversation. `forget` lets an ended session go:
+listed no longer, and its log gone; its agent's own record stays, for a
+new session to resume.
 
 `--json` prints each session as an object with its `id`, `code`, `name`,
 `agent`, `dir`, `state` and `started_ms`; `show` adds `turns` and

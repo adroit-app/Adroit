@@ -435,6 +435,10 @@ impl Sessions {
                 Ok(session) => SessionsReply::Renamed { session },
                 Err(reason) => SessionsReply::Refused { reason },
             },
+            SessionsRequest::Forget { id } => match self.forget_ended(&id).await {
+                Ok(id) => SessionsReply::Forgotten { id },
+                Err(reason) => SessionsReply::Refused { reason },
+            },
             SessionsRequest::Stop { id } => match self.end(&id, false).await {
                 Ok(_) => SessionsReply::Stopped { id },
                 Err(reason) => SessionsReply::Refused { reason },
@@ -1444,6 +1448,44 @@ impl Sessions {
         }
         removed.sort();
         Ok(removed)
+    }
+
+    /// Forgets the session `id` as a sweep would, without waiting for it to
+    /// lie idle: only once it has ended.
+    async fn forget_ended(&self, id: &str) -> Result<String, String> {
+        let resolved = self.resolve(id)?;
+        let (record, status) = self
+            .statuses()
+            .await
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .find(|(record, _)| record.id == resolved)
+            .ok_or_else(|| format!("there is no session {id}"))?;
+        if status.is_some() || !gone(&self.socket(&record.id)) {
+            return Err("it still runs; end it first".into());
+        }
+        // A host spawned but not yet listening, or about to be, runs all the
+        // same.
+        let starting = now().saturating_sub(record.host_started.unwrap_or(record.started))
+            < record.start_timeout_ms.unwrap_or(START.as_millis() as u64);
+        // A pid another process took up since is no host of this session.
+        let host_runs = match (record.pid, record.pid_identity.as_deref()) {
+            (Some(pid), Some(saved)) => crate::process::identity(pid)
+                .map_or_else(|_| group_runs(pid), |identity| identity == saved),
+            (Some(pid), None) => group_runs(pid),
+            (None, _) => starting,
+        };
+        if host_runs {
+            return Err("it is still starting or its host still runs".into());
+        }
+        if sleeping::retained(&self.dir, &record).is_some() {
+            return Err("it sleeps, to be woken again; end it first".into());
+        }
+        if native::keeps_source(&self.dir, &record.id).map_err(|error| error.to_string())? {
+            return Err("its conversation goes on in its agent's own interface".into());
+        }
+        self.forget(&record.id);
+        Ok(record.id)
     }
 
     /// Whether every file the session `id` writes as it runs, and its images

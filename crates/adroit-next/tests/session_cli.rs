@@ -185,6 +185,20 @@ async fn an_ended_session_is_listed_with_the_ended_only_and_resumes() {
 
     let resumed = json(&session(&state, &["resume", &id, "--json"]));
     assert_ne!(resumed["state"], "ended");
+    let running = session(&state, &["forget", resumed["id"].as_str().unwrap()]);
+    assert_eq!(running.status.code(), Some(1));
+
+    let forgotten = json(&session(&state, &["forget", &id, "--json"]));
+    assert_eq!(forgotten["forgotten"], id.as_str());
+    let listed = json(&session(&state, &["list", "--ended", "--json"]));
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|one| one["id"] != id.as_str()),
+        "{listed}"
+    );
 }
 
 #[test]

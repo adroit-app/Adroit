@@ -85,6 +85,9 @@ pub enum SessionsRequest {
     Release { id: String },
     /// Stops the agent and keeps the conversation available in Adroit.
     Stop { id: String },
+    /// Lets an ended session go: listed no longer, and its log gone. Its
+    /// agent's own record stays, for a new session to resume.
+    Forget { id: String },
     /// Sets a user name, or lets the agent name it again when empty.
     Rename { id: String, title: String },
     /// The processes the running session's agent started.
@@ -189,6 +192,9 @@ pub enum SessionsReply {
         session: String,
     },
     Stopped {
+        id: String,
+    },
+    Forgotten {
         id: String,
     },
     Renamed {
@@ -393,6 +399,18 @@ mod tests {
                 missed: false,
             },
             json!({"op": "changes", "events": [{"seq": 8, "at_ms": 9, "session": wire}], "next": 8, "missed": false}),
+        );
+    }
+
+    #[test]
+    fn an_ended_session_is_forgotten_by_its_id() {
+        round_trip_request(
+            SessionsRequest::Forget { id: "s1".into() },
+            json!({"op": "forget", "id": "s1"}),
+        );
+        round_trip_reply(
+            SessionsReply::Forgotten { id: "s1".into() },
+            json!({"op": "forgotten", "id": "s1"}),
         );
     }
 

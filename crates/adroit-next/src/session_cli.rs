@@ -58,9 +58,15 @@ fn ended(session: &Session) -> bool {
 /// The session `name` names: by its id, its code, or while it runs by its
 /// name, which no other running session may share.
 fn resolve<'a>(sessions: &'a [Session], name: &str) -> Result<&'a Session, String> {
+    if let Some(session) = sessions.iter().find(|one| one.id == name) {
+        return Ok(session);
+    }
+    // A resumed conversation keeps its code: the code names its latest
+    // session, as the machine reads it.
     if let Some(session) = sessions
         .iter()
-        .find(|one| one.id == name || one.code.as_deref() == Some(name))
+        .filter(|one| one.code.as_deref() == Some(name))
+        .max_by_key(|one| (!ended(one), one.started))
     {
         return Ok(session);
     }
@@ -744,6 +750,21 @@ pub async fn end(state: &Path, name: &str, as_json: bool) -> Result<(), Failure>
     report(&connection, &id, as_json).await
 }
 
+pub async fn forget(state: &Path, name: &str, as_json: bool) -> Result<(), Failure> {
+    let connection = link(state).await?;
+    let sessions = listed(&connection).await?;
+    let session = resolve(&sessions, name)?;
+    if !ended(session) {
+        return Err(format!("{name} still runs; end it first").into());
+    }
+    let id = session.id.clone();
+    changed(ask(&connection, SessionsRequest::Forget { id: id.clone() }).await)?;
+    if as_json {
+        print(&json!({"forgotten": id}));
+    }
+    Ok(())
+}
+
 pub async fn rename(state: &Path, name: &str, title: &str, as_json: bool) -> Result<(), Failure> {
     let connection = link(state).await?;
     let sessions = listed(&connection).await?;
@@ -832,6 +853,15 @@ mod tests {
         assert_eq!(resolve(&sessions, "fix-login").unwrap().id, "4118");
         assert!(resolve(&sessions, "old").is_err());
         assert!(resolve(&sessions, "nothing").is_err());
+    }
+
+    #[test]
+    fn a_code_names_the_session_its_conversation_runs_on_in() {
+        let mut resumed = session("b", "r4pj", None, true);
+        resumed.started = 2;
+        let sessions = [session("a", "r4pj", None, false), resumed];
+        assert_eq!(resolve(&sessions, "r4pj").unwrap().id, "b");
+        assert_eq!(resolve(&sessions, "a").unwrap().id, "a");
     }
 
     #[test]

@@ -581,6 +581,14 @@ enum SessionCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Let an ended session go: listed no longer, and its log gone.
+    Forget {
+        #[command(flatten)]
+        state: State,
+        session: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// End a session, keeping its conversation to resume.
     End {
         #[command(flatten)]
@@ -775,6 +783,14 @@ fn session(command: SessionCommand) -> Result<(), session_cli::Failure> {
         } => {
             let state = state.resolve()?;
             runtime.block_on(session_cli::interrupt(&state, &session, json))
+        }
+        SessionCommand::Forget {
+            state,
+            session,
+            json,
+        } => {
+            let state = state.resolve()?;
+            runtime.block_on(session_cli::forget(&state, &session, json))
         }
         SessionCommand::End {
             state,
