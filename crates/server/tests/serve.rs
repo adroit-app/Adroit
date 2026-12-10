@@ -54,6 +54,7 @@ fn start_host_with_modes(sessions: &Path, id: &str, code: Option<&str>, modes: &
         },
         mcp_servers: Vec::new(),
         config_options: Vec::new(),
+        startup_meta: None,
         keep_awake: false,
         hibernate: false,
         instance: None,

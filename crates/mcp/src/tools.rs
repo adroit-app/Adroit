@@ -22,6 +22,7 @@ pub struct StartSession<'a> {
     pub agent: Option<&'a str>,
     pub profile: Option<&'a str>,
     pub model: Option<&'a str>,
+    pub permissions: Option<&'a Value>,
     pub worktree: Option<&'a str>,
     pub name: Option<&'a str>,
     pub base: Option<&'a str>,
@@ -116,6 +117,7 @@ pub fn tools() -> Value {
                     "agent": {"type": "string", "description": "A configured profile id or adapter provider. Omitted selectors use the machine default, never the caller's account."},
                     "profile": {"type":"string", "description":"The configured profile id from models. Must match agent when both are named."},
                     "model": {"type":"string", "description":"An exact model value from that profile's native options in models. Confirmed before sending the first prompt."},
+                    "permissions": {"type":["string","object"],"description":"An acp-adapter native launch permission profile: default, read_only, or a provider-specific custom object. The adapter validates the value; unsupported profiles fail before the first prompt. See acp-adapter's native launch permissions specification."},
                     "worktree": {"type": "string", "description": "A name for a new worktree of the folder's repository to work in, instead of the folder itself."},
                     "name": {"type": "string", "description": "A short initial name for the new session."},
                     "base": {"type": "string", "description": "The revision for the new worktree, in its version-control provider's syntax. Requires worktree."},
@@ -274,6 +276,9 @@ pub async fn call(
                     agent,
                     profile,
                     model: optional(arguments, "model")?,
+                    permissions: arguments
+                        .get("permissions")
+                        .filter(|value| !value.is_null()),
                     worktree: optional(arguments, "worktree")?,
                     name: optional(arguments, "name")?,
                     base: optional(arguments, "base")?,
@@ -480,6 +485,7 @@ pub(crate) mod tests {
                 agent,
                 profile,
                 model,
+                permissions,
                 worktree,
                 name,
                 base,
@@ -492,6 +498,9 @@ pub(crate) mod tests {
             }
             if model.is_some() {
                 description.push_str(&format!(" model={model:?}"));
+            }
+            if let Some(permissions) = permissions {
+                description.push_str(&format!(" permissions={permissions}"));
             }
             if name.is_some() || base.is_some() {
                 description.push_str(&format!(" name={name:?} base={base:?}"));
@@ -736,6 +745,20 @@ pub(crate) mod tests {
                 "prompt new Work"
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn native_launch_permissions_reach_the_backend_without_provider_types() {
+        let fake = Fake::default();
+        let profile = json!({"custom":{"agent":"future-provider","policy":{"kept":17}}});
+        run(
+            &fake,
+            "start_session",
+            json!({"cwd":"/src/target","prompt":"Work","permissions":profile}),
+        )
+        .await
+        .unwrap();
+        assert!(fake.asked.borrow()[0].contains(&format!(" permissions={profile}")));
     }
 
     #[tokio::test]

@@ -62,6 +62,8 @@ pub struct Config {
     pub resume: Option<String>,
     /// Opaque ACP values applied on this launch before the first prompt.
     pub config_options: Vec<Value>,
+    /// Opaque ACP metadata sent on every opening, including checkpoint resume.
+    pub startup_meta: Option<Value>,
     /// A private checkpoint of this session at the current log position.
     pub checkpoint: Option<PathBuf>,
     /// The revision of ACP the agent speaks, named to every client.
@@ -202,6 +204,16 @@ pub async fn kept(agent: Agent, cwd: &Path) -> io::Result<Vec<serde_json::Value>
 
 /// Read the agent's opaque startup snapshot and stop the probe afterward.
 pub async fn options(agent: Agent, cwd: &Path, resume: Option<&str>) -> io::Result<Option<Value>> {
+    options_with_meta(agent, cwd, resume, None).await
+}
+
+/// Probe native options under an opaque setup context without a conversation.
+pub async fn options_with_meta(
+    agent: Agent,
+    cwd: &Path,
+    resume: Option<&str>,
+    meta: Option<&Value>,
+) -> io::Result<Option<Value>> {
     if !cwd.is_absolute() {
         return Err(io::Error::other("the options folder must be absolute"));
     }
@@ -226,7 +238,7 @@ pub async fn options(agent: Agent, cwd: &Path, resume: Option<&str>) -> io::Resu
     );
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(30),
-        crate::handshake::options(&mut input, &mut output, cwd, resume),
+        crate::handshake::options_with_meta(&mut input, &mut output, cwd, resume, meta),
     )
     .await
     .unwrap_or_else(|_| {
@@ -323,30 +335,19 @@ pub async fn run(config: Config) -> io::Result<End> {
         Some(cwd) => std::path::absolute(cwd)?,
         None => std::env::current_dir()?,
     };
-    let opened = if let Some(checkpoint) = &checkpoint {
-        crate::handshake::restore(
-            &mut agent_in,
-            &mut agent_out,
-            &cwd,
-            config
-                .resume
-                .as_deref()
-                .expect("validated checkpoint session"),
-            &config.mcp_servers,
-            checkpoint.token(),
-        )
-        .await?
-    } else {
-        crate::handshake::open_with_options(
-            &mut agent_in,
-            &mut agent_out,
-            &cwd,
-            config.resume.as_deref(),
-            &config.mcp_servers,
-            &config.config_options,
-        )
-        .await?
-    };
+    let opened = crate::handshake::open_with_startup(
+        &mut agent_in,
+        &mut agent_out,
+        &cwd,
+        config.resume.as_deref(),
+        &config.mcp_servers,
+        crate::handshake::Startup {
+            checkpoint: checkpoint.as_ref().map(|checkpoint| checkpoint.token()),
+            options: &config.config_options,
+            meta: config.startup_meta.as_ref(),
+        },
+    )
+    .await?;
     saved_metadata["hello"] =
         serde_json::to_value(adroit_protocol::session::SessionReply::Hello {
             acp: config.acp.clone(),

@@ -117,6 +117,7 @@ fn config(dir: &Path) -> Config {
         },
         mcp_servers: Vec::new(),
         config_options: Vec::new(),
+        startup_meta: None,
         keep_awake: false,
         hibernate: false,
         instance: None,

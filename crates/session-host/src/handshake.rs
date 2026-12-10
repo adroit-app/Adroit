@@ -16,6 +16,30 @@ const INITIALIZE: &str = "adroit-host-initialize";
 const NEW_SESSION: &str = "adroit-host-session-new";
 const RESUME_SESSION: &str = "adroit-host-session-resume";
 
+#[cfg(test)]
+#[path = "handshake/metadata_tests.rs"]
+mod metadata_tests;
+
+/// Opaque ACP startup choices retained across a host's lifetime.
+#[derive(Default)]
+pub struct Startup<'a> {
+    pub checkpoint: Option<&'a str>,
+    pub options: &'a [Value],
+    pub meta: Option<&'a Value>,
+}
+
+/// Open using the same opaque metadata for a new or resumed conversation.
+pub async fn open_with_startup(
+    to: &mut (impl AsyncWrite + Unpin),
+    from: &mut Lines<impl AsyncBufRead + Unpin>,
+    cwd: &Path,
+    resume: Option<&str>,
+    mcp: &[Value],
+    startup: Startup<'_>,
+) -> io::Result<Opened> {
+    open_inner(to, from, cwd, resume, mcp, startup).await
+}
+
 /// The session the host opened.
 #[derive(Debug, PartialEq)]
 pub struct Opened {
@@ -55,17 +79,13 @@ pub async fn open_with_options(
         cwd,
         resume,
         mcp,
-        Setup {
+        Startup {
             checkpoint: None,
             options,
+            meta: None,
         },
     )
     .await
-}
-
-struct Setup<'a> {
-    checkpoint: Option<&'a str>,
-    options: &'a [Value],
 }
 
 /// Reopens the same native session without replay and reapplies opaque adapter
@@ -84,9 +104,10 @@ pub async fn restore(
         cwd,
         Some(session),
         mcp,
-        Setup {
+        Startup {
             checkpoint: Some(checkpoint),
             options: &[],
+            meta: None,
         },
     )
     .await
@@ -98,14 +119,16 @@ async fn open_inner(
     cwd: &Path,
     resume: Option<&str>,
     mcp: &[Value],
-    setup: Setup<'_>,
+    setup: Startup<'_>,
 ) -> io::Result<Opened> {
-    let Setup {
+    let Startup {
         checkpoint,
         options,
+        meta,
     } = setup;
     let mut early = Vec::new();
     let initialized = initialize(to, from, &mut early).await?;
+    check_meta(&initialized, meta)?;
     if checkpoint.is_some()
         && (initialized["protocolVersion"] != 2
             || initialized["_meta"]["acpAdapter"]["checkpoint"] != 1)
@@ -118,6 +141,9 @@ async fn open_inner(
         ));
     }
     let mut params = json!({"cwd": cwd});
+    if let Some(meta) = meta {
+        params["_meta"] = meta.clone();
+    }
     if !options.is_empty() {
         params["configOptions"] = json!(options);
     }
@@ -153,6 +179,13 @@ async fn open_inner(
             (session, opened)
         }
     };
+    if let Some(requested) = permissions(meta)
+        && configured["_meta"]["acpAdapter"]["permissions"] != *requested
+    {
+        return Err(io::Error::other(format!(
+            "native session {session} did not accept its launch permission profile"
+        )));
+    }
     if !options.is_empty() {
         let final_options = configured
             .get("configOptions")
@@ -197,6 +230,27 @@ async fn open_inner(
     })
 }
 
+fn permissions(meta: Option<&Value>) -> Option<&Value> {
+    meta.and_then(|meta| meta.get("acpAdapter"))
+        .and_then(|meta| meta.get("permissions"))
+        .filter(|value| !value.is_null())
+}
+
+fn check_meta(initialized: &Value, meta: Option<&Value>) -> io::Result<()> {
+    if meta.is_some_and(|meta| !meta.is_object()) {
+        return Err(io::Error::other("initial ACP metadata must be an object"));
+    }
+    if permissions(meta).is_some()
+        && (initialized["protocolVersion"] != 2
+            || initialized["_meta"]["acpAdapter"]["permissions"] != 1)
+    {
+        return Err(io::Error::other(
+            "the agent does not support launch permission profiles",
+        ));
+    }
+    Ok(())
+}
+
 const LIST_SESSIONS: &str = "adroit-host-session-list";
 
 /// The most pages of sessions one listing reads, so an agent that keeps
@@ -231,18 +285,23 @@ pub async fn kept(
 
 /// Resolve opaque ACP options without opening a conversation. Unsupported agents
 /// return no snapshot and are never sent the unstable request.
-pub async fn options(
+pub async fn options_with_meta(
     to: &mut (impl AsyncWrite + Unpin),
     from: &mut Lines<impl AsyncBufRead + Unpin>,
     cwd: &Path,
     resume: Option<&str>,
+    meta: Option<&Value>,
 ) -> io::Result<Option<Value>> {
     let mut early = Vec::new();
     let initialized = initialize(to, from, &mut early).await?;
+    check_meta(&initialized, meta)?;
     if !initialized["capabilities"]["session"]["options"].is_object() {
         return Ok(None);
     }
     let mut params = json!({"cwd":cwd});
+    if let Some(meta) = meta {
+        params["_meta"] = meta.clone();
+    }
     if let Some(resume) = resume {
         params["sessionId"] = json!(resume);
     }
@@ -256,6 +315,17 @@ pub async fn options(
     )
     .await
     .map(Some)
+}
+
+/// Resolve opaque ACP options without opening a conversation. Unsupported agents
+/// return no snapshot and are never sent the unstable request.
+pub async fn options(
+    to: &mut (impl AsyncWrite + Unpin),
+    from: &mut Lines<impl AsyncBufRead + Unpin>,
+    cwd: &Path,
+    resume: Option<&str>,
+) -> io::Result<Option<Value>> {
+    options_with_meta(to, from, cwd, resume, None).await
 }
 
 /// Initializes the agent over ACP v2; what it answered.

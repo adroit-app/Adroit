@@ -165,6 +165,14 @@ struct Initial<'a> {
     values: &'a [serde_json::Value],
     cwd: Option<&'a str>,
     model: Option<&'a str>,
+    meta: Option<&'a serde_json::Value>,
+}
+
+/// Native startup choices owned by the ACP provider.
+#[derive(Default)]
+pub struct Startup<'a> {
+    pub model: Option<&'a str>,
+    pub meta: Option<&'a serde_json::Value>,
 }
 
 /// A session as `<id>.json` records it.
@@ -175,6 +183,8 @@ struct Record {
     agent: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     launch: Option<Agent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    startup_meta: Option<serde_json::Value>,
     started: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     host_started: Option<u64>,
@@ -322,6 +332,7 @@ impl Sessions {
                     model: None,
                     values: &config_options,
                     cwd: options_cwd.as_deref(),
+                    meta: None,
                 };
                 let started = match worktree {
                     Some(name) => {
@@ -367,6 +378,7 @@ impl Sessions {
                         resume.as_deref(),
                         worktree.as_deref(),
                         from.as_ref(),
+                        None,
                     )
                     .await
                 {
@@ -553,10 +565,33 @@ impl Sessions {
         from: Option<&Fetched>,
         model: &str,
     ) -> Result<Session, String> {
+        self.start_selected(
+            cwd,
+            agent,
+            worktree,
+            from,
+            Startup {
+                model: Some(model),
+                meta: None,
+            },
+        )
+        .await
+    }
+
+    /// Keep model discovery and native setup in the same opaque launch context.
+    pub async fn start_selected(
+        &self,
+        cwd: &str,
+        agent: &str,
+        worktree: Option<&str>,
+        from: Option<&Fetched>,
+        startup: Startup<'_>,
+    ) -> Result<Session, String> {
         let initial = Initial {
             values: &[],
             cwd: None,
-            model: Some(model),
+            model: startup.model,
+            meta: startup.meta,
         };
         match worktree {
             Some(name) => {
@@ -589,6 +624,7 @@ impl Sessions {
                 model: None,
                 values: options,
                 cwd: None,
+                meta: None,
             },
         )
         .await
@@ -626,7 +662,10 @@ impl Sessions {
             Some(&resume),
             Some(id),
             record.launch.as_ref(),
-            Initial::default(),
+            Initial {
+                meta: record.startup_meta.as_ref(),
+                ..Default::default()
+            },
         )
         .await
     }
@@ -640,6 +679,9 @@ impl Sessions {
         launch: Option<&Agent>,
         options: Initial<'_>,
     ) -> Result<Session, String> {
+        if let Some(meta) = options.meta {
+            crate::startup::metadata_bytes(meta)?;
+        }
         if !options.values.is_empty() && options.cwd.is_some_and(|expected| expected != cwd) {
             return Err(
                 "the startup options were read for another folder; refresh them before starting"
@@ -656,7 +698,7 @@ impl Sessions {
         let selected;
         let values = if let Some(model) = options.model {
             let snapshot = self
-                .options(agent, cwd, resume)
+                .options_with_meta(agent, cwd, resume, options.meta)
                 .await
                 .map_err(|_| "native startup options are unavailable")?
                 .ok_or("the profile does not list native models")?;
@@ -680,6 +722,18 @@ impl Sessions {
                     if !values.is_empty() {
                         return Err("the conversation is already running; change its options in the open session".into());
                     }
+                    if let Some(meta) = options.meta {
+                        let kept: Record = serde_json::from_slice(
+                            &std::fs::read(self.dir.join(format!("{}.json", session.id)))
+                                .map_err(|_| "the live launch context cannot be read")?,
+                        )
+                        .map_err(|_| "the live launch context cannot be read")?;
+                        if kept.startup_meta.as_ref() != Some(meta) {
+                            return Err(
+                                "the running conversation has a different launch context".into()
+                            );
+                        }
+                    }
                     return Ok(session);
                 }
                 for entry in std::fs::read_dir(&self.dir).map_err(|e| e.to_string())? {
@@ -697,6 +751,14 @@ impl Sessions {
                         && sleeping::retained(&self.dir, &record)
                             .is_some_and(|marker| marker.session == resume)
                     {
+                        if options
+                            .meta
+                            .is_some_and(|meta| record.startup_meta.as_ref() != Some(meta))
+                        {
+                            return Err(
+                                "the sleeping conversation has a different launch context".into()
+                            );
+                        }
                         if !values.is_empty() {
                             return Err(
                                 "the conversation is sleeping; open it before changing its options"
@@ -719,6 +781,7 @@ impl Sessions {
             cwd: cwd.to_string(),
             agent: agent.to_string(),
             launch: Some(found.clone()),
+            startup_meta: options.meta.cloned(),
             started: now(),
             host_started: None,
             host: self.host.first().cloned().unwrap_or_default(),
@@ -750,12 +813,15 @@ impl Sessions {
                     .is_some_and(|metadata| metadata["hello"]["session"] == resume)
                     && previous
                         .as_ref()
-                        .is_none_or(|(started, _)| source.started > *started)
+                        .is_none_or(|(started, _, _)| source.started > *started)
                 {
-                    previous = Some((source.started, source.id));
+                    previous = Some((source.started, source.id, source.startup_meta));
                 }
             }
-            if let Some((_, source)) = previous {
+            if let Some((_, source, meta)) = previous {
+                if record.startup_meta.is_none() {
+                    record.startup_meta = meta;
+                }
                 continued_from = Some(source.clone());
                 crate::labels::inherit(&self.dir, &source, &record.id)
                     .map_err(|error| error.to_string())?;
@@ -838,6 +904,7 @@ impl Sessions {
                 model: None,
                 values: options,
                 cwd: None,
+                meta: None,
             },
         )
         .await
@@ -993,6 +1060,7 @@ impl Sessions {
                 .arg("--config-options")
                 .arg(serde_json::to_string(options).map_err(|error| error.to_string())?);
         }
+        let startup = startup_pipe(&mut command, record.startup_meta.as_ref())?;
         command.args(agent.host_args());
         #[cfg(unix)]
         command.process_group(0);
@@ -1010,6 +1078,13 @@ impl Sessions {
             }
             let _ = child.kill().await;
             return Err(failed(e));
+        }
+        if let Err(error) = write_startup(&mut child, startup).await {
+            if let Some(pid) = record.pid {
+                end_group(pid);
+            }
+            let _ = child.kill().await;
+            return Err(failed(error));
         }
 
         let deadline = tokio::time::Instant::now()
@@ -1183,7 +1258,18 @@ impl Sessions {
         cwd: &str,
         resume: Option<&str>,
     ) -> Result<Option<serde_json::Value>, String> {
-        self.options_in(agent, cwd, resume, None, None)
+        self.options_with_meta(agent, cwd, resume, None).await
+    }
+
+    /// Probe options in the same opaque setup context as a later launch.
+    pub async fn options_with_meta(
+        &self,
+        agent: &str,
+        cwd: &str,
+        resume: Option<&str>,
+        meta: Option<&serde_json::Value>,
+    ) -> Result<Option<serde_json::Value>, String> {
+        self.options_in(agent, cwd, resume, None, None, meta)
             .await
             .map(|(_, options)| options)
     }
@@ -1195,6 +1281,7 @@ impl Sessions {
         resume: Option<&str>,
         worktree: Option<&str>,
         from: Option<&Fetched>,
+        meta: Option<&serde_json::Value>,
     ) -> Result<(String, Option<serde_json::Value>), String> {
         if !Path::new(cwd).is_absolute() {
             return Err(format!("{cwd} is not an absolute path"));
@@ -1223,17 +1310,19 @@ impl Sessions {
         if let Some(resume) = resume {
             command.arg("--resume").arg(resume);
         }
-        command
-            .args(found.host_args())
-            .stdin(Stdio::null())
-            .kill_on_drop(true);
+        command.stdin(Stdio::null()).kill_on_drop(true);
+        let startup = startup_pipe(&mut command, meta)?;
+        command.args(found.host_args());
         #[cfg(unix)]
         command.process_group(0);
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let child = command
+        let mut child = command
             .spawn()
             .map_err(|error| format!("the options could not be read: {error}"))?;
         let _group = ProbeGroup(child.id());
+        write_startup(&mut child, startup)
+            .await
+            .map_err(|_| "the native startup context could not be sent".to_string())?;
         let result = tokio::time::timeout(LIST, child.wait_with_output())
             .await
             .map_err(|_| "the agent did not report its options in time".to_string())?
@@ -1585,6 +1674,36 @@ async fn stop(socket: &Path) -> Result<String, String> {
     Ok(session)
 }
 
+fn startup_pipe(
+    command: &mut Command,
+    meta: Option<&serde_json::Value>,
+) -> Result<Option<Vec<u8>>, String> {
+    match meta {
+        Some(meta) => {
+            let bytes = crate::startup::metadata_bytes(meta)?;
+            command.arg("--startup-meta-stdin").stdin(Stdio::piped());
+            Ok(Some(bytes))
+        }
+        None => Ok(None),
+    }
+}
+
+async fn write_startup(
+    child: &mut tokio::process::Child,
+    bytes: Option<Vec<u8>>,
+) -> io::Result<()> {
+    if let Some(bytes) = bytes {
+        let mut input = child
+            .stdin
+            .take()
+            .ok_or_else(|| io::Error::other("the host has no private startup pipe"))?;
+        tokio::time::timeout(START, input.write_all(&bytes))
+            .await
+            .map_err(|_| io::Error::other("the host did not read its startup context in time"))??;
+    }
+    Ok(())
+}
+
 /// Admits a managed host only after its parent recorded this exact process.
 pub async fn await_launch_record(path: &Path, instance: &str) -> io::Result<()> {
     let deadline = tokio::time::Instant::now() + START;
@@ -1765,6 +1884,7 @@ mod tests {
             cwd: "/w".into(),
             agent: "claude".into(),
             launch: None,
+            startup_meta: None,
             started: 0,
             host_started: None,
             host: String::new(),
@@ -1791,6 +1911,23 @@ mod tests {
     }
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+    #[test]
+    fn retained_launch_metadata_is_opaque_and_legacy_records_do_not_gain_a_profile() {
+        let legacy = serde_json::json!({"id":"session","cwd":"/work","agent":"configured-profile","started":0});
+        let record: Record = serde_json::from_value(legacy.clone()).unwrap();
+        assert!(
+            serde_json::to_value(record)
+                .unwrap()
+                .get("startup_meta")
+                .is_none()
+        );
+        let mut retained = legacy;
+        let meta = serde_json::json!({"acpAdapter":{"permissions":{"custom":{"agent":"future-provider","native":{"kept":[1,2,3]}}}},"other":{"opaque":17}});
+        retained["startup_meta"] = meta.clone();
+        let record: Record = serde_json::from_value(retained).unwrap();
+        assert_eq!(serde_json::to_value(record).unwrap()["startup_meta"], meta);
+    }
 
     #[tokio::test]
     async fn a_stopped_session_idle_longer_than_kept_goes_with_its_images() {

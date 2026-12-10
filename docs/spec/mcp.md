@@ -125,6 +125,15 @@ Adroit confirms the native setup's actual model before sending the first
 prompt. If the agent substitutes another model or cannot confirm its choice,
 the tool reports the already-started session's id and sends no first prompt.
 
+`start_session.permissions` carries acp-adapter's native launch permission
+profile unchanged: `default`, `read_only`, or a provider-specific custom
+object. Adroit does not interpret native policy fields. The adapter must
+advertise support and acknowledge the requested profile before the first
+prompt. Model discovery uses the same profile in the actual working folder.
+Unsupported or unaccepted profiles refuse the launch. This selects native
+launch policy and grants no pending user approval; the provider's scope and
+limitations still apply.
+
 A successful `start_session` returns `id`, its retained `code`, its nullable
 `name` and its actual `cwd`, including the new worktree when one was requested.
 

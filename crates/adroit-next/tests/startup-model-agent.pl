@@ -25,12 +25,13 @@ while (my $line = <STDIN>) {
     my $method = $request->{method} // '';
     my $result;
     if ($method eq 'initialize') {
-        $result = {protocolVersion => 2, capabilities => {session => {options => {}, mcp => {stdio => {}}}}, _meta => {acpAdapter => {idle => 1}}};
+        $result = {protocolVersion => 2, capabilities => {session => {options => {}, mcp => {stdio => {}}}}, _meta => {acpAdapter => {idle => 1, permissions => 1}}};
     } elsif ($method eq 'session/options') {
         $result = options('native-large', $request->{params}{cwd});
-    } elsif ($method eq 'session/new') {
+    } elsif ($method eq 'session/new' || $method eq 'session/resume') {
         my $wanted = $request->{params}{configOptions}[0]{value} // 'native-large';
-        $result = {sessionId => "model-$$", %{options($mode eq 'fallback' ? 'native-large' : $wanted, $request->{params}{cwd})}};
+        $result = {sessionId => ($request->{params}{sessionId} // "model-$$"), %{options($mode eq 'fallback' ? 'native-large' : $wanted, $request->{params}{cwd})}};
+        $result->{_meta} = $request->{params}{_meta} if exists $request->{params}{_meta};
     } elsif ($method eq '_acp-adapter/session/idle') {
         $result = {idle => JSON::PP::true};
     } elsif ($method eq 'session/prompt') {

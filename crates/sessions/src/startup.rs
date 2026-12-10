@@ -1,6 +1,21 @@
 //! Read the native model category without defining an ACP conversation type.
 use serde_json::{Value, json};
 
+/// The private one-shot setup payload is bounded before starting a host.
+pub const MAX_META_BYTES: usize = 64 << 10;
+
+pub(crate) fn metadata_bytes(meta: &Value) -> Result<Vec<u8>, String> {
+    if !meta.is_object() {
+        return Err("initial ACP metadata must be an object".into());
+    }
+    let bytes =
+        serde_json::to_vec(meta).map_err(|_| "initial ACP metadata could not be encoded")?;
+    if bytes.len() > MAX_META_BYTES {
+        return Err("initial ACP metadata is too large".into());
+    }
+    Ok(bytes)
+}
+
 /// An initial value for the one native model control, preserving its identity.
 pub fn model(snapshot: &Value, wanted: &str) -> Result<Value, String> {
     let controls = snapshot["configOptions"]

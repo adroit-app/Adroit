@@ -236,6 +236,9 @@ enum Command {
         /// Initial ACP option entries as a JSON array.
         #[arg(long, conflicts_with_all = ["list", "options", "checkpoint"])]
         config_options: Option<String>,
+        /// Read private opaque ACP setup metadata once from standard input.
+        #[arg(long, conflicts_with = "list")]
+        startup_meta_stdin: bool,
         /// The agent acp-adapter serves, run inside the session host.
         #[arg(long, value_enum, conflicts_with_all = ["acp_sdk", "agent"])]
         adapter: Option<AdapterArg>,
@@ -488,12 +491,33 @@ fn run(command: Command) -> Result<(), String> {
             list,
             options,
             config_options,
+            startup_meta_stdin,
             adapter,
             run_as,
             acp_protocol,
             acp_sdk,
             agent,
         } => {
+            let startup_meta = if startup_meta_stdin {
+                use std::io::Read;
+                let mut bytes = Vec::new();
+                std::io::stdin()
+                    .lock()
+                    .take((adroit_sessions::startup::MAX_META_BYTES + 1) as u64)
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| "the private startup context could not be read")?;
+                if bytes.len() > adroit_sessions::startup::MAX_META_BYTES {
+                    return Err("initial ACP metadata is too large".into());
+                }
+                let meta: serde_json::Value =
+                    serde_json::from_slice(&bytes).map_err(|_| "invalid initial ACP metadata")?;
+                if !meta.is_object() {
+                    return Err("initial ACP metadata must be an object".into());
+                }
+                Some(meta)
+            } else {
+                None
+            };
             if hibernate && !list && !adroit_sessions::sessions::owns_host_group() {
                 return Err("a hibernating host must lead its own process group".into());
             }
@@ -515,10 +539,11 @@ fn run(command: Command) -> Result<(), String> {
                     .map_err(|error| error.to_string())?
                     .unwrap_or(std::env::current_dir().map_err(|error| error.to_string())?);
                 let options = runtime
-                    .block_on(adroit_session_host::run::options(
+                    .block_on(adroit_session_host::run::options_with_meta(
                         agent,
                         &cwd,
                         resume.as_deref(),
+                        startup_meta.as_ref(),
                     ))
                     .map_err(|error| error.to_string())?;
                 println!(
@@ -601,6 +626,7 @@ fn run(command: Command) -> Result<(), String> {
                         cwd,
                         resume,
                         config_options,
+                        startup_meta,
                         acp,
                         mcp_servers,
                     },

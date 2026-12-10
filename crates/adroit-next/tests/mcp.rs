@@ -454,7 +454,7 @@ async fn explicit_models_are_native_choices_and_fallbacks_receive_no_first_promp
         &project,
         &["log", "-r", "@-", "--no-graph", "-T", "commit_id"],
     );
-    let (reply,failed) = mcp.call("start_session",json!({"profile":"context","cwd":project,"worktree":"model-base","base":base,"model":"base-only","prompt":"Use the base's model"})).await;
+    let (reply,failed) = mcp.call("start_session",json!({"profile":"context","cwd":project,"worktree":"model-base","base":base,"model":"base-only","permissions":"read_only","prompt":"Use the base's model"})).await;
     assert!(!failed, "the requested base offers this model: {reply}");
     let id = serde_json::from_str::<Value>(&reply).unwrap()["id"].clone();
     wait_for(
@@ -480,6 +480,79 @@ async fn explicit_models_are_native_choices_and_fallbacks_receive_no_first_promp
     );
     let (reply, failed) = mcp.call("stop_session", json!({"id":id})).await;
     assert!(!failed, "{reply}");
+    for method in ["session/options", "session/new"] {
+        let request = trace
+            .iter()
+            .find(|request| request["method"] == method)
+            .unwrap();
+        assert_eq!(
+            request["params"]["_meta"]["acpAdapter"]["permissions"],
+            "read_only"
+        );
+    }
+    let record: Value = serde_json::from_slice(
+        &std::fs::read(
+            state
+                .join("sessions")
+                .join(format!("{}.json", id.as_str().unwrap())),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        record["startup_meta"]["acpAdapter"]["permissions"],
+        "read_only"
+    );
+    let stream = tokio::net::UnixStream::connect(state.join(local::SOCKET_FILE))
+        .await
+        .unwrap();
+    let (read, write) = adroit_link::byte_stream(stream);
+    let connection = adroit_link::connect(
+        read,
+        write,
+        &adroit_link::Identity::generate(),
+        local::server_in(&state).unwrap(),
+    )
+    .await
+    .unwrap();
+    let mut resume = connection.open("sessions").unwrap();
+    resume
+        .send(
+            serde_json::to_vec(&adroit_protocol::sessions::SessionsRequest::Resume {
+                id: id.as_str().unwrap().into(),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let reply: adroit_protocol::sessions::SessionsReply =
+        serde_json::from_slice(&resume.recv().await.unwrap().unwrap()).unwrap();
+    let adroit_protocol::sessions::SessionsReply::Started { session: resumed } = reply else {
+        panic!("the retained launch could not be resumed: {reply:?}");
+    };
+    let (reply, failed) = mcp.call("stop_session", json!({"id":resumed.id})).await;
+    assert!(!failed, "{reply}");
+    let trace: Vec<Value> = std::fs::read_to_string(&context_log)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let resumed_setup = trace
+        .iter()
+        .find(|request| request["method"] == "session/resume")
+        .unwrap();
+    assert_eq!(
+        resumed_setup["params"]["_meta"]["acpAdapter"]["permissions"],
+        "read_only"
+    );
+    let record: Value = serde_json::from_slice(
+        &std::fs::read(state.join("sessions").join(format!("{}.json", resumed.id))).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        record["startup_meta"]["acpAdapter"]["permissions"],
+        "read_only"
+    );
     let (reply,failed) = mcp.call("start_session",json!({"profile":"context","cwd":project,"worktree":"model-invalid","base":base,"model":"not-offered","prompt":"Must not start"})).await;
     assert!(failed, "{reply}");
     let trace: Vec<Value> = std::fs::read_to_string(&context_log)
@@ -564,13 +637,13 @@ async fn explicit_models_are_native_choices_and_fallbacks_receive_no_first_promp
             .unwrap()
             .contains("session/prompt")
     );
-    assert_eq!(
-        listed.as_array().unwrap().len(),
-        4,
-        "an unknown model creates no launch"
-    );
     let (reply, failed) = mcp.call("stop_session", json!({"id":fallback["id"]})).await;
     assert!(!failed, "{reply}");
+    assert_eq!(
+        listed.as_array().unwrap().len(),
+        5,
+        "an unknown model creates no launch, including after the retained resume"
+    );
     caller_socket.abort();
 }
 

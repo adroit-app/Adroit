@@ -368,6 +368,7 @@ impl Adroit for Machine {
             agent,
             profile,
             model,
+            permissions,
             worktree,
             name,
             base,
@@ -391,7 +392,7 @@ impl Adroit for Machine {
         let from = base.map(|revision| adroit_protocol::sessions::Fetched::Revision {
             revision: revision.into(),
         });
-        if model.is_some() {
+        if model.is_some() || permissions.is_some() {
             filter_directory(cwd).await?;
         }
         let opener = self.shared.sessions.party(&self.own)?;
@@ -405,15 +406,23 @@ impl Adroit for Machine {
             worktree: worktree.map(str::to_string),
             from: from.clone(),
         };
-        let reply = match model {
-            Some(model) => SessionsReply::Started {
+        let meta = permissions
+            .map(|permissions| serde_json::json!({"acpAdapter":{"permissions":permissions}}));
+        let reply = match (model, meta.as_ref()) {
+            (model, meta) if model.is_some() || meta.is_some() => SessionsReply::Started {
                 session: self
                     .shared
                     .sessions
-                    .start_with_model(cwd, agent, worktree, from.as_ref(), model)
+                    .start_selected(
+                        cwd,
+                        agent,
+                        worktree,
+                        from.as_ref(),
+                        adroit_sessions::sessions::Startup { model, meta },
+                    )
                     .await?,
             },
-            None => ask_sessions(&self.shared, request).await?,
+            _ => ask_sessions(&self.shared, request).await?,
         };
         match reply {
             SessionsReply::Started { session } => {
