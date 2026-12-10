@@ -69,6 +69,7 @@ fn start_host_with_modes(sessions: &Path, id: &str, code: Option<&str>, modes: &
 
 fn config(state: &Path) -> Config {
     Config {
+        default_profile: None,
         state: state.to_path_buf(),
         host: vec![],
         terminal_host: vec![],

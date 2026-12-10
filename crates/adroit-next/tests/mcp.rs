@@ -397,6 +397,113 @@ fn a_session_id_without_its_private_credential_cannot_run_the_mcp_server() {
 }
 
 #[tokio::test]
+async fn peer_profiles_use_the_machine_default_and_refuse_mismatches_before_launch() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/profile-agent.pl");
+    let settings = dir.path().join("settings.toml");
+    std::fs::write(&settings,format!("default_profile = \"work\"\n[agents.private]\ncommand = [\"must-not-launch-the-callers-account\"]\nacp_sdk = \"test\"\n[agents.work]\ncommand = [\"perl\", {:?}, \"idle-query\"]\nacp_sdk = \"test\"\n",agent.display().to_string())).unwrap();
+    let _server = Running(
+        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+            .args([
+                "serve",
+                "--no-listen",
+                "--no-listen-web",
+                "--state",
+                state.to_str().unwrap(),
+                "--settings",
+                settings.to_str().unwrap(),
+            ])
+            .spawn()
+            .unwrap(),
+    );
+    wait_for(
+        || state.join(local::SOCKET_FILE).exists(),
+        "the profile server listening",
+    )
+    .await;
+    let calling = tokio::net::UnixListener::bind(state.join("sessions/calling.sock")).unwrap();
+    let caller_socket = tokio::spawn(async move {
+        while let Ok((socket, _)) = calling.accept().await {
+            drop(socket);
+        }
+    });
+    let secret: String = adroit_link::Identity::generate()
+        .secret()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    std::fs::write(state.join("sessions/calling.json"),json!({"id":"calling","agent":"private","cwd":dir.path(),"started":u64::MAX,"pid":std::process::id(),"mcp_secret":secret}).to_string()).unwrap();
+    let mut mcp = Mcp::run(&state, &secret);
+    for selectors in [
+        json!({"profile":"missing"}),
+        json!({"profile":"work","agent":"private"}),
+        json!({"agent":"missing"}),
+    ] {
+        let mut arguments = json!({"prompt":"Must not start"});
+        arguments
+            .as_object_mut()
+            .unwrap()
+            .extend(selectors.as_object().unwrap().clone());
+        let (reply, failed) = mcp.call("start_session", arguments).await;
+        assert!(failed, "{reply}");
+        assert_eq!(
+            std::fs::read_dir(state.join("sessions"))
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+                .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+                .count(),
+            1,
+            "refused selectors must leave no launch record"
+        );
+    }
+    for selectors in [
+        json!({}),
+        json!({"profile":"work"}),
+        json!({"profile":"work","agent":"work"}),
+    ] {
+        let mut arguments = json!({"prompt":"Use the selected account"});
+        arguments
+            .as_object_mut()
+            .unwrap()
+            .extend(selectors.as_object().unwrap().clone());
+        let (reply, failed) = mcp.call("start_session", arguments).await;
+        assert!(!failed, "{reply}");
+        let id = serde_json::from_str::<Value>(&reply).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let record: Value = serde_json::from_slice(
+            &std::fs::read(state.join("sessions").join(format!("{id}.json"))).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(record["agent"], "work");
+        let log = state.join("sessions").join(format!("{id}.jsonl"));
+        let delivered = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if std::fs::read_to_string(&log)
+                    .is_ok_and(|log| log.contains("session/request_permission"))
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        assert!(
+            delivered.is_ok(),
+            "profile prompt not delivered for {selectors}: log={:?}, error={:?}",
+            std::fs::read_to_string(&log),
+            std::fs::read_to_string(log.with_extension("err"))
+        );
+        let (reply, failed) = mcp.call("stop_session", json!({"id":id})).await;
+        assert!(!failed, "{reply}");
+    }
+    caller_socket.abort();
+}
+
+#[tokio::test]
 async fn an_agent_reads_a_conversation_larger_than_one_link_message() {
     let dir = tempfile::tempdir().unwrap();
     let state = common::seeded(dir.path());

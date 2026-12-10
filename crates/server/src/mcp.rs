@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use adroit_link::{Accepted, Fingerprint, Origin, Peers, Server, Stream, byte_stream};
-use adroit_mcp::{Adroit, SessionsFilter};
+use adroit_mcp::{Adroit, SessionsFilter, StartSession};
 use adroit_protocol::session::{SessionReply, SessionRequest, line};
 use adroit_protocol::sessions::{Session, SessionsReply, SessionsRequest};
 use adroit_sessions::relay::socket_for;
@@ -358,18 +358,25 @@ impl Adroit for Machine {
             .map_err(|error| error.to_string())
     }
 
-    async fn start(
-        &self,
-        cwd: &str,
-        agent: &str,
-        worktree: Option<&str>,
-        name: Option<&str>,
-        base: Option<&str>,
-        background: bool,
-    ) -> Result<String, String> {
+    async fn start(&self, choices: StartSession<'_>) -> Result<String, String> {
+        let StartSession {
+            cwd,
+            agent,
+            profile,
+            worktree,
+            name,
+            base,
+            background,
+        } = choices;
         if !self.preferences()?.enabled {
             return Err("starting sessions through MCP is disabled in delegation settings".into());
         }
+        let agent = crate::profiles::select(
+            &self.shared.sessions.agents,
+            self.shared.default_profile.as_deref(),
+            profile,
+            agent,
+        )?;
         let name = name
             .map(adroit_sessions::sessions::agent_name)
             .transpose()?;

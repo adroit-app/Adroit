@@ -78,6 +78,7 @@ async fn start(dir: &Path) -> Connection {
 async fn start_keeping(dir: &Path, keep_settings: Option<Arc<dyn KeepSettings>>) -> Connection {
     let state = dir.join("state");
     tokio::spawn(serve(Config {
+        default_profile: None,
         state: state.clone(),
         host: vec![],
         terminal_host: vec![],

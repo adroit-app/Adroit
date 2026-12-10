@@ -13,6 +13,7 @@ async fn start(state: &Path, page: Option<&Path>) -> SocketAddr {
     let web = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = web.local_addr().unwrap();
     tokio::spawn(serve(Config {
+        default_profile: None,
         state: state.to_path_buf(),
         host: vec![],
         terminal_host: vec![],

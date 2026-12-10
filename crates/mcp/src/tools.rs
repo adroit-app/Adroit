@@ -16,6 +16,17 @@ pub struct SessionsFilter<'a> {
     pub dir: Option<&'a str>,
 }
 
+/// Choices for one peer launch; omitted selectors belong to the machine.
+pub struct StartSession<'a> {
+    pub cwd: &'a str,
+    pub agent: Option<&'a str>,
+    pub profile: Option<&'a str>,
+    pub worktree: Option<&'a str>,
+    pub name: Option<&'a str>,
+    pub base: Option<&'a str>,
+    pub background: bool,
+}
+
 /// What the tools ask of the machine. Errors are told to the agent as they
 /// are.
 pub trait Adroit {
@@ -36,15 +47,7 @@ pub trait Adroit {
     fn opened_by(&self, code: &str) -> impl Future<Output = Result<Option<Party>, String>>;
     /// Starts a session running `agent` in `cwd`, in a new worktree named
     /// `worktree` when one is given; its id.
-    fn start(
-        &self,
-        cwd: &str,
-        agent: &str,
-        worktree: Option<&str>,
-        name: Option<&str>,
-        base: Option<&str>,
-        background: bool,
-    ) -> impl Future<Output = Result<String, String>>;
+    fn start(&self, choices: StartSession<'_>) -> impl Future<Output = Result<String, String>>;
     /// Prompts the session `id` with `text`, not waiting for its answer.
     fn prompt(&self, id: &str, text: &str) -> impl Future<Output = Result<(), String>>;
     fn request(
@@ -109,7 +112,8 @@ pub fn tools() -> Value {
                 "properties": {
                     "prompt": {"type": "string", "description": "The first prompt."},
                     "cwd": {"type": "string", "description": "The folder it works in; this session's when left out."},
-                    "agent": {"type": "string", "description": "The agent it runs, as `sessions` names agents; this session's when left out."},
+                    "agent": {"type": "string", "description": "A configured profile id or adapter provider. Omitted selectors use the machine default, never the caller's account."},
+                    "profile": {"type":"string", "description":"The configured profile id from models. Must match agent when both are named."},
                     "worktree": {"type": "string", "description": "A name for a new worktree of the folder's repository to work in, instead of the folder itself."},
                     "name": {"type": "string", "description": "A short initial name for the new session."},
                     "base": {"type": "string", "description": "The revision for the new worktree, in its version-control provider's syntax. Requires worktree."},
@@ -241,29 +245,29 @@ pub async fn call(
                 Some(Value::Bool(background)) => *background,
                 Some(_) => return Err("`background` is a boolean".into()),
             };
-            let (cwd, agent) = match (optional(arguments, "cwd")?, optional(arguments, "agent")?) {
-                (Some(cwd), Some(agent)) => (cwd.to_string(), agent.to_string()),
-                (cwd, agent) => {
+            let agent = optional(arguments, "agent")?;
+            let profile = optional(arguments, "profile")?;
+            let cwd = match optional(arguments, "cwd")? {
+                Some(cwd) => cwd.to_string(),
+                None => {
                     let sessions = adroit.sessions(SessionsFilter::default()).await?;
                     let own = sessions
                         .iter()
                         .find(|session| session.id == caller)
-                        .ok_or("this session is not among the machine's; name `cwd` and `agent`")?;
-                    (
-                        cwd.unwrap_or(&own.cwd).to_string(),
-                        agent.unwrap_or(&own.agent).to_string(),
-                    )
+                        .ok_or("this session is not among the machine's; name `cwd`")?;
+                    own.cwd.clone()
                 }
             };
             let id = adroit
-                .start(
-                    &cwd,
-                    &agent,
-                    optional(arguments, "worktree")?,
-                    optional(arguments, "name")?,
-                    optional(arguments, "base")?,
+                .start(StartSession {
+                    cwd: &cwd,
+                    agent,
+                    profile,
+                    worktree: optional(arguments, "worktree")?,
+                    name: optional(arguments, "name")?,
+                    base: optional(arguments, "base")?,
                     background,
-                )
+                })
                 .await?;
             adroit
                 .prompt(&id, prompt)
@@ -455,16 +459,21 @@ pub(crate) mod tests {
         async fn opened_by(&self, code: &str) -> Result<Option<Party>, String> {
             Ok(self.openers.get(code).cloned())
         }
-        async fn start(
-            &self,
-            cwd: &str,
-            agent: &str,
-            worktree: Option<&str>,
-            name: Option<&str>,
-            base: Option<&str>,
-            background: bool,
-        ) -> Result<String, String> {
+        async fn start(&self, choices: StartSession<'_>) -> Result<String, String> {
+            let StartSession {
+                cwd,
+                agent,
+                profile,
+                worktree,
+                name,
+                base,
+                background,
+            } = choices;
+            let agent = agent.unwrap_or("default");
             let mut description = format!("start {cwd} {agent} {worktree:?}");
+            if profile.is_some() {
+                description.push_str(&format!(" profile={profile:?}"));
+            }
             if name.is_some() || base.is_some() {
                 description.push_str(&format!(" name={name:?} base={base:?}"));
             }
@@ -646,6 +655,36 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_peer_start_passes_its_profile_without_inheriting_the_callers_agent() {
+        let fake = Fake {
+            sessions: vec![Session {
+                agent: "private-account".into(),
+                ..session("me", true, false)
+            }],
+            ..Fake::default()
+        };
+        run(&fake, "start_session", json!({"prompt":"Use the default"}))
+            .await
+            .unwrap();
+        run(
+            &fake,
+            "start_session",
+            json!({"prompt":"Use work","profile":"work"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            *fake.asked.borrow(),
+            [
+                "start /src/me default None",
+                "prompt new Use the default",
+                "start /src/me default None profile=Some(\"work\")",
+                "prompt new Use work"
+            ]
+        );
+    }
+
+    #[tokio::test]
     async fn a_background_session_start_is_explicit_and_wrong_types_start_nothing() {
         let fake = Fake::default();
         run(&fake, "start_session", json!({"cwd":"/src/project", "agent":"claude", "prompt":"Work quietly", "background":true})).await.unwrap();
@@ -700,7 +739,7 @@ pub(crate) mod tests {
         assert_eq!(
             *fake.asked.borrow(),
             [
-                "start /src/me claude Some(\"fix\")",
+                "start /src/me default Some(\"fix\")",
                 "prompt new Fix it",
                 "start /elsewhere codex None",
                 "prompt new Go",

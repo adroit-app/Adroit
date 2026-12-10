@@ -64,6 +64,9 @@ pub fn receives_requests(source: &Path) -> bool {
 
 #[derive(Debug, Deserialize)]
 pub struct Settings {
+    /// The configured profile peer launches use when no selector is supplied.
+    #[serde(default)]
+    pub default_profile: Option<String>,
     #[serde(default)]
     pub delegation: adroit_protocol::delegation::Settings,
     #[serde(default)]
@@ -89,6 +92,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            default_profile: None,
             delegation: adroit_protocol::delegation::Settings::default(),
             scratch_dir: String::new(),
             picker: PickerSettings::default(),
@@ -254,6 +258,14 @@ fn read_settings(path: &Path, missing_defaults: bool) -> Result<Settings, String
         Ok(text) => {
             let settings: Settings =
                 toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+            if let Some(profile) = &settings.default_profile
+                && !settings.agents.contains_key(profile)
+            {
+                return Err(format!(
+                    "{}: default_profile must name a configured agent profile",
+                    path.display()
+                ));
+            }
             for (name, agent) in &settings.agents {
                 if let Agent::Adapter(agent) = agent
                     && agent.adapter != Adapter::Claude
@@ -464,6 +476,19 @@ mod tests {
                 ..AdapterAgent::new(Adapter::Claude)
             })
         );
+    }
+
+    #[test]
+    fn an_unknown_default_profile_is_refused_instead_of_falling_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            "default_profile = \"missing\"\n[agents.work]\nadapter = \"claude\"\n",
+        )
+        .unwrap();
+        let error = load(&path).unwrap_err();
+        assert!(error.contains("default_profile"), "{error}");
     }
 
     #[test]

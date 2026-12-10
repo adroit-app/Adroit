@@ -15,7 +15,7 @@ The agent can:
   marked; the list can be narrowed to a repository across its worktrees,
   or to a folder and the folders below it;
 - start a session with a first prompt, in a folder and with an agent it
-  names, or else in its own folder with its own agent, and in a new worktree
+  names, or else in its own folder with the machine's default profile, and in a new worktree
   when it names one;
 - queue a peer message or work request for another session without waiting
   for its answer;
@@ -106,3 +106,15 @@ read every configured profile in the calling conversation's folder. It returns
 probe has null options; an unavailable profile also carries an `error`, without
 exposing its launch settings. An unknown profile or invalid folder refuses
 discovery. Subagents may read these choices.
+
+`start_session.profile` selects a configured agent profile by id. When `agent`
+is also supplied, that profile must run the named adapter provider or have that
+id. An agent without a profile first selects an exactly matching configured
+profile id. Otherwise it selects the machine default when it runs that adapter
+provider, otherwise the first configured profile for that provider.
+Without either selector, the machine uses the
+top-level `default_profile` setting. When unset, `claude` is preferred when
+configured, otherwise the first profile by id. The calling session's profile
+is never inherited. Unknown or inconsistent selectors refuse the launch before
+creating a worktree or starting a host. `default_profile`, when set, must name
+a configured entry in the settings file's `agents` table.
