@@ -21,6 +21,7 @@ mod kept_settings;
 mod mcp;
 mod operator;
 mod questions;
+mod service;
 mod session_cli;
 mod settings;
 mod terminal_cli;
@@ -32,7 +33,7 @@ struct Cli {
     command: Command,
 }
 
-#[derive(Args)]
+#[derive(Args, Clone)]
 struct State {
     /// The server's state folder [default: $XDG_STATE_HOME/adroit-next,
     /// else ~/.local/state/adroit-next].
@@ -157,6 +158,30 @@ fn adapter_revision() -> AcpRevision {
 }
 
 #[derive(Subcommand)]
+enum ServiceCommand {
+    /// Write the service and start it, or restart it with what it now runs.
+    Enable {
+        #[command(flatten)]
+        state: State,
+        /// The options `serve` runs with, such as --listen or --page.
+        #[arg(last = true)]
+        serve: Vec<String>,
+    },
+    /// Stop the service and remove it; the sessions it ran go on.
+    Disable {
+        #[command(flatten)]
+        state: State,
+    },
+    /// Restart the service, as after its program was updated.
+    Restart,
+    /// Tell whether the service is written and whether it runs.
+    Status {
+        #[command(flatten)]
+        state: State,
+    },
+}
+
+#[derive(Subcommand)]
 enum Command {
     /// Import explicitly mapped old correspondence as inactive history.
     ImportCorrespondence {
@@ -229,6 +254,12 @@ enum Command {
         /// How long to wait for the browser to ask to pair.
         #[arg(long, default_value_t = 2)]
         minutes: u64,
+    },
+    /// Run the server as this user's service: from login, without a
+    /// terminal, and again when it stops.
+    Service {
+        #[command(subcommand)]
+        command: ServiceCommand,
     },
     /// List the devices paired with this machine.
     Devices {
@@ -914,6 +945,88 @@ fn main() -> ExitCode {
     }
 }
 
+/// This program as it was called: through the link a package manager keeps,
+/// which an update moves to the new program, rather than the program the
+/// link names now.
+fn invoked() -> Result<PathBuf, String> {
+    let called = std::env::args_os().next().map(PathBuf::from);
+    let found = called.and_then(|called| {
+        if called.components().count() > 1 {
+            return std::path::absolute(called).ok();
+        }
+        std::env::split_paths(&std::env::var_os("PATH")?)
+            .map(|dir| dir.join(&called))
+            .find(|program| program.is_file())
+    });
+    match found {
+        Some(program) => Ok(program),
+        None => std::env::current_exe().map_err(|e| format!("cannot find this program: {e}")),
+    }
+}
+
+/// The service of the server in `state` as this program would run it.
+fn service_unit(state: State, serve: Vec<String>) -> Result<service::Unit, String> {
+    let state = state.resolve()?;
+    let home = std::env::home_dir().ok_or("no home folder")?;
+    let plan = service::Plan {
+        program: invoked()?,
+        state,
+        serve,
+        environment: [("PATH", Some("/usr/bin:/bin")), ("XDG_CONFIG_HOME", None)]
+            .into_iter()
+            .filter_map(|(name, otherwise)| {
+                let value = std::env::var(name).ok().or(otherwise.map(str::to_string))?;
+                Some((name.to_string(), value))
+            })
+            .collect(),
+        home: home.clone(),
+        config: service::manager_config(&service::System, &home),
+        dir: std::env::current_dir().map_err(|e| e.to_string())?,
+    };
+    Ok(service::unit(&plan, service::Platform::current()))
+}
+
+fn service(command: ServiceCommand) -> Result<(), String> {
+    let platform = service::Platform::current();
+    match command {
+        ServiceCommand::Enable { state, serve } => {
+            let folder = state.clone().resolve()?;
+            // Where it writes what it reports, before it first runs.
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&folder)
+                .map_err(|e| format!("{}: {e}", folder.display()))?;
+            let unit = service_unit(state, serve)?;
+            service::enable(&unit, platform, &service::System)?;
+            println!("{}", unit.file.display());
+            Ok(())
+        }
+        ServiceCommand::Disable { state } => service::disable(
+            &service_unit(state, Vec::new())?,
+            platform,
+            &service::System,
+        ),
+        ServiceCommand::Restart => service::restart(platform, &service::System),
+        ServiceCommand::Status { state } => {
+            let unit = service_unit(state, Vec::new())?;
+            let (written, running) = service::status(&unit, platform, &service::System);
+            println!(
+                "{}: {}",
+                unit.file.display(),
+                match (written, running) {
+                    (true, true) => "runs",
+                    (true, false) => "written, not running",
+                    (false, true) => "runs, but its file is gone",
+                    (false, false) => "not written",
+                }
+            );
+            Ok(())
+        }
+    }
+}
+
 fn run(command: Command) -> Result<(), String> {
     // Run before any runtime of this program's: felis's daemon builds its
     // own, and sets up its own logging.
@@ -1048,6 +1161,7 @@ fn run(command: Command) -> Result<(), String> {
             let state = state.resolve()?;
             runtime.block_on(operator::devices(&state))
         }
+        Command::Service { command } => service(command),
         Command::Forget { state, client } => {
             let state = state.resolve()?;
             runtime.block_on(operator::forget(&state, client))

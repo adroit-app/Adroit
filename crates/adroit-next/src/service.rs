@@ -1,0 +1,474 @@
+//! The server run as the user's service, so it runs from login without a
+//! terminal and starts again when it stops: a launchd agent on macOS, a
+//! systemd user unit elsewhere.
+
+use std::path::{Path, PathBuf};
+
+/// The launchd label, and the systemd unit's name without its suffix.
+const NAME: &str = "app.adroit-next.serve";
+const UNIT: &str = "adroit-next.service";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Platform {
+    Launchd,
+    Systemd,
+}
+
+impl Platform {
+    pub(crate) fn current() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::Launchd
+        } else {
+            Self::Systemd
+        }
+    }
+}
+
+/// What the service runs.
+#[derive(Clone, Debug)]
+pub(crate) struct Plan {
+    pub(crate) program: PathBuf,
+    pub(crate) state: PathBuf,
+    /// The options `serve` is given besides its state folder.
+    pub(crate) serve: Vec<String>,
+    /// What of `enable`'s environment it runs with: the PATH, where the
+    /// agents and the programs they run are found, and where settings are
+    /// read.
+    pub(crate) environment: Vec<(String, String)>,
+    pub(crate) home: PathBuf,
+    /// Where the user's systemd units are kept: `XDG_CONFIG_HOME`, or
+    /// `~/.config`.
+    pub(crate) config: PathBuf,
+    /// The folder it runs in, so the paths `serve` is given mean what they
+    /// meant where it was enabled.
+    pub(crate) dir: PathBuf,
+}
+
+impl Plan {
+    fn arguments(&self) -> Vec<String> {
+        let mut arguments = vec![
+            self.program.display().to_string(),
+            "serve".into(),
+            "--state".into(),
+            self.state.display().to_string(),
+        ];
+        arguments.extend(self.serve.iter().cloned());
+        arguments
+    }
+
+    fn log(&self) -> PathBuf {
+        self.state.join("serve.log")
+    }
+}
+
+/// A service's definition, and where it is written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Unit {
+    pub(crate) file: PathBuf,
+    pub(crate) text: String,
+}
+
+pub(crate) fn unit(plan: &Plan, platform: Platform) -> Unit {
+    match platform {
+        Platform::Launchd => launchd(plan),
+        Platform::Systemd => systemd(plan),
+    }
+}
+
+fn launchd(plan: &Plan) -> Unit {
+    let escape = |text: &str| {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    let arguments: String = plan
+        .arguments()
+        .iter()
+        .map(|argument| format!("\t\t<string>{}</string>\n", escape(argument)))
+        .collect();
+    // launchd stops the agent's whole process group with it, which would take
+    // the session hosts and the terminal host with the server.
+    let text = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+<plist version=\"1.0\">\n\
+<dict>\n\
+\t<key>Label</key>\n\
+\t<string>{NAME}</string>\n\
+\t<key>ProgramArguments</key>\n\
+\t<array>\n\
+{arguments}\
+\t</array>\n\
+\t<key>EnvironmentVariables</key>\n\
+\t<dict>\n\
+{environment}\
+\t</dict>\n\
+\t<key>WorkingDirectory</key>\n\
+\t<string>{dir}</string>\n\
+\t<key>RunAtLoad</key>\n\
+\t<true/>\n\
+\t<key>KeepAlive</key>\n\
+\t<true/>\n\
+\t<key>AbandonProcessGroup</key>\n\
+\t<true/>\n\
+\t<key>StandardErrorPath</key>\n\
+\t<string>{log}</string>\n\
+</dict>\n\
+</plist>\n",
+        environment = plan
+            .environment
+            .iter()
+            .map(|(name, value)| {
+                format!(
+                    "\t\t<key>{}</key>\n\t\t<string>{}</string>\n",
+                    escape(name),
+                    escape(value)
+                )
+            })
+            .collect::<String>(),
+        log = escape(&plan.log().display().to_string()),
+        dir = escape(&plan.dir.display().to_string()),
+    );
+    Unit {
+        file: plan
+            .home
+            .join("Library/LaunchAgents")
+            .join(format!("{NAME}.plist")),
+        text,
+    }
+}
+
+fn systemd_word(text: &str) -> String {
+    let escaped = text
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('%', "%%")
+        .replace('$', "$$");
+    format!("\"{escaped}\"")
+}
+
+/// A path as a systemd setting takes it whole: as it is, but for its
+/// specifiers.
+fn systemd_path(path: &Path) -> String {
+    path.display().to_string().replace('%', "%%")
+}
+
+fn systemd(plan: &Plan) -> Unit {
+    let command = plan
+        .arguments()
+        .iter()
+        .map(|argument| systemd_word(argument))
+        .collect::<Vec<_>>()
+        .join(" ");
+    // systemd stops every process of the unit's control group with it, which
+    // would take the session hosts and the terminal host with the server.
+    let text = format!(
+        "[Unit]\n\
+Description=Adroit (next): this machine's sessions\n\
+\n\
+[Service]\n\
+ExecStart={command}\n\
+WorkingDirectory={dir}\n\
+{environment}\
+Restart=always\n\
+RestartSec=2\n\
+KillMode=process\n\
+StandardError=append:{log}\n\
+\n\
+[Install]\n\
+WantedBy=default.target\n",
+        environment = plan
+            .environment
+            .iter()
+            .map(|(name, value)| format!(
+                "Environment={}\n",
+                systemd_word(&format!("{name}={value}"))
+            ))
+            .collect::<String>(),
+        log = systemd_path(&plan.log()),
+        dir = systemd_path(&plan.dir),
+    );
+    Unit {
+        file: plan.config.join("systemd/user").join(UNIT),
+        text,
+    }
+}
+
+/// Where the systemd user manager looks for this user's units: under its own
+/// `XDG_CONFIG_HOME`, which a shell may set otherwise, or `~/.config`.
+pub(crate) fn manager_config(run: &dyn Run, home: &Path) -> PathBuf {
+    run.run("systemctl", &words(&["--user", "show-environment"]))
+        .ok()
+        .and_then(|told| {
+            told.lines()
+                .find_map(|line| line.strip_prefix("XDG_CONFIG_HOME=").map(PathBuf::from))
+        })
+        .filter(|dir| dir.is_absolute())
+        .unwrap_or_else(|| home.join(".config"))
+}
+
+/// Runs the platform's service manager.
+pub(crate) trait Run {
+    fn run(&self, program: &str, args: &[String]) -> Result<String, String>;
+}
+
+/// The real service manager.
+pub(crate) struct System;
+
+impl Run for System {
+    fn run(&self, program: &str, args: &[String]) -> Result<String, String> {
+        let output = std::process::Command::new(program)
+            .args(args)
+            .output()
+            .map_err(|error| format!("{program}: {error}"))?;
+        if output.status.success() {
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        } else {
+            Err(format!(
+                "{program} {}: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&output.stderr).trim()
+            ))
+        }
+    }
+}
+
+fn words(args: &[&str]) -> Vec<String> {
+    args.iter().map(|arg| arg.to_string()).collect()
+}
+
+/// launchd's name for this user's agents.
+fn domain() -> String {
+    // SAFETY: getuid cannot fail and touches no memory.
+    format!("gui/{}", unsafe { libc::getuid() })
+}
+
+/// Writes the service and starts it, or restarts it with what it now runs.
+pub(crate) fn enable(unit: &Unit, platform: Platform, run: &dyn Run) -> Result<(), String> {
+    write(&unit.file, &unit.text)?;
+    match platform {
+        Platform::Launchd => {
+            let domain = domain();
+            // One loaded before runs what it was loaded with until it is
+            // loaded again.
+            let _ = run.run(
+                "launchctl",
+                &words(&["bootout", &format!("{domain}/{NAME}")]),
+            );
+            run.run(
+                "launchctl",
+                &words(&["bootstrap", &domain, &unit.file.display().to_string()]),
+            )?;
+        }
+        Platform::Systemd => {
+            run.run("systemctl", &words(&["--user", "daemon-reload"]))?;
+            run.run("systemctl", &words(&["--user", "enable", UNIT]))?;
+            run.run("systemctl", &words(&["--user", "restart", UNIT]))?;
+        }
+    }
+    Ok(())
+}
+
+/// Stops the service and removes it; the sessions it ran go on.
+pub(crate) fn disable(unit: &Unit, platform: Platform, run: &dyn Run) -> Result<(), String> {
+    match platform {
+        Platform::Launchd => {
+            let _ = run.run(
+                "launchctl",
+                &words(&["bootout", &format!("{}/{NAME}", domain())]),
+            );
+        }
+        Platform::Systemd => {
+            let _ = run.run("systemctl", &words(&["--user", "disable", "--now", UNIT]));
+        }
+    }
+    match std::fs::remove_file(&unit.file) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("{}: {error}", unit.file.display())),
+    }
+    if platform == Platform::Systemd {
+        run.run("systemctl", &words(&["--user", "daemon-reload"]))?;
+    }
+    Ok(())
+}
+
+/// Restarts the running service, as when its program was updated.
+pub(crate) fn restart(platform: Platform, run: &dyn Run) -> Result<(), String> {
+    match platform {
+        Platform::Launchd => run
+            .run(
+                "launchctl",
+                &words(&["kickstart", "-k", &format!("{}/{NAME}", domain())]),
+            )
+            .map(drop),
+        Platform::Systemd => run
+            .run("systemctl", &words(&["--user", "restart", UNIT]))
+            .map(drop),
+    }
+}
+
+/// Whether the service is written, and whether it runs.
+pub(crate) fn status(unit: &Unit, platform: Platform, run: &dyn Run) -> (bool, bool) {
+    let written = unit.file.exists();
+    let running = match platform {
+        Platform::Launchd => run
+            .run(
+                "launchctl",
+                &words(&["print", &format!("{}/{NAME}", domain())]),
+            )
+            .is_ok_and(|told| told.contains("state = running")),
+        Platform::Systemd => run
+            .run("systemctl", &words(&["--user", "is-active", UNIT]))
+            .is_ok_and(|told| told.trim() == "active"),
+    };
+    (written, running)
+}
+
+fn write(file: &Path, text: &str) -> Result<(), String> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    }
+    std::fs::write(file, text).map_err(|error| format!("{}: {error}", file.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    fn plan(home: &Path) -> Plan {
+        Plan {
+            program: "/opt/Adroit & Co/bin/adroit-next".into(),
+            state: home.join("state"),
+            serve: vec!["--listen".into(), "0.0.0.0:7413".into()],
+            environment: vec![
+                ("PATH".into(), "/usr/bin:/bin".into()),
+                ("XDG_CONFIG_HOME".into(), "/c".into()),
+            ],
+            home: home.into(),
+            config: home.join(".config"),
+            dir: "/work/my repo".into(),
+        }
+    }
+
+    #[derive(Default)]
+    struct Recorded(RefCell<Vec<String>>);
+
+    impl Run for Recorded {
+        fn run(&self, program: &str, args: &[String]) -> Result<String, String> {
+            self.0
+                .borrow_mut()
+                .push(format!("{program} {}", args.join(" ")));
+            Ok(String::new())
+        }
+    }
+
+    #[test]
+    fn launchd_runs_serve_as_an_agent_that_leaves_the_session_hosts_running() {
+        let unit = unit(&plan(Path::new("/Users/u")), Platform::Launchd);
+        assert_eq!(
+            unit.file,
+            Path::new("/Users/u/Library/LaunchAgents/app.adroit-next.serve.plist")
+        );
+        assert!(
+            unit.text
+                .contains("<string>/opt/Adroit &amp; Co/bin/adroit-next</string>\n\t\t<string>serve</string>\n\t\t<string>--state</string>\n\t\t<string>/Users/u/state</string>\n\t\t<string>--listen</string>")
+        );
+        assert!(
+            unit.text
+                .contains("<key>AbandonProcessGroup</key>\n\t<true/>")
+        );
+        assert!(unit.text.contains("<key>KeepAlive</key>\n\t<true/>"));
+        assert!(unit.text.contains(
+            "<key>PATH</key>\n\t\t<string>/usr/bin:/bin</string>\n\t\t<key>XDG_CONFIG_HOME</key>\n\t\t<string>/c</string>"
+        ));
+        assert!(
+            unit.text
+                .contains("<string>/Users/u/state/serve.log</string>")
+        );
+        assert!(
+            unit.text
+                .contains("<key>WorkingDirectory</key>\n\t<string>/work/my repo</string>")
+        );
+    }
+
+    #[test]
+    fn systemd_runs_serve_as_a_user_unit_that_leaves_the_session_hosts_running() {
+        let unit = unit(&plan(Path::new("/home/u")), Platform::Systemd);
+        assert_eq!(
+            unit.file,
+            Path::new("/home/u/.config/systemd/user/adroit-next.service")
+        );
+        assert!(unit.text.contains(
+            "ExecStart=\"/opt/Adroit & Co/bin/adroit-next\" \"serve\" \"--state\" \"/home/u/state\" \"--listen\" \"0.0.0.0:7413\"\n"
+        ));
+        assert!(unit.text.contains("KillMode=process\n"));
+        assert!(unit.text.contains("WorkingDirectory=/work/my repo\n"));
+        assert!(unit.text.contains("Restart=always\n"));
+        assert!(unit.text.contains("Environment=\"PATH=/usr/bin:/bin\"\n"));
+        assert!(unit.text.contains("Environment=\"XDG_CONFIG_HOME=/c\"\n"));
+    }
+
+    struct Told(&'static str);
+
+    impl Run for Told {
+        fn run(&self, _: &str, _: &[String]) -> Result<String, String> {
+            Ok(self.0.into())
+        }
+    }
+
+    #[test]
+    fn units_go_where_the_user_manager_looks_for_them() {
+        let home = Path::new("/home/u");
+        assert_eq!(
+            manager_config(&Told("HOME=/home/u\nXDG_CONFIG_HOME=/home/u/cfg\n"), home),
+            Path::new("/home/u/cfg")
+        );
+        assert_eq!(
+            manager_config(&Told("HOME=/home/u\n"), home),
+            Path::new("/home/u/.config")
+        );
+    }
+
+    #[test]
+    fn a_systemd_service_is_written_enabled_and_restarted_then_removed() {
+        let home = tempfile::tempdir().unwrap();
+        let unit = unit(&plan(home.path()), Platform::Systemd);
+        let run = Recorded::default();
+        enable(&unit, Platform::Systemd, &run).unwrap();
+        assert_eq!(std::fs::read_to_string(&unit.file).unwrap(), unit.text);
+        assert_eq!(
+            *run.0.borrow(),
+            [
+                "systemctl --user daemon-reload",
+                "systemctl --user enable adroit-next.service",
+                "systemctl --user restart adroit-next.service",
+            ]
+        );
+        run.0.borrow_mut().clear();
+        disable(&unit, Platform::Systemd, &run).unwrap();
+        assert!(!unit.file.exists());
+        assert_eq!(
+            *run.0.borrow(),
+            [
+                "systemctl --user disable --now adroit-next.service",
+                "systemctl --user daemon-reload",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_launchd_agent_is_loaded_again_with_what_it_now_runs() {
+        let home = tempfile::tempdir().unwrap();
+        let unit = unit(&plan(home.path()), Platform::Launchd);
+        let run = Recorded::default();
+        enable(&unit, Platform::Launchd, &run).unwrap();
+        let ran = run.0.borrow();
+        assert!(ran[0].starts_with("launchctl bootout gui/"));
+        assert!(ran[0].ends_with("/app.adroit-next.serve"));
+        assert!(ran[1].starts_with("launchctl bootstrap gui/"));
+        assert!(ran[1].ends_with("app.adroit-next.serve.plist"));
+    }
+}

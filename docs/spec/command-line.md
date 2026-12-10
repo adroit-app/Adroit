@@ -152,3 +152,27 @@ with 1.
 
 `--json` prints `input` as its `resource_id` and `sent`, `screen` as its
 `resource_id` and `lines`, and `wait` as its `resource_id` and `line`.
+
+## The service
+
+```console
+$ adroit-next service enable [--state <path>] [-- <serve options>...]
+$ adroit-next service disable [--state <path>]
+$ adroit-next service restart
+$ adroit-next service status [--state <path>]
+```
+
+`enable` runs `adroit-next serve` as the user's service, with the options
+given, from login and without a terminal, and starts it again when it
+stops: a launchd agent on macOS, a systemd user unit elsewhere. Run again,
+it restarts the service with what it now names. What the server reports is
+written to `serve.log` in its state folder. It runs in the folder `enable`
+was run in, so a path given to `serve` means what it meant there, and with
+the `PATH` and `XDG_CONFIG_HOME` `enable` was run with, where agents and
+the programs they run are found and its settings are read. It runs the program as it was called, so a link a package
+manager moves on an update runs the updated one.
+
+Restarting or disabling the service stops the server alone: sessions and
+terminals go on, and the server finds them again when it starts. `restart`
+is what runs an updated program. `disable` removes the service; `status`
+tells whether it is written and whether it runs.

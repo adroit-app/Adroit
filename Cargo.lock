@@ -161,6 +161,7 @@ dependencies = [
  "clap",
  "felis-client-core",
  "felis-protocol",
+ "libc",
  "regex",
  "serde",
  "serde_json",
