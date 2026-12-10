@@ -71,6 +71,8 @@ pub fn terminals_in(state: &Path) -> PathBuf {
 }
 
 pub struct Config {
+    /// Supplies current account profiles for future launches and discovery.
+    pub profile_source: Option<Arc<dyn adroit_sessions::profiles::Source>>,
     pub default_profile: Option<String>,
     pub requests: Option<Arc<dyn crate::requests::Preferences>>,
     /// The default scratch folder, unless the live setting overrides it.
@@ -109,7 +111,6 @@ pub struct Config {
 
 /// What every link is served with.
 pub(super) struct Shared {
-    pub(super) default_profile: Option<String>,
     pub(super) peer_starts: crate::peer_starts::PeerStarts,
     pub(super) requests: Option<Arc<dyn crate::requests::Preferences>>,
     pub(super) correspondence: Arc<adroit_delegation::Store>,
@@ -174,7 +175,6 @@ pub async fn serve(config: Config) -> io::Result<()> {
         config.places.clone(),
     ));
     let shared = Arc::new(Shared {
-        default_profile: config.default_profile,
         peer_starts: Default::default(),
         requests: config.requests,
         scratch: scratch.clone(),
@@ -182,6 +182,8 @@ pub async fn serve(config: Config) -> io::Result<()> {
         peers,
         correspondence: Arc::new(adroit_delegation::Store::open(&state.join("delegation"))?),
         sessions: Sessions {
+            profile_source: config.profile_source,
+            default_profile: config.default_profile,
             correspondence: Some(state.join("delegation")),
             grouping: Some(scratch.clone()),
             dir: sessions_in(&state),

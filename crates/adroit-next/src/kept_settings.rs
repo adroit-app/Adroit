@@ -29,6 +29,21 @@ impl SettingsFile {
     }
 }
 
+impl adroit_sessions::profiles::Source for SettingsFile {
+    fn read(&self) -> Result<adroit_sessions::profiles::Catalog, String> {
+        let _writing = self
+            .writing
+            .lock()
+            .map_err(|_| "the profile settings could not be read".to_string())?;
+        let settings = crate::settings::load_required(&self.path)
+            .map_err(|_| "the profile settings could not be read".to_string())?;
+        Ok(adroit_sessions::profiles::Catalog {
+            agents: settings.agents,
+            default_profile: settings.default_profile,
+        })
+    }
+}
+
 impl adroit_server::places::Source for SettingsFile {
     fn scratch(&self) -> Result<Option<PathBuf>, String> {
         let _writing = self.writing.lock().map_err(|error| error.to_string())?;
@@ -233,6 +248,33 @@ fn toml_value(value: &Value) -> Result<toml_edit::Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn new_profile_operations_read_edits_and_never_replace_missing_settings_with_defaults() {
+        use adroit_sessions::profiles::Source;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            "default_profile='work'\n[agents.work]\nadapter='claude'\nhome='/accounts/work'\n",
+        )
+        .unwrap();
+        let source = SettingsFile::new(&path);
+        let first = Source::read(&source).unwrap();
+        assert_eq!(first.default_profile.as_deref(), Some("work"));
+        std::fs::write(&path,"default_profile='personal'\n[agents.personal]\nadapter='codex'\nhome='/accounts/personal'\n").unwrap();
+        let changed = Source::read(&source).unwrap();
+        assert_eq!(changed.default_profile.as_deref(), Some("personal"));
+        assert!(!changed.agents.contains_key("work"));
+        assert!(first.agents.contains_key("work"));
+        std::fs::write(&path, "SYNTHETIC_PRIVATE_PROFILE_VALUE='unterminated").unwrap();
+        assert!(
+            !Source::read(&source)
+                .unwrap_err()
+                .contains("SYNTHETIC_PRIVATE_PROFILE_VALUE")
+        );
+        std::fs::remove_file(&path).unwrap();
+        assert!(Source::read(&source).is_err());
+    }
     use serde_json::json;
 
     use super::*;

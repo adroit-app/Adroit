@@ -191,12 +191,32 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
         settings.to_str().unwrap(),
     ]);
     let connection = link(&state).await;
+    let mut catalog = connection.open("sessions").unwrap();
+    catalog
+        .send(
+            serde_json::to_vec(&SessionsRequest::Kept {
+                agent: "fake".into(),
+                cwd: dir.path().display().to_string(),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let SessionsReply::Kept {
+        sessions: native_history,
+    } = serde_json::from_slice(&next(&mut catalog).await).unwrap()
+    else {
+        panic!("expected native history");
+    };
+    let profile_revision = native_history[0].profile_revision.clone();
+    assert!(profile_revision.is_some());
 
     let mut sessions = connection.open("sessions").unwrap();
     sessions
         .send(
             serde_json::to_vec(&SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: profile_revision.clone(),
                 config_options: Vec::new(),
                 cwd: dir.path().display().to_string(),
                 agent: "fake".into(),
@@ -291,6 +311,7 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
         .send(
             serde_json::to_vec(&SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: profile_revision.clone(),
                 config_options: Vec::new(),
                 cwd: session.cwd,
                 agent: session.agent,
@@ -335,6 +356,7 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
         .send(
             serde_json::to_vec(&SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: profile_revision.clone(),
                 config_options: Vec::new(),
                 cwd: resumed.cwd.clone(),
                 agent: resumed.agent.clone(),
@@ -443,6 +465,7 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
         .send(
             serde_json::to_vec(&SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: profile_revision.clone(),
                 config_options: Vec::new(),
                 cwd: session.cwd,
                 agent: session.agent,
@@ -504,6 +527,7 @@ async fn with_no_agent_set_up_claude_code_runs_through_acp_adapter_inside_the_se
         .send(
             serde_json::to_vec(&SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd: dir.path().display().to_string(),
                 agent: "claude".into(),
@@ -596,6 +620,7 @@ async fn a_stopped_session_is_listed_as_not_running() {
     };
     let SessionsReply::Started { session } = ask(SessionsRequest::Start {
         options_cwd: None,
+        profile_revision: None,
         config_options: Vec::new(),
         cwd: dir.path().display().to_string(),
         agent: "fake".into(),
@@ -680,6 +705,7 @@ async fn a_session_whose_agent_asks_for_permission_is_listed_as_waiting_until_an
     };
     let SessionsReply::Started { session } = ask(SessionsRequest::Start {
         options_cwd: None,
+        profile_revision: None,
         config_options: Vec::new(),
         cwd: dir.path().display().to_string(),
         agent: "fake".into(),
@@ -758,6 +784,7 @@ async fn a_session_host_runs_from_a_copy_that_outlives_a_restart_while_stale_cop
         .send(
             serde_json::to_vec(&SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd: dir.path().display().to_string(),
                 agent: "fake".into(),
@@ -841,6 +868,7 @@ async fn the_sessions_command_lists_each_session_with_its_state() {
         .send(
             serde_json::to_vec(&SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd: dir.path().display().to_string(),
                 agent: "fake".into(),
@@ -913,6 +941,7 @@ async fn the_release_command_stops_a_session_and_names_it_to_continue_elsewhere(
         .send(
             serde_json::to_vec(&SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd: dir.path().display().to_string(),
                 agent: "fake".into(),
@@ -1006,10 +1035,16 @@ async fn a_client_continues_a_session_the_agent_kept_in_the_folder() {
         .await
         .unwrap();
     let reply: SessionsReply = serde_json::from_slice(&next(&mut asking).await).unwrap();
+    let SessionsReply::Kept { sessions: ref kept } = reply else {
+        panic!("expected kept, got {reply:?}");
+    };
+    let profile_revision = kept[0].profile_revision.clone();
+    assert!(profile_revision.is_some());
     assert_eq!(
         reply,
         SessionsReply::Kept {
             sessions: vec![KeptSession {
+                profile_revision: profile_revision.clone(),
                 id: "kept-1".into(),
                 title: Some("earlier".into()),
                 updated_at: None,
@@ -1022,6 +1057,7 @@ async fn a_client_continues_a_session_the_agent_kept_in_the_folder() {
         .send(
             serde_json::to_vec(&SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision,
                 config_options: Vec::new(),
                 cwd,
                 agent: "fake".into(),
@@ -1109,6 +1145,7 @@ async fn sleep_and_wake(reopen: bool, stop: bool) {
     };
     let SessionsReply::Started { session } = ask(SessionsRequest::Start {
         options_cwd: None,
+        profile_revision: None,
         config_options: Vec::new(),
         cwd: workspace.display().to_string(),
         agent: "fake".into(),

@@ -8,6 +8,7 @@ mod codes;
 pub mod hosts;
 mod labels;
 mod process;
+pub mod profiles;
 pub mod relay;
 pub mod sessions;
 pub mod startup;

@@ -222,7 +222,8 @@ impl Machine {
 
 impl Adroit for Machine {
     async fn models(&self, profile: Option<&str>, cwd: Option<&str>) -> Result<Value, String> {
-        let sessions = &self.shared.sessions;
+        let configured = self.shared.sessions.configured()?;
+        let sessions = &configured;
         if profile.is_some_and(|id| !sessions.agents.contains_key(id)) {
             return Err("the requested profile is not configured".into());
         }
@@ -377,9 +378,10 @@ impl Adroit for Machine {
         if !self.preferences()?.enabled {
             return Err("starting sessions through MCP is disabled in delegation settings".into());
         }
+        let configured = self.shared.sessions.configured()?;
         let agent = crate::profiles::select(
-            &self.shared.sessions.agents,
-            self.shared.default_profile.as_deref(),
+            &configured.agents,
+            configured.default_profile.as_deref(),
             profile,
             agent,
         )?;
@@ -399,6 +401,7 @@ impl Adroit for Machine {
         let reveal_from = (!background).then(|| opener.code.clone());
         let request = SessionsRequest::Start {
             options_cwd: None,
+            profile_revision: None,
             config_options: Vec::new(),
             cwd: cwd.into(),
             agent: agent.into(),
@@ -410,9 +413,7 @@ impl Adroit for Machine {
             .map(|permissions| serde_json::json!({"acpAdapter":{"permissions":permissions}}));
         let reply = match (model, meta.as_ref()) {
             (model, meta) if model.is_some() || meta.is_some() => SessionsReply::Started {
-                session: self
-                    .shared
-                    .sessions
+                session: configured
                     .start_selected(
                         cwd,
                         agent,
@@ -422,7 +423,7 @@ impl Adroit for Machine {
                     )
                     .await?,
             },
-            _ => ask_sessions(&self.shared, request).await?,
+            _ => configured_sessions(&configured, request).await?,
         };
         match reply {
             SessionsReply::Started { session } => {
@@ -665,7 +666,14 @@ async fn filter_directory(path: &str) -> Result<PathBuf, String> {
 }
 
 async fn ask_sessions(shared: &Shared, request: SessionsRequest) -> Result<SessionsReply, String> {
-    match shared.sessions.answer(request).await {
+    configured_sessions(&shared.sessions, request).await
+}
+
+async fn configured_sessions(
+    sessions: &adroit_sessions::sessions::Sessions,
+    request: SessionsRequest,
+) -> Result<SessionsReply, String> {
+    match sessions.answer(request).await {
         SessionsReply::Refused { reason } => Err(reason),
         reply => Ok(reply),
     }

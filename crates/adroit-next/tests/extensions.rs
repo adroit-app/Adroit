@@ -298,6 +298,7 @@ async fn a_worktree_made_for_a_session_that_cannot_start_is_taken_back() {
         "sessions",
         &SessionsRequest::Start {
             options_cwd: None,
+            profile_revision: None,
             config_options: Vec::new(),
             cwd: work.display().to_string(),
             agent: "nobody".into(),
@@ -332,6 +333,7 @@ async fn a_folder_in_no_repository_cannot_have_a_worktree_made() {
         "sessions",
         &SessionsRequest::Start {
             options_cwd: None,
+            profile_revision: None,
             config_options: Vec::new(),
             cwd: work.display().to_string(),
             agent: "nobody".into(),
@@ -366,6 +368,7 @@ async fn a_worktree_is_made_of_the_repository_a_linked_folder_leads_to() {
         "sessions",
         &SessionsRequest::Start {
             options_cwd: None,
+            profile_revision: None,
             config_options: Vec::new(),
             cwd: linked.display().to_string(),
             agent: "nobody".into(),

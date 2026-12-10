@@ -37,6 +37,7 @@ export interface Session {
 
 /** A session an agent kept, as the machine names it. */
 export interface KeptSession {
+  profile_revision?: string;
   id: string;
   title?: string;
   updated_at?: string;
@@ -124,7 +125,13 @@ export function startAgents(names: readonly string[]): DraftAgent[] {
 /** The sessions to offer to continue, from the machine's answer to `kept`. */
 export function keptChoices(reply: SessionsReply): DraftKept[] {
   if (reply.op !== "kept") return [];
-  return reply.sessions.map((session) => ({ id: session.id, title: session.title ?? session.id }));
+  return reply.sessions.map((session) => ({
+    id: session.id,
+    title: session.title ?? session.id,
+    ...(session.profile_revision === undefined
+      ? {}
+      : { profileRevision: session.profile_revision }),
+  }));
 }
 
 export interface WorktreeSessions {

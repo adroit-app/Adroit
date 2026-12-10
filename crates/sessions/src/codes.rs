@@ -184,6 +184,41 @@ mod tests {
     }
 
     #[test]
+    fn account_context_migration_preserves_cached_codes_without_guessing_swept_accounts() {
+        let dir = tempfile::tempdir().unwrap();
+        let cached = assign_record(dir.path(), "cached", None, Some(("work", "kept"))).unwrap();
+        let swept = assign_record(dir.path(), "swept", None, Some(("work", "other"))).unwrap();
+        register(
+            dir.path(),
+            [("cached", Some(("work\0verified-profile", "kept")))],
+        )
+        .unwrap();
+        assert_eq!(
+            assign_record(
+                dir.path(),
+                "continued",
+                None,
+                Some(("work\0verified-profile", "kept"))
+            )
+            .unwrap(),
+            cached
+        );
+        let fresh = assign_record(
+            dir.path(),
+            "new-account-context",
+            None,
+            Some(("work\0verified-profile", "other")),
+        )
+        .unwrap();
+        assert_ne!(fresh, swept);
+        assert_eq!(
+            resolve(dir.path(), &swept).unwrap().as_deref(),
+            Some("swept")
+        );
+        assert_eq!(lookup(dir.path(), "swept").unwrap(), Some(swept));
+    }
+
+    #[test]
     fn migrating_old_records_and_relisting_them_does_not_redirect_a_live_code_backwards() {
         let dir = tempfile::tempdir().unwrap();
         register(

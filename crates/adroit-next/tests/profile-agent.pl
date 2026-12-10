@@ -12,9 +12,13 @@ while (my $line = <STDIN>) {
     my $method = $request->{method} // '';
     my $result;
     if ($method eq 'initialize') {
-        $result = {protocolVersion => 2, capabilities => {session => {mcp => {stdio => {}}}}, _meta => {acpAdapter => {idle => 1}}};
+        $result = {protocolVersion => 2, capabilities => {session => {mcp => {stdio => {}}, list => {}}}, _meta => {acpAdapter => {idle => 1}}};
+    } elsif ($method eq 'session/list') {
+        $result = {sessions => [{sessionId => 'kept-shared', cwd => $request->{params}{cwd}, title => 'A kept profile conversation'}]};
     } elsif ($method eq 'session/new') {
         $result = {sessionId => "profile-$$", cwd => $request->{params}{cwd}};
+    } elsif ($method eq 'session/resume') {
+        $result = {sessionId => $request->{params}{sessionId}, cwd => $request->{params}{cwd}};
     } elsif ($method eq '_acp-adapter/session/idle') {
         $result = {idle => $waiting ? JSON::PP::false : JSON::PP::true};
     } elsif ($method eq 'session/prompt') {

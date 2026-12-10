@@ -768,10 +768,11 @@ async function showDraft(
         await link.ask<SessionsReply>("sessions", { op: "kept", agent, cwd: folder }),
       ).map((one) => ({ ...one, cwd: folder }));
     },
-    options: async (agent, cwd, resume, worktree, from) => {
+    options: async (agent, cwd, resume, worktree, from, profileRevision) => {
       const folder = cwd || (await scratchDirectory(link, false));
       const reply = await link.ask<SessionsReply>("sessions", {
         op: "options",
+        ...(profileRevision === undefined ? {} : { profile_revision: profileRevision }),
         agent,
         cwd: folder,
         ...(resume ? { resume } : {}),
@@ -783,11 +784,22 @@ async function showDraft(
       return { cwd: reply.cwd, options: reply.options };
     },
     choose: (from) => chooseDirectory(link, from),
-    start: async ({ cwd, agent, worktree, resume, prompt, configOptions, optionsCwd, from }) => {
+    start: async ({
+      cwd,
+      agent,
+      worktree,
+      resume,
+      prompt,
+      configOptions,
+      optionsCwd,
+      from,
+      profileRevision,
+    }) => {
       if (!cwd && worktree) return "Choose a project before creating a worktree";
       if (!cwd) cwd = await scratchDirectory(link, true);
       const started = await link.ask<SessionsReply>("sessions", {
         op: "start",
+        ...(profileRevision === undefined ? {} : { profile_revision: profileRevision }),
         cwd,
         agent,
         ...(resume === undefined ? {} : { resume }),

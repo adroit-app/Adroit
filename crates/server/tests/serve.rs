@@ -71,6 +71,7 @@ fn start_host_with_modes(sessions: &Path, id: &str, code: Option<&str>, modes: &
 fn config(state: &Path) -> Config {
     Config {
         default_profile: None,
+        profile_source: None,
         state: state.to_path_buf(),
         host: vec![],
         terminal_host: vec![],
@@ -227,6 +228,7 @@ async fn a_client_starts_a_session_then_finds_it_in_the_list() {
         &connection,
         SessionsRequest::Start {
             options_cwd: None,
+            profile_revision: None,
             config_options: Vec::new(),
             cwd: dir.path().display().to_string(),
             agent: "claude".into(),
@@ -308,6 +310,7 @@ async fn a_watching_client_is_sent_the_list_then_each_change_to_it() {
         &connection,
         SessionsRequest::Start {
             options_cwd: None,
+            profile_revision: None,
             config_options: Vec::new(),
             cwd: dir.path().display().to_string(),
             agent: "claude".into(),
@@ -399,6 +402,7 @@ async fn a_host_that_does_not_start_in_time_is_stopped_with_what_it_started() {
         .send(
             serde_json::to_vec(&SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd: dir.path().display().to_string(),
                 agent: "claude".into(),

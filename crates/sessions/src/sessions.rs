@@ -148,6 +148,9 @@ impl Adapter {
 
 #[derive(Clone)]
 pub struct Sessions {
+    /// Reads the catalog for new operations; retained launches own their settings.
+    pub profile_source: Option<Arc<dyn crate::profiles::Source>>,
+    pub default_profile: Option<String>,
     /// The machine's correspondence store, when this manager belongs to a server.
     pub correspondence: Option<PathBuf>,
     /// The current presentation groups, independent of repository identities.
@@ -167,6 +170,7 @@ pub struct Sessions {
 
 #[derive(Clone, Copy, Default)]
 struct Initial<'a> {
+    profile_revision: Option<&'a str>,
     values: &'a [serde_json::Value],
     cwd: Option<&'a str>,
     model: Option<&'a str>,
@@ -228,6 +232,25 @@ struct HostStatus {
 }
 
 impl Sessions {
+    /// Freeze the profile catalog for a complete discovery-and-launch operation.
+    pub fn configured(&self) -> Result<Self, String> {
+        let Some(source) = &self.profile_source else {
+            return Ok(self.clone());
+        };
+        let catalog = source.read()?;
+        if catalog
+            .default_profile
+            .as_ref()
+            .is_some_and(|id| !catalog.agents.contains_key(id))
+        {
+            return Err("the default profile is not configured".into());
+        }
+        let mut frozen = self.clone();
+        frozen.agents = catalog.agents;
+        frozen.default_profile = catalog.default_profile;
+        frozen.profile_source = None;
+        Ok(frozen)
+    }
     fn groups(&self) -> Option<adroit_files::scratch::Scratch> {
         // A broken setting must not hide conversations the machine already keeps.
         self.grouping.as_ref()?.read().ok()
@@ -304,6 +327,7 @@ impl Sessions {
                 Err(reason) => SessionsReply::Refused { reason },
             },
             SessionsRequest::Start {
+                profile_revision,
                 options_cwd,
                 config_options,
                 cwd,
@@ -312,12 +336,19 @@ impl Sessions {
                 worktree,
                 from,
             } => {
+                if resume.is_some() && self.profile_source.is_some() && profile_revision.is_none() {
+                    return SessionsReply::Refused {
+                        reason: "select the kept conversation again to read its profile context"
+                            .into(),
+                    };
+                }
                 if from.is_some() && worktree.is_none() {
                     return SessionsReply::Refused {
                         reason: "a base revision needs a new worktree".into(),
                     };
                 }
                 let initial = Initial {
+                    profile_revision: profile_revision.as_deref(),
                     model: None,
                     values: &config_options,
                     cwd: options_cwd.as_deref(),
@@ -350,21 +381,31 @@ impl Sessions {
                 Ok(session) => SessionsReply::Started { session },
                 Err(reason) => SessionsReply::Refused { reason },
             },
-            SessionsRequest::Agents => SessionsReply::Agents {
-                agents: self.agents.keys().cloned().collect(),
+            SessionsRequest::Agents => match self.configured() {
+                Ok(configured) => SessionsReply::Agents {
+                    agents: configured.agents.keys().cloned().collect(),
+                },
+                Err(reason) => SessionsReply::Refused { reason },
             },
             SessionsRequest::Options {
+                profile_revision,
                 agent,
                 cwd,
                 resume,
                 worktree,
                 from,
             } => {
+                if resume.is_some() && self.profile_source.is_some() && profile_revision.is_none() {
+                    return SessionsReply::Refused {
+                        reason: "select the kept conversation again to read its profile context"
+                            .into(),
+                    };
+                }
                 match self
                     .options_in(
                         &agent,
                         &cwd,
-                        resume.as_deref(),
+                        (resume.as_deref(), profile_revision.as_deref()),
                         worktree.as_deref(),
                         from.as_ref(),
                         None,
@@ -510,16 +551,22 @@ impl Sessions {
                     .and_then(|metadata| metadata["hello"]["session"].as_str().map(str::to_string))
             })
             .collect();
+        let profiles: Vec<_> = records
+            .iter()
+            .map(|record| crate::profiles::namespace(&record.agent, record.launch.as_ref()))
+            .collect();
         crate::codes::register(
             &self.dir,
-            records.iter().zip(&hosted).map(|(record, hosted)| {
-                (
-                    record.id.as_str(),
-                    hosted
-                        .as_deref()
-                        .map(|hosted| (record.agent.as_str(), hosted)),
-                )
-            }),
+            records
+                .iter()
+                .zip(&hosted)
+                .zip(&profiles)
+                .map(|((record, hosted), profile)| {
+                    (
+                        record.id.as_str(),
+                        hosted.as_deref().map(|hosted| (profile.as_str(), hosted)),
+                    )
+                }),
         )?;
         // Asked of every host at once, so one that is slow to answer holds
         // the list up by its own time, not by the sum of all of theirs.
@@ -577,6 +624,7 @@ impl Sessions {
         startup: Startup<'_>,
     ) -> Result<Session, String> {
         let initial = Initial {
+            profile_revision: None,
             values: &[],
             cwd: None,
             model: startup.model,
@@ -611,6 +659,7 @@ impl Sessions {
             None,
             Initial {
                 model: None,
+                profile_revision: None,
                 values: options,
                 cwd: None,
                 meta: None,
@@ -677,16 +726,25 @@ impl Sessions {
                     .into(),
             );
         }
+        let configured;
+        let current = if launch.is_some() {
+            self
+        } else {
+            configured = self.configured()?;
+            &configured
+        };
         let found = match launch {
             Some(saved) => {
                 directory(cwd)?;
                 saved
             }
-            None => self.agent_in(agent, cwd)?,
+            None => current.agent_in(agent, cwd)?,
         };
+        crate::profiles::check(agent, found, options.profile_revision)?;
+        let bound_profile = launch.is_some() || options.profile_revision.is_some();
         let selected;
         let values = if let Some(model) = options.model {
-            let snapshot = self
+            let snapshot = current
                 .options_with_meta(agent, cwd, resume, options.meta)
                 .await
                 .map_err(|_| "native startup options are unavailable")?
@@ -708,20 +766,22 @@ impl Sessions {
                     .await
                     .map_err(|error| error.to_string())?
                 {
+                    let kept: Record = serde_json::from_slice(
+                        &std::fs::read(self.dir.join(format!("{}.json", session.id)))
+                            .map_err(|_| "the live launch context cannot be read")?,
+                    )
+                    .map_err(|_| "the live launch context cannot be read")?;
+                    crate::profiles::check_saved(found, kept.launch.as_ref(), bound_profile)?;
                     if !values.is_empty() {
                         return Err("the conversation is already running; change its options in the open session".into());
                     }
-                    if let Some(meta) = options.meta {
-                        let kept: Record = serde_json::from_slice(
-                            &std::fs::read(self.dir.join(format!("{}.json", session.id)))
-                                .map_err(|_| "the live launch context cannot be read")?,
-                        )
-                        .map_err(|_| "the live launch context cannot be read")?;
-                        if kept.startup_meta.as_ref() != Some(meta) {
-                            return Err(
-                                "the running conversation has a different launch context".into()
-                            );
-                        }
+                    if options
+                        .meta
+                        .is_some_and(|meta| kept.startup_meta.as_ref() != Some(meta))
+                    {
+                        return Err(
+                            "the running conversation has a different launch context".into()
+                        );
                     }
                     return Ok(session);
                 }
@@ -740,6 +800,7 @@ impl Sessions {
                         && sleeping::retained(&self.dir, &record)
                             .is_some_and(|marker| marker.session == resume)
                     {
+                        crate::profiles::check_saved(found, record.launch.as_ref(), bound_profile)?;
                         if options
                             .meta
                             .is_some_and(|meta| record.startup_meta.as_ref() != Some(meta))
@@ -804,6 +865,7 @@ impl Sessions {
                         .as_ref()
                         .is_none_or(|(started, _, _)| source.started > *started)
                 {
+                    crate::profiles::check_saved(found, source.launch.as_ref(), bound_profile)?;
                     previous = Some((source.started, source.id, source.startup_meta));
                 }
             }
@@ -819,11 +881,12 @@ impl Sessions {
         if let Some(source) = &continued_from {
             crate::codes::assign(&self.dir, source, None).map_err(|error| error.to_string())?;
         }
+        let profile_identity = crate::profiles::namespace(agent, Some(found));
         crate::codes::assign_record(
             &self.dir,
             &record.id,
             continued_from.as_deref(),
-            resume.map(|resume| (agent, resume)),
+            resume.map(|resume| (profile_identity.as_str(), resume)),
         )
         .map_err(|error| error.to_string())?;
         let result = self.launch(&mut record, found, resume, None, values).await;
@@ -840,9 +903,12 @@ impl Sessions {
             let _ = self.end(&record.id, false).await;
             return Err("the session did not save its agent identity".into());
         };
-        if let Err(error) =
-            crate::codes::assign_record(&self.dir, &record.id, None, Some((agent, &hosted)))
-        {
+        if let Err(error) = crate::codes::assign_record(
+            &self.dir,
+            &record.id,
+            None,
+            Some((profile_identity.as_str(), &hosted)),
+        ) {
             let _ = self.end(&record.id, false).await;
             return Err(format!("the session code could not be kept: {error}"));
         }
@@ -891,6 +957,7 @@ impl Sessions {
             resume,
             Initial {
                 model: None,
+                profile_revision: None,
                 values: options,
                 cwd: None,
                 meta: None,
@@ -1200,7 +1267,8 @@ impl Sessions {
     /// The sessions `agent` kept that worked in `cwd`, as its session host
     /// lists them; with why, in words for the user, when it cannot.
     pub async fn kept(&self, agent: &str, cwd: &str) -> Result<Vec<KeptSession>, String> {
-        let found = self.agent_in(agent, cwd)?;
+        let configured = self.configured()?;
+        let found = configured.agent_in(agent, cwd)?;
         let Some((program, args)) = self.host.split_first() else {
             return Err("no program to run a session host with".into());
         };
@@ -1232,6 +1300,7 @@ impl Sessions {
             .iter()
             .filter_map(|session| {
                 Some(KeptSession {
+                    profile_revision: Some(crate::profiles::revision(agent, found)),
                     id: session["sessionId"].as_str()?.to_string(),
                     title: session["title"].as_str().map(str::to_string),
                     updated_at: session["updatedAt"].as_str().map(str::to_string),
@@ -1258,7 +1327,7 @@ impl Sessions {
         resume: Option<&str>,
         meta: Option<&serde_json::Value>,
     ) -> Result<Option<serde_json::Value>, String> {
-        self.options_in(agent, cwd, resume, None, None, meta)
+        self.options_in(agent, cwd, (resume, None), None, None, meta)
             .await
             .map(|(_, options)| options)
     }
@@ -1267,7 +1336,7 @@ impl Sessions {
         &self,
         agent: &str,
         cwd: &str,
-        resume: Option<&str>,
+        retained: (Option<&str>, Option<&str>),
         worktree: Option<&str>,
         from: Option<&Fetched>,
         meta: Option<&serde_json::Value>,
@@ -1282,10 +1351,12 @@ impl Sessions {
         if !Path::new(&target).is_absolute() {
             return Err("the version control returned a relative worktree folder".into());
         }
-        let found = self
+        let configured = self.configured()?;
+        let found = configured
             .agents
             .get(agent)
             .ok_or_else(|| format!("no agent named {agent} is set up on this machine"))?;
+        crate::profiles::check(agent, found, retained.1)?;
         let (program, args) = self
             .host
             .split_first()
@@ -1296,7 +1367,7 @@ impl Sessions {
             .arg("--options")
             .arg("--cwd")
             .arg(&target);
-        if let Some(resume) = resume {
+        if let Some(resume) = retained.0 {
             command.arg("--resume").arg(resume);
         }
         command.stdin(Stdio::null()).kill_on_drop(true);
@@ -1843,6 +1914,50 @@ fn now() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn configured_operations_keep_their_account_snapshot_while_future_operations_see_edits() {
+        use crate::profiles::{Catalog, Source};
+        struct Current(std::sync::Mutex<Catalog>);
+        impl Source for Current {
+            fn read(&self) -> Result<Catalog, String> {
+                Ok(self.0.lock().unwrap().clone())
+            }
+        }
+        fn catalog(id: &str, home: &str) -> Catalog {
+            Catalog {
+                agents: BTreeMap::from([(
+                    id.into(),
+                    Agent::Adapter(AdapterAgent {
+                        home: Some(home.into()),
+                        ..AdapterAgent::new(Adapter::Claude)
+                    }),
+                )]),
+                default_profile: Some(id.into()),
+            }
+        }
+        let (mut manager, _dir) = sessions(Vec::new());
+        let current = Arc::new(Current(std::sync::Mutex::new(catalog(
+            "work",
+            "/accounts/first",
+        ))));
+        manager.profile_source = Some(current.clone());
+        let frozen = manager.configured().unwrap();
+        assert_eq!(frozen.default_profile.as_deref(), Some("work"));
+        assert_eq!(frozen.agents.len(), 1);
+        *current.0.lock().unwrap() = catalog("personal", "/accounts/second");
+        let next = manager.configured().unwrap();
+        assert_eq!(next.default_profile.as_deref(), Some("personal"));
+        assert!(next.agents.contains_key("personal"));
+        assert!(!next.agents.contains_key("work"));
+        assert!(frozen.profile_source.is_none());
+        assert!(frozen.configured().unwrap().agents.contains_key("work"));
+        assert_eq!(
+            serde_json::to_value(&frozen.agents["work"]).unwrap()["home"],
+            "/accounts/first"
+        );
+        current.0.lock().unwrap().default_profile = Some("missing".into());
+        assert!(manager.configured().is_err());
+    }
     use std::path::PathBuf;
 
     use tempfile::TempDir;
@@ -1867,6 +1982,8 @@ mod tests {
         )]
         .into();
         let sessions = Sessions {
+            profile_source: None,
+            default_profile: None,
             correspondence: None,
             grouping: None,
             dir: dir.path().join("sessions"),
@@ -1893,6 +2010,7 @@ mod tests {
                 }),
                 config_options: Vec::new(),
                 options_cwd: None,
+                profile_revision: None,
             })
             .await;
         assert!(
@@ -2326,6 +2444,7 @@ mod tests {
         let started = sessions
             .answer(SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd,
                 agent: "claude".into(),
@@ -2346,6 +2465,7 @@ mod tests {
         let refused = sessions
             .answer(SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd: "relative".into(),
                 agent: "claude".into(),
@@ -2400,6 +2520,7 @@ mod tests {
         let started = sessions
             .answer(SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd: cwd.clone(),
                 agent: "claude".into(),
@@ -2423,6 +2544,7 @@ mod tests {
         let started = sessions
             .answer(SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd: cwd.clone(),
                 agent: "claude".into(),
@@ -2451,6 +2573,7 @@ mod tests {
         let refused = sessions
             .answer(SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd: cwd.clone(),
                 agent: "nobody".into(),

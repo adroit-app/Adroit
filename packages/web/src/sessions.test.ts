@@ -160,6 +160,11 @@ describe("the session tree", () => {
 });
 
 describe("the sessions an agent kept", () => {
+  it("keeps the profile context of a native history selection", () => {
+    expect(
+      keptChoices({ op: "kept", sessions: [{ id: "native", profile_revision: "context" }] }),
+    ).toEqual([{ id: "native", title: "native", profileRevision: "context" }]);
+  });
   it("are offered with their titles and times, and nothing when the machine refused", () => {
     expect(
       keptChoices({

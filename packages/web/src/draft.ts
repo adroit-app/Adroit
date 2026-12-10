@@ -24,6 +24,7 @@ export interface DraftAgent {
 
 /** A session an agent kept, which a draft may continue. */
 export interface DraftKept {
+  profileRevision?: string;
   cwd?: string;
   id: string;
   title: string;
@@ -31,6 +32,7 @@ export interface DraftKept {
 
 /** What the user chose when they sent the draft. */
 export interface DraftChoice {
+  profileRevision?: string;
   cwd: string;
   agent: string;
   /** The name of a new worktree to start in; empty for the folder itself. */
@@ -66,6 +68,7 @@ export interface DraftParts {
     resume?: string,
     worktree?: string,
     from?: Fetched,
+    profileRevision?: string,
   ): Promise<DraftOptions>;
   /** Asks the user for another folder, from `from`; none if they chose none. */
   choose(from: string): Promise<string | null>;
@@ -283,6 +286,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
         resume.value || undefined,
         cwd ? worktree.value.trim() || undefined : undefined,
         chosenBase,
+        keptChoices.find((one) => one.id === resume.value)?.profileRevision,
       );
       if (epoch !== optionsEpoch) return;
       controls = startupControls(read.options);
@@ -408,6 +412,11 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
         agent: agent.value,
         worktree: cwd ? worktree.value.trim() : "",
         ...(resume.value === "" ? {} : { resume: resume.value }),
+        ...(keptChoices.find((one) => one.id === resume.value)?.profileRevision === undefined
+          ? {}
+          : {
+              profileRevision: keptChoices.find((one) => one.id === resume.value)?.profileRevision,
+            }),
         prompt: submitted.trim(),
         configOptions: startupValues(controls, changes),
         optionsCwd,

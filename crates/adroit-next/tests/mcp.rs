@@ -709,6 +709,7 @@ async fn peer_profiles_use_the_machine_default_and_refuse_mismatches_before_laun
             "refused selectors must leave no launch record"
         );
     }
+    let mut retained = None;
     for selectors in [
         json!({}),
         json!({"profile":"work"}),
@@ -750,6 +751,218 @@ async fn peer_profiles_use_the_machine_default_and_refuse_mismatches_before_laun
         );
         let (reply, failed) = mcp.call("stop_session", json!({"id":id})).await;
         assert!(!failed, "{reply}");
+        retained = Some(id);
+    }
+    {
+        let stream = tokio::net::UnixStream::connect(state.join(local::SOCKET_FILE))
+            .await
+            .unwrap();
+        let (read, write) = adroit_link::byte_stream(stream);
+        let connection = adroit_link::connect(
+            read,
+            write,
+            &adroit_link::Identity::generate(),
+            local::server_in(&state).unwrap(),
+        )
+        .await
+        .unwrap();
+        let mut kept = connection.open("sessions").unwrap();
+        kept.send(
+            serde_json::to_vec(&json!({"op":"kept","agent":"work","cwd":dir.path()})).unwrap(),
+        )
+        .await
+        .unwrap();
+        let kept: Value = serde_json::from_slice(&kept.recv().await.unwrap().unwrap()).unwrap();
+        assert_eq!(kept["sessions"][0]["id"], "kept-shared", "{kept}");
+        let revision = kept["sessions"][0]["profile_revision"].as_str().unwrap();
+        let mut first = connection.open("sessions").unwrap();
+        first.send(serde_json::to_vec(&json!({"op":"start","agent":"work","cwd":dir.path(),"resume":"kept-shared","profile_revision":revision})).unwrap()).await.unwrap();
+        let first: Value = serde_json::from_slice(&first.recv().await.unwrap().unwrap()).unwrap();
+        assert_eq!(first["op"], "started", "{first}");
+        let first_id = first["session"]["id"].as_str().unwrap();
+        std::fs::write(&settings,format!("default_profile = \"work\"\n[agents.private]\ncommand = [\"must-not-launch-the-callers-account\"]\nacp_sdk = \"test\"\n[agents.work]\ncommand = [\"perl\", {:?}, \"changed-account\"]\nacp_sdk = \"test\"\n",agent.display().to_string())).unwrap();
+        let mut start = connection.open("sessions").unwrap();
+        start.send(serde_json::to_vec(&json!({"op":"start","agent":"work","cwd":dir.path(),"resume":"kept-shared","profile_revision":revision})).unwrap()).await.unwrap();
+        let reply: adroit_protocol::sessions::SessionsReply =
+            serde_json::from_slice(&start.recv().await.unwrap().unwrap()).unwrap();
+        if let adroit_protocol::sessions::SessionsReply::Started { session } = &reply {
+            let (stopped, failed) = mcp.call("stop_session", json!({"id":session.id})).await;
+            assert!(!failed, "{stopped}");
+        }
+        assert!(
+            matches!(
+                reply,
+                adroit_protocol::sessions::SessionsReply::Refused { .. }
+            ),
+            "a kept selection was reopened through another configured account: {reply:?}"
+        );
+        for request in [
+            json!({"op":"options","agent":"work","cwd":dir.path(),"resume":"kept-shared","profile_revision":revision}),
+            json!({"op":"options","agent":"work","cwd":dir.path(),"resume":"kept-shared"}),
+            json!({"op":"start","agent":"work","cwd":dir.path(),"resume":"kept-shared"}),
+        ] {
+            let mut asking = connection.open("sessions").unwrap();
+            asking
+                .send(serde_json::to_vec(&request).unwrap())
+                .await
+                .unwrap();
+            let reply: Value =
+                serde_json::from_slice(&asking.recv().await.unwrap().unwrap()).unwrap();
+            assert_eq!(reply["op"], "refused", "{reply}");
+            assert!(
+                reply["reason"].as_str().unwrap().contains("profile"),
+                "{reply}"
+            );
+        }
+        let mut second_kept = connection.open("sessions").unwrap();
+        second_kept
+            .send(
+                serde_json::to_vec(&json!({"op":"kept","agent":"work","cwd":dir.path()})).unwrap(),
+            )
+            .await
+            .unwrap();
+        let second_kept: Value =
+            serde_json::from_slice(&second_kept.recv().await.unwrap().unwrap()).unwrap();
+        let mut second_start = connection.open("sessions").unwrap();
+        second_start.send(serde_json::to_vec(&json!({"op":"start","agent":"work","cwd":dir.path(),"resume":"kept-shared","profile_revision":second_kept["sessions"][0]["profile_revision"]})).unwrap()).await.unwrap();
+        let second_start: Value =
+            serde_json::from_slice(&second_start.recv().await.unwrap().unwrap()).unwrap();
+        let (stopped, failed) = mcp.call("stop_session", json!({"id":first_id})).await;
+        assert!(!failed, "{stopped}");
+        if second_start["op"] == "started" && second_start["session"]["id"] != first_id {
+            let _ = mcp
+                .call("stop_session", json!({"id":second_start["session"]["id"]}))
+                .await;
+        }
+        assert_eq!(
+            second_start["op"], "refused",
+            "a freshly selected account reused another account's live writer: {second_start}"
+        );
+        let first_record =
+            std::fs::read(state.join("sessions").join(format!("{first_id}.json"))).unwrap();
+        std::fs::remove_file(state.join("sessions").join(format!("{first_id}.json"))).unwrap();
+        let mut after_sweep = connection.open("sessions").unwrap();
+        after_sweep.send(serde_json::to_vec(&json!({"op":"start","agent":"work","cwd":dir.path(),"resume":"kept-shared","profile_revision":second_kept["sessions"][0]["profile_revision"]})).unwrap()).await.unwrap();
+        let after_sweep: Value =
+            serde_json::from_slice(&after_sweep.recv().await.unwrap().unwrap()).unwrap();
+        assert_eq!(after_sweep["op"], "started", "{after_sweep}");
+        let (stopped, failed) = mcp
+            .call("stop_session", json!({"id":after_sweep["session"]["id"]}))
+            .await;
+        assert!(!failed, "{stopped}");
+        assert_ne!(
+            after_sweep["session"]["code"], first["session"]["code"],
+            "a different account inherited the swept conversation's identity"
+        );
+        std::fs::write(
+            state.join("sessions").join(format!("{first_id}.json")),
+            first_record,
+        )
+        .unwrap();
+        let mut resume_first = connection.open("sessions").unwrap();
+        resume_first
+            .send(serde_json::to_vec(&json!({"op":"resume","id":first_id})).unwrap())
+            .await
+            .unwrap();
+        let resume_first: Value =
+            serde_json::from_slice(&resume_first.recv().await.unwrap().unwrap()).unwrap();
+        assert_eq!(resume_first["op"], "started", "{resume_first}");
+        let mut resume_second = connection.open("sessions").unwrap();
+        resume_second
+            .send(
+                serde_json::to_vec(&json!({"op":"resume","id":after_sweep["session"]["id"]}))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let resume_second: Value =
+            serde_json::from_slice(&resume_second.recv().await.unwrap().unwrap()).unwrap();
+        let (stopped, failed) = mcp
+            .call("stop_session", json!({"id":resume_first["session"]["id"]}))
+            .await;
+        assert!(!failed, "{stopped}");
+        if resume_second["op"] == "started"
+            && resume_second["session"]["id"] != resume_first["session"]["id"]
+        {
+            let _ = mcp
+                .call("stop_session", json!({"id":resume_second["session"]["id"]}))
+                .await;
+        }
+        assert_eq!(
+            resume_second["op"], "refused",
+            "a saved Adroit resume reused another account's writer: {resume_second}"
+        );
+    }
+    std::fs::write(&settings,format!("default_profile = \"personal\"\n[agents.private]\ncommand = [\"must-not-launch-the-callers-account\"]\nacp_sdk = \"test\"\n[agents.personal]\ncommand = [\"perl\", {:?}, \"idle-query\"]\nacp_sdk = \"test\"\n",agent.display().to_string())).unwrap();
+    let (reply, failed) = mcp
+        .call("models", json!({"profile":"personal","cwd":dir.path()}))
+        .await;
+    assert!(!failed, "{reply}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&reply).unwrap()["profiles"][0]["id"],
+        "personal"
+    );
+    let (reply, failed) = mcp
+        .call(
+            "start_session",
+            json!({"profile":"work","prompt":"Removed profiles must not start"}),
+        )
+        .await;
+    assert!(failed, "{reply}");
+    let (reply, failed) = mcp
+        .call(
+            "start_session",
+            json!({"prompt":"Use the updated machine account"}),
+        )
+        .await;
+    assert!(!failed, "{reply}");
+    let id = serde_json::from_str::<Value>(&reply).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let record: Value = serde_json::from_slice(
+        &std::fs::read(state.join("sessions").join(format!("{id}.json"))).unwrap(),
+    )
+    .unwrap();
+    std::fs::remove_file(&settings).unwrap();
+    let (reply, failed) = mcp.call("stop_session", json!({"id":id})).await;
+    assert!(!failed, "{reply}");
+    assert_eq!(record["agent"], "personal");
+    let (reply, failed) = mcp.call("models", json!({"cwd":dir.path()})).await;
+    assert!(failed, "{reply}");
+
+    let stream = tokio::net::UnixStream::connect(state.join(local::SOCKET_FILE))
+        .await
+        .unwrap();
+    let (read, write) = adroit_link::byte_stream(stream);
+    let connection = adroit_link::connect(
+        read,
+        write,
+        &adroit_link::Identity::generate(),
+        local::server_in(&state).unwrap(),
+    )
+    .await
+    .unwrap();
+    let mut resume = connection.open("sessions").unwrap();
+    resume
+        .send(
+            serde_json::to_vec(&adroit_protocol::sessions::SessionsRequest::Resume {
+                id: retained.unwrap(),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let reply: adroit_protocol::sessions::SessionsReply =
+        serde_json::from_slice(&resume.recv().await.unwrap().unwrap()).unwrap();
+    if let adroit_protocol::sessions::SessionsReply::Started { session } = &reply {
+        let (stopped, failed) = mcp.call("stop_session", json!({"id":session.id})).await;
+        assert!(!failed, "{stopped}");
+        assert_eq!(session.agent, "work");
+    } else {
+        panic!(
+            "the retained account could not resume without its old configured profile: {reply:?}"
+        );
     }
     caller_socket.abort();
 }

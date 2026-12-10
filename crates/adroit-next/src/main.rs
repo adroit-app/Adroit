@@ -446,6 +446,7 @@ fn run(command: Command) -> Result<(), String> {
             }
             runtime
                 .block_on(adroit_server::serve::serve(adroit_server::serve::Config {
+                    profile_source: Some(keep_settings.clone()),
                     default_profile: settings.default_profile.clone(),
                     scratch: default_scratch(
                         std::env::var_os("XDG_DATA_HOME"),

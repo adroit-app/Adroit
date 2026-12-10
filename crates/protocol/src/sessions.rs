@@ -31,6 +31,8 @@ pub enum SessionsRequest {
         /// The folder those selected options were read for.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         options_cwd: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile_revision: Option<String>,
     },
     /// Continues this Adroit session, keeping its name.
     Resume { id: String },
@@ -46,6 +48,8 @@ pub enum SessionsRequest {
     Options {
         agent: String,
         cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile_revision: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resume: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -140,6 +144,8 @@ pub enum SessionsReply {
 /// A session an agent kept, as it names it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptSession {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_revision: Option<String>,
     /// The agent's id for it, to continue it by.
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -309,6 +315,7 @@ mod tests {
         round_trip_request(
             SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd: "/src/adroit".into(),
                 agent: "claude".into(),
@@ -325,6 +332,7 @@ mod tests {
         round_trip_request(
             SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd: "/src/adroit".into(),
                 agent: "claude".into(),
@@ -341,6 +349,7 @@ mod tests {
         round_trip_request(
             SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd: "/src/adroit".into(),
                 agent: "claude".into(),
@@ -357,6 +366,7 @@ mod tests {
         round_trip_request(
             SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd: "/src/adroit".into(),
                 agent: "claude".into(),
@@ -397,6 +407,7 @@ mod tests {
         round_trip_request(
             SessionsRequest::Start {
                 options_cwd: None,
+                profile_revision: None,
                 config_options: Vec::new(),
                 cwd: "/src/adroit".into(),
                 agent: "claude".into(),
@@ -420,6 +431,7 @@ mod tests {
         round_trip_reply(
             SessionsReply::Kept {
                 sessions: vec![KeptSession {
+                    profile_revision: None,
                     id: "kept-1".into(),
                     title: Some("earlier".into()),
                     updated_at: None,
@@ -503,6 +515,7 @@ mod tests {
         round_trip_request(
             SessionsRequest::Options {
                 worktree: None,
+                profile_revision: None,
                 from: None,
                 agent: "native".into(),
                 cwd: "/future".into(),

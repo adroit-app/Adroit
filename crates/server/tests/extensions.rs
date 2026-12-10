@@ -79,6 +79,7 @@ async fn start_keeping(dir: &Path, keep_settings: Option<Arc<dyn KeepSettings>>)
     let state = dir.join("state");
     tokio::spawn(serve(Config {
         default_profile: None,
+        profile_source: None,
         state: state.clone(),
         host: vec![],
         terminal_host: vec![],

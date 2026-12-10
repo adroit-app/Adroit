@@ -20,6 +20,20 @@ the profile. Empty and relative values are refused. Omitting `home` keeps
 the provider's normal account selection.
 
 Startup-option discovery and new sessions use the selected profile's home.
+A running server reads profile changes for future discovery and launches
+without restarting. A launch's model discovery and setup use one configured
+catalog; changing the file while that operation runs cannot switch its account.
+An unreadable settings file refuses new profile operations rather than choosing
+a default account. Existing conversations remain readable and stoppable.
+Native history selections carry an opaque `profile_revision`. Clients echo it
+in `options` and `start` requests that name a native `resume` id. If the profile
+definition changed since discovery, the operation is refused before contacting
+the agent; the user must select the conversation again. This binds the configured
+profile, not changes made inside the provider's account directory.
+Conversation identities are scoped to the saved profile definition. Existing
+cached launches preserve their codes. A legacy native-history mapping whose
+launch cache was already removed has no verifiable account context; continuing
+it gets a new code while its old code and correspondence remain unchanged.
 A retained launch keeps its resolved home across continuation, sleep and
 native terminal handoff, even after the named profile is changed. Specifying
 a home does not copy credentials or sign the account in.
