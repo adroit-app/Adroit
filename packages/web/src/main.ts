@@ -197,6 +197,8 @@ async function main(): Promise<void> {
       }),
     );
   };
+  // Set until the new session's draft is drawn to take the keys to its kept conversations.
+  let resuming = false;
   const contents = content(frame, {
     keep: localStorage,
     key: `adroit.layout.${device.server}`,
@@ -316,11 +318,18 @@ async function main(): Promise<void> {
         draftOffers.get(resource.id),
         sendInitial,
       );
+      if (draft && resuming && resource.id === NEW) {
+        resuming = false;
+        draft.resume();
+      }
       return {
         draft,
         close() {},
         focus() {
-          pane.center.querySelector<HTMLElement>(".draft-input")?.focus();
+          if (draft && resuming && resource.id === NEW) {
+            resuming = false;
+            draft.resume();
+          } else pane.center.querySelector<HTMLElement>(".draft-input")?.focus();
         },
       };
     },
@@ -371,6 +380,19 @@ async function main(): Promise<void> {
       if (resource.kind === "draft" && resource.id === NEW) view.draft?.scratch();
     });
     location.hash = newSessionHref();
+  };
+  const resumeDraft = () => {
+    if (location.hash !== newSessionHref()) {
+      // The draft takes it when it is drawn or shown again.
+      resuming = true;
+      location.hash = newSessionHref();
+      return;
+    }
+    // On a narrow screen the tree would cover it, as routing would put it away.
+    if (narrow.matches) frame.toggle("sidebar", false, false);
+    contents.each((resource, view) => {
+      if (resource.kind === "draft" && resource.id === NEW) view.draft?.resume();
+    });
   };
   const pick = () => {
     const linked = link;
@@ -642,6 +664,7 @@ async function main(): Promise<void> {
       if (session) location.hash = `#/session/${encodeURIComponent(session.id)}`;
     },
     draft: scratchDraft,
+    resume: resumeDraft,
     rename(id) {
       const target = id ?? shownId();
       if (target === undefined) return;

@@ -22,6 +22,8 @@ export type Action =
   | "shell.open"
   | "neovim.open"
   | "session.stop"
+  | "session.resume"
+  | "filter"
   | "picker.open"
   | "tab.next"
   | "tab.prev"
@@ -73,6 +75,8 @@ const GLOBAL: Bindings = {
   "Mod+s": "shell.open",
   "Mod+e": "neovim.open",
   "Mod+Backspace": "session.stop",
+  "Mod+o": "session.resume",
+  "Mod+f": "filter",
   "Mod+p": "picker.open",
   "Ctrl+Tab": "tab.next",
   "Ctrl+Shift+Tab": "tab.prev",
@@ -127,6 +131,8 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
     $: "shell.open",
     e: "neovim.open",
     X: "session.stop",
+    O: "session.resume",
+    "/": "filter",
     j: "cursor.down",
     ArrowDown: "cursor.down",
     k: "cursor.up",
@@ -465,6 +471,8 @@ const DOES: Readonly<Record<Action, string>> = {
   "shell.open": "Open a shell in the worktree",
   "neovim.open": "Open Neovim in the worktree",
   "session.stop": "Stop the session, keeping its conversation",
+  "session.resume": "Choose a kept conversation to continue in a new session",
+  filter: "Narrow the tree to what holds the words typed",
   "picker.open": "Find a session or folder",
   "tab.next": "Show the next tab",
   "tab.prev": "Show the previous tab",

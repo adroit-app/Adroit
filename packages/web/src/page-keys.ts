@@ -20,6 +20,8 @@ export interface KeyParts {
   waiting(step: 1 | -1): void;
   /** Starts drafting a new session. */
   draft(): void;
+  /** Starts drafting a new session that continues a kept conversation. */
+  resume?(): void;
   rename?(id?: string): void;
   /** Opens `command` in a terminal in the folder of the tree row selected, or of what is shown. */
   terminal?(command: string[], row: Row | undefined): void;
@@ -73,6 +75,12 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
         return parts.terminal?.([], selectedRow(frame));
       case "neovim.open":
         return parts.terminal?.(["nvim"], selectedRow(frame));
+      case "filter":
+        frame.toggle("sidebar", true);
+        frame.sidebar.querySelector<HTMLInputElement>(".filter-field-input")?.focus();
+        return;
+      case "session.resume":
+        return parts.resume?.();
       case "session.stop":
         return parts.stop?.(selectedRow(frame));
       case "settings.open":

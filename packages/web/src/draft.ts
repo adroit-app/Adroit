@@ -80,6 +80,8 @@ export interface DraftParts {
 
 export interface DraftScreen {
   scratch(): void;
+  /** Puts the keys on the choice of a kept conversation to continue. */
+  resume(): void;
 }
 
 export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
@@ -450,6 +452,11 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
       place("");
       problem.hidden = true;
       text.focus();
+    },
+    resume() {
+      // A screen still being put in place takes the focus once it is drawn.
+      if (resume.isConnected) resume.focus();
+      else requestAnimationFrame(() => resume.focus());
     },
   };
 }

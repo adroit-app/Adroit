@@ -100,6 +100,26 @@ export const Start: StoryObj = {
   },
 };
 
+export const StartResuming: StoryObj = {
+  render: () => {
+    const frame = framed(undefined);
+    draftScreen(frame, {
+      machine: "mac-studio",
+      agents: [{ id: "claude", label: "Claude Code" }],
+      cwd: SESSIONS[0]?.workspace ?? "/Users/me/src/next-Adroit",
+      kept: async () => [{ id: "k1", title: "Lay the page out as Adroit's window" }],
+      choose: async () => null,
+      start: async () => undefined,
+    }).resume();
+    return frame.element;
+  },
+  play: async ({ canvasElement }) => {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const choice = canvasElement.querySelector('select[aria-label="Continues"]');
+    if (!choice || document.activeElement !== choice)
+      throw new Error(`the keys are on ${document.activeElement?.outerHTML.slice(0, 80)}`);
+  },
+};
 export const WorktreeStart: StoryObj = {
   render: () => {
     const frame = framed(undefined);
@@ -362,6 +382,10 @@ export const SessionByKeys: StoryObj = {
     press("$");
     canvasElement.querySelector<HTMLElement>(".sidebar [data-terminal-cwd]")?.focus();
     press("e");
+    row.focus();
+    press("/");
+    if (!document.activeElement?.classList.contains("filter-field-input"))
+      throw new Error("the filter did not take the keys");
     const said = asked.join(" | ");
     if (!said.startsWith('stop {"session":"s-wait"} | shell {"session":"s-wait"} | nvim {"cwd":'))
       throw new Error(`the keys asked for ${said}`);

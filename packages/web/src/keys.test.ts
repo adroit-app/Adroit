@@ -388,3 +388,14 @@ describe("ending repeating before anything takes the key", () => {
     expect(keys.continues("-", "content")).toBe(false);
   });
 });
+
+describe("filtering and resuming", () => {
+  it("filters the tree and resumes a conversation from every area, with one key in the tree", () => {
+    for (const area of ["tree", "content", "details", "files", "prompt", "terminal"] as const) {
+      expect(new Keys().press("Mod+f", area)).toEqual({ run: "filter" });
+      expect(new Keys().press("Mod+o", area)).toEqual({ run: "session.resume" });
+    }
+    expect(new Keys().press("/", "tree")).toEqual({ run: "filter" });
+    expect(new Keys().press("O", "tree")).toEqual({ run: "session.resume" });
+  });
+});
