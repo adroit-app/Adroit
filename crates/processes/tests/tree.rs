@@ -87,3 +87,13 @@ fn leaves_out_what_the_host_runs_to_keep_the_machine_awake() {
     assert_eq!(pids, [102, 103, 104, 105]);
     assert!(!may_stop(&table, 100, 107, 1070));
 }
+
+#[test]
+fn knows_a_keep_awake_helper_whose_name_linux_cut_short() {
+    let mut table = table();
+    let mut helper = entry(106, Some(100), "gnome-session-i");
+    helper.command = "gnome-session-inhibit --app-id adroit-next --inhibit suspend cat".into();
+    table.extend([helper, entry(107, Some(106), "cat")]);
+    let pids: Vec<u32> = started_by(&table, 100).iter().map(|one| one.pid).collect();
+    assert_eq!(pids, [102, 103, 104, 105]);
+}

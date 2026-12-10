@@ -21,6 +21,14 @@ pub struct Entry {
 /// (`crates/session-host/src/awake.rs`): what these start is the host's.
 const KEEPING_AWAKE: &[&str] = &["caffeinate", "systemd-inhibit", "gnome-session-inhibit"];
 
+/// Read from the program it runs as well, since Linux cuts a process's name
+/// short.
+fn keeps_awake(entry: &Entry) -> bool {
+    let program = entry.command.split_whitespace().next().unwrap_or_default();
+    let program = program.rsplit('/').next().unwrap_or(program);
+    KEEPING_AWAKE.contains(&program) || KEEPING_AWAKE.contains(&entry.name.as_str())
+}
+
 /// What the agents of the session host `host` started, each followed by
 /// what it started in turn.
 pub fn started_by(table: &[Entry], host: u32) -> Vec<Entry> {
@@ -28,7 +36,7 @@ pub fn started_by(table: &[Entry], host: u32) -> Vec<Entry> {
     let mut seen = std::collections::HashSet::from([host]);
     let mut stack: Vec<(u32, bool)> = sorted_children(table, host)
         .into_iter()
-        .filter(|child| !KEEPING_AWAKE.contains(&child.name.as_str()))
+        .filter(|child| !keeps_awake(child))
         .rev()
         .map(|agent| (agent.pid, false))
         .collect();
