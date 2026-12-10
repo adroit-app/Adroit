@@ -118,3 +118,9 @@ configured, otherwise the first profile by id. The calling session's profile
 is never inherited. Unknown or inconsistent selectors refuse the launch before
 creating a worktree or starting a host. `default_profile`, when set, must name
 a configured entry in the settings file's `agents` table.
+
+`start_session.model` names an exact value offered by the profile's native
+model option in the intended folder. An unknown model refuses the launch.
+Adroit confirms the native setup's actual model before sending the first
+prompt. If the agent substitutes another model or cannot confirm its choice,
+the tool reports the already-started session's id and sends no first prompt.

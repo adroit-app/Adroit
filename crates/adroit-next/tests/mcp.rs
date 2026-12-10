@@ -397,6 +397,178 @@ fn a_session_id_without_its_private_credential_cannot_run_the_mcp_server() {
 }
 
 #[tokio::test]
+async fn explicit_models_are_native_choices_and_fallbacks_receive_no_first_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/startup-model-agent.pl");
+    let accepted_log = dir.path().join("accepted.jsonl");
+    let fallback_log = dir.path().join("fallback.jsonl");
+    let context_log = dir.path().join("context.jsonl");
+    let settings = dir.path().join("settings.toml");
+    std::fs::write(&settings,format!("[agents.choose]\ncommand = [\"perl\", {:?}, {:?}, \"accept\"]\nacp_sdk = \"test\"\n[agents.fallback]\ncommand = [\"perl\", {:?}, {:?}, \"fallback\"]\nacp_sdk = \"test\"\n[agents.context]\ncommand = [\"perl\", {:?}, {:?}, \"context\"]\nacp_sdk = \"test\"\n",agent.display().to_string(),accepted_log.display().to_string(),agent.display().to_string(),fallback_log.display().to_string(),agent.display().to_string(),context_log.display().to_string())).unwrap();
+    let _server = Running(
+        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+            .args([
+                "serve",
+                "--no-listen",
+                "--no-listen-web",
+                "--state",
+                state.to_str().unwrap(),
+                "--settings",
+                settings.to_str().unwrap(),
+            ])
+            .spawn()
+            .unwrap(),
+    );
+    wait_for(
+        || state.join(local::SOCKET_FILE).exists(),
+        "the model server listening",
+    )
+    .await;
+    let calling = tokio::net::UnixListener::bind(state.join("sessions/calling.sock")).unwrap();
+    let caller_socket = tokio::spawn(async move {
+        while let Ok((socket, _)) = calling.accept().await {
+            drop(socket);
+        }
+    });
+    let secret: String = adroit_link::Identity::generate()
+        .secret()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    std::fs::write(state.join("sessions/calling.json"),json!({"id":"calling","agent":"choose","cwd":dir.path(),"started":u64::MAX,"pid":std::process::id(),"mcp_secret":secret}).to_string()).unwrap();
+    let mut mcp = Mcp::run(&state, &secret);
+    let project = dir.path().join("project");
+    jj(dir.path(), &["git", "init", "--colocate", "project"]);
+    std::fs::write(project.join("model-context"), "offered by base\n").unwrap();
+    jj(&project, &["describe", "-m", "model context base"]);
+    jj(&project, &["new", "-m", "later model context"]);
+    std::fs::write(project.join("model-context"), "not offered here\n").unwrap();
+    let base = jj(
+        &project,
+        &["log", "-r", "@-", "--no-graph", "-T", "commit_id"],
+    );
+    let (reply,failed) = mcp.call("start_session",json!({"profile":"context","cwd":project,"worktree":"model-base","base":base,"model":"base-only","prompt":"Use the base's model"})).await;
+    assert!(!failed, "the requested base offers this model: {reply}");
+    let id = serde_json::from_str::<Value>(&reply).unwrap()["id"].clone();
+    wait_for(
+        || std::fs::read_to_string(&context_log).is_ok_and(|log| log.contains("session/prompt")),
+        "the base model receiving its prompt",
+    )
+    .await;
+    let trace: Vec<Value> = std::fs::read_to_string(&context_log)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let options_cwd = trace
+        .iter()
+        .find(|request| request["method"] == "session/options")
+        .unwrap()["params"]["cwd"]
+        .as_str()
+        .unwrap();
+    assert_ne!(Path::new(options_cwd), project);
+    assert_eq!(
+        std::fs::read_to_string(Path::new(options_cwd).join("model-context")).unwrap(),
+        "offered by base\n"
+    );
+    let (reply, failed) = mcp.call("stop_session", json!({"id":id})).await;
+    assert!(!failed, "{reply}");
+    let (reply,failed) = mcp.call("start_session",json!({"profile":"context","cwd":project,"worktree":"model-invalid","base":base,"model":"not-offered","prompt":"Must not start"})).await;
+    assert!(failed, "{reply}");
+    let trace: Vec<Value> = std::fs::read_to_string(&context_log)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let refused_cwd = trace
+        .iter()
+        .rev()
+        .find(|request| request["method"] == "session/options")
+        .unwrap()["params"]["cwd"]
+        .as_str()
+        .unwrap();
+    assert!(
+        !Path::new(refused_cwd).exists(),
+        "an invalid model must take back its new worktree"
+    );
+    let (reply, failed) = mcp
+        .call(
+            "start_session",
+            json!({"profile":"choose","model":"native-small","prompt":"Work with Small"}),
+        )
+        .await;
+    assert!(!failed, "{reply}");
+    let id = serde_json::from_str::<Value>(&reply).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    wait_for(
+        || std::fs::read_to_string(&accepted_log).is_ok_and(|log| log.contains("session/prompt")),
+        "the chosen model's first prompt",
+    )
+    .await;
+    let trace: Vec<Value> = std::fs::read_to_string(&accepted_log)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let setup = trace
+        .iter()
+        .find(|request| request["method"] == "session/new")
+        .unwrap();
+    assert_eq!(
+        setup["params"]["configOptions"],
+        json!([{"configId":"native-model","type":"id","value":"native-small"}])
+    );
+    assert!(
+        trace
+            .iter()
+            .any(|request| request["method"] == "session/options")
+    );
+    let (reply, failed) = mcp.call("stop_session", json!({"id":id})).await;
+    assert!(!failed, "{reply}");
+    let (reply, failed) = mcp
+        .call(
+            "start_session",
+            json!({"profile":"choose","model":"not-offered","prompt":"Must not start"}),
+        )
+        .await;
+    assert!(failed, "{reply}");
+    let (reply,failed) = mcp.call("start_session",json!({"profile":"fallback","model":"native-small","prompt":"Must not work with Large"})).await;
+    assert!(
+        failed,
+        "a silently substituted model must not get the prompt: {reply}"
+    );
+    let (listed, failed) = mcp.call("sessions", json!({})).await;
+    assert!(!failed);
+    let listed: Value = serde_json::from_str(&listed).unwrap();
+    let fallback = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["agent"] == "fallback")
+        .unwrap();
+    assert!(
+        reply.contains(fallback["id"].as_str().unwrap()),
+        "an already-started launch must be identified: {reply}"
+    );
+    assert!(
+        !std::fs::read_to_string(&fallback_log)
+            .unwrap()
+            .contains("session/prompt")
+    );
+    assert_eq!(
+        listed.as_array().unwrap().len(),
+        4,
+        "an unknown model creates no launch"
+    );
+    let (reply, failed) = mcp.call("stop_session", json!({"id":fallback["id"]})).await;
+    assert!(!failed, "{reply}");
+    caller_socket.abort();
+}
+
+#[tokio::test]
 async fn peer_profiles_use_the_machine_default_and_refuse_mismatches_before_launch() {
     let dir = tempfile::tempdir().unwrap();
     let state = common::seeded(dir.path());

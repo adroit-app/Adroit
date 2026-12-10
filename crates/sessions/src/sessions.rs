@@ -164,6 +164,7 @@ pub struct Sessions {
 struct Initial<'a> {
     values: &'a [serde_json::Value],
     cwd: Option<&'a str>,
+    model: Option<&'a str>,
 }
 
 /// A session as `<id>.json` records it.
@@ -318,6 +319,7 @@ impl Sessions {
                     };
                 }
                 let initial = Initial {
+                    model: None,
                     values: &config_options,
                     cwd: options_cwd.as_deref(),
                 };
@@ -542,6 +544,33 @@ impl Sessions {
         self.start_with_options(cwd, agent, resume, &[]).await
     }
 
+    /// Discover an explicit model in the actual folder after creating its worktree.
+    pub async fn start_with_model(
+        &self,
+        cwd: &str,
+        agent: &str,
+        worktree: Option<&str>,
+        from: Option<&Fetched>,
+        model: &str,
+    ) -> Result<Session, String> {
+        let initial = Initial {
+            values: &[],
+            cwd: None,
+            model: Some(model),
+        };
+        match worktree {
+            Some(name) => {
+                self.start_in_worktree_selected(cwd, name, from, agent, None, initial)
+                    .await
+            }
+            None if from.is_some() => Err("a base revision needs a new worktree".into()),
+            None => {
+                self.start_named(cwd, agent, None, None, None, initial)
+                    .await
+            }
+        }
+    }
+
     /// Apply the selected opaque ACP values before the session accepts a prompt.
     pub async fn start_with_options(
         &self,
@@ -557,6 +586,7 @@ impl Sessions {
             None,
             None,
             Initial {
+                model: None,
                 values: options,
                 cwd: None,
             },
@@ -623,6 +653,18 @@ impl Sessions {
             }
             None => self.agent_in(agent, cwd)?,
         };
+        let selected;
+        let values = if let Some(model) = options.model {
+            let snapshot = self
+                .options(agent, cwd, resume)
+                .await
+                .map_err(|_| "native startup options are unavailable")?
+                .ok_or("the profile does not list native models")?;
+            selected = vec![crate::startup::model(&snapshot, model)?];
+            selected.as_slice()
+        } else {
+            options.values
+        };
         let _resuming = match resume {
             Some(resume) => {
                 let guard = self
@@ -635,7 +677,7 @@ impl Sessions {
                     .await
                     .map_err(|error| error.to_string())?
                 {
-                    if !options.values.is_empty() {
+                    if !values.is_empty() {
                         return Err("the conversation is already running; change its options in the open session".into());
                     }
                     return Ok(session);
@@ -655,7 +697,7 @@ impl Sessions {
                         && sleeping::retained(&self.dir, &record)
                             .is_some_and(|marker| marker.session == resume)
                     {
-                        if !options.values.is_empty() {
+                        if !values.is_empty() {
                             return Err(
                                 "the conversation is sleeping; open it before changing its options"
                                     .into(),
@@ -729,9 +771,7 @@ impl Sessions {
             resume.map(|resume| (agent, resume)),
         )
         .map_err(|error| error.to_string())?;
-        let result = self
-            .launch(&mut record, found, resume, None, options.values)
-            .await;
+        let result = self.launch(&mut record, found, resume, None, values).await;
         if let Err(reason) = result {
             let _ = crate::codes::failed(&self.dir, &record.id);
             self.forget(&record.id);
@@ -795,6 +835,7 @@ impl Sessions {
             agent,
             resume,
             Initial {
+                model: None,
                 values: options,
                 cwd: None,
             },

@@ -10,6 +10,7 @@ mod labels;
 mod process;
 pub mod relay;
 pub mod sessions;
+pub mod startup;
 mod views;
 mod workspace;
 pub mod worktrees;

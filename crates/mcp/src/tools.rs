@@ -21,6 +21,7 @@ pub struct StartSession<'a> {
     pub cwd: &'a str,
     pub agent: Option<&'a str>,
     pub profile: Option<&'a str>,
+    pub model: Option<&'a str>,
     pub worktree: Option<&'a str>,
     pub name: Option<&'a str>,
     pub base: Option<&'a str>,
@@ -114,6 +115,7 @@ pub fn tools() -> Value {
                     "cwd": {"type": "string", "description": "The folder it works in; this session's when left out."},
                     "agent": {"type": "string", "description": "A configured profile id or adapter provider. Omitted selectors use the machine default, never the caller's account."},
                     "profile": {"type":"string", "description":"The configured profile id from models. Must match agent when both are named."},
+                    "model": {"type":"string", "description":"An exact model value from that profile's native options in models. Confirmed before sending the first prompt."},
                     "worktree": {"type": "string", "description": "A name for a new worktree of the folder's repository to work in, instead of the folder itself."},
                     "name": {"type": "string", "description": "A short initial name for the new session."},
                     "base": {"type": "string", "description": "The revision for the new worktree, in its version-control provider's syntax. Requires worktree."},
@@ -263,6 +265,7 @@ pub async fn call(
                     cwd: &cwd,
                     agent,
                     profile,
+                    model: optional(arguments, "model")?,
                     worktree: optional(arguments, "worktree")?,
                     name: optional(arguments, "name")?,
                     base: optional(arguments, "base")?,
@@ -464,6 +467,7 @@ pub(crate) mod tests {
                 cwd,
                 agent,
                 profile,
+                model,
                 worktree,
                 name,
                 base,
@@ -473,6 +477,9 @@ pub(crate) mod tests {
             let mut description = format!("start {cwd} {agent} {worktree:?}");
             if profile.is_some() {
                 description.push_str(&format!(" profile={profile:?}"));
+            }
+            if model.is_some() {
+                description.push_str(&format!(" model={model:?}"));
             }
             if name.is_some() || base.is_some() {
                 description.push_str(&format!(" name={name:?} base={base:?}"));
@@ -651,6 +658,19 @@ pub(crate) mod tests {
                 {"id": "other", "cwd": "/src/other", "agent": "claude", "state": "waiting on the user", "yours": false, "opened_by": null},
                 {"id": "old", "cwd": "/src/old", "agent": "claude", "state": "stopped", "yours": false, "opened_by": null},
             ])
+        );
+    }
+
+    #[tokio::test]
+    async fn an_explicit_startup_model_reaches_the_launch_unchanged() {
+        let fake = Fake::default();
+        run(&fake,"start_session",json!({"prompt":"Work","cwd":"/src/target","profile":"work","model":"provider/native-large"})).await.unwrap();
+        assert_eq!(
+            *fake.asked.borrow(),
+            [
+                "start /src/target default None profile=Some(\"work\") model=Some(\"provider/native-large\")",
+                "prompt new Work"
+            ]
         );
     }
 

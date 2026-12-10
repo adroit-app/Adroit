@@ -363,6 +363,7 @@ impl Adroit for Machine {
             cwd,
             agent,
             profile,
+            model,
             worktree,
             name,
             base,
@@ -380,6 +381,15 @@ impl Adroit for Machine {
         let name = name
             .map(adroit_sessions::sessions::agent_name)
             .transpose()?;
+        if base.is_some() && worktree.is_none() {
+            return Err("a base revision needs a new worktree".into());
+        }
+        let from = base.map(|revision| adroit_protocol::sessions::Fetched::Revision {
+            revision: revision.into(),
+        });
+        if model.is_some() {
+            filter_directory(cwd).await?;
+        }
         let opener = self.shared.sessions.party(&self.own)?;
         let reveal_from = (!background).then(|| opener.code.clone());
         let request = SessionsRequest::Start {
@@ -389,11 +399,19 @@ impl Adroit for Machine {
             agent: agent.into(),
             resume: None,
             worktree: worktree.map(str::to_string),
-            from: base.map(|revision| adroit_protocol::sessions::Fetched::Revision {
-                revision: revision.into(),
-            }),
+            from: from.clone(),
         };
-        match ask_sessions(&self.shared, request).await? {
+        let reply = match model {
+            Some(model) => SessionsReply::Started {
+                session: self
+                    .shared
+                    .sessions
+                    .start_with_model(cwd, agent, worktree, from.as_ref(), model)
+                    .await?,
+            },
+            None => ask_sessions(&self.shared, request).await?,
+        };
+        match reply {
             SessionsReply::Started { session } => {
                 let code = self.shared.sessions.conversation_code(&session.id)?;
                 let store = self.shared.correspondence.clone();
@@ -422,6 +440,15 @@ impl Adroit for Machine {
                                 session.id
                             )
                         })?;
+                }
+                if let Some(model) = model {
+                    let logged = self.cached_logged(&session.id,u64::MAX).await.map_err(|_|format!("the session {} started, but its actual model could not be confirmed; no first prompt was sent",session.id))?;
+                    if !adroit_sessions::startup::applied(&logged, model) {
+                        return Err(format!(
+                            "the session {} started, but the native setup did not accept the requested model; no first prompt was sent",
+                            session.id
+                        ));
+                    }
                 }
                 if let Some(parent) = reveal_from {
                     self.shared.peer_starts.record(&session.id, &parent);
