@@ -32,3 +32,10 @@ and `{"op":"trash","paths":["/work/a.md"]}`, answered with
 `{"op":"trashed","paths":["/work/a.md"]}`. Either answer carries
 `"failed":[{"path":"…","reason":"…"}]` when some could not be done, and
 either request may be answered with `{"op":"refused","reason":"…"}`.
+
+# Marks of what is being changed
+
+A file tree marks at the end of its row each file the version control
+keeping it sees changed in what is being worked on, with the letter it
+gives the change: a file new to git with `?`. A directory holding one is
+marked with a dot. The marks follow the disk while the tree is shown.

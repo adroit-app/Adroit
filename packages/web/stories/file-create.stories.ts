@@ -4,7 +4,14 @@ import type { CreateEntry } from "../src/file-creation.ts";
 import type { EntryOperations } from "../src/file-operations.ts";
 import { type FileTree, fileTree } from "../src/file-tree.ts";
 import { shell } from "../src/shell.ts";
-import { type Folder, MAX_FOLDERS, type Sight, type Work, type WorkWatch } from "../src/work.ts";
+import {
+  type Folder,
+  MAX_FOLDERS,
+  type Repository,
+  type Sight,
+  type Work,
+  type WorkWatch,
+} from "../src/work.ts";
 
 const meta: Meta = { title: "Files/Create" };
 export default meta;
@@ -19,8 +26,11 @@ class SnapshotWork implements WorkWatch {
   readonly looks: string[][] = [];
   readonly subscribers = new Set<(work: Work) => void>();
   folders = new Map<string, Folder>();
+  repository: Repository | undefined;
+  sights: Partial<Sight>[] = [];
   auto = true;
   look(part: Partial<Sight>) {
+    this.sights.push(part);
     if (part.folders) this.looks.push([...part.folders]);
     if (this.auto) queueMicrotask(() => this.emit(this.folders));
   }
@@ -32,7 +42,8 @@ class SnapshotWork implements WorkWatch {
     this.subscribers.clear();
   }
   emit(folders: ReadonlyMap<string, Folder>) {
-    for (const seen of this.subscribers) seen({ folders: new Map(folders) });
+    for (const seen of this.subscribers)
+      seen({ folders: new Map(folders), repository: this.repository });
   }
 }
 type Mode = "normal" | "stale" | "capacity" | "refused";
@@ -323,6 +334,47 @@ export const MarkCopyPasteAndTrash: StoryObj = {
     await userEvent.click(within(asking).getByRole("button", { name: "Trash" }));
     await waitFor(() => expect(state.operations).toContainEqual(["trash", [seed]]));
     await waitFor(() => expect(asking.hidden).toBe(true));
+    complete(state);
+  },
+};
+
+export const ChangedFilesAreMarked: StoryObj = {
+  name: "Changed files are marked with their letter, their folders with a dot",
+  render: () => {
+    const element = fixture("normal");
+    const state = fixtures.get(element) as Fixture;
+    state.work.repository = {
+      path: ROOT,
+      look: { at: "files" },
+      root: "/owned",
+      vcs: "git",
+      shown: {
+        state: "files",
+        changes: [
+          { status: " M", path: "worktree/seed.txt" },
+          { status: "??", path: "worktree/clicked/existing.txt" },
+          { status: " M", path: "elsewhere.txt" },
+        ],
+      },
+    };
+    return element;
+  },
+  play: async (context) => {
+    const state = mounted(context.canvasElement);
+    await waitFor(() => expect(row(state, `${ROOT}/seed.txt`)).not.toBeNull());
+    const mark = (path: string) =>
+      row(state, path)?.querySelector(".file-change-mark")?.textContent ?? null;
+    await waitFor(() => expect(mark(`${ROOT}/seed.txt`)).toBe("M"));
+    expect(mark(`${ROOT}/clicked`)).toBe("•");
+    expect(
+      state.work.sights.some(
+        (sight) => sight.repository?.path === ROOT && sight.repository.look.at === "files",
+      ),
+    ).toBe(true);
+    state.tree.hide();
+    expect(state.work.sights.at(-1)).toEqual({ folders: [], repository: undefined });
+    state.tree.show();
+    await waitFor(() => expect(mark(`${ROOT}/seed.txt`)).toBe("M"));
     complete(state);
   },
 };

@@ -2,6 +2,7 @@
 // folder the user opens is added to the sight, and closing it takes it out.
 
 import { findFiles } from "./find.ts";
+import { changeMarks, HOLDS_CHANGE } from "./file-marks.ts";
 import type { FileReply } from "./folders.ts";
 import { icon } from "./icons.ts";
 import { element as dom } from "./dom.ts";
@@ -206,8 +207,10 @@ export function fileTree(
   });
   let open = new Set<string>();
   let folders: Folders = new Map();
+  let changed = new Map<string, string>();
   watch.watch((shown) => {
     folders = shown.folders;
+    changed = changeMarks(root, shown.repository);
     const still = keepCreatedParents(root, revealing, open, folders);
     if (still.size !== open.size) {
       open = still;
@@ -216,7 +219,11 @@ export function fileTree(
     draw();
   });
   const look = () => {
-    if (!element.hidden) watch.look({ folders: [root, ...open] });
+    if (!element.hidden)
+      watch.look({
+        folders: [root, ...open],
+        repository: { path: root, look: { at: "files" } },
+      });
   };
   const toggle = (path: string) => {
     if (open.has(path)) {
@@ -290,6 +297,7 @@ export function fileTree(
         chevron,
         icon(row.directory ? (row.open ? "folder-open" : "folder") : "file", 14),
         named(row.name),
+        ...changeMark(row.path),
       );
       const classes = ["list-row", "row", row.directory ? "folder" : "file"];
       button.dataset.path = row.path;
@@ -342,6 +350,20 @@ export function fileTree(
       className: "list-row-name",
       textContent: text,
     });
+  const changeMark = (path: string): Node[] => {
+    const mark = changed.get(path);
+    if (mark === undefined) return [];
+    return [
+      dom(
+        "span",
+        {
+          className: "file-change-mark",
+          title: mark === HOLDS_CHANGE ? "Holds a change" : `Changed: ${mark}`,
+        },
+        mark,
+      ),
+    ];
+  };
   function operations(operate: EntryOperations) {
     const asking = dom("div", { className: "file-create file-ask", hidden: true });
     element.insertBefore(asking, list);
@@ -455,7 +477,7 @@ export function fileTree(
     hide() {
       element.hidden = true;
       pending = undefined;
-      watch.look({ folders: [] });
+      watch.look({ folders: [], repository: undefined });
     },
   };
 }

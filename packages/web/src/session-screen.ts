@@ -89,6 +89,13 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     work ??= parts.work();
     return work;
   };
+  // The tree looks into the repository for its marks while the changes look
+  // at a diff or the history: a sight holds one look, so it has its own.
+  let treeWork: WorkWatch | undefined;
+  const treeWatch = () => {
+    treeWork ??= parts.work();
+    return treeWork;
+  };
 
   const sessionTab = element("button", { type: "button", className: "tab session-tab" });
   const action = element("button", { type: "button", className: "tab", title: "Session actions" });
@@ -278,7 +285,14 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
             label: "Files",
             icon: "files",
             make: () =>
-              fileTree(watch(), cwd, openFile, parts.find, parts.createEntry, parts.operateEntries),
+              fileTree(
+                treeWatch(),
+                cwd,
+                openFile,
+                parts.find,
+                parts.createEntry,
+                parts.operateEntries,
+              ),
           },
           {
             name: "changes",
@@ -389,6 +403,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       correspondence?.close();
       timeline?.close();
       work?.close();
+      treeWork?.close();
       view?.file.close();
     },
   };
