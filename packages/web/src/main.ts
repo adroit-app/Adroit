@@ -51,7 +51,7 @@ import {
   type TerminalsWatch,
   terminalId,
 } from "./terminals.ts";
-import { applyTheme, chatTheme, keptTheme } from "./theme.ts";
+import { applyFont, applyTheme, chatTheme, keptTheme } from "./theme.ts";
 import { machineName, standing } from "./tree-rows.ts";
 import { showView } from "./view-dialog.ts";
 import { readTimeline } from "./timeline.ts";
@@ -115,6 +115,7 @@ async function main(): Promise<void> {
   if (given !== undefined) history.replaceState(null, "", location.pathname + location.search);
   const device = loadDevice(localStorage) ?? (await pairDevice(given));
   applyTheme(keptTheme());
+  applyFont();
   const frame = shell(localStorage);
   let link: Link | undefined;
   let relayNotices: ReturnType<typeof relayReview> | undefined;

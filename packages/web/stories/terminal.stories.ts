@@ -34,3 +34,27 @@ export const LiveInANamedTheme: StoryObj = {
     await until(() => ground() === "rgb(26, 27, 38)");
   },
 };
+export const LiveKeepsTheFontItOpenedIn: StoryObj = {
+  render: () => {
+    document.documentElement.style.setProperty("--terminal-font", '"Menlo", "Adroit Terminal"');
+    return document.createElement("adroit-terminal-live-fixture");
+  },
+  play: async ({ canvasElement }) => {
+    const root = document.documentElement.style;
+    const view = () => canvasElement.querySelector<HTMLElement>(".term-view");
+    try {
+      for (
+        let attempt = 0;
+        attempt < 300 && !view()?.style.getPropertyValue("--terminal-font");
+        attempt++
+      )
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      root.setProperty("--terminal-font", '"Courier New", "Adroit Terminal"');
+      const drawn = getComputedStyle(view() ?? document.body).getPropertyValue("--terminal-font");
+      if (drawn.trim() !== '"Menlo", "Adroit Terminal"')
+        throw new Error(`the open terminal took ${drawn}`);
+    } finally {
+      root.removeProperty("--terminal-font");
+    }
+  },
+};

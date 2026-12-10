@@ -8,7 +8,16 @@ import { keyList } from "./key-list.ts";
 import type { SettingsReply } from "./settings.ts";
 import { type AskSettings, extensionFields } from "./settings-fields.ts";
 import type { Shell } from "./shell.ts";
-import { keepNamedTheme, keepTheme, keptTheme, keptThemes, type ThemeChoice } from "./theme.ts";
+import {
+  keepFont,
+  keepNamedTheme,
+  keepTheme,
+  keptFont,
+  keptTheme,
+  keptThemes,
+  terminalFont,
+  type ThemeChoice,
+} from "./theme.ts";
 import { THEMES, type ThemeKind } from "./themes.ts";
 import { forgetPanel, keepPanel, keptPanel } from "./panel.ts";
 import { panelEditor } from "./panel-editor.ts";
@@ -162,7 +171,48 @@ function appearance(): HTMLElement {
     { className: "settings-sections" },
     themeChoices(),
     namedThemeChoices(),
+    fontChoices(),
     panelEditor({ read: keptPanel, keep: keepPanel, forget: forgetPanel }),
+  );
+}
+
+function fontChoices(): HTMLElement {
+  const kept = keptFont();
+  const family = element("input", {
+    type: "text",
+    className: "settings-select",
+    name: "terminal-font",
+    placeholder: "Adroit's own",
+    spellcheck: false,
+    autocomplete: "off",
+  });
+  family.value = kept.family ?? "";
+  const size = element("input", {
+    type: "number",
+    className: "settings-select",
+    name: "terminal-font-size",
+    min: "10",
+    max: "24",
+    step: "1",
+  });
+  size.value = String(kept.size);
+  const keep = () => {
+    const font = terminalFont(JSON.stringify({ family: family.value, size: Number(size.value) }));
+    keepFont(font);
+    family.value = font.family ?? "";
+    size.value = String(font.size);
+  };
+  family.addEventListener("change", keep);
+  size.addEventListener("change", keep);
+  return element(
+    "fieldset",
+    { className: "settings-fields" },
+    element("legend", { className: "settings-legend" }, "Font of the terminals"),
+    element("label", { className: "settings-choice settings-named-theme" }, "Family", family),
+    element("label", { className: "settings-choice settings-named-theme" }, "Size", size),
+    note(
+      "Installed families are named as the system knows them; terminals opened from now on take it.",
+    ),
   );
 }
 

@@ -1,6 +1,6 @@
 import type { TerminalChannel } from "@next-adroit/term";
 import { TerminalView } from "@next-adroit/term";
-import { followTheme } from "./theme.ts";
+import { followTheme, keptFont } from "./theme.ts";
 import { element } from "./dom.ts";
 import { icon } from "./icons.ts";
 import type { Shell } from "./shell.ts";
@@ -44,7 +44,7 @@ export function terminalScreen(
   const viewport = element("div", { className: "terminal-surface" });
   const screen = element("section", { className: "terminal-screen" }, toolbar, viewport, status);
   screen.dataset.terminalId = terminal.id;
-  const view = new TerminalView(channel, 14, focused());
+  const view = new TerminalView(channel, keptFont().size, focused());
   followTheme(view);
   viewport.append(view.element);
   frame.center.replaceChildren(screen);

@@ -1,6 +1,6 @@
 import type { Link } from "@next-adroit/link";
 import { TerminalView } from "@next-adroit/term";
-import { followTheme } from "./theme.ts";
+import { followTheme, keptFont } from "./theme.ts";
 import { noteTerminalInput } from "./relays.ts";
 import { element } from "./dom.ts";
 import type { Session, SessionsReply } from "./sessions.ts";
@@ -109,7 +109,7 @@ export function nativeSession(
     terminal = id;
     ended = false;
     region.dataset.terminalId = id;
-    const attached = new TerminalView(link.open(`terminal/${id}`), 14, false);
+    const attached = new TerminalView(link.open(`terminal/${id}`), keptFont().size, false);
     followTheme(attached);
     attached.submitted = () => {
       void noteTerminalInput(link, id).catch(fail);

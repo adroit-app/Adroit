@@ -36,3 +36,7 @@ sixteen colours, text and ground; one already open is drawn again in a new
 theme at once. The terminal follows a program's palette and default-color
 changes over the theme, and its cursor shape, color and blink requests.
 Reduced-motion preferences keep a blinking cursor steady.
+
+A browser keeps a font for its terminals: a family installed on its system,
+named as the system knows it, drawn ahead of Adroit's own, and a size from 10
+to 24 pixels. Terminals opened after the choice take it.

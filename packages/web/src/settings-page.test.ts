@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { boundKeys } from "./keys.ts";
 import { settingsPlace } from "./settings-page.ts";
-import { namedThemes, themeChoice } from "./theme.ts";
+import { fontFamily, namedThemes, terminalFont, themeChoice } from "./theme.ts";
 import { DEFAULT_THEMES } from "./themes.ts";
 
 describe("settingsPlace", () => {
@@ -51,5 +51,25 @@ describe("namedThemes", () => {
       DEFAULT_THEMES,
     );
     expect(namedThemes("not json")).toEqual(DEFAULT_THEMES);
+  });
+});
+
+describe("terminalFont", () => {
+  it("keeps a family by name and a size within bounds, Adroit's own otherwise", () => {
+    expect(terminalFont(null)).toEqual({ size: 14 });
+    expect(terminalFont(JSON.stringify({ family: "Iosevka Term", size: 16 }))).toEqual({
+      family: "Iosevka Term",
+      size: 16,
+    });
+    expect(terminalFont(JSON.stringify({ family: "  ", size: 99 }))).toEqual({ size: 24 });
+    expect(terminalFont(JSON.stringify({ family: 'a"b', size: 4 }))).toEqual({ size: 10 });
+    expect(terminalFont("not json")).toEqual({ size: 14 });
+  });
+
+  it("names the family for CSS ahead of Adroit's own, and nothing without one", () => {
+    expect(fontFamily({ family: "Iosevka Term", size: 14 })).toBe(
+      '"Iosevka Term", "Adroit Terminal"',
+    );
+    expect(fontFamily({ size: 14 })).toBeUndefined();
   });
 });

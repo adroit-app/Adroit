@@ -32,8 +32,8 @@
   flex: none;
   color: #cdcecf;
   font-family:
-    "Adroit Terminal", "Apple Color Emoji", "Noto Color Emoji", "Hiragino Kaku Gothic ProN",
-    "Noto Sans Mono CJK JP", monospace;
+    var(--terminal-font, "Adroit Terminal"), "Apple Color Emoji", "Noto Color Emoji",
+    "Hiragino Kaku Gothic ProN", "Noto Sans Mono CJK JP", monospace;
   font-variant-ligatures: none;
   font-kerning: none;
   white-space: pre;

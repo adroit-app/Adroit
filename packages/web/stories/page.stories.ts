@@ -482,6 +482,37 @@ export const SettingsAppearance: StoryObj = {
     }
   },
 };
+export const SettingsTerminalFont: StoryObj = {
+  render: () => {
+    localStorage.removeItem("adroit.font");
+    return settings("appearance");
+  },
+  play: async ({ canvasElement }) => {
+    const field = (name: string) => {
+      const input = canvasElement.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+      if (!input) throw new Error(`no ${name}`);
+      return input;
+    };
+    const root = document.documentElement.style;
+    try {
+      field("terminal-font").value = "Menlo";
+      field("terminal-font").dispatchEvent(new Event("change"));
+      field("terminal-font-size").value = "40";
+      field("terminal-font-size").dispatchEvent(new Event("change"));
+      if (field("terminal-font-size").value !== "24")
+        throw new Error(`the size is ${field("terminal-font-size").value}`);
+      if (root.getPropertyValue("--terminal-font") !== '"Menlo", "Adroit Terminal"')
+        throw new Error(`the terminals take ${root.getPropertyValue("--terminal-font")}`);
+      field("terminal-font").value = "";
+      field("terminal-font").dispatchEvent(new Event("change"));
+      if (root.getPropertyValue("--terminal-font") !== "")
+        throw new Error("Adroit's own font was not put back");
+    } finally {
+      localStorage.removeItem("adroit.font");
+      root.removeProperty("--terminal-font");
+    }
+  },
+};
 export const SessionWithArrangedDetails: StoryObj = {
   render: (_, context) => {
     const start = panelArrangement(null);

@@ -138,9 +138,15 @@ export class TerminalView {
 
   async #open(): Promise<void> {
     const size = this.#metrics.fontSize;
+    // Kept on the view: cells measured in one family must not be drawn in
+    // another the page names later.
+    const family =
+      getComputedStyle(document.documentElement).getPropertyValue("--terminal-font").trim() ||
+      '"Adroit Terminal"';
+    this.element.style.setProperty("--terminal-font", family);
     await Promise.all(
       ["", "600 ", "italic ", "italic 600 "].map((style) =>
-        document.fonts.load(`${style}${size}px "Adroit Terminal"`),
+        document.fonts.load(`${style}${size}px ${family}`),
       ),
     );
     if (this.#closed) return;
@@ -148,6 +154,7 @@ export class TerminalView {
     const measure = document.createElement("span");
     measure.className = "term-screen term-view-measure";
     measure.style.fontSize = `${size}px`;
+    measure.style.setProperty("--terminal-font", family);
     measure.textContent = "M".repeat(100);
     measure.style.position = "fixed";
     measure.style.visibility = "hidden";

@@ -2,7 +2,14 @@
 // as the user chose, kept in the browser.
 
 import type { Palette } from "@next-adroit/term";
-import { DEFAULT_THEMES, namedTheme, pageColours, type ThemeKind } from "./themes.ts";
+import {
+  DEFAULT_THEMES,
+  namedTheme,
+  pageColours,
+  THEMES,
+  type Theme,
+  type ThemeKind,
+} from "./themes.ts";
 
 export type ThemeChoice = "system" | "light" | "dark";
 
@@ -97,12 +104,75 @@ function drawNamed(choice: ThemeChoice): void {
     for (const view of themed) view.palette = inForce;
   }
   const style = document.documentElement.style;
-  for (const property of [...style])
-    if (property.startsWith("--") || property === "color-scheme") style.removeProperty(property);
   const theme = namedTheme(name);
-  if (theme === undefined || name === DEFAULT_THEMES[kind]) return;
-  for (const [property, value] of Object.entries(pageColours(theme)))
-    style.setProperty(property, value);
+  const colours = theme === undefined || name === DEFAULT_THEMES[kind] ? {} : pageColours(theme);
+  for (const property of Object.keys(pageColours(drawn ?? anyTheme())))
+    style.removeProperty(property);
+  for (const [property, value] of Object.entries(colours)) style.setProperty(property, value);
+}
+
+function anyTheme(): Theme {
+  const [any] = THEMES;
+  if (any === undefined) throw new Error("Adroit comes with no theme");
+  return any;
+}
+
+/** The font terminals are drawn in: a family by name, or Adroit's own, and a size. */
+export interface TerminalFont {
+  family?: string;
+  size: number;
+}
+
+const FONT = "adroit.font";
+
+/** The font `stored` keeps, as far as it can be drawn; Adroit's own at 14 px otherwise. */
+export function terminalFont(stored: string | null): TerminalFont {
+  let kept: unknown;
+  try {
+    kept = JSON.parse(stored ?? "null");
+  } catch {
+    kept = null;
+  }
+  const font: TerminalFont = { size: 14 };
+  if (typeof kept !== "object" || kept === null) return font;
+  const family = "family" in kept ? kept.family : undefined;
+  // Quoted into CSS as it is: a name holding a quote or backslash is not one.
+  if (typeof family === "string" && family.trim() !== "" && !/["\\]/.test(family))
+    font.family = family.trim();
+  const size = "size" in kept ? kept.size : undefined;
+  if (typeof size === "number" && Number.isFinite(size))
+    font.size = Math.min(24, Math.max(10, Math.round(size)));
+  return font;
+}
+
+/** The CSS family `font` names, ahead of Adroit's own; none for Adroit's own. */
+export function fontFamily(font: TerminalFont): string | undefined {
+  return font.family === undefined ? undefined : `"${font.family}", "Adroit Terminal"`;
+}
+
+/** The font this browser keeps for terminals. */
+export function keptFont(): TerminalFont {
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(FONT);
+  } catch {
+    // Storage refused or absent: Adroit's own font.
+  }
+  return terminalFont(stored);
+}
+
+/** Keeps `font` for the terminals opened from now on. */
+export function keepFont(font: TerminalFont): void {
+  localStorage.setItem(FONT, JSON.stringify(font));
+  applyFont(font);
+}
+
+/** Draws the terminals opened from now on in `font`. */
+export function applyFont(font: TerminalFont = keptFont()): void {
+  const family = fontFamily(font);
+  const style = document.documentElement.style;
+  if (family === undefined) style.removeProperty("--terminal-font");
+  else style.setProperty("--terminal-font", family);
 }
 
 /** What a conversation is told to draw in: nothing when the system decides. */
