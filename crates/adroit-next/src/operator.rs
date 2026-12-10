@@ -362,9 +362,28 @@ fn terminal_line(terminal: &Terminal) -> String {
 
 /// A session as `sessions` shows it: its id, whether it runs and waits on
 /// the user, its agent and where it works.
-fn line(session: &Session) -> String {
+pub(crate) fn line(session: &Session) -> String {
+    let state = state_name(session);
+    let code = session
+        .code
+        .as_ref()
+        .map(|code| format!(" [{code}]"))
+        .unwrap_or_default();
+    let title = session
+        .title
+        .as_ref()
+        .map(|title| format!("  {title}"))
+        .unwrap_or_default();
+    format!(
+        "{}{code}  {state}  {}  {}{title}",
+        session.id, session.agent, session.cwd
+    )
+}
+
+/// How a session stands, in a word.
+pub(crate) fn state_name(session: &Session) -> &'static str {
     use adroit_protocol::sessions::SessionState;
-    let state = match session.state {
+    match session.state {
         Some(SessionState::Starting) => "starting",
         Some(SessionState::Working) => "working",
         Some(SessionState::Waiting) => "waiting",
@@ -380,21 +399,7 @@ fn line(session: &Session) -> String {
             (false, _, true) => "released",
             (false, _, false) => "stopped",
         },
-    };
-    let code = session
-        .code
-        .as_ref()
-        .map(|code| format!(" [{code}]"))
-        .unwrap_or_default();
-    let title = session
-        .title
-        .as_ref()
-        .map(|title| format!("  {title}"))
-        .unwrap_or_default();
-    format!(
-        "{}{code}  {state}  {}  {}{title}",
-        session.id, session.agent, session.cwd
-    )
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,197 @@
+//! The `session` commands, run as a program of the user's runs them against
+//! a running server.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output};
+use std::time::Duration;
+
+use serde_json::Value;
+
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn session(state: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        .arg("session")
+        .args(&args[..1])
+        .args(["--state", state.to_str().unwrap()])
+        .args(&args[1..])
+        .output()
+        .unwrap()
+}
+
+fn json(output: &Output) -> Value {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+/// A server whose one agent, `fake`, asks a permission each turn.
+fn serve(dir: &Path) -> (PathBuf, Running) {
+    let state = common::seeded(dir);
+    let agent: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "..",
+        "session-host",
+        "tests",
+        "fake-agent.pl",
+    ]
+    .iter()
+    .collect();
+    let settings = dir.join("settings.toml");
+    std::fs::write(
+        &settings,
+        format!(
+            "[agents.fake]\ncommand = [\"perl\", {:?}]\nacp_sdk = \"test\"\n",
+            agent.display().to_string()
+        ),
+    )
+    .unwrap();
+    let server = Running(
+        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+            .args([
+                "serve",
+                "--no-listen",
+                "--no-listen-web",
+                "--state",
+                state.to_str().unwrap(),
+                "--settings",
+                settings.to_str().unwrap(),
+            ])
+            .spawn()
+            .unwrap(),
+    );
+    (state, server)
+}
+
+/// Starts a session of `fake` in `dir` through the server, as a window does.
+async fn start(state: &Path, dir: &Path) -> String {
+    use adroit_link::{Identity, byte_stream, connect, local};
+    use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
+    let socket = state.join(local::SOCKET_FILE);
+    let mut stream = None;
+    for _ in 0..500 {
+        if let Ok(connected) = tokio::net::UnixStream::connect(&socket).await {
+            stream = Some(connected);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let (read, write) = byte_stream(stream.expect("the server listens"));
+    let connection = connect(
+        read,
+        write,
+        &Identity::generate(),
+        local::server_in(state).unwrap(),
+    )
+    .await
+    .unwrap();
+    let mut sessions = connection.open("sessions").unwrap();
+    sessions
+        .send(
+            serde_json::to_vec(&SessionsRequest::Start {
+                options_cwd: None,
+                profile_revision: None,
+                config_options: Vec::new(),
+                cwd: dir.display().to_string(),
+                agent: "fake".into(),
+                resume: None,
+                worktree: None,
+                from: None,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(10), sessions.recv())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let SessionsReply::Started { session } = serde_json::from_slice(&reply).unwrap() else {
+        panic!("expected started");
+    };
+    session.id
+}
+
+#[tokio::test]
+async fn a_program_prompts_a_session_waits_on_it_and_reads_what_it_was_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, _server) = serve(dir.path());
+    let id = start(&state, dir.path()).await;
+
+    let listed = json(&session(&state, &["list", "--json"]));
+    assert_eq!(listed[0]["id"], id.as_str());
+    assert_eq!(listed[0]["agent"], "fake");
+    let code = listed[0]["code"].as_str().unwrap().to_string();
+
+    let sent = json(&session(
+        &state,
+        &[
+            "send", &code, "--from", "lead", "--json", "--", "Fix", "the", "login",
+        ],
+    ));
+    assert_eq!(sent["session"]["id"], id.as_str());
+
+    let waited = json(&session(
+        &state,
+        &["wait", &id, "--timeout", "10", "--json"],
+    ));
+    assert_eq!(waited["state"], "waiting");
+    assert_eq!(waited["timed_out"], false);
+
+    let shown = json(&session(&state, &["show", &id, "--json"]));
+    let prompt = shown["turns"][0]["prompt"].as_str().unwrap();
+    assert!(prompt.starts_with("From lead"), "{prompt}");
+    assert!(prompt.ends_with("Fix the login"), "{prompt}");
+
+    let renamed = json(&session(&state, &["rename", &id, "fix-login", "--json"]));
+    assert_eq!(renamed["name"], "fix-login");
+    assert_eq!(
+        json(&session(&state, &["show", "fix-login", "--json"]))["id"],
+        id.as_str()
+    );
+}
+
+#[tokio::test]
+async fn an_ended_session_is_listed_with_the_ended_only_and_resumes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, _server) = serve(dir.path());
+    let id = start(&state, dir.path()).await;
+
+    let ended = json(&session(&state, &["end", &id, "--json"]));
+    assert_eq!(ended["state"], "ended");
+    assert_eq!(
+        json(&session(&state, &["list", "--json"])),
+        Value::Array(vec![])
+    );
+    assert_eq!(
+        json(&session(&state, &["list", "--ended", "--json"]))[0]["id"],
+        id.as_str()
+    );
+    let refused = session(&state, &["send", &id, "--", "again"]);
+    assert_eq!(refused.status.code(), Some(1));
+
+    let resumed = json(&session(&state, &["resume", &id, "--json"]));
+    assert_ne!(resumed["state"], "ended");
+}
+
+#[test]
+fn a_command_not_asked_properly_exits_with_2_and_one_that_fails_with_1() {
+    let dir = tempfile::tempdir().unwrap();
+    let wrong = session(dir.path(), &["wait"]);
+    assert_eq!(wrong.status.code(), Some(2));
+    let failed = session(dir.path(), &["list"]);
+    assert_eq!(failed.status.code(), Some(1));
+}

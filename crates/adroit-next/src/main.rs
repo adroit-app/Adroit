@@ -20,6 +20,7 @@ mod history_import;
 mod kept_settings;
 mod mcp;
 mod operator;
+mod session_cli;
 mod settings;
 
 #[derive(Parser)]
@@ -330,6 +331,12 @@ enum Command {
         #[command(subcommand)]
         which: Bundled,
     },
+    /// List, read, prompt, wait on, end, rename and resume this machine's
+    /// sessions.
+    Session {
+        #[command(subcommand)]
+        command: SessionCommand,
+    },
     /// List, start and stop this machine's terminals.
     Terminal {
         #[command(subcommand)]
@@ -382,6 +389,184 @@ enum TerminalCommand {
     },
 }
 
+#[derive(Subcommand)]
+enum SessionCommand {
+    /// List the sessions that run.
+    List {
+        #[command(flatten)]
+        state: State,
+        /// Only those working in this folder or below it.
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Those that have ended too.
+        #[arg(long)]
+        ended: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show a session, running or ended, with its last turns.
+    Show {
+        #[command(flatten)]
+        state: State,
+        /// Its id, its code, or while it runs its name.
+        session: String,
+        /// How many of its last turns.
+        #[arg(long, default_value_t = 1)]
+        turns: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Ask a running session to go on, and return once it has the prompt.
+    Send {
+        #[command(flatten)]
+        state: State,
+        /// Its id, its code, or while it runs its name.
+        session: String,
+        /// The name of the program asking, which heads the prompt.
+        #[arg(long)]
+        from: Option<String>,
+        #[arg(long)]
+        json: bool,
+        /// The prompt [default: read from standard input].
+        #[arg(last = true)]
+        prompt: Vec<String>,
+    },
+    /// Wait until the session's turn ends, it waits on you or it ends, and
+    /// print it as it then stands; exit with 3 when the time runs out.
+    Wait {
+        #[command(flatten)]
+        state: State,
+        /// Its id, its code, or while it runs its name.
+        session: String,
+        /// How many seconds to wait.
+        #[arg(long, default_value_t = 60)]
+        timeout: u64,
+        #[arg(long)]
+        json: bool,
+    },
+    /// End a session, keeping its conversation to resume.
+    End {
+        #[command(flatten)]
+        state: State,
+        /// Its id, its code, or while it runs its name.
+        session: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Name a session; an empty name lets its agent name it again.
+    Rename {
+        #[command(flatten)]
+        state: State,
+        /// Its id, its code, or while it runs its name.
+        session: String,
+        name: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run an ended session on, resuming its conversation.
+    Resume {
+        #[command(flatten)]
+        state: State,
+        /// Its id or its code.
+        session: String,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// Runs a `session` command, exiting with what it tells.
+fn session(command: SessionCommand) -> Result<(), session_cli::Failure> {
+    use std::io::Read;
+    let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+    match command {
+        SessionCommand::List {
+            state,
+            dir,
+            ended,
+            json,
+        } => {
+            let state = state.resolve()?;
+            let dir = dir
+                .map(|dir| std::path::absolute(&dir).map_err(|e| e.to_string()))
+                .transpose()?;
+            runtime.block_on(session_cli::list(&state, dir.as_deref(), ended, json))
+        }
+        SessionCommand::Show {
+            state,
+            session,
+            turns,
+            json,
+        } => {
+            let state = state.resolve()?;
+            runtime.block_on(session_cli::show(&state, &session, turns, json))
+        }
+        SessionCommand::Send {
+            state,
+            session,
+            from,
+            json,
+            prompt,
+        } => {
+            let state = state.resolve()?;
+            let prompt = if prompt.is_empty() {
+                let mut read = String::new();
+                std::io::stdin()
+                    .read_to_string(&mut read)
+                    .map_err(|e| e.to_string())?;
+                read
+            } else {
+                prompt.join(" ")
+            };
+            runtime.block_on(session_cli::send(
+                &state,
+                &session,
+                from.as_deref(),
+                &prompt,
+                json,
+            ))
+        }
+        SessionCommand::Wait {
+            state,
+            session,
+            timeout,
+            json,
+        } => {
+            let state = state.resolve()?;
+            runtime.block_on(session_cli::wait(
+                &state,
+                &session,
+                std::time::Duration::from_secs(timeout),
+                json,
+            ))
+        }
+        SessionCommand::End {
+            state,
+            session,
+            json,
+        } => {
+            let state = state.resolve()?;
+            runtime.block_on(session_cli::end(&state, &session, json))
+        }
+        SessionCommand::Rename {
+            state,
+            session,
+            name,
+            json,
+        } => {
+            let state = state.resolve()?;
+            runtime.block_on(session_cli::rename(&state, &session, &name, json))
+        }
+        SessionCommand::Resume {
+            state,
+            session,
+            json,
+        } => {
+            let state = state.resolve()?;
+            runtime.block_on(session_cli::resume(&state, &session, json))
+        }
+    }
+}
+
 /// The server's state folder and the session's id, for a host listening
 /// where the server keeps its sessions, `<state>/sessions/<id>.sock`; none
 /// for a host run on its own, which has no server to reach.
@@ -394,7 +579,17 @@ fn served(socket: &std::path::Path) -> Option<(&std::path::Path, &str)> {
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse().command) {
+    let command = Cli::parse().command;
+    if let Command::Session { command } = command {
+        return match session(command) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(failure) => {
+                eprintln!("adroit-next: {}", failure.message);
+                ExitCode::from(failure.code)
+            }
+        };
+    }
+    match run(command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("adroit-next: {e}");
@@ -793,6 +988,7 @@ fn run(command: Command) -> Result<(), String> {
         },
         // Run above, apart from this runtime.
         Command::TerminalHost { .. } => unreachable!(),
+        Command::Session { .. } => unreachable!(),
         Command::NativeTui { .. } => unreachable!(),
     }
 }
