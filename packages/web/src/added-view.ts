@@ -187,6 +187,9 @@ export function addedView(
             (button.classList.contains("quiet") ? quiet : offered).push(button);
           } else sectioned.push(section(extension, it));
         details.push(...sectioned);
+        // A kept heading holds the buttons it was last given, which may be gone since.
+        for (const kept of sectioned)
+          for (const old of kept.querySelectorAll("summary > .contributed-command")) old.remove();
         // Beside the extension's last meter, else on its first section's heading.
         const head =
           own.at(-1)?.querySelector(".meter-head") ?? sectioned[0]?.querySelector("summary");
