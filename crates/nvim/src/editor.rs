@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use adroit_extension::editor::{Frame, Offered};
+use adroit_extension::editor::{Background, Frame, Offered};
 use nvim_rs::compat::tokio::Compat;
 use nvim_rs::{Handler, Neovim, UiAttachOptions};
 use rmpv::Value;
@@ -34,6 +34,13 @@ pub enum Told {
 pub const KEYS_AT_ONCE: usize = 4096;
 
 const DEFAULTS: &str = include_str!("../lua/defaults.lua");
+
+// Set once the text is in, which it can no longer change.
+const READ: &str = "vim.bo.modifiable = false
+vim.bo.readonly = true
+vim.bo.modified = false
+vim.bo.filetype = 'markdown'
+vim.api.nvim_win_set_cursor(0, { vim.api.nvim_buf_line_count(0), 0 })";
 
 const TEXT: &str = "return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\\n')";
 
@@ -96,6 +103,16 @@ impl Handler for Listener {
     }
 }
 
+/// How an editor starts besides its text and size.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Start {
+    /// Holding text to read, which it cannot change.
+    pub read: bool,
+    /// Whether the window it is drawn in is light or dark; left to Neovim
+    /// when unsaid.
+    pub background: Option<Background>,
+}
+
 /// A Neovim attached as the UI of one input field.
 pub struct Editor {
     nvim: Neovim<Writer>,
@@ -107,11 +124,39 @@ impl Editor {
     /// cells wide and up to `rows` lines tall; what it draws and asks for
     /// goes to `told`.
     pub async fn open(
+        command: Command,
+        text: &str,
+        columns: u16,
+        rows: u16,
+        told: mpsc::UnboundedSender<Told>,
+    ) -> Result<Self, Error> {
+        Self::start(command, text, columns, rows, told, Start::default()).await
+    }
+
+    /// Starts `command` as [`Editor::open`] does, holding `text` to be read
+    /// and not changed, from its end; `q` asks the window to leave it.
+    pub async fn read(
+        command: Command,
+        text: &str,
+        columns: u16,
+        rows: u16,
+        told: mpsc::UnboundedSender<Told>,
+    ) -> Result<Self, Error> {
+        let start = Start {
+            read: true,
+            ..Start::default()
+        };
+        Self::start(command, text, columns, rows, told, start).await
+    }
+
+    /// Starts `command` as [`Editor::open`] does, as `start` says.
+    pub async fn start(
         mut command: Command,
         text: &str,
         columns: u16,
         rows: u16,
         told: mpsc::UnboundedSender<Told>,
+        start: Start,
     ) -> Result<Self, Error> {
         let listener = Listener {
             ui: Arc::default(),
@@ -128,7 +173,16 @@ impl Editor {
             .first()
             .and_then(Value::as_i64)
             .unwrap_or(0);
-        nvim.exec_lua(DEFAULTS, vec![Value::from(channel)]).await?;
+        let background = match start.background {
+            Some(Background::Light) => Value::from("light"),
+            Some(Background::Dark) => Value::from("dark"),
+            None => Value::Nil,
+        };
+        nvim.exec_lua(
+            DEFAULTS,
+            vec![Value::from(channel), Value::from(start.read), background],
+        )
+        .await?;
         let mut options = UiAttachOptions::new();
         options
             .set_rgb(true)
@@ -143,6 +197,9 @@ impl Editor {
             _child: child,
         };
         editor.set(text).await?;
+        if start.read {
+            editor.nvim.exec_lua(READ, vec![]).await?;
+        }
         Ok(editor)
     }
 

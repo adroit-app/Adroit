@@ -16,12 +16,23 @@ o.linebreak = true
 o.swapfile = false
 vim.opt.fillchars:append({ eob = " " })
 
-local channel = ...
+-- `reading` when it holds text to read rather than a prompt to write;
+-- `background`, when given, how light the window it is drawn in is.
+local channel, reading, background = ...
+if type(background) == "string" then
+  o.background = background
+end
 
 -- `:Adroit prompt.send` asks the window for its action.
 vim.api.nvim_create_user_command("Adroit", function(cmd)
   vim.rpcnotify(channel, "adroit_action", cmd.args)
 end, { nargs = 1, desc = "Ask Adroit's window for an action" })
+
+if reading then
+  vim.keymap.set("n", "q", "<Cmd>Adroit reader.leave<CR>", { desc = "Leave the reader" })
+  vim.keymap.set("n", "<Esc>", "<Cmd>Adroit reader.leave<CR>", { desc = "Leave the reader" })
+  return
+end
 
 vim.keymap.set({ "i", "n" }, "<C-CR>", "<Cmd>Adroit prompt.send<CR>", { desc = "Send the prompt" })
 vim.keymap.set({ "i", "n" }, "<D-CR>", "<Cmd>Adroit prompt.send<CR>", { desc = "Send the prompt" })

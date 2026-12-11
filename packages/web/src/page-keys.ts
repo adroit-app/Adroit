@@ -31,6 +31,8 @@ export interface KeyParts {
   terminal?(command: string[], row: Row | undefined): void;
   /** Stops the session of the tree row selected, or the one shown. */
   stop?(row: Row | undefined): void;
+  /** Reads the conversation `chat` shows, over `pane`. */
+  read?(pane: HTMLElement, chat: HTMLElementTagNameMap["adroit-chat"]): void;
   /** Takes the keys away from the page when aborted. */
   signal?: AbortSignal;
 }
@@ -135,6 +137,12 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         return write(frame);
       case "prompt.leave":
         return leave(frame);
+      case "conversation.read": {
+        const pane = frame.center.querySelector<HTMLElement>(".content-pane.focused");
+        const chat = pane?.querySelector("adroit-chat");
+        if (pane && chat) parts.read?.(pane, chat);
+        return;
+      }
     }
   };
   // The keys the page took itself, which its other listener then sees taken.

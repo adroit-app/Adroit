@@ -331,7 +331,7 @@ window makes for one input field:
 
 | `op` | Also | Answer |
 | --- | --- | --- |
-| `open` | `text`, `columns`, `rows` | `null` |
+| `open` | `text`, `columns`, `rows`, and optionally `read`, `background` | `null` |
 | `keys` | `keys` | `null` |
 | `paste` | `text` | `null` |
 | `resize` | `columns`, `rows` | `null` |
@@ -343,6 +343,10 @@ window makes for one input field:
 - `open` starts an editor holding `text`, `columns` cells wide; it may grow
   to `rows` lines before it scrolls. Opening an editor that is open starts it
   afresh.
+  With `read` true it holds `text` to be read, not changed, from its end,
+  and asks for `reader.leave` to be left. `background`, `light` or `dark`,
+  is how the window it is drawn in looks, for the editor to colour its text
+  to be read there.
 - `keys` are typed in it, in Vim's key notation: `<C-w>`, `<Esc>`, `<lt>`
   for `<`. More than 4 KiB of keys at once are refused, none of them
   typed.

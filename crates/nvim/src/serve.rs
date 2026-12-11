@@ -11,7 +11,7 @@ use tokio::io::AsyncWrite;
 use tokio::process::Command;
 use tokio::sync::mpsc;
 
-use crate::editor::{Editor, Told};
+use crate::editor::{Editor, Start, Told};
 
 /// The kind of provider it is.
 const EDITOR: &str = "editor";
@@ -141,13 +141,19 @@ async fn answer(
         text,
         columns,
         rows,
+        read,
+        background,
         ..
     } = &asked
     {
         // Opened afresh, an open editor's Neovim ends with it.
         editors.remove(&name);
         let (sent, mut drawn) = mpsc::unbounded_channel();
-        let editor = Editor::open(neovim(), text, *columns, *rows, sent)
+        let start = Start {
+            read: *read,
+            background: *background,
+        };
+        let editor = Editor::start(neovim(), text, *columns, *rows, sent, start)
             .await
             .map_err(failed)?;
         let told = told.clone();

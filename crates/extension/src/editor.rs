@@ -13,6 +13,12 @@ pub enum EditorRequest {
         text: String,
         columns: u16,
         rows: u16,
+        /// Opened to read `text`, which it cannot change, rather than to write.
+        #[serde(default)]
+        read: bool,
+        /// Whether the window it is drawn in is light or dark.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        background: Option<Background>,
     },
     Keys {
         editor: String,
@@ -141,6 +147,15 @@ pub struct Place {
     pub column: u16,
 }
 
+/// Whether a window is drawn light or dark, for an editor to colour its text
+/// to be read on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Background {
+    Light,
+    Dark,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
@@ -199,9 +214,31 @@ mod tests {
                 text: "draft".into(),
                 columns: 80,
                 rows: 10,
+                read: false,
+                background: None,
             }
         );
         assert_eq!(asked.editor(), "e1");
+    }
+
+    #[test]
+    fn a_window_opens_a_reader_of_text_it_cannot_change() {
+        let asked: EditorRequest = serde_json::from_value(json!({
+            "op": "open", "editor": "r1", "text": "a\nb", "columns": 80, "rows": 30, "read": true
+        }))
+        .unwrap();
+        assert!(matches!(asked, EditorRequest::Open { read: true, .. }));
+        let lit: EditorRequest = serde_json::from_value(json!({
+            "op": "open", "editor": "e1", "columns": 80, "rows": 3, "background": "light"
+        }))
+        .unwrap();
+        assert!(matches!(
+            lit,
+            EditorRequest::Open {
+                background: Some(Background::Light),
+                ..
+            }
+        ));
     }
 
     #[test]

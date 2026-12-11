@@ -63,7 +63,8 @@ export type Action =
   | "cursor.go"
   | "cursor.fold"
   | "prompt.write"
-  | "prompt.leave";
+  | "prompt.leave"
+  | "conversation.read";
 
 type Bindings = Readonly<Record<string, Action>>;
 
@@ -117,6 +118,7 @@ const GLOBAL: Bindings = {
   "Ctrl+q g Tab": "tab.last",
   "Ctrl+q g >": "tab.move_next",
   "Ctrl+q g <": "tab.move_prev",
+  "Ctrl+q [": "conversation.read",
   "Ctrl+q >": "window.wider",
   "Ctrl+q <": "window.narrower",
   "Ctrl+q +": "window.taller",
@@ -524,6 +526,7 @@ const DOES: Readonly<Record<Action, string>> = {
   "cursor.fold": "Fold the row, or go to the row it sits under",
   "prompt.write": "Write in the prompt",
   "prompt.leave": "Leave the prompt",
+  "conversation.read": "Read the conversation in Neovim",
 };
 
 export interface Bound {

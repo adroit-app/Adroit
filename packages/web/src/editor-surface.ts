@@ -6,6 +6,7 @@ import { element } from "./dom.ts";
 import { type EditorFrame, type EditorStyle, segments } from "./editor-frame.ts";
 import { keyNotation, typedKeys } from "./editor-keys.ts";
 import { type AskEditor, EditorRequests } from "./editor-requests.ts";
+import { themeKind } from "./theme.ts";
 
 export type { AskEditor };
 
@@ -36,15 +37,21 @@ export class EditorSurface {
     spellcheck: false,
   });
   #columns = 0;
+  #rows = ROWS;
+  readonly #reading: boolean;
   #resizing: ResizeObserver | undefined;
 
-  constructor(ask: AskEditor, id: string) {
+  /** With `reading`, it is a reader filling its place, not a prompt in the composer slot. */
+  constructor(ask: AskEditor, id: string, reading = false) {
     this.#ask = ask;
+    this.#reading = reading;
     this.#id = id;
     this.requests = new EditorRequests(ask, id);
     this.element = element(
       "div",
-      { className: "editor-surface", slot: "composer" },
+      reading
+        ? { className: "editor-surface editor-reader" }
+        : { className: "editor-surface", slot: "composer" },
       this.#lines,
       this.#popup,
       this.#below,
@@ -84,14 +91,27 @@ export class EditorSurface {
   /** Opens the editor holding `text`, as wide as the slot is. */
   async open(text: string): Promise<void> {
     this.#columns = this.#fit();
-    await this.#ask({ op: "open", editor: this.#id, text, columns: this.#columns, rows: ROWS });
+    this.#rows = this.#fitRows();
+    await this.#ask({
+      op: "open",
+      editor: this.#id,
+      text,
+      columns: this.#columns,
+      rows: this.#rows,
+      background: themeKind(),
+      ...(this.#reading ? { read: true } : {}),
+    });
     this.#resizing = new ResizeObserver(() => {
       const columns = this.#fit();
-      if (columns === this.#columns) return;
+      const rows = this.#fitRows();
+      if (columns === this.#columns && rows === this.#rows) return;
       this.#columns = columns;
-      this.#send({ op: "resize", columns, rows: ROWS });
+      this.#rows = rows;
+      this.#send({ op: "resize", columns, rows });
     });
     this.#resizing.observe(this.element);
+    // What shows below a reader's lines takes from their height.
+    if (this.#reading) this.#resizing.observe(this.#lines);
   }
 
   focus(): void {
@@ -197,6 +217,13 @@ export class EditorSurface {
 
   #cell(): number {
     return this.#probe.getBoundingClientRect().width / 10 || 8;
+  }
+
+  // A reader is as tall as its place; a prompt grows to a few lines.
+  #fitRows(): number {
+    if (!this.#reading) return ROWS;
+    const line = Number.parseFloat(getComputedStyle(this.#lines).lineHeight) || 20;
+    return Math.max(1, Math.floor(this.#lines.clientHeight / line));
   }
 
   #fit(): number {

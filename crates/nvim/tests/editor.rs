@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use adroit_extension::editor::Offered;
-use adroit_nvim::editor::{Editor, Told};
+use adroit_extension::editor::{Background, Mode, Offered};
+use adroit_nvim::editor::{Editor, Start, Told};
 use tokio::process::Command;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -266,4 +266,51 @@ async fn choosing_in_the_menu_tells_no_word_and_keeps_the_menu() {
     editor.keys("<C-y>").await.unwrap();
 
     assert_eq!(editor.text().await.unwrap(), "@src/");
+}
+
+#[tokio::test]
+async fn a_reader_holds_text_it_cannot_change_from_its_end_and_q_leaves_it() {
+    let home = tempfile::tempdir().unwrap();
+    let (sent, mut told) = mpsc::unbounded_channel();
+    let reader = Editor::read(nvim(home.path()), "first\nsecond\nlast", 40, 10, sent)
+        .await
+        .unwrap();
+    let shown = until(&mut told, |one| {
+        drawn(one).first().is_some_and(|line| line == "first")
+    })
+    .await;
+    let Told::Draw(frame) = shown else {
+        unreachable!()
+    };
+    assert_eq!(frame.mode, Mode::Normal);
+    assert_eq!(frame.cursor.map(|place| place.line), Some(2));
+
+    reader.keys("ggdd").await.unwrap();
+    reader.keys("q").await.unwrap();
+
+    let asked = until(&mut told, |one| matches!(one, Told::Act(_))).await;
+    assert_eq!(asked, Told::Act("reader.leave".into()));
+    assert_eq!(reader.text().await.unwrap(), "first\nsecond\nlast");
+}
+
+#[tokio::test]
+async fn the_window_s_background_is_set_before_the_user_s_configuration() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join("XDG_CONFIG_HOME/nvim");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("init.lua"),
+        "vim.api.nvim_create_autocmd('UIEnter', { callback = function() vim.api.nvim_buf_set_lines(0, 0, -1, false, { vim.o.background }) end })",
+    )
+    .unwrap();
+    let (sent, mut told) = mpsc::unbounded_channel();
+    let start = Start {
+        background: Some(Background::Light),
+        ..Start::default()
+    };
+    let _editor = Editor::start(nvim(home.path()), "", 40, 5, sent, start)
+        .await
+        .unwrap();
+
+    until(&mut told, |one| drawn(one) == ["light"]).await;
 }

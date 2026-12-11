@@ -179,3 +179,9 @@ export function applyFont(font: TerminalFont = keptFont()): void {
 export function chatTheme(choice: ThemeChoice = keptTheme()): "light" | "dark" | undefined {
   return choice === "system" ? undefined : choice;
 }
+
+/** Whether the page is drawn light or dark now. */
+export function themeKind(): ThemeKind {
+  const choice = keptTheme();
+  return choice === "system" ? (dark().matches ? "dark" : "light") : choice;
+}

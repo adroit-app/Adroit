@@ -3774,3 +3774,24 @@ adroit-chat[hidden] {
 .banner-failed {
   color: var(--fail);
 }
+
+/* A reader, over the whole of the pane it reads. */
+.editor-reader {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.editor-reader .editor-lines {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  line-height: var(--editor-line);
+}
+.content-pane:has(> .editor-reader) {
+  position: relative;
+}

@@ -27,3 +27,6 @@ method composes is shown at the cursor and typed as it is committed. When
 Neovim cannot be started, the conversation's own prompt is used instead.
 What the conversation's prompt completes, such as the agent's `/` commands,
 Neovim offers in its own completion menu as it is written.
+
+The conversation shown can be read in Neovim, its text over it and with
+the user's own keys to move, search and copy, until `q` leaves it.

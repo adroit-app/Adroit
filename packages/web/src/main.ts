@@ -11,6 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { RunCommand, ShowView } from "./added-view.ts";
 import { type ContentView, content } from "./content.ts";
+import { readOver } from "./conversation-reader.ts";
 import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
 import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { ConversationWatch } from "./digest.ts";
@@ -74,6 +75,7 @@ import {
 } from "./terminals.ts";
 import { applyFont, applyTheme, chatTheme, keptTheme } from "./theme.ts";
 import { readTimeline } from "./timeline.ts";
+import { transcriptText } from "./transcript-text.ts";
 import { machineName, standing } from "./tree-rows.ts";
 import { UnsettledPrompts } from "./unsettled.ts";
 import { showView } from "./view-dialog.ts";
@@ -899,6 +901,14 @@ async function main(): Promise<void> {
   });
   runAction = bindKeys(frame, {
     picker: () => pick(current()),
+    // Only the app runs Neovim.
+    read: desktop
+      ? (pane, chat) =>
+          void readOver(pane, transcriptText(chat.controller?.state.entries ?? []), {
+            ask: (request) => desktop("editor_ask", { request }),
+            notices: editorNotices,
+          }).catch((error) => console.warn("The conversation could not be read", error))
+      : undefined,
     layout(action) {
       // Closing is for the tab in sight; the rest bring the tabs back into it.
       if (action === "tab.close" && !frame.center.querySelector(".content-layout")) return;
