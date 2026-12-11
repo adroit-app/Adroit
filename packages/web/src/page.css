@@ -1708,7 +1708,8 @@ adroit-chat[hidden],
   font-size: 12px;
   font-weight: 500;
 }
-.details-idle > .contributed {
+.details-idle > .contributed,
+.machine-details > .contributed {
   max-height: none;
   border-top: 0;
   padding: 8px 16px 12px;
