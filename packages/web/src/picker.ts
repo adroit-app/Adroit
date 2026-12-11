@@ -75,7 +75,8 @@ export function pickerRows(
   };
   const rows: { row: PickerRow; score: number; group: number; started: number; order: number }[] =
     [];
-  const scratchScore = score("New scratch session", "Without a project");
+  // Its detail is a description, not a name: "project" in it matches no folder's query.
+  const scratchScore = score("New scratch session");
   if (!filters.length && Number.isFinite(scratchScore))
     rows.push({
       row: {

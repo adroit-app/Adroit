@@ -25,6 +25,11 @@ describe("the command picker", () => {
     expect(pickerRows([], [], "scratch")[0]?.key).toBe("scratch");
     expect(pickerRows([], [], "@waiting scratch")).toEqual([]);
   });
+  it("matches the scratch session by its name alone, so a folder named in the query comes first", () => {
+    expect(pickerRows([], ["/home/dev/proj"], "proj").map((row) => row.key)).toEqual([
+      "folder:/home/dev/proj",
+    ]);
+  });
   it("offers a clone after matching folders while state filters offer none", () => {
     const repository = { target: "https://github.com/o/api", path: "github.com/o/api" };
     const offered = {
