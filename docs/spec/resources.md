@@ -1,10 +1,13 @@
 # Machine resources
 
-The resources extension shows processor and memory usage for the whole
-machine, and used and total capacity on its startup volume. It samples while
-a window watches the machine. Storage whose capacity cannot be read is shown
-as unavailable.
+The resources extension shows processor, graphics and memory usage for the
+whole machine, and used and total capacity on its startup volume. It samples
+while a window watches the machine. A meter warns as its resource nears full
+and turns critical just short of it. A resource whose usage cannot be read is
+shown as not available rather than idle or empty.
 
 Graphics usage is the busiest readable GPU's usage, with its model when
-available. If no GPU's usage can be read, the graphics meter says it is
-unavailable.
+available.
+
+While nothing is described, the details show every meter under the
+machine's name; beside a session, only the processor and memory.

@@ -23,7 +23,7 @@ command = ["adroit-next", "extension", "resources"]
 
 [[contributes.status]]
 id = "cpu"
-title = "Processor"
+title = "CPU"
 subjects = ["machine"]
 
 [[contributes.status]]
@@ -38,7 +38,7 @@ subjects = ["machine"]
 
 [[contributes.status]]
 id = "gpu"
-title = "Graphics"
+title = "GPU"
 subjects = ["machine"]
 
 [[contributes.settings]]
@@ -91,13 +91,17 @@ pub async fn run() -> io::Result<()> {
             _ = readings.tick(), if watched => {
                 system.refresh_cpu_usage();
                 system.refresh_memory();
-                let mut meters = meters(
+                let processor = processor_note(
+                    system.cpus().first().map_or("", |cpu| cpu.brand()),
+                    system.cpus().len(),
+                );
+                let [cpu, memory] = meters(
                     system.global_cpu_usage(),
+                    processor,
                     system.used_memory(),
                     system.total_memory(),
                 );
-                meters.push(storage_meter(storage_capacity()));
-                meters.push(graphics());
+                let meters = vec![cpu, graphics(), memory, storage_meter(storage_capacity())];
                 link.update(Subject::Machine, meters).await?;
             }
         }
@@ -141,21 +145,12 @@ fn block_capacity(blocks: u64, available: u64, size: u64) -> Option<(u64, u64)> 
 
 fn storage_meter(capacity: Option<(u64, u64)>) -> Contribution {
     let level = capacity.map(|(used, total)| used as f64 / total as f64);
-    Contribution::Status {
-        id: "storage".into(),
-        title: None,
-        text: level.map_or_else(
-            || "Unavailable".into(),
-            |level| format!("{:.0}%", level * 100.0),
-        ),
+    reading(
+        "storage",
+        "storage",
         level,
-        tone: level.map(tone),
-        note: Some(capacity.map_or_else(
-            || "The startup volume's capacity could not be read".into(),
-            |(used, total)| format!("{} of {}", gigabytes(used), gigabytes(total)),
-        )),
-        icon: Some("storage".into()),
-    }
+        capacity.map(|(used, total)| capacity_note(used, total)),
+    )
 }
 
 fn graphics() -> Contribution {
@@ -180,71 +175,101 @@ fn gpu_meter<'a>(
                 .map(|usage| (usage, model))
         })
         .max_by(|a, b| a.0.total_cmp(&b.0));
-    let level = busiest.map(|(usage, _)| f64::from(usage) / 100.0);
-    Contribution::Status {
-        id: "gpu".into(),
-        title: None,
-        text: level.map_or_else(
-            || "Unavailable".into(),
-            |level| format!("{:.0}%", level * 100.0),
-        ),
-        level,
-        tone: level.map(tone),
-        note: match busiest {
-            Some((_, model)) => model
-                .map(str::trim)
-                .filter(|model| !model.is_empty())
-                .map(str::to_owned),
-            None => Some("Graphics processor usage could not be read".into()),
-        },
-        icon: Some("graphics".into()),
-    }
+    reading(
+        "gpu",
+        "graphics",
+        busiest.map(|(usage, _)| f64::from(usage) / 100.0),
+        busiest
+            .and_then(|(_, model)| model)
+            .map(str::trim)
+            .filter(|model| !model.is_empty())
+            .map(str::to_owned),
+    )
 }
 
-/// The meters for a processor `busy` percent busy and `used` bytes of
-/// `total` memory used.
-fn meters(busy: f32, used: u64, total: u64) -> Vec<Contribution> {
-    let cpu = f64::from(busy.clamp(0.0, 100.0)) / 100.0;
-    let mut meters = vec![Contribution::Status {
-        id: "cpu".into(),
+/// The processor's meter, `busy` percent busy, and memory's, `used` bytes of
+/// `total` used; `processor` names the processor and its threads.
+fn meters(busy: f32, processor: Option<String>, used: u64, total: u64) -> [Contribution; 2] {
+    let memory = (total > 0).then(|| (used.min(total) as f64) / (total as f64));
+    [
+        reading(
+            "cpu",
+            "processor",
+            Some(f64::from(busy.clamp(0.0, 100.0)) / 100.0),
+            processor,
+        ),
+        reading(
+            "memory",
+            "memory",
+            memory,
+            memory.map(|_| capacity_note(used.min(total), total)),
+        ),
+    ]
+}
+
+/// A meter of how full what `id` measures is, `level` from 0 to 1, said as
+/// unavailable when it could not be read.
+fn reading(id: &str, icon: &str, level: Option<f64>, note: Option<String>) -> Contribution {
+    Contribution::Status {
+        id: id.into(),
         title: None,
-        text: format!("{:.0}%", cpu * 100.0),
-        level: Some(cpu),
-        tone: Some(tone(cpu)),
-        note: None,
-        icon: Some("processor".into()),
-    }];
-    if total > 0 {
-        let memory = (used.min(total) as f64) / (total as f64);
-        meters.push(Contribution::Status {
-            id: "memory".into(),
-            title: None,
-            text: format!("{:.0}%", memory * 100.0),
-            level: Some(memory),
-            tone: Some(tone(memory)),
-            note: Some(format!(
-                "{} of {}",
-                gigabytes(used.min(total)),
-                gigabytes(total)
-            )),
-            icon: Some("memory".into()),
-        });
+        text: level.map_or_else(|| "N/A".into(), |level| format!("{:.0}%", level * 100.0)),
+        level,
+        tone: level.map(tone),
+        note,
+        icon: Some(icon.into()),
     }
-    meters
 }
 
 fn tone(level: f64) -> Tone {
-    if level >= 0.9 {
+    if level > 0.95 {
         Tone::Fail
-    } else if level >= 0.75 {
+    } else if level > 0.9 {
         Tone::Warn
     } else {
         Tone::Ok
     }
 }
 
-fn gigabytes(bytes: u64) -> String {
-    format!("{:.1} GB", bytes as f64 / 1e9)
+/// `used` of `total` bytes in binary units, with the unit said once when
+/// both are in it.
+fn capacity_note(used: u64, total: u64) -> String {
+    fn amount(bytes: u64) -> (String, &'static str) {
+        const UNITS: [&str; 6] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+        let mut unit = 0;
+        let mut value = bytes as f64;
+        while value >= 1024.0 && unit < UNITS.len() - 1 {
+            value /= 1024.0;
+            unit += 1;
+        }
+        let shown = if unit == 0 {
+            format!("{value:.0}")
+        } else {
+            format!("{value:.1}")
+        };
+        (shown, UNITS[unit])
+    }
+    let (used, used_unit) = amount(used);
+    let (total, total_unit) = amount(total);
+    if used_unit == total_unit {
+        format!("{used} / {total} {total_unit}")
+    } else {
+        format!("{used} {used_unit} / {total} {total_unit}")
+    }
+}
+
+/// The processor's model and how many threads it runs, of those known.
+fn processor_note(model: &str, threads: usize) -> Option<String> {
+    let threads = match threads {
+        0 => String::new(),
+        1 => "1 thread".into(),
+        n => format!("{n} threads"),
+    };
+    let said: Vec<&str> = [model.trim(), threads.as_str()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect();
+    (!said.is_empty()).then(|| said.join(" · "))
 }
 
 #[cfg(test)]
@@ -252,10 +277,6 @@ mod tests {
     use adroit_extension::Manifest;
 
     use super::*;
-
-    fn meter(contributions: &[Contribution], id: &str) -> Reading {
-        said(contributions, id).0
-    }
 
     type Reading = (String, Option<f64>, Option<Tone>);
 
@@ -277,63 +298,84 @@ mod tests {
             .expect("the meter is there")
     }
 
+    fn meter(contributions: &[Contribution], id: &str) -> Reading {
+        said(contributions, id).0
+    }
+
+    const GIB: u64 = 1 << 30;
+
     #[test]
     fn its_manifest_is_one_a_host_runs_as_adroit_s_own() {
         assert!(Manifest::parse(MANIFEST, true).is_ok());
     }
 
     #[test]
-    fn the_processor_says_how_busy_it_is() {
-        let meters = meters(42.4, 0, 1);
+    fn the_processor_says_how_busy_it_is_and_what_it_is() {
+        let meters = meters(42.4, processor_note("Apple M1 Max", 10), 0, 1);
 
-        assert_eq!(
-            meter(&meters, "cpu"),
-            (
-                "42%".into(),
-                Some(f64::from(42.4f32) / 100.0),
-                Some(Tone::Ok)
-            )
-        );
+        let ((text, level, tone), note, icon) = said(&meters, "cpu");
+        assert_eq!(text, "42%");
+        assert_eq!(level, Some(f64::from(42.4f32) / 100.0));
+        assert_eq!(tone, Some(Tone::Ok));
+        assert_eq!(note.as_deref(), Some("Apple M1 Max · 10 threads"));
+        assert_eq!(icon.as_deref(), Some("processor"));
     }
 
     #[test]
-    fn memory_says_how_much_is_used_of_how_much() {
-        let meters = meters(0.0, 12_300_000_000, 32_000_000_000);
+    fn a_processor_note_keeps_what_is_known_of_it() {
+        assert_eq!(processor_note("", 1).as_deref(), Some("1 thread"));
+        assert_eq!(processor_note(" Xeon ", 0).as_deref(), Some("Xeon"));
+        assert_eq!(processor_note("", 0), None);
+    }
+
+    #[test]
+    fn memory_says_how_much_is_used_of_how_much_in_binary_units() {
+        let meters = meters(0.0, None, 34 * GIB, 64 * GIB);
 
         let ((text, level, tone), note, icon) = said(&meters, "memory");
-        assert_eq!(text, "38%");
-        assert_eq!(note.as_deref(), Some("12.3 GB of 32.0 GB"));
+        assert_eq!(text, "53%");
+        assert_eq!(note.as_deref(), Some("34.0 / 64.0 GiB"));
         assert_eq!(icon.as_deref(), Some("memory"));
-        assert!((level.unwrap() - 0.384375).abs() < 1e-9);
+        assert_eq!(level, Some(34.0 / 64.0));
         assert_eq!(tone, Some(Tone::Ok));
     }
 
     #[test]
-    fn a_meter_warns_from_three_quarters_and_fails_from_nine_tenths() {
-        assert_eq!(meter(&meters(74.0, 0, 1), "cpu").2, Some(Tone::Ok));
-        assert_eq!(meter(&meters(75.0, 0, 1), "cpu").2, Some(Tone::Warn));
-        assert_eq!(meter(&meters(90.0, 0, 1), "cpu").2, Some(Tone::Fail));
+    fn capacity_notes_keep_useful_precision_with_binary_units() {
+        assert_eq!(capacity_note(750 * GIB, 2048 * GIB), "750.0 GiB / 2.0 TiB");
+        assert_eq!(capacity_note(0, 512), "0 / 512 B");
+    }
+
+    #[test]
+    fn a_meter_warns_past_nine_tenths_and_fails_past_nineteen_twentieths() {
+        assert_eq!(meter(&meters(90.0, None, 0, 1), "cpu").2, Some(Tone::Ok));
+        assert_eq!(meter(&meters(90.5, None, 0, 1), "cpu").2, Some(Tone::Warn));
+        assert_eq!(meter(&meters(95.0, None, 0, 1), "cpu").2, Some(Tone::Warn));
+        assert_eq!(meter(&meters(95.5, None, 0, 1), "cpu").2, Some(Tone::Fail));
     }
 
     #[test]
     fn a_reading_out_of_bounds_stays_within_the_meter() {
-        assert_eq!(meter(&meters(140.0, 0, 1), "cpu").1, Some(1.0));
-        assert_eq!(meter(&meters(0.0, 9, 4), "memory").1, Some(1.0));
+        assert_eq!(meter(&meters(140.0, None, 0, 1), "cpu").1, Some(1.0));
+        assert_eq!(meter(&meters(0.0, None, 9, 4), "memory").1, Some(1.0));
     }
 
     #[test]
-    fn memory_whose_size_is_unknown_is_not_shown() {
-        assert_eq!(meters(1.0, 0, 0).len(), 1);
+    fn memory_whose_size_is_unknown_is_not_available() {
+        assert_eq!(
+            said(&meters(1.0, None, 0, 0), "memory"),
+            (("N/A".into(), None, None), None, Some("memory".into()))
+        );
     }
 
     #[test]
     fn storage_includes_used_and_total_capacity() {
-        let reading = block_capacity(100_000_000, 20_000_000, 1_000);
+        let reading = block_capacity(100, 20, GIB);
         let ((text, level, tone), note, icon) = said(&[storage_meter(reading)], "storage");
         assert_eq!(text, "80%");
         assert_eq!(level, Some(0.8));
-        assert_eq!(tone, Some(Tone::Warn));
-        assert_eq!(note.as_deref(), Some("80.0 GB of 100.0 GB"));
+        assert_eq!(tone, Some(Tone::Ok));
+        assert_eq!(note.as_deref(), Some("80.0 / 100.0 GiB"));
         assert_eq!(icon.as_deref(), Some("storage"));
     }
 
@@ -345,11 +387,10 @@ mod tests {
             block_capacity(4, 1, 0),
             block_capacity(u64::MAX, 0, 2),
         ] {
-            let ((text, level, tone), note, _) = said(&[storage_meter(reading)], "storage");
-            assert_eq!(text, "Unavailable");
+            let ((text, level, tone), _, _) = said(&[storage_meter(reading)], "storage");
+            assert_eq!(text, "N/A");
             assert_eq!(level, None);
             assert_eq!(tone, None);
-            assert!(note.is_some());
         }
     }
 
@@ -385,7 +426,7 @@ mod tests {
         let ((text, level, tone), note, icon) = said(&[reading], "gpu");
         assert_eq!(text, "91%");
         assert_eq!(level, Some(0.91));
-        assert_eq!(tone, Some(Tone::Fail));
+        assert_eq!(tone, Some(Tone::Warn));
         assert_eq!(note.as_deref(), Some("Discrete"));
         assert_eq!(icon.as_deref(), Some("graphics"));
     }
@@ -401,11 +442,10 @@ mod tests {
                 (Some(101.0), None),
             ],
         ] {
-            let ((text, level, tone), note, _) = said(&[gpu_meter(samples)], "gpu");
-            assert_eq!(text, "Unavailable");
+            let ((text, level, tone), _, _) = said(&[gpu_meter(samples)], "gpu");
+            assert_eq!(text, "N/A");
             assert_eq!(level, None);
             assert_eq!(tone, None);
-            assert!(note.is_some());
         }
     }
 

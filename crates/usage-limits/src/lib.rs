@@ -1,12 +1,14 @@
 //! adroit.usage-limits: how much of the usage limits of the agents' accounts
-//! on the machine is used, as acp-adapter reads them, about the machine.
+//! on the machine is used, as acp-adapter reads them, about each agent's
+//! account and about the machine.
 
+use std::collections::HashSet;
 use std::io;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use acp_adapter::usage::{self, Account, AccountUsage, Severity, UsageError, UsageLimit};
 use adroit_extension::{Commanded, Event, Link, RpcError};
-use adroit_protocol::extension::{Contribution, Mark, Subject, Tone, TreeItem, View};
+use adroit_protocol::extension::{Contribution, Gauge, Section, Subject, Tone, View};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -24,15 +26,10 @@ adroit = "^0.1"
 [entry]
 command = ["adroit-next", "extension", "usage-limits"]
 
-[[contributes.status]]
-id = "usage"
-title = "Usage limits"
-subjects = ["machine"]
-
 [[contributes.details]]
 id = "limits"
 title = "Usage limits"
-subjects = ["machine"]
+subjects = ["machine", "account"]
 
 [[contributes.commands]]
 id = "refresh"
@@ -59,8 +56,11 @@ default = 5
 "#;
 
 /// The agents whose limits acp-adapter reads, each with the name it is
-/// shown by.
-const AGENTS: &[(&str, &str)] = &[("claude", "Claude Code"), ("codex", "Codex")];
+/// shown by and the page where its account shows its usage.
+const AGENTS: &[(&str, &str, &str)] = &[
+    ("claude", "Claude Code", "https://claude.ai/settings/usage"),
+    ("codex", "Codex", "https://chatgpt.com/settings/usage"),
+];
 
 /// The fewest and the most minutes between readings: each one runs the
 /// agents, which ask their services.
@@ -82,16 +82,24 @@ pub async fn run() -> io::Result<()> {
     let mut readings = tokio::time::interval(Duration::from_secs_f64(every * 60.0));
     readings.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let (told, mut heard) = mpsc::channel::<Reading>(1);
-    let mut watched = false;
+    let mut watched = HashSet::<Subject>::new();
+    let mut latest: Option<Reading> = None;
     let mut reading = false;
     loop {
         tokio::select! {
             event = link.next() => match event {
-                Event::Watch(Subject::Machine) => {
-                    watched = true;
-                    readings.reset_immediately();
+                Event::Watch(subject @ (Subject::Machine | Subject::Account { .. })) => {
+                    // A window that comes to look is told what was last read
+                    // rather than made to wait for the agents to answer again.
+                    match &latest {
+                        Some(read) => link.update(subject.clone(), contributions(read, &subject)).await?,
+                        None => readings.reset_immediately(),
+                    }
+                    watched.insert(subject);
                 }
-                Event::Unwatch(Subject::Machine) => watched = false,
+                Event::Unwatch(subject) => {
+                    watched.remove(&subject);
+                }
                 Event::Command { request, id, subject, .. } => {
                     let outcome = if id == "refresh" && subject == Subject::Machine {
                         readings.reset_immediately();
@@ -116,9 +124,9 @@ pub async fn run() -> io::Result<()> {
                     link.provided(&request, Err(refused)).await?;
                 }
                 Event::End => return Ok(()),
-                Event::Watch(_) | Event::Unwatch(_) => {}
+                Event::Watch(_) => {}
             },
-            _ = readings.tick(), if watched && !reading && !agents.is_empty() => {
+            _ = readings.tick(), if !watched.is_empty() && !reading && !agents.is_empty() => {
                 reading = true;
                 let (agents, told) = (agents.clone(), told.clone());
                 tokio::spawn(async move {
@@ -130,11 +138,12 @@ pub async fn run() -> io::Result<()> {
                     let _ = told.send(reading).await;
                 });
             }
-            Some(reading_done) = heard.recv() => {
+            Some(read) = heard.recv() => {
                 reading = false;
-                if watched {
-                    link.update(Subject::Machine, contributions(&reading_done, now())).await?;
+                for subject in &watched {
+                    link.update(subject.clone(), contributions(&read, subject)).await?;
                 }
+                latest = Some(read);
             }
         }
     }
@@ -144,125 +153,114 @@ pub async fn run() -> io::Result<()> {
 fn agents(settings: &Map<String, Value>) -> Vec<String> {
     AGENTS
         .iter()
-        .map(|(agent, _)| *agent)
+        .map(|(agent, ..)| *agent)
         .filter(|agent| usage::supported(agent))
         .filter(|agent| settings.get(*agent).and_then(Value::as_bool) != Some(false))
         .map(String::from)
         .collect()
 }
 
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis() as u64)
-}
-
-/// What `reading`, made at `now` in milliseconds since the epoch, shows: the
-/// limit nearest to being reached as a meter, every limit of every agent in
-/// a tree, and the command to read them again.
+/// What `reading` shows about `subject`: an account's limits as gauges, or
+/// every agent's on the machine, each in a section, with the command to read
+/// them again.
 fn contributions(
     reading: &[(String, Result<AccountUsage, UsageError>)],
-    now: u64,
+    subject: &Subject,
 ) -> Vec<Contribution> {
-    let tightest = reading
-        .iter()
-        .filter_map(|(agent, read)| read.as_ref().ok().map(|usage| (agent, usage)))
-        .flat_map(|(agent, usage)| usage.limits.iter().map(move |limit| (agent, limit)))
-        .max_by(|(_, a), (_, b)| a.percent.total_cmp(&b.percent));
-    let mut contributions = Vec::new();
-    if let Some((agent, limit)) = tightest {
-        let level = (limit.percent / 100.0).clamp(0.0, 1.0);
-        contributions.push(Contribution::Status {
-            id: "usage".into(),
-            title: None,
-            text: format!("{:.0}% left", (100.0 - limit.percent).max(0.0)),
-            level: Some(level),
-            tone: Some(tone(limit.severity)),
-            note: Some(used(agent, limit, now)),
-            icon: Some("usage".into()),
-        });
-    }
-    contributions.push(Contribution::Details {
+    let limits = |view| Contribution::Details {
         id: "limits".into(),
         title: "Usage limits".into(),
-        view: View::Tree {
-            items: reading
-                .iter()
-                .map(|(agent, read)| account(agent, read, now))
-                .collect(),
-        },
-    });
-    contributions.push(Contribution::Command {
-        id: "refresh".into(),
-        title: None,
-        icon: Some("refresh".into()),
-    });
-    contributions
-}
-
-fn account(agent: &str, read: &Result<AccountUsage, UsageError>, now: u64) -> TreeItem {
-    match read {
-        Ok(usage) if usage.limits.is_empty() => TreeItem {
-            label: named(agent).into(),
-            text: Some("no limits".into()),
-            ..TreeItem::default()
-        },
-        Ok(usage) => TreeItem {
-            label: named(agent).into(),
-            text: usage.account.clone(),
-            items: usage
-                .limits
-                .iter()
-                .map(|limit| limited(limit, now))
-                .collect(),
-            ..TreeItem::default()
-        },
-        Err(error) => TreeItem {
-            label: named(agent).into(),
-            text: Some(error.to_string()),
-            mark: Some(Mark {
-                icon: "warning".into(),
-                tone: Some(Tone::Warn),
-                title: Some("not read".into()),
-            }),
-            ..TreeItem::default()
-        },
-    }
-}
-
-fn limited(limit: &UsageLimit, now: u64) -> TreeItem {
-    let mut said = vec![format!("{:.0}%", limit.percent)];
-    if let Some(amount) = &limit.amount {
-        said.push(format!(
-            "{} of {} {}",
-            amount.used, amount.limit, amount.unit
-        ));
-    }
-    if let Some(resets_at) = limit.resets_at {
-        said.push(format!("resets in {}", left(resets_at.saturating_sub(now))));
-    }
-    let mark = match limit.severity {
-        Severity::Normal => None,
-        Severity::Warning => Some(("warning", Tone::Warn, "near its limit")),
-        Severity::Critical => Some(("x", Tone::Fail, "at its limit")),
+        view,
     };
-    TreeItem {
-        label: limit.label.clone(),
-        text: Some(said.join(" · ")),
-        mark: mark.map(|(icon, tone, title)| Mark {
-            icon: icon.into(),
-            tone: Some(tone),
-            title: Some(title.into()),
-        }),
-        ..TreeItem::default()
+    match subject {
+        Subject::Machine => vec![
+            limits(View::Sections {
+                sections: reading
+                    .iter()
+                    .map(|(agent, read)| Section {
+                        title: named(agent).into(),
+                        text: read.as_ref().ok().and_then(|usage| usage.account.clone()),
+                        view: account(agent, read),
+                        folded: false,
+                    })
+                    .collect(),
+            }),
+            Contribution::Command {
+                id: "refresh".into(),
+                title: None,
+                icon: Some("refresh".into()),
+            },
+        ],
+        Subject::Account { agent } => reading
+            .iter()
+            .filter(|(of, _)| of == agent)
+            .map(|(agent, read)| limits(account(agent, read)))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// What the account of `agent` shows of what was `read` of it.
+fn account(agent: &str, read: &Result<AccountUsage, UsageError>) -> View {
+    match read {
+        Ok(usage) if usage.limits.is_empty() => View::Text {
+            text: "No limits".into(),
+        },
+        Ok(usage) => View::Gauges {
+            gauges: usage.limits.iter().map(gauge).collect(),
+            link: usage_page(agent).map(String::from),
+        },
+        Err(error) => View::Text {
+            text: error.to_string(),
+        },
+    }
+}
+
+fn gauge(limit: &UsageLimit) -> Gauge {
+    let (id, label) = limit_name(&limit.label);
+    Gauge {
+        id,
+        label,
+        percent: limit.percent.max(0.0).round() as u32,
+        tone: Some(tone(limit.severity)),
+        note: limit
+            .amount
+            .as_ref()
+            .map(|amount| format!("{} / {} {}", amount.used, amount.limit, amount.unit)),
+        resets_at: limit.resets_at,
+    }
+}
+
+/// What a limit acp-adapter calls `label` is called, and the id of one a
+/// window may pick out: the session's, the week's, or one model's week.
+fn limit_name(label: &str) -> (Option<String>, String) {
+    match label {
+        "5h" => (Some("session".into()), "Session".into()),
+        "Weekly" => (Some("week".into()), "Week".into()),
+        _ => match label
+            .strip_prefix("Weekly (")
+            .and_then(|scoped| scoped.strip_suffix(')'))
+        {
+            Some(model) => (
+                Some(format!("week-{}", model.to_lowercase().replace(' ', "-"))),
+                format!("Week · {model}"),
+            ),
+            None => (None, label.replace('_', " ")),
+        },
     }
 }
 
 fn named(agent: &str) -> &str {
     AGENTS
         .iter()
-        .find_map(|(of, name)| (*of == agent).then_some(*name))
+        .find_map(|(of, name, _)| (*of == agent).then_some(*name))
         .unwrap_or(agent)
+}
+
+fn usage_page(agent: &str) -> Option<&'static str> {
+    AGENTS
+        .iter()
+        .find_map(|(of, _, page)| (*of == agent).then_some(*page))
 }
 
 fn tone(severity: Severity) -> Tone {
@@ -273,37 +271,16 @@ fn tone(severity: Severity) -> Tone {
     }
 }
 
-/// `milliseconds` read as the two largest units it spans.
-/// What the meter says under it about `limit` of `agent`: whose it is, how
-/// much is used and when it resets.
-fn used(agent: &str, limit: &UsageLimit, now: u64) -> String {
-    let mut said = vec![
-        format!("{}'s {}", named(agent), limit.label),
-        format!("{:.0}% used", limit.percent),
-    ];
-    if let Some(resets_at) = limit.resets_at {
-        said.push(format!("resets in {}", left(resets_at.saturating_sub(now))));
-    }
-    said.join(" · ")
-}
-
-fn left(milliseconds: u64) -> String {
-    let minutes = milliseconds.div_ceil(60_000);
-    let (days, hours, minutes) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
-    match (days, hours) {
-        (0, 0) => format!("{minutes}m"),
-        (0, _) => format!("{hours}h {minutes}m"),
-        _ => format!("{days}d {hours}h"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use acp_adapter::usage::Window;
+    use acp_adapter::usage::{Amount, Window};
     use adroit_extension::Manifest;
+    use adroit_protocol::extension::{Gauge, Section};
     use serde_json::json;
 
     use super::*;
+
+    const HOUR: u64 = 3_600_000;
 
     fn limit(label: &str, percent: f64, severity: Severity) -> UsageLimit {
         UsageLimit {
@@ -311,7 +288,7 @@ mod tests {
             window: Window::Rolling { minutes: 300 },
             percent,
             amount: None,
-            resets_at: Some(10 * 60_000 + 3_600_000),
+            resets_at: Some(HOUR),
             severity,
         }
     }
@@ -324,8 +301,9 @@ mod tests {
                     agent: "claude".into(),
                     account: Some("/home/me/.claude".into()),
                     limits: vec![
-                        limit("5h", 42.0, Severity::Normal),
+                        limit("5h", 42.4, Severity::Normal),
                         limit("Weekly", 85.0, Severity::Warning),
+                        limit("Weekly (Opus)", 20.0, Severity::Normal),
                     ],
                 }),
             ),
@@ -334,6 +312,16 @@ mod tests {
                 Err(UsageError::Failed("codex is not signed in".into())),
             ),
         ]
+    }
+
+    fn limits_view(contributions: &[Contribution]) -> &View {
+        contributions
+            .iter()
+            .find_map(|contribution| match contribution {
+                Contribution::Details { id, view, .. } if id == "limits" => Some(view),
+                _ => None,
+            })
+            .expect("the limits are there")
     }
 
     #[test]
@@ -353,89 +341,147 @@ mod tests {
     }
 
     #[test]
-    fn the_meter_is_the_limit_nearest_to_being_reached() {
-        let shown = contributions(&reading(), 10 * 60_000);
+    fn an_account_shows_a_gauge_for_each_limit_and_its_usage_page() {
+        let shown = contributions(
+            &reading(),
+            &Subject::Account {
+                agent: "claude".into(),
+            },
+        );
 
         assert_eq!(
-            shown[0],
-            Contribution::Status {
-                id: "usage".into(),
-                title: None,
-                text: "15% left".into(),
-                level: Some(0.85),
-                tone: Some(Tone::Warn),
-                note: Some("Claude Code's Weekly · 85% used · resets in 1h 0m".into()),
-                icon: Some("usage".into()),
+            limits_view(&shown),
+            &View::Gauges {
+                gauges: vec![
+                    Gauge {
+                        id: Some("session".into()),
+                        label: "Session".into(),
+                        percent: 42,
+                        tone: Some(Tone::Ok),
+                        note: None,
+                        resets_at: Some(HOUR),
+                    },
+                    Gauge {
+                        id: Some("week".into()),
+                        label: "Week".into(),
+                        percent: 85,
+                        tone: Some(Tone::Warn),
+                        note: None,
+                        resets_at: Some(HOUR),
+                    },
+                    Gauge {
+                        id: Some("week-opus".into()),
+                        label: "Week · Opus".into(),
+                        percent: 20,
+                        tone: Some(Tone::Ok),
+                        note: None,
+                        resets_at: Some(HOUR),
+                    },
+                ],
+                link: Some("https://claude.ai/settings/usage".into()),
             }
         );
     }
 
     #[test]
-    fn each_agent_lists_its_limits_or_why_they_were_not_read() {
-        let shown = contributions(&reading(), 10 * 60_000);
+    fn a_limit_the_agent_names_otherwise_keeps_its_name_with_spaces_for_underscores() {
+        assert_eq!(
+            limit_name("monthly_credits"),
+            (None, "monthly credits".into())
+        );
+    }
 
-        let Contribution::Details {
-            view: View::Tree { items },
-            ..
-        } = &shown[1]
-        else {
+    #[test]
+    fn a_limit_counted_in_a_unit_says_how_much_of_it_is_used() {
+        let mut counted = limit("requests", 120.0, Severity::Critical);
+        counted.amount = Some(Amount {
+            used: 60.0,
+            limit: 50.0,
+            unit: "requests".into(),
+        });
+
+        let shown = gauge(&counted);
+
+        assert_eq!(shown.percent, 120);
+        assert_eq!(shown.tone, Some(Tone::Fail));
+        assert_eq!(shown.note.as_deref(), Some("60 / 50 requests"));
+    }
+
+    #[test]
+    fn an_account_not_read_says_why() {
+        let shown = contributions(
+            &reading(),
+            &Subject::Account {
+                agent: "codex".into(),
+            },
+        );
+
+        assert_eq!(
+            limits_view(&shown),
+            &View::Text {
+                text: "codex is not signed in".into()
+            }
+        );
+    }
+
+    #[test]
+    fn an_agent_it_does_not_read_has_nothing_added_about_its_account() {
+        let shown = contributions(
+            &reading(),
+            &Subject::Account {
+                agent: "gemini".into(),
+            },
+        );
+
+        assert!(shown.is_empty());
+    }
+
+    #[test]
+    fn the_machine_shows_each_agent_s_limits_in_a_section_of_its_own_and_offers_to_read_again() {
+        let shown = contributions(&reading(), &Subject::Machine);
+
+        let View::Sections { sections } = limits_view(&shown) else {
             panic!("{shown:?}");
         };
-        assert_eq!(items[0].label, "Claude Code");
-        assert_eq!(items[0].text.as_deref(), Some("/home/me/.claude"));
+        let titled: Vec<_> = sections
+            .iter()
+            .map(|Section { title, text, .. }| (title.as_str(), text.as_deref()))
+            .collect();
         assert_eq!(
-            items[0].items[0].text.as_deref(),
-            Some("42% · resets in 1h 0m")
+            titled,
+            [("Claude Code", Some("/home/me/.claude")), ("Codex", None)]
         );
-        assert_eq!(items[0].items[0].mark, None);
-        assert_eq!(
-            items[0].items[1].mark.as_ref().map(|mark| mark.tone),
-            Some(Some(Tone::Warn))
-        );
-        assert_eq!(items[1].label, "Codex");
-        assert_eq!(items[1].text.as_deref(), Some("codex is not signed in"));
-        assert_eq!(
-            shown[2],
-            Contribution::Command {
-                id: "refresh".into(),
-                title: None,
-                icon: Some("refresh".into()),
-            }
-        );
+        assert!(matches!(sections[0].view, View::Gauges { .. }));
+        assert!(shown.contains(&Contribution::Command {
+            id: "refresh".into(),
+            title: None,
+            icon: Some("refresh".into()),
+        }));
     }
 
     #[test]
-    fn with_no_limit_read_there_is_no_meter() {
-        let failed: Reading = vec![("codex".into(), Err(UsageError::Failed("no".into())))];
-
-        let shown = contributions(&failed, 0);
-
-        assert!(matches!(shown[0], Contribution::Details { .. }));
-    }
-
-    #[test]
-    fn a_meter_stays_within_its_bounds_past_a_limit() {
-        let past: Reading = vec![(
+    fn an_account_with_no_limits_says_so() {
+        let unlimited: Reading = vec![(
             "claude".into(),
             Ok(AccountUsage {
                 agent: "claude".into(),
                 account: None,
-                limits: vec![limit("5h", 120.0, Severity::Critical)],
+                limits: vec![],
             }),
         )];
 
-        let Contribution::Status { level, tone, .. } = &contributions(&past, 0)[0] else {
-            panic!();
-        };
-        assert_eq!((*level, *tone), (Some(1.0), Some(Tone::Fail)));
-    }
+        let shown = contributions(
+            &unlimited,
+            &Subject::Account {
+                agent: "claude".into(),
+            },
+        );
 
-    #[test]
-    fn the_time_left_reads_in_its_two_largest_units() {
-        assert_eq!(left(0), "0m");
-        assert_eq!(left(1), "1m");
-        assert_eq!(left(59 * 60_000), "59m");
-        assert_eq!(left(61 * 60_000), "1h 1m");
-        assert_eq!(left((3 * 1440 + 125) * 60_000), "3d 2h");
+        assert_eq!(
+            limits_view(&shown),
+            &View::Text {
+                text: "No limits".into()
+            }
+        );
     }
 }
