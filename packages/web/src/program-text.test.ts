@@ -24,14 +24,17 @@ describe("commandLine", () => {
       `nvim --cmd "set rtp+=~/my plug"`,
     );
     expect(commandWords(commandLine(["a b", "c"]))).toEqual(["a b", "c"]);
+    const both = ["nvim", "--cmd", `let g:x = "don't"`, "back\\slash", ""];
+    expect(commandWords(commandLine(both))).toEqual(both);
   });
 });
 
 describe("envLines", () => {
   it("reads one variable a line as NAME=value, skipping blank lines", () => {
-    expect(envLines("LANG=C.UTF-8\n\n EDITOR = nvim \nPATH=/a=b")).toEqual({
+    expect(envLines("LANG=C.UTF-8\n\n EDITOR =nvim\nPROMPT=ready> \nPATH=/a=b")).toEqual({
       LANG: "C.UTF-8",
       EDITOR: "nvim",
+      PROMPT: "ready> ",
       PATH: "/a=b",
     });
   });

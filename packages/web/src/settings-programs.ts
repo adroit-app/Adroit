@@ -47,7 +47,10 @@ function programGroup(
   keep: ReturnType<typeof keeper>,
   words: { command: string; placeholder: string },
 ): HTMLElement {
+  // What was last kept, and what the page means now: a change sent while
+  // another is answered carries that one too.
   let kept = now;
+  let wanted = now;
   const commandSaid = saidLine();
   const envSaid = saidLine();
   const save = (
@@ -69,8 +72,10 @@ function programGroup(
     mono: true,
     changed: (value) => {
       const parsed = commandWords(value);
-      if (parsed === undefined) return wrong(commandSaid, "A quote is left open");
-      save({ ...kept, command: parsed }, command, commandSaid, () => {
+      if (parsed === undefined) return wrong(commandSaid, "A quote or a backslash is left open");
+      wanted = { ...wanted, command: parsed };
+      save(wanted, command, commandSaid, () => {
+        wanted = { ...wanted, command: kept.command };
         command.value = commandLine(kept.command);
       });
     },
@@ -82,7 +87,9 @@ function programGroup(
     changed: (value) => {
       const parsed = envLines(value);
       if (parsed === undefined) return wrong(envSaid, "Each line is NAME=value");
-      save({ ...kept, env: parsed }, env, envSaid, () => {
+      wanted = { ...wanted, env: parsed };
+      save(wanted, env, envSaid, () => {
+        wanted = { ...wanted, env: kept.env };
         env.value = envText(kept.env);
       });
     },
