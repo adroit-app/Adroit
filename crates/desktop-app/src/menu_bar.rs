@@ -411,17 +411,19 @@ pub fn menu_keys(
 /// Takes the keys from the menu while the page records one, so the keys
 /// pressed reach the recording, and gives them back after.
 #[tauri::command]
-pub fn menu_recording(
-    app: AppHandle,
-    kept: State<'_, PageKeys>,
-    recording: bool,
-) -> Result<(), String> {
+pub fn menu_recording(app: AppHandle, recording: bool) -> Result<(), String> {
+    set_recording(&app, recording)
+}
+
+/// Whether a key is being recorded, the menu taking none while one is.
+pub fn set_recording(app: &AppHandle, recording: bool) -> Result<(), String> {
+    let kept = app.state::<PageKeys>();
     let mut kept = kept.0.lock().map_err(|e| e.to_string())?;
     if kept.1 == recording {
         return Ok(());
     }
     kept.1 = recording;
-    let menu = build(&app, &kept.0, kept.1).map_err(|e| e.to_string())?;
+    let menu = build(app, &kept.0, kept.1).map_err(|e| e.to_string())?;
     app.set_menu(menu).map(drop).map_err(|e| e.to_string())
 }
 

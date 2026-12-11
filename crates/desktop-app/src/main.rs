@@ -236,6 +236,9 @@ fn main() {
                 window_gone(window.app_handle(), window.label());
                 if window.label() != settings_window::LABEL {
                     settings_window::close_when_alone(window.app_handle(), window.label());
+                } else if let Err(e) = menu_bar::set_recording(window.app_handle(), false) {
+                    // Closed while recording, the settings window cannot give the keys back itself.
+                    eprintln!("adroit-next-desktop: the menu kept no keys: {e}");
                 }
             }
         })

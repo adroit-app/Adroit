@@ -5,9 +5,6 @@ import { element } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { recordPress } from "./key-recording.ts";
 
-/** The event a field sends up as it starts or ends recording, `detail` saying which. */
-export const RECORDING = "key-recording";
-
 /** How long recording keys waits for another before it ends. */
 const RECORD_WAIT = 2000;
 
@@ -67,7 +64,6 @@ export function keyField(
     changed();
   };
   const draw = () => {
-    input.dispatchEvent(new CustomEvent(RECORDING, { bubbles: true, detail: recording }));
     input.readOnly = recording;
     input.classList.toggle("recording", recording);
     input.placeholder = recording ? "Press the keys…" : "Ctrl+q h, g g";
