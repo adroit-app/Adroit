@@ -856,6 +856,7 @@ adroit-chat {
 }
 .panel-tab {
   height: 24px;
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -874,6 +875,18 @@ adroit-chat {
   background: var(--select);
   color: var(--text);
   font-weight: 500;
+}
+/* Only the open tab shows its name: on a narrow panel the name gives way, so
+   the row never pushes the details sideways. */
+.panel-tab.active {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.panel-tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .panel-tab .icon {
   color: var(--text-3);
@@ -2570,7 +2583,11 @@ adroit-chat[hidden] {
   flex: 1;
   overflow-x: auto;
   min-width: 0;
-  scrollbar-width: thin;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.content-tabs::-webkit-scrollbar {
+  display: none;
 }
 .content-tab {
   flex-shrink: 0;

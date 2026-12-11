@@ -484,6 +484,10 @@ export function content(frame: Shell, parts: ContentParts) {
       const before = tabs.children[index] ?? null;
       if (before !== button) place(tabs, button, before);
     });
+    // The row scrolls without a scrollbar, so the open tab brings itself into view.
+    tabs
+      .querySelector<HTMLElement>('[aria-selected="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
     const used = new Set<string>();
     if (active) drawNode(active.root, tree, used);
     for (const [id, el] of nodes)
