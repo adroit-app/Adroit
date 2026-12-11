@@ -2637,9 +2637,8 @@ adroit-chat[hidden] {
 .content-pane-name {
   cursor: grab;
 }
-body.pointer-dragging,
-body.pointer-dragging * {
-  cursor: grabbing !important;
+body.pointer-dragging {
+  cursor: grabbing;
   user-select: none;
 }
 .content-tab.dragging {

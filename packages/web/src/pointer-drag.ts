@@ -20,20 +20,30 @@ export interface Dragging {
 }
 
 /**
- * Makes `handle` draggable: `start` is asked, once a press has moved a few
- * pixels, for what the drag does. The click that ends a drag is swallowed.
+ * Makes `handle` draggable by a mouse or a pen: `start` is asked, once a
+ * press has moved a few pixels, for what the drag does. A touch is left to
+ * scroll what it is on. The click that ends a drag, or follows one called
+ * off with Escape, is swallowed.
  */
 export function pointerDrag(handle: HTMLElement, start: () => Dragging | undefined): void {
   handle.addEventListener("pointerdown", (down) => {
-    if (down.button !== 0) return;
+    if (down.button !== 0 || down.pointerType === "touch") return;
     const from = { x: down.clientX, y: down.clientY };
+    const mine = (event: PointerEvent) => event.pointerId === down.pointerId;
     let dragging: Dragging | undefined;
+    let called = false;
     const press = new AbortController();
+    const stop = () => {
+      if (!dragging || called) return;
+      called = true;
+      dragging.end();
+      document.body.classList.remove("pointer-dragging");
+    };
     const finish = () => {
       press.abort();
       if (!dragging) return;
-      dragging.end();
-      document.body.classList.remove("pointer-dragging");
+      stop();
+      if (handle.hasPointerCapture(down.pointerId)) handle.releasePointerCapture(down.pointerId);
       const swallow = new AbortController();
       handle.addEventListener(
         "click",
@@ -49,6 +59,7 @@ export function pointerDrag(handle: HTMLElement, start: () => Dragging | undefin
     window.addEventListener(
       "pointermove",
       (move) => {
+        if (!mine(move) || called) return;
         if (!dragging) {
           if (!began(from, { x: move.clientX, y: move.clientY })) return;
           dragging = start();
@@ -66,18 +77,26 @@ export function pointerDrag(handle: HTMLElement, start: () => Dragging | undefin
     window.addEventListener(
       "pointerup",
       (up) => {
-        dragging?.drop(up.clientX, up.clientY);
+        if (!mine(up)) return;
+        if (!called) dragging?.drop(up.clientX, up.clientY);
         finish();
       },
       { signal: press.signal },
     );
-    window.addEventListener("pointercancel", finish, { signal: press.signal });
+    window.addEventListener(
+      "pointercancel",
+      (cancel) => {
+        if (mine(cancel)) finish();
+      },
+      { signal: press.signal },
+    );
     window.addEventListener(
       "keydown",
       (key) => {
-        if (key.key !== "Escape") return;
+        if (key.key !== "Escape" || !dragging || called) return;
         key.preventDefault();
-        finish();
+        // The press goes on until let go; only then is its click swallowed.
+        stop();
       },
       { signal: press.signal },
     );
