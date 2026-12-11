@@ -2845,6 +2845,11 @@ adroit-chat[hidden] {
   font: inherit;
   font-size: 16px;
 }
+/* The picker closes with its own button; the browser's clear button beside it
+   would be a second cross. */
+.picker-input::-webkit-search-cancel-button {
+  display: none;
+}
 .picker-results {
   flex: 1;
   min-height: 0;
