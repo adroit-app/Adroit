@@ -46,6 +46,8 @@ describe("modeTip", () => {
   it("says what each mode the keys are in means", () => {
     expect(modeTip("NORMAL")).toContain("Ctrl+q");
     expect(modeTip("INSERT")).toContain("prompt");
+    expect(modeTip("INSERT", true)).toContain("Cmd+Enter");
+    expect(modeTip("INSERT", false)).toContain("Ctrl+Enter");
     expect(modeTip("TERMINAL")).toContain("terminal");
   });
 

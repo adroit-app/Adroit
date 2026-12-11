@@ -264,7 +264,7 @@ export function shell(keep?: Keep, narrow?: Narrow): Shell {
               : ["NORMAL", "normal"];
       mode.textContent = name;
       mode.className = `mode-chip ${kind}`;
-      mode.title = modeTip(name);
+      mode.title = modeTip(name, MAC);
       keyList.replaceChildren(
         ...hints(area, MAC).map((hint) =>
           element(

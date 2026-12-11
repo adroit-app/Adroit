@@ -2199,8 +2199,11 @@ kbd {
   background: color-mix(in srgb, var(--coord, #9d79d6) 16%, transparent);
   color: var(--coord, #9d79d6);
 }
+/* A narrow screen keeps the foot only to say what the window last did. */
 @media (max-width: 760px) {
-  .footer {
+  .footer:not(:has(.footer-status:not([hidden]))),
+  .footer > .mode-chip,
+  .footer > .kbd-list {
     display: none;
   }
 }

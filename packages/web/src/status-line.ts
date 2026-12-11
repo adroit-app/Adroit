@@ -1,6 +1,8 @@
 // What the window last said, as Adroit's status line: a failure the user
 // should see, or what a command did, kept until something else is said.
 
+import { sendKey } from "./keys.ts";
+
 export type StatusLine = {
   say(text: string): void;
   failed(what: string, error: unknown): void;
@@ -35,13 +37,13 @@ export const status = statusLine();
 
 const TIPS: Record<string, string> = {
   NORMAL: "The page has the keys: Ctrl+q and a direction moves between areas, F1 lists every key",
-  INSERT: "Writing a prompt: Mod+Enter sends it, Esc stops writing",
   TERMINAL: "Every key goes to the terminal, but Ctrl+q sequences",
   REPEAT:
     "The last key steps again alone, as do the keys beside it; any other key does what it does",
 };
 
 /** What the mode chip's word means; any other word is a sequence begun. */
-export function modeTip(mode: string): string {
+export function modeTip(mode: string, mac = true): string {
+  if (mode === "INSERT") return `Writing a prompt: ${sendKey(mac)} sends it, Esc stops writing`;
   return TIPS[mode] ?? `${mode} began a sequence: the next key finishes it`;
 }
