@@ -16,6 +16,7 @@ just install  # the TypeScript dependencies
 just fmt      # format every source
 just ci       # everything CI runs: format check, lint, types, tests
 just app      # the desktop app, bundled with the server it starts
+just ios --no-sign  # the iOS app, unsigned (macOS with Xcode)
 ```
 
 The design lives in [docs/concept.md](docs/concept.md), the decisions behind it

@@ -91,5 +91,13 @@ bundle *args:
     perl scripts/sidecar.pl target/release/adroit-next crates/desktop-app/binaries
     cd crates/desktop-app && bun x tauri build --config tauri.bundle.json {{ args }}
 
+# Xcode builds it, not the development shell's SDK, and rustup is answered
+# from the shell's toolchain (scripts/ios/rustup). `args` go to
+# `tauri ios build`, such as `--no-sign`.
+# Bundle the iOS app into crates/ios-app/gen/apple/build (macOS with Xcode).
+ios *args: page
+    cd crates/ios-app && env -u DEVELOPER_DIR -u SDKROOT PATH="$PWD/../../scripts/ios:/usr/bin:$PATH" \
+        sh -c 'test -d gen/apple || bun x tauri ios init --ci; bun x tauri ios build --target aarch64 --ci {{ args }}'
+
 # Everything CI runs.
 ci: install fmt-check lint typecheck test storybook-build stamp-check

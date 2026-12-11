@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "default",
+  "description": "Nothing of the app's core: the page reaches its machine itself",
+  "windows": ["main"],
+  "permissions": []
+}

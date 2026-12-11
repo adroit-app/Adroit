@@ -87,3 +87,19 @@ jobs:
   # a release.
   bundle:
     uses: ./.github/workflows/bundle.yml
+
+  # The iOS app built for a device, unsigned: nothing here may sign for the
+  # App Store, but a change that breaks the build fails here.
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32.1.0
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - uses: nicknovitski/nix-develop@v1.2.1
+      - run: just install
+      - run: just ios --no-sign

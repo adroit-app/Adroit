@@ -10,6 +10,7 @@ import { type Invoke, linkHome } from "@next-adroit/link/shell";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { RunCommand, ShowView } from "./added-view.ts";
+import { inDesktopApp } from "./app-shell.ts";
 import { type ContentView, content } from "./content.ts";
 import { readOver } from "./conversation-reader.ts";
 import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
@@ -89,8 +90,7 @@ const app = document.getElementById("app") as HTMLElement;
 /** What the header calls the machine that served the page: its host. */
 // In the desktop app, its shell: the shell holds the links and the page asks
 // it for them, with no key or pairing of the page's own.
-const desktop: Invoke | undefined =
-  "__TAURI_INTERNALS__" in globalThis ? (invoke as Invoke) : undefined;
+const desktop: Invoke | undefined = inDesktopApp(globalThis) ? (invoke as Invoke) : undefined;
 let homeName = machineName(location.hostname);
 // What the desktop app's editors draw and ask for, told to the editor each is about.
 const editorNotices = new EditorNotices();
@@ -252,7 +252,10 @@ async function main(): Promise<void> {
     ? { secret: new Uint8Array(), server: await desktopHome(desktop) }
     : (loadDevice(localStorage) ?? (await pairDevice(given)));
   home = device.server;
-  if (device.address !== undefined) homeUrl = device.address;
+  if (device.address !== undefined) {
+    homeUrl = device.address;
+    homeName = machineName(new URL(device.address).hostname);
+  }
   applyTheme(keptTheme());
   applyFont();
   useKeys();
@@ -730,7 +733,17 @@ async function main(): Promise<void> {
   const adding = addMachinePrompt({
     secret: device.secret,
     added(machine) {
-      if (machine.server === home) return;
+      if (machine.server === home) {
+        // Where no machine served the page, pairing again with its own is how
+        // the user tells it the machine's new address.
+        if (!served) {
+          homeUrl = machine.address;
+          saveDevice(localStorage, { ...device, address: machine.address });
+          const kept = places.get(home);
+          if (kept) kept.url = machine.address;
+        }
+        return;
+      }
       addMachine(localStorage, machine);
       const kept = places.get(machine.server);
       if (kept) kept.url = machine.address;
@@ -1175,20 +1188,48 @@ async function desktopHome(shell: Invoke): Promise<string> {
  * the page's address, or else with one shown here for the user to type on it.
  */
 async function pairDevice(given: string | undefined): Promise<Device> {
-  if (!served) {
-    const asked = addressScreen(linkAddress);
-    app.replaceChildren(asked.screen);
-    homeUrl = await asked.address;
-  }
   const secret = generateSecret();
-  const code = given ?? generateCode();
-  app.replaceChildren(pairScreen(given === undefined ? code : undefined));
   const name = navigator.userAgent.includes("iPhone") ? "iPhone" : "browser";
-  let server: string;
+  let problem: string | undefined;
   for (;;) {
+    if (!served) {
+      const asked = addressScreen(linkAddress, problem);
+      app.replaceChildren(asked.screen);
+      homeUrl = await asked.address;
+    }
+    const code = given ?? generateCode();
+    let back = false;
+    const goBack = served ? undefined : () => (back = true);
+    app.replaceChildren(pairScreen(given === undefined ? code : undefined, goBack));
+    let server: string | undefined;
     try {
-      server = await pair(homeUrl, secret, name, code);
-      break;
+      server = await pairWhenAccepted(homeUrl, secret, name, code, () => back);
+    } catch (error) {
+      if (served) throw error;
+      problem = `Could not pair with ${homeUrl}: ${String(error)}`;
+      continue;
+    }
+    if (server === undefined) {
+      problem = undefined;
+      continue;
+    }
+    const device = { secret, server, ...(served ? {} : { address: homeUrl }) };
+    saveDevice(localStorage, device);
+    return device;
+  }
+}
+
+/** Pairs once the machine accepts the code, or gives nothing once `back()` holds. */
+async function pairWhenAccepted(
+  url: string,
+  secret: Uint8Array,
+  name: string,
+  code: string,
+  back: () => boolean,
+): Promise<string | undefined> {
+  while (!back()) {
+    try {
+      return await pair(url, secret, name, code);
     } catch (error) {
       // The user may open the page before pairing on the machine; the code
       // stays up and the page asks again until they do.
@@ -1196,9 +1237,7 @@ async function pairDevice(given: string | undefined): Promise<Device> {
       await new Promise((resolve) => setTimeout(resolve, 2000));
     }
   }
-  const device = { secret, server, ...(served ? {} : { address: homeUrl }) };
-  saveDevice(localStorage, device);
-  return device;
+  return undefined;
 }
 
 async function showDraft(

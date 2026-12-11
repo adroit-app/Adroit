@@ -108,7 +108,12 @@
               # The prompt editor's tests drive a real Neovim.
               pkgs.neovim
             ]
-            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ]
+            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
+              pkgs.libiconv
+              # The iOS app's Xcode project is written by `tauri ios init` with them.
+              pkgs.xcodegen
+              pkgs.cocoapods
+            ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.pkg-config ];
             # The desktop app draws its page with WebKitGTK on Linux.
             buildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [

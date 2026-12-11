@@ -77,6 +77,7 @@ Run `just ci` before reporting a change as done. CI runs the same recipe.
 | `crates/adroit-next/` | the `adroit-next` program: the server, and the session hosts and the terminal host it runs |
 | `crates/desktop/` | what the desktop app's shell does for its page: holding Adroit Link to each machine and carrying its streams |
 | `crates/desktop-app/` | the desktop app: the page in a Tauri window, with Adroit Link held by its shell |
+| `crates/ios-app/` | the iOS app: the page in a Tauri webview, linking to its machine as a browser does |
 | `crates/link/` | Adroit Link: keys, transports, the Noise handshake, multiplexed streams, admission, pairing and local registration |
 | `crates/link/tests/vectors/` | the link's wire format's fixed vectors |
 | `crates/link-web/` | Adroit Link for the browser, built to WebAssembly (`just wasm`) |
@@ -132,6 +133,7 @@ Scoped Commits:
 | `work` | `crates/work/` |
 | `app` | `crates/adroit-next/` |
 | `desktop` | `crates/desktop/`, `crates/desktop-app/` |
+| `ios` | `crates/ios-app/` |
 | `mcp` | `crates/mcp/` |
 | `delegation` | `crates/delegation/` |
 | `processes` | `crates/processes/` |

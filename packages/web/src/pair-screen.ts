@@ -3,7 +3,7 @@
 
 import { element } from "./dom.ts";
 
-export function pairScreen(code: string | undefined): HTMLElement {
+export function pairScreen(code: string | undefined, back?: () => void): HTMLElement {
   const told =
     code === undefined
       ? [element("p", {}, "Pairing with the machine that opened this page…")]
@@ -18,8 +18,13 @@ export function pairScreen(code: string | undefined): HTMLElement {
     element(
       "div",
       { className: "pair-card" },
-      element("h1", { className: "start-title" }, "Pair this browser"),
+      element(
+        "h1",
+        { className: "start-title" },
+        back === undefined ? "Pair this browser" : "Pair this device",
+      ),
       ...told,
+      ...(back === undefined ? [] : [backButton(back)]),
     ),
   );
 }
@@ -28,7 +33,10 @@ export function pairScreen(code: string | undefined): HTMLElement {
  * Asks for the address of the machine to pair with, where no machine served
  * the page, and gives it once it names one.
  */
-export function addressScreen(read: (given: string) => string | undefined): {
+export function addressScreen(
+  read: (given: string) => string | undefined,
+  problem?: string,
+): {
   screen: HTMLElement;
   address: Promise<string>;
 } {
@@ -41,7 +49,7 @@ export function addressScreen(read: (given: string) => string | undefined): {
     spellcheck: false,
   });
   field.setAttribute("autocapitalize", "none");
-  const wrong = element("p", { className: "problem" });
+  const wrong = element("p", { className: "problem" }, problem ?? "");
   const go = element("button", { type: "submit", className: "button" }, "Pair");
   const form = element(
     "form",
@@ -79,4 +87,18 @@ export function addressScreen(read: (given: string) => string | undefined): {
     ),
   );
   return { screen, address };
+}
+
+function backButton(back: () => void): HTMLElement {
+  const button = element(
+    "button",
+    { type: "button", className: "button" },
+    "Pair with another machine",
+  );
+  button.addEventListener("click", () => {
+    button.disabled = true;
+    button.textContent = "Going back…";
+    back();
+  });
+  return button;
 }
