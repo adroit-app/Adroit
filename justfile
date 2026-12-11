@@ -23,7 +23,8 @@ fmt-check:
     nixfmt --check flake.nix
 
 # Lint with every warning as an error.
-lint:
+# The desktop app builds the page into itself, so the Rust checks need it built.
+lint: page
     cargo clippy --workspace --all-targets -- -D warnings
     cargo clippy -p adroit-link-web -p adroit-link -p adroit-term-view --no-default-features --target wasm32-unknown-unknown -- -D warnings
     cargo clippy -p adroit-link --no-default-features --all-targets -- -D warnings
@@ -46,7 +47,7 @@ typecheck: wasm
     bunx --bun tsc --noEmit -p .
 
 # Run the tests.
-test: wasm
+test: page
     cargo test --workspace
     bunx --bun vitest run
 

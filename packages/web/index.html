@@ -4,6 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Adroit</title>
+    <script>
+      // In the desktop app, what fails in the page is told on the app's standard error.
+      if (window.__TAURI_INTERNALS__) {
+        const tell = (message) =>
+          window.__TAURI_INTERNALS__.invoke("page_error", { message: String(message) }).catch(() => {});
+        addEventListener("error", (event) => tell(event.error?.stack ?? event.message));
+        addEventListener("unhandledrejection", (event) => tell(event.reason?.stack ?? event.reason));
+      }
+    </script>
   </head>
   <body>
     <main id="app"></main>

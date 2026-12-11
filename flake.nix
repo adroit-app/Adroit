@@ -106,7 +106,16 @@
               # is the one Cargo.toml pins wasm-bindgen to.
               pkgs.wasm-bindgen-cli
             ]
-            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ];
+            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ]
+            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.pkg-config ];
+            # The desktop app draws its page with WebKitGTK on Linux.
+            buildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+              pkgs.gtk3
+              pkgs.webkitgtk_4_1
+              pkgs.libsoup_3
+              pkgs.glib
+              pkgs.librsvg
+            ];
             # Playwright drives the Chromium built here rather than one it
             # downloads, so the npm `playwright` must be the driver's version;
             # `just playwright-pin` fails when the two drift apart.

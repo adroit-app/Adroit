@@ -1,0 +1,19 @@
+[package]
+name = "adroit-desktop-app"
+description = "The adroit-next desktop app: the page in a Tauri window, with Adroit Link held by its shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "adroit-next-desktop"
+path = "src/main.rs"
+
+[dependencies]
+adroit-desktop = { path = "../desktop" }
+tauri = "2.13.0"
+
+[build-dependencies]
+tauri-build = "2.8.0"

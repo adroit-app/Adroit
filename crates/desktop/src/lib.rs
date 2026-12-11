@@ -1,0 +1,80 @@
+//! What the desktop app's shell does for its page, apart from the app
+//! framework that draws it: holding Adroit Link to each machine, and
+//! carrying the messages of the streams the page opens on them.
+
+pub mod carry;
+
+use std::path::Path;
+
+use adroit_link::{Connection, Identity, byte_stream, connect, local};
+use tokio::net::UnixStream;
+
+/// Links to the server whose state folder is `state`, on this machine, as a
+/// client of its own user: such a client is admitted with no pairing, so a
+/// key of its own each time needs nothing kept.
+pub async fn link_home(state: &Path) -> Result<Connection, String> {
+    let socket = state.join(local::SOCKET_FILE);
+    let stream = UnixStream::connect(&socket)
+        .await
+        .map_err(|e| format!("no server listens on {}: {e}", socket.display()))?;
+    let server = local::server_in(state).map_err(|e| e.to_string())?;
+    let (read, write) = byte_stream(stream);
+    connect(read, write, &Identity::generate(), server)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The fingerprint of the server whose state folder is `state`.
+pub fn home_server(state: &Path) -> Result<String, String> {
+    local::server_in(state)
+        .map(|server| server.to_string())
+        .map_err(|e| format!("no server has run in {}: {e}", state.display()))
+}
+
+/// What this machine calls itself, its host name before any domain.
+pub fn host_name() -> String {
+    let mut name = [0u8; 256];
+    // SAFETY: the buffer is as long as the length given.
+    let done = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } == 0;
+    let end = name.iter().position(|b| *b == 0).unwrap_or(name.len());
+    let name = String::from_utf8_lossy(&name[..end]);
+    match name.split('.').next() {
+        Some(short) if done && !short.is_empty() => short.to_string(),
+        _ => "This computer".into(),
+    }
+}
+
+/// The state folder of this machine's server, as the server finds it: under
+/// `XDG_STATE_HOME` when that is absolute, else under the home folder.
+pub fn state_folder(
+    xdg_state_home: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+) -> Option<std::path::PathBuf> {
+    let base = xdg_state_home
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| home.map(|home| std::path::PathBuf::from(home).join(".local/state")))?;
+    Some(base.join("adroit-next"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_state_folder_is_found_where_the_server_keeps_it() {
+        assert_eq!(
+            state_folder(Some("/x/state".into()), Some("/home/me".into())),
+            Some("/x/state/adroit-next".into())
+        );
+        assert_eq!(
+            state_folder(Some("relative".into()), Some("/home/me".into())),
+            Some("/home/me/.local/state/adroit-next".into())
+        );
+        assert_eq!(
+            state_folder(None, Some("/home/me".into())),
+            Some("/home/me/.local/state/adroit-next".into())
+        );
+        assert_eq!(state_folder(None, None), None);
+    }
+}

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "adroit-next",
+  "identifier": "app.adroit.next",
+  "build": {
+    "frontendDist": "../../packages/web/dist"
+  },
+  "app": {
+    "windows": [{ "title": "adroit-next", "width": 1280, "height": 800 }],
+    "security": { "csp": null }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+}

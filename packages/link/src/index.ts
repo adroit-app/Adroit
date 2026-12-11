@@ -11,10 +11,32 @@ import {
   initSync,
   pair as pairRaw,
   type Link as RawLink,
-  type Stream as RawStream,
 } from "../wasm/adroit_link_web.js";
 
 export { fingerprintOf, generateCode, generateSecret, init, initSync };
+
+/**
+ * A link as a transport holds it: the browser's WebAssembly build, or the
+ * desktop shell, which holds it for the page.
+ */
+export interface Carrier {
+  open(name: string): CarriedStream;
+  /** Resolves with why the link closed, once it has. */
+  closed(): Promise<unknown>;
+  /** Closes the link and lets it go. */
+  free(): void;
+}
+
+/** A stream as a transport holds it. */
+export interface CarriedStream {
+  send(message: Uint8Array): Promise<unknown>;
+  /** The next message, or `undefined` once the other side ended the stream. */
+  recv(): Promise<unknown>;
+  finish(): void;
+  reset(reason: string): void;
+  /** Lets the stream go. */
+  free(): void;
+}
 
 /**
  * Asks the machine at `url` to pair with the key whose secret is `secret`,
@@ -36,10 +58,10 @@ export async function connect(url: string, secret: Uint8Array, server: string): 
 }
 
 export class Link {
-  readonly #raw: RawLink;
+  readonly #raw: Carrier;
   #closed = false;
 
-  constructor(raw: RawLink) {
+  constructor(raw: Carrier) {
     this.#raw = raw;
   }
 
@@ -86,10 +108,10 @@ export class Link {
 }
 
 export class Stream {
-  readonly #raw: RawStream;
+  readonly #raw: CarriedStream;
   #closed = false;
 
-  constructor(raw: RawStream) {
+  constructor(raw: CarriedStream) {
     this.#raw = raw;
   }
 

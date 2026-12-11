@@ -1,0 +1,16 @@
+[package]
+name = "adroit-desktop"
+description = "What the desktop app's shell does for its page: holding Adroit Link to each machine and carrying its streams"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+adroit-link = { workspace = true, features = ["native"] }
+libc.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

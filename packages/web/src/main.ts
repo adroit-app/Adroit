@@ -6,6 +6,8 @@ import "@adroit-app/chat-ui";
 import "./page.css";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
+import { type Invoke, linkHome } from "@next-adroit/link/shell";
+import { invoke } from "@tauri-apps/api/core";
 import type { RunCommand, ShowView } from "./added-view.ts";
 import { type ContentView, content } from "./content.ts";
 import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
@@ -75,7 +77,11 @@ import { addedAbout, runCommand, type StartOffer, type WorkWatch, watchWork } fr
 const app = document.getElementById("app") as HTMLElement;
 
 /** What the header calls the machine that served the page: its host. */
-const homeName = machineName(location.hostname);
+// In the desktop app, its shell: the shell holds the links and the page asks
+// it for them, with no key or pairing of the page's own.
+const desktop: Invoke | undefined =
+  "__TAURI_INTERNALS__" in globalThis ? (invoke as Invoke) : undefined;
+let homeName = machineName(location.hostname);
 const promptDrafts = new PromptDrafts(localStorage);
 // Per window: another window's prompt on its way is not this one's to give back.
 const unsettled = new UnsettledPrompts(sessionStorage);
@@ -181,7 +187,10 @@ async function main(): Promise<void> {
   await init();
   const given = pairingCode(location.hash);
   if (given !== undefined) history.replaceState(null, "", location.pathname + location.search);
-  const device = loadDevice(localStorage) ?? (await pairDevice(given));
+  if (desktop) homeName = await desktop<string>("home_name");
+  const device: Device = desktop
+    ? { secret: new Uint8Array(), server: await desktopHome(desktop) }
+    : (loadDevice(localStorage) ?? (await pairDevice(given)));
   home = device.server;
   applyTheme(keptTheme());
   applyFont();
@@ -658,7 +667,8 @@ async function main(): Promise<void> {
       else join(machine);
     },
   });
-  frame.sidebar.append(trees, adding.element);
+  // The desktop's page holds no key to pair with, so only a browser adds a machine.
+  frame.sidebar.append(trees, ...(desktop ? [] : [adding.element]));
   const join = (machine: Machine & { home?: boolean }) => {
     const runOnMachine: RunCommand = async (extension, id, argument) => {
       if (!place.link) return { op: "refused", reason: `${place.name} is not linked` };
@@ -712,7 +722,10 @@ async function main(): Promise<void> {
     place.tree.linked("linking");
     showDetails();
     void keepLinked({
-      connect: () => connect(place.url, device.secret, place.server),
+      connect: () =>
+        machine.home && desktop
+          ? linkHome(desktop)
+          : connect(place.url, device.secret, place.server),
       linked: (made) => linked(place, made),
       lost: (reason) => lost(place, reason),
       failed: (reason) => place.tree.linked(reason),
@@ -1024,6 +1037,24 @@ async function main(): Promise<void> {
 
 /** Says the page is not linked, above whatever it shows meanwhile. */
 const banner = element("p", { className: "banner", role: "status" });
+
+/** The server of the desktop app's machine, once one has run there. */
+async function desktopHome(shell: Invoke): Promise<string> {
+  for (;;) {
+    try {
+      return await shell<string>("home_server");
+    } catch (error) {
+      app.replaceChildren(
+        element(
+          "p",
+          { className: "banner" },
+          `Waiting for adroit-next serve on this machine: ${String(error)}`,
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
+}
 
 /**
  * Pairs a new key with the machine: with `given`, the code the machine put in

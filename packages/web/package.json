@@ -10,6 +10,7 @@
     "@next-adroit/chat": "workspace:*",
     "@next-adroit/link": "workspace:*",
     "@next-adroit/term": "workspace:*",
-    "@tabler/icons": "3.55.0"
+    "@tabler/icons": "3.55.0",
+    "@tauri-apps/api": "2.13.0"
   }
 }

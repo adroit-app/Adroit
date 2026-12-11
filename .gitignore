@@ -8,3 +8,5 @@ dist/
 /packages/link/wasm/
 
 /packages/term/wasm/
+# What tauri-build writes for the desktop app on each build
+/crates/desktop-app/gen/

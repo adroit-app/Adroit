@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { type Invoke, linkHome } from "./shell.ts";
+
+/** A shell that answers as the desktop app's does, recording what it was asked. */
+function shell(received: Array<Uint8Array | undefined>) {
+  const asked: Array<{ command: string; args: unknown; headers?: Record<string, string> }> = [];
+  const invoke = (async (
+    command: string,
+    args?: unknown,
+    options?: { headers: Record<string, string> },
+  ) => {
+    asked.push({ command, args, headers: options?.headers });
+    switch (command) {
+      case "link_home":
+        return 1;
+      case "stream_open":
+        return 7;
+      case "stream_recv": {
+        const next = received.shift();
+        if (next === undefined) return new Uint8Array([0]).buffer;
+        return new Uint8Array([1, ...next]).buffer;
+      }
+      default:
+        return null;
+    }
+  }) as Invoke;
+  return { asked, invoke };
+}
+
+describe("a link through the desktop shell", () => {
+  it("asks a stream's question and reads its one answer by the stream's number", async () => {
+    const { asked, invoke } = shell([new TextEncoder().encode('{"op":"sessions"}')]);
+    const link = await linkHome(invoke);
+
+    const reply = await link.ask<{ op: string }>("sessions", { op: "list" });
+
+    expect(reply).toEqual({ op: "sessions" });
+    expect(asked[1]).toEqual({ command: "stream_open", args: { link: 1, name: "sessions" } });
+    const sent = asked.find((one) => one.command === "stream_send");
+    expect(new TextDecoder().decode(sent?.args as Uint8Array)).toBe('{"op":"list"}');
+    expect(sent?.headers).toEqual({ stream: "7" });
+    expect(asked.some((one) => one.command === "stream_finish")).toBe(true);
+  });
+
+  it("tells an empty message from the end of the stream", async () => {
+    const { invoke } = shell([new Uint8Array([])]);
+    const stream = (await linkHome(invoke)).open("work");
+
+    expect(await stream.recv()).toEqual(new Uint8Array([]));
+    expect(await stream.recv()).toBeUndefined();
+  });
+
+  it("lets a closed stream and link go in the shell", async () => {
+    const { asked, invoke } = shell([]);
+    const link = await linkHome(invoke);
+    link.open("work").close();
+    link.close();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const commands = asked.map((one) => one.command);
+    expect(commands).toContain("stream_reset");
+    expect(commands).toContain("stream_free");
+    expect(commands).toContain("link_free");
+  });
+});
