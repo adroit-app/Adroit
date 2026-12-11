@@ -1,4 +1,4 @@
-import { splitParts, type SplitNode } from "./layout.ts";
+import { type SplitNode, splitParts } from "./layout.ts";
 
 // Logical shares exclude nested gutters; drawing and dragging use the same conversion.
 export const splitGap = 5;

@@ -7,6 +7,7 @@ import { type IconName, icon } from "./icons.ts";
 import { keyGlyphs } from "./key-glyph.ts";
 import { type Action, type Area, hints, keysOf, sendKey } from "./keys.ts";
 import { onNarrow, type Side, toggled } from "./sides.ts";
+import { modeTip, status } from "./status-line.ts";
 import type { SessionState } from "./tree-rows.ts";
 
 export type { Side } from "./sides.ts";
@@ -96,7 +97,30 @@ export function shell(keep?: Keep, narrow?: Narrow): Shell {
   );
   const mode = element("span", { className: "mode-chip normal" }, "NORMAL");
   const keyList = element("span", { className: "kbd-list" });
-  const footer = element("footer", { className: "footer" }, mode, keyList);
+  const said = element("span", { className: "footer-status" });
+  const copySaid = element(
+    "button",
+    { type: "button", className: "footer-copy", title: "Copy", ariaLabel: "Copy what was said" },
+    icon("copy", 13),
+  );
+  copySaid.addEventListener("click", () => {
+    void navigator.clipboard.writeText(said.textContent ?? "").catch(() => {});
+  });
+  status.follow((text) => {
+    said.textContent = text ?? "";
+    said.title = text ?? "";
+    said.hidden = text === undefined;
+    copySaid.hidden = text === undefined;
+  });
+  const footer = element(
+    "footer",
+    { className: "footer" },
+    mode,
+    said,
+    copySaid,
+    element("span", { className: "flex-spacer" }),
+    keyList,
+  );
   center.tabIndex = -1;
   details.tabIndex = -1;
   const app = element("div", { className: "app" }, header, body, footer);
@@ -240,6 +264,7 @@ export function shell(keep?: Keep, narrow?: Narrow): Shell {
               : ["NORMAL", "normal"];
       mode.textContent = name;
       mode.className = `mode-chip ${kind}`;
+      mode.title = modeTip(name);
       keyList.replaceChildren(
         ...hints(area, MAC).map((hint) =>
           element(

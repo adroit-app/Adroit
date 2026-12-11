@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { profileDefinition, profileFields, signInLabel, type MachineProfile } from "./profiles.ts";
+import { type MachineProfile, profileDefinition, profileFields, signInLabel } from "./profiles.ts";
 
 const work: MachineProfile = {
   id: "work",

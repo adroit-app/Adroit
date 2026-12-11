@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   creationFolder,
+  keepCreatedParents,
   parentFolders,
   revealParents,
-  keepCreatedParents,
 } from "./file-creation.ts";
 
 describe("creationFolder", () => {

@@ -1,10 +1,10 @@
 import type { TerminalChannel } from "@next-adroit/term";
 import { TerminalView } from "@next-adroit/term";
-import { followTheme, keptFont } from "./theme.ts";
 import { element } from "./dom.ts";
 import { icon } from "./icons.ts";
 import type { Shell } from "./shell.ts";
 import { type Terminal, terminalName } from "./terminals.ts";
+import { followTheme, keptFont } from "./theme.ts";
 import { baseName } from "./tree-rows.ts";
 
 export interface TerminalScreen {

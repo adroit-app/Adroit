@@ -4,6 +4,7 @@
 import { showContextMenu } from "./context-menu.ts";
 import type { Action } from "./keys.ts";
 import { type Entry, type RowShape, rowEntries } from "./row-menu.ts";
+import { status } from "./status-line.ts";
 
 const KINDS: readonly string[] = [
   "session",
@@ -82,7 +83,11 @@ function choose(tree: HTMLElement, at: string, entry: Entry, parts: RowMenuParts
   row.focus({ preventScroll: true });
   if ("action" in entry) parts.run(entry.action);
   else if ("button" in entry) buttons.find((button) => button.title === entry.button)?.click();
-  else if ("copy" in entry) void navigator.clipboard.writeText(entry.copy).catch(() => {});
+  else if ("copy" in entry)
+    void navigator.clipboard
+      .writeText(entry.copy)
+      .then(() => status.say(`Copied ${entry.copy}`))
+      .catch((error: unknown) => status.failed("Nothing was copied", error));
   else if ("reveal" in entry) parts.reveal?.(machineOf(row))?.show(entry.reveal);
   else if ("start" in entry) {
     if (row.dataset.start) location.assign(row.dataset.start);

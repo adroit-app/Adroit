@@ -1,18 +1,15 @@
 // A tree of a folder's files, kept up to date on the `work` stream: each
 // folder the user opens is added to the sight, and closing it takes it out.
 
-import { findFiles } from "./find.ts";
-import { changeMarks, HOLDS_CHANGE } from "./file-marks.ts";
-import type { FileReply } from "./folders.ts";
-import { icon } from "./icons.ts";
 import { element as dom } from "./dom.ts";
 import {
+  type CreateEntry,
   creationFolder,
   keepCreatedParents,
   revealParents,
-  type CreateEntry,
   type SelectedEntry,
 } from "./file-creation.ts";
+import { changeMarks, HOLDS_CHANGE } from "./file-marks.ts";
 import {
   chosenPaths,
   countedName,
@@ -22,6 +19,9 @@ import {
   transferNotice,
   trashNotice,
 } from "./file-operations.ts";
+import { findFiles } from "./find.ts";
+import type { FileReply } from "./folders.ts";
+import { icon } from "./icons.ts";
 import { type Folders, mayOpen, plainFolder, treeRows, type WorkWatch } from "./work.ts";
 
 export interface FileTree {

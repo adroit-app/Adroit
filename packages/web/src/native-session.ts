@@ -1,10 +1,10 @@
 import type { Link } from "@next-adroit/link";
 import { TerminalView } from "@next-adroit/term";
-import { followTheme, keptFont } from "./theme.ts";
-import { noteTerminalInput } from "./relays.ts";
 import { element } from "./dom.ts";
+import { noteTerminalInput } from "./relays.ts";
 import type { Session, SessionsReply } from "./sessions.ts";
 import type { TerminalsReply } from "./terminals.ts";
+import { followTheme, keptFont } from "./theme.ts";
 
 /** A terminal attachment has a window's lifetime; its writer belongs to the machine. */
 export function nativeSession(

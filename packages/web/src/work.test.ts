@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   addedAbout,
   applyWork,
-  runCommand,
   type Folder,
   MAX_FOLDERS,
   mayOpen,
   plainFolder,
+  runCommand,
   stillOpen,
   treeRows,
   watchWork,

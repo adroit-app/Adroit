@@ -22,6 +22,7 @@ import circleCheck from "@tabler/icons/outline/circle-check.svg?raw";
 import circleDot from "@tabler/icons/outline/circle-dot.svg?raw";
 import clock from "@tabler/icons/outline/clock.svg?raw";
 import code from "@tabler/icons/outline/code.svg?raw";
+import copy from "@tabler/icons/outline/copy.svg?raw";
 import cpu from "@tabler/icons/outline/cpu.svg?raw";
 import database from "@tabler/icons/outline/database.svg?raw";
 import deviceDesktop from "@tabler/icons/outline/device-desktop.svg?raw";
@@ -97,6 +98,7 @@ const SVGS = {
   "circle-check": circleCheck,
   "circle-dot": circleDot,
   code,
+  copy,
   terminal,
   cpu,
   database,

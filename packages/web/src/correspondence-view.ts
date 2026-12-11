@@ -1,9 +1,9 @@
 // The shared correspondence, read only while its details tab is visible.
 
 import type { ImportedPage, Message, Page, Party } from "./correspondence.ts";
-import { importedHistoryView } from "./imported-history-view.ts";
 import type { DetailView } from "./details.ts";
 import { element } from "./dom.ts";
+import { importedHistoryView } from "./imported-history-view.ts";
 
 const STATES: Readonly<Record<Message["delivery"]["state"], string>> = {
   pending: "Pending",

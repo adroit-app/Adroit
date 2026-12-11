@@ -6,6 +6,7 @@ import type { CompletionItem, CompletionProvider, SendOptions } from "@adroit-ap
 import { EditorCompletion } from "./editor-completion.ts";
 import type { EditorNotices } from "./editor-notices.ts";
 import { type AskEditor, EditorSurface } from "./editor-surface.ts";
+import { status } from "./status-line.ts";
 
 /** What the editor needs of the chat it writes in. */
 export interface EditedChat extends HTMLElement {
@@ -117,7 +118,7 @@ export async function slotEditor(
   try {
     await surface.open(known);
   } catch (error) {
-    console.warn("No editor opened; the composer stays", error);
+    status.failed("No editor opened; the composer stays", error);
     editors.notices.remove(id);
     surface.element.remove();
     return undefined;

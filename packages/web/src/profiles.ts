@@ -1,7 +1,8 @@
 // A machine's editable profiles and the literal form values a window holds.
-import type { Terminal } from "./terminals.ts";
+
 import type { JsonChannel } from "./sessions.ts";
 import { askOnce } from "./settings.ts";
+import type { Terminal } from "./terminals.ts";
 
 export interface MachineProfile {
   id: string;

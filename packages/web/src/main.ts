@@ -85,6 +85,7 @@ import {
 } from "./settings-window.ts";
 import { type Shell, shell } from "./shell.ts";
 import { newSessionHref, type Sidebar, sidebar } from "./sidebar.ts";
+import { status } from "./status-line.ts";
 import {
   keepTerminals,
   type Terminal,
@@ -992,7 +993,7 @@ async function main(): Promise<void> {
             label: /Mac/.test(navigator.userAgent) ? "Reveal in Finder" : "Show in Folder",
             show: (path) =>
               void desktop("reveal", { path }).catch((error) =>
-                console.warn("The folder could not be shown", error),
+                status.failed("The folder could not be shown", error),
               ),
           }
         : undefined,
@@ -1005,7 +1006,7 @@ async function main(): Promise<void> {
           void readOver(pane, transcriptText(chat.controller?.state.entries ?? []), {
             ask: (request) => desktop("editor_ask", { request }),
             notices: editorNotices,
-          }).catch((error) => console.warn("The conversation could not be read", error))
+          }).catch((error) => status.failed("The conversation could not be read", error))
       : undefined,
     layout(action) {
       if (settingsWindow) {
@@ -1095,7 +1096,7 @@ async function main(): Promise<void> {
             place.terminals.find((one) => one.id === terminal)?.cwd ??
             null);
       openTerminal(place, cwd, command).catch((error: unknown) =>
-        console.warn("the terminal could not be opened", error),
+        status.failed("The terminal could not be opened", error),
       );
     },
     stop(row) {
@@ -1106,9 +1107,9 @@ async function main(): Promise<void> {
       linked
         .ask<SessionsReply>("sessions", { op: "stop", id })
         .then((reply) => {
-          if (reply.op === "refused") console.warn("the session was not stopped", reply.reason);
+          if (reply.op === "refused") status.failed("The session was not stopped", reply.reason);
         })
-        .catch((error: unknown) => console.warn("the session was not stopped", error));
+        .catch((error: unknown) => status.failed("The session was not stopped", error));
     },
   });
   if (desktop) keysChanged = followMenu(desktop, runAction);

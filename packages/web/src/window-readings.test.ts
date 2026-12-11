@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { WindowReadings } from "./window-readings.ts";
 import type { Session } from "./sessions.ts";
+import { WindowReadings } from "./window-readings.ts";
 
 function storage(initial: string | null = null) {
   let value = initial;
