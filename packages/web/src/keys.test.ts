@@ -83,6 +83,31 @@ describe("keyName", () => {
     expect(keyName(press("j", { meta: true }), true, true)).toBe("Mod+j");
   });
 
+  it("names a later key held with Ctrl from an event whose fields are on its prototype", () => {
+    // A KeyboardEvent's fields are getters, which spreading an event leaves behind.
+    class Event {
+      get key() {
+        return "h";
+      }
+      get code() {
+        return "KeyH";
+      }
+      get ctrlKey() {
+        return true;
+      }
+      get metaKey() {
+        return false;
+      }
+      get altKey() {
+        return false;
+      }
+      get shiftKey() {
+        return false;
+      }
+    }
+    expect(keyName(new Event(), true, true)).toBe("h");
+  });
+
   it("names nothing for a modifier pressed alone", () => {
     expect(keyName(press("Control", { ctrl: true }), false)).toBeUndefined();
     expect(keyName(press("Shift", { shift: true }), false)).toBeUndefined();

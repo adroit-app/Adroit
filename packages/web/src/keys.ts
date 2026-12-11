@@ -301,7 +301,17 @@ export function keyName(pressed: Pressed, mac: boolean, prefixed = false): strin
   if (pressed.key === "Tab" && pressed.ctrlKey && !pressed.metaKey && !pressed.altKey)
     return pressed.shiftKey ? "Ctrl+Shift+Tab" : "Ctrl+Tab";
   if (prefixed && pressed.ctrlKey && pressed.key !== "Tab")
-    return keyName({ ...pressed, ctrlKey: false }, mac);
+    return keyName(
+      {
+        key: pressed.key,
+        code: pressed.code,
+        ctrlKey: false,
+        metaKey: pressed.metaKey,
+        altKey: pressed.altKey,
+        shiftKey: pressed.shiftKey,
+      },
+      mac,
+    );
   const named = pressed.key === " " ? "Space" : pressed.key;
   const character = [...named].length === 1;
   const mod = mac ? pressed.metaKey : pressed.ctrlKey && pressed.shiftKey;
