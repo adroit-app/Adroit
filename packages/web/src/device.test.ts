@@ -46,3 +46,16 @@ describe("pairingCode", () => {
     expect(pairingCode("#pair=12a456")).toBeUndefined();
   });
 });
+
+describe("a device paired from a page no machine served", () => {
+  it("keeps the address of the machine it paired with", () => {
+    const storage = new MemoryStorage();
+    const device = {
+      secret: new Uint8Array([1, 2]),
+      server: "abc",
+      address: "wss://mac.example.ts.net",
+    };
+    saveDevice(storage, device);
+    expect(loadDevice(storage)).toEqual(device);
+  });
+});

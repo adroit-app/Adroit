@@ -31,6 +31,7 @@ import { machineView } from "./machine-view.ts";
 import {
   addMachine,
   at,
+  linkAddress,
   loadMachines,
   type Machine,
   removeMachine,
@@ -40,7 +41,7 @@ import {
 import { nativeSession } from "./native-session.ts";
 import { Notifier } from "./notifier.ts";
 import { bindKeys } from "./page-keys.ts";
-import { pairScreen } from "./pair-screen.ts";
+import { addressScreen, pairScreen } from "./pair-screen.ts";
 import { PeerStarts } from "./peer-starts.ts";
 import { showPicker } from "./picker-dialog.ts";
 import { askProfiles } from "./profiles.ts";
@@ -99,8 +100,14 @@ const promptDrafts = new PromptDrafts(localStorage);
 // Per window: another window's prompt on its way is not this one's to give back.
 const unsettled = new UnsettledPrompts(sessionStorage);
 
-/** Where this page's machine links browsers: the origin that served it. */
-const homeUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
+/** Whether a machine served the page, rather than an app carrying it, as on iOS. */
+const served = location.protocol === "http:" || location.protocol === "https:";
+
+/**
+ * Where this page's machine links browsers: the origin that served it, or
+ * the address the page paired with where none served it.
+ */
+let homeUrl = served ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}` : "";
 
 /** A screen too narrow for the sides beside the content shows one at a time. */
 const narrow = matchMedia("(max-width: 760px)");
@@ -245,6 +252,7 @@ async function main(): Promise<void> {
     ? { secret: new Uint8Array(), server: await desktopHome(desktop) }
     : (loadDevice(localStorage) ?? (await pairDevice(given)));
   home = device.server;
+  if (device.address !== undefined) homeUrl = device.address;
   applyTheme(keptTheme());
   applyFont();
   useKeys();
@@ -1167,6 +1175,11 @@ async function desktopHome(shell: Invoke): Promise<string> {
  * the page's address, or else with one shown here for the user to type on it.
  */
 async function pairDevice(given: string | undefined): Promise<Device> {
+  if (!served) {
+    const asked = addressScreen(linkAddress);
+    app.replaceChildren(asked.screen);
+    homeUrl = await asked.address;
+  }
   const secret = generateSecret();
   const code = given ?? generateCode();
   app.replaceChildren(pairScreen(given === undefined ? code : undefined));
@@ -1183,7 +1196,7 @@ async function pairDevice(given: string | undefined): Promise<Device> {
       await new Promise((resolve) => setTimeout(resolve, 2000));
     }
   }
-  const device = { secret, server };
+  const device = { secret, server, ...(served ? {} : { address: homeUrl }) };
   saveDevice(localStorage, device);
   return device;
 }

@@ -23,3 +23,60 @@ export function pairScreen(code: string | undefined): HTMLElement {
     ),
   );
 }
+
+/**
+ * Asks for the address of the machine to pair with, where no machine served
+ * the page, and gives it once it names one.
+ */
+export function addressScreen(read: (given: string) => string | undefined): {
+  screen: HTMLElement;
+  address: Promise<string>;
+} {
+  const field = element("input", {
+    type: "text",
+    className: "field-input",
+    name: "machine-address",
+    placeholder: "mac.example.ts.net",
+    autocomplete: "off",
+    spellcheck: false,
+  });
+  field.setAttribute("autocapitalize", "none");
+  const wrong = element("p", { className: "problem" });
+  const go = element("button", { type: "submit", className: "button" }, "Pair");
+  const form = element(
+    "form",
+    { className: "pair-address field" },
+    element(
+      "label",
+      { className: "field" },
+      element("span", { className: "field-label" }, "The machine's address"),
+      field,
+    ),
+    go,
+    wrong,
+  );
+  const address = new Promise<string>((resolve) => {
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const named = read(field.value);
+      if (named === undefined) wrong.textContent = "That names no machine.";
+      else resolve(named);
+    });
+  });
+  const screen = element(
+    "div",
+    { className: "pair-page" },
+    element(
+      "div",
+      { className: "pair-card" },
+      element("h1", { className: "start-title" }, "Pair this device"),
+      element(
+        "p",
+        {},
+        "Name the machine to pair with by the address of its page, as tailscale serve gives it.",
+      ),
+      form,
+    ),
+  );
+  return { screen, address };
+}

@@ -15,6 +15,9 @@ on that machine with `adroit-next pair`, and lists the machine once it has
 paired. Pairing again with a machine already listed keeps it, at the address
 given.
 
+A page no machine served, as an app carries it, first asks in the same way
+for the machine it is to pair with, and keeps that machine as its own.
+
 ## Keeping the list
 
 The list is kept in the browser, for the address the page was opened at, and
