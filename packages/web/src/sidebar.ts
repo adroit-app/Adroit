@@ -232,6 +232,7 @@ function drawRow(
     indent(link, row.depth);
     link.dataset.key = `terminal:${row.id}`;
     link.dataset.kind = "terminal";
+    link.dataset.start = at(newSessionHref(row.cwd ?? undefined));
     if (shown) link.ariaCurrent = "page";
     return link;
   }
@@ -252,6 +253,7 @@ function drawRow(
     indent(link, row.depth);
     link.dataset.key = `session:${row.id}`;
     link.dataset.kind = "session";
+    link.dataset.start = at(newSessionHref(row.startIn));
     if (shown) link.ariaCurrent = "page";
     return link;
   }

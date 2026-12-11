@@ -82,5 +82,8 @@ function choose(tree: HTMLElement, at: string, entry: Entry, parts: RowMenuParts
   else if ("button" in entry) buttons.find((button) => button.title === entry.button)?.click();
   else if ("copy" in entry) void navigator.clipboard.writeText(entry.copy).catch(() => {});
   else if ("reveal" in entry) parts.reveal?.(machineOf(row))?.show(entry.reveal);
-  else row.click();
+  else if ("start" in entry) {
+    if (row.dataset.start) location.assign(row.dataset.start);
+    else parts.run("session.new");
+  } else row.click();
 }

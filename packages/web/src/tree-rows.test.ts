@@ -434,3 +434,28 @@ it("distinguishes a sleeping conversation from a stop and keeps unread completio
   expect(sessionState(session({ running: false, state: "sleeping" }))).toBe("sleep");
   expect(sessionState(session({ running: false, state: "sleeping", unread: true }))).toBe("done");
 });
+
+describe("where a row's new session starts", () => {
+  it("is a session's worktree, and the scratch folder for a scratch session", () => {
+    const root = "/data/scratch";
+    const rows = treeRows(
+      [
+        session({ id: "fix", worktree: FIX, cwd: FIX }),
+        session({
+          id: "note",
+          cwd: root,
+          workspace: root,
+          worktree: root,
+          scratch: { root, directory: root, temporary: false },
+        }),
+      ],
+      { machine: "mac", filter: "" },
+    );
+    const startIn = (id: string) => {
+      const row = rows.find((one) => one.kind === "session" && one.id === id);
+      return row?.kind === "session" ? row.startIn : "missing";
+    };
+    expect(startIn("fix")).toBe(FIX);
+    expect(startIn("note")).toBeUndefined();
+  });
+});

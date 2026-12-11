@@ -66,6 +66,8 @@ export type TreeRow =
       agent: string;
       state: SessionState;
       started: number;
+      /** Where a new session beside this one starts; a scratch one's starts in scratch. */
+      startIn?: string;
     };
 
 /** What the tree is drawn for. */
@@ -191,6 +193,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         agent: agentLabel(session.agent),
         state: sessionState(session),
         started: session.started,
+        ...(session.scratch ? {} : { startIn: session.worktree }),
       }),
     );
   const group = (depth: number, key: string, sessions: readonly Session[]) => {

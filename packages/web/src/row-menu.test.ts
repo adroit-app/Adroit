@@ -7,7 +7,7 @@ describe("what a tree row's menu offers", () => {
       { label: "Open", open: true },
       { label: "Rename", action: "session.rename", apart: true },
       { label: "Copy name", copy: "Fix the bug" },
-      { label: "New session here", action: "session.new", apart: true },
+      { label: "New session here", start: true, apart: true },
       { label: "Shell here", action: "shell.open" },
       { label: "Neovim here", action: "neovim.open" },
       { label: "Stop", action: "session.stop", apart: true },
@@ -18,7 +18,7 @@ describe("what a tree row's menu offers", () => {
     expect(rowEntries({ kind: "terminal", name: "zsh", buttons: [] })).toEqual([
       { label: "Open", open: true },
       { label: "Copy name", copy: "zsh", apart: true },
-      { label: "New session here", action: "session.new", apart: true },
+      { label: "New session here", start: true, apart: true },
       { label: "Shell here", action: "shell.open" },
       { label: "Neovim here", action: "neovim.open" },
     ]);

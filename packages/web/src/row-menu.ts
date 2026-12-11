@@ -18,7 +18,8 @@ export interface RowShape {
 
 /**
  * One choice: an action as its key runs it, a button of the row, a copy,
- * revealing a folder, or opening or folding the row. `apart` begins a group
+ * revealing a folder, starting a session where the row is, or opening or
+ * folding the row. `apart` begins a group
  * the menu draws apart from the one before.
  */
 export type Entry = (
@@ -26,13 +27,14 @@ export type Entry = (
   | { label: string; button: string }
   | { label: string; copy: string }
   | { label: string; reveal: string }
+  | { label: string; start: true }
   | { label: string; open: true }
   | { label: string; fold: true }
 ) & { apart?: true };
 
 // What starts in the folder of the row, as Adroit's menu offers it on every row.
 const HERE: readonly Entry[] = [
-  { label: "New session here", action: "session.new", apart: true },
+  { label: "New session here", start: true, apart: true },
   { label: "Shell here", action: "shell.open" },
   { label: "Neovim here", action: "neovim.open" },
 ];
