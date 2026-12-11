@@ -42,3 +42,11 @@ describe("what editors tell the page", () => {
     expect(first).not.toBe(second);
   });
 });
+
+describe("editors named in two windows", () => {
+  it("are named apart, as one shell tells both windows of all of them", () => {
+    const one = new EditorNotices().add({ draw() {} }, () => {});
+    const other = new EditorNotices().add({ draw() {} }, () => {});
+    expect(one).not.toBe(other);
+  });
+});

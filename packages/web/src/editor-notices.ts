@@ -17,11 +17,13 @@ interface Drawn {
 export class EditorNotices {
   readonly #open = new Map<string, { surface: Drawn; act: (action: string) => void }>();
   #made = 0;
+  // Every window hears of every editor the shell runs.
+  readonly #window = crypto.randomUUID();
 
   /** Names an editor for `surface`, which draws it, and `act`, which does what it asks. */
   add(surface: Drawn, act: (action: string) => void): string {
     this.#made += 1;
-    const id = `e${this.#made}`;
+    const id = `${this.#window}:${this.#made}`;
     this.#open.set(id, { surface, act });
     return id;
   }

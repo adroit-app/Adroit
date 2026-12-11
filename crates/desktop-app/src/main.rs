@@ -3,14 +3,18 @@
 //! with the links it holds.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use adroit_desktop::carry::Carrier;
-use adroit_desktop::editors::{self, NVIM};
+use adroit_desktop::editors::{self, NVIM, OpenEditors};
 use adroit_extension_host::{EditorNotice, Host};
 use serde_json::{Value, json};
 use tauri::State;
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::menu::{Menu, MenuItem, MenuItemKind, Submenu};
+use tauri::{
+    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent, Wry,
+};
 use tokio::sync::broadcast::error::RecvError;
 
 /// The state folder of this machine's server.
@@ -24,9 +28,13 @@ impl Home {
 }
 
 #[tauri::command]
-async fn link_home(carrier: State<'_, Carrier>, home: State<'_, Home>) -> Result<u64, String> {
+async fn link_home(
+    window: Window,
+    carrier: State<'_, Carrier>,
+    home: State<'_, Home>,
+) -> Result<u64, String> {
     let link = adroit_desktop::link_home(&home.0).await?;
-    Ok(carrier.hold(link))
+    carrier.hold(window.label(), link)
 }
 
 #[tauri::command]
@@ -100,18 +108,77 @@ fn stream_free(carrier: State<'_, Carrier>, stream: u64) {
     carrier.free_stream(stream);
 }
 
-/// The editors prompts are written in, beside the app.
-struct Editors(Host);
+/// The editors prompts are written in, beside the app, and those each
+/// window has open.
+struct Editors {
+    host: Host,
+    open: OpenEditors,
+}
 
 /// Asks the app's editor `request`, in the terms of an editor provider.
 #[tauri::command]
-async fn editor_ask(editors: State<'_, Editors>, request: Value) -> Result<Value, String> {
+async fn editor_ask(
+    window: Window,
+    editors: State<'_, Editors>,
+    request: Value,
+) -> Result<Value, String> {
+    editors.open.asked(window.label(), &request)?;
     editors
-        .0
+        .host
         .provide(NVIM, "editor", request)
         .await
         .map_err(|e| e.to_string())
 }
+
+/// Lets go of what the window `label` held as it is destroyed: its links,
+/// and the editors it left open.
+fn window_gone(app: &AppHandle, label: &str) {
+    app.state::<Carrier>().let_go(label);
+    for editor in app.state::<Editors>().open.left_by(label) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let close = json!({"op": "close", "editor": editor});
+            let host = &app.state::<Editors>().host;
+            let _ = host.provide(NVIM, "editor", close).await;
+        });
+    }
+}
+
+/// Opens one more window on the page.
+fn new_window(app: &AppHandle) -> tauri::Result<()> {
+    static MADE: AtomicU64 = AtomicU64::new(1);
+    let label = format!("window-{}", MADE.fetch_add(1, Ordering::Relaxed) + 1);
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title("adroit-next")
+        .inner_size(1280.0, 800.0)
+        .build()?;
+    Ok(())
+}
+
+/// The platform's menu, with New Window first in its File menu.
+fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let menu = Menu::default(app)?;
+    let item = MenuItem::with_id(
+        app,
+        NEW_WINDOW,
+        "New Window",
+        true,
+        Some("CmdOrCtrl+Shift+N"),
+    )?;
+    let file = menu.items()?.into_iter().find_map(|item| match item {
+        MenuItemKind::Submenu(submenu) if submenu.text().is_ok_and(|text| text == "File") => {
+            Some(submenu)
+        }
+        _ => None,
+    });
+    match file {
+        Some(file) => file.prepend(&item)?,
+        None => menu.insert(&Submenu::with_items(app, "File", true, &[&item])?, 0)?,
+    }
+    Ok(menu)
+}
+
+const NEW_WINDOW: &str = "window.new";
 
 /// Tells the page, as the event `editor`, what each editor draws and asks
 /// for.
@@ -149,8 +216,24 @@ fn main() {
             let host =
                 tauri::async_runtime::block_on(async { editors::start(&editors::program()) })?;
             tell_editors(app.handle(), &host);
-            app.manage(Editors(host));
+            app.manage(Editors {
+                host,
+                open: OpenEditors::default(),
+            });
+            app.set_menu(menu(app.handle())?)?;
             Ok(())
+        })
+        .on_menu_event(|app, event| {
+            if event.id() == NEW_WINDOW
+                && let Err(e) = new_window(app)
+            {
+                eprintln!("adroit-next-desktop: no new window: {e}");
+            }
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::Destroyed = event {
+                window_gone(window.app_handle(), window.label());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             page_error,

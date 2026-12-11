@@ -37,6 +37,7 @@ import {
   routed,
 } from "./machines.ts";
 import { nativeSession } from "./native-session.ts";
+import { Notifier } from "./notifier.ts";
 import { bindKeys } from "./page-keys.ts";
 import { pairScreen } from "./pair-screen.ts";
 import { PeerStarts } from "./peer-starts.ts";
@@ -172,15 +173,27 @@ function everySession(): Session[] {
 }
 
 const waitingNotices = new WeakMap<Place, WaitingNotices>();
+// Marks, for every window of the page, whether this one is focused.
+const focus = new Notifier(localStorage, undefined);
+const notifiers = new Map<string, Notifier>();
+
+/** What elects, among the windows watching `place`'s machine, the one that tells. */
+function notifierOf(place: Place): Notifier {
+  const made =
+    notifiers.get(place.server) ?? new Notifier(localStorage, navigator.locks, place.server);
+  notifiers.set(place.server, made);
+  return made;
+}
 
 /** Tells the user, while the window is elsewhere, of sessions that came to need them. */
 function tellWaiting(place: Place): void {
   // What stands before the machine first lists its sessions is nothing new.
   if (!place.listed) return;
+  const elected = notifierOf(place);
   const notices = waitingNotices.get(place) ?? new WaitingNotices();
   waitingNotices.set(place, notices);
   const told = notices.seen(place.sessions);
-  if (told.length === 0 || document.hasFocus()) return;
+  if (told.length === 0 || document.hasFocus() || !elected.mayTell) return;
   if (!("Notification" in globalThis) || Notification.permission !== "granted") return;
   for (const one of told) {
     let shown: Notification;
@@ -233,6 +246,10 @@ async function main(): Promise<void> {
   applyFont();
   useKeys();
   const frame = shell(localStorage);
+  addEventListener("focus", () => focus.focused());
+  addEventListener("blur", () => focus.blurred());
+  addEventListener("pagehide", () => focus.blurred());
+  if (document.hasFocus()) focus.focused();
   // Notifications are asked for at the first press, as browsers want.
   if ("Notification" in globalThis && Notification.permission === "default")
     addEventListener("pointerdown", () => void Notification.requestPermission(), { once: true });

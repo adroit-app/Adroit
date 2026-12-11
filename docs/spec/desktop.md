@@ -8,6 +8,10 @@ soon as the server runs, and links again whenever the link is lost. It keeps
 no key of its own, and adding another machine is offered in a browser, not
 in the app.
 
+New Window in the File menu opens another window on the same machine. Each
+window is a page of its own, sharing the conversations' drafts, and a
+conversation that comes to need the user is told of once, not once a window.
+
 Prompts are written in Neovim: the app runs the `adroit.nvim` editor beside
 it and draws it where a conversation's prompt is written, holding the
 conversation's draft. The user's own Neovim configuration applies, under its

@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "What the page may ask of the app's core: its events, to hear what the editors draw, and notifications, to tell of sessions that wait",
-  "windows": ["main"],
+  "windows": ["main", "window-*"],
   "permissions": ["core:default", "notification:default"]
 }
