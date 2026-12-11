@@ -8,7 +8,7 @@
 //! the new.
 
 use std::collections::BTreeSet;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -16,12 +16,24 @@ use sha2::{Digest, Sha256};
 /// Copies `program` into `hosts` unless a copy of it is there already, and
 /// returns the copy's path.
 pub fn install(program: &Path, hosts: &Path) -> io::Result<PathBuf> {
-    let bytes = std::fs::read(program)?;
+    // Hashed as it is read: the program is large, and every server that
+    // starts reads it before it listens.
+    let digest = {
+        let mut file = std::fs::File::open(program)?;
+        let mut digest = Sha256::new();
+        let mut chunk = vec![0; 1 << 20];
+        loop {
+            match file.read(&mut chunk)? {
+                0 => break digest,
+                read => digest.update(&chunk[..read]),
+            }
+        }
+    };
     let name = program
         .file_name()
         .ok_or_else(|| io::Error::other("the program has no file name"))?;
     // Long enough that two versions never share a folder.
-    let version = hex::encode(&Sha256::digest(&bytes)[..16]);
+    let version = hex::encode(&digest.finalize()[..16]);
     let folder = hosts.join(version);
     let copy = folder.join(name);
     if copy.exists() {
