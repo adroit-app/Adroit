@@ -10,8 +10,12 @@
   gap: 8px;
   margin-bottom: 12px;
 }
+.keys-bar > .segmented {
+  margin-right: auto;
+}
 .keys-bar-search {
-  flex: 1 1 200px;
+  order: 1;
+  flex: 1 1 100%;
   min-width: 0;
   height: 28px;
   padding: 0 8px;
