@@ -984,6 +984,7 @@ async function main(): Promise<void> {
   if (desktop) void listen<EditorNotice>("editor", (event) => editorNotices.told(event.payload));
   bindRowMenu(frame.sidebar, {
     run: (action) => runAction(action),
+    scratch: (machine) => scratchDraft((machine && places.get(machine)) || current()),
     // Only the app sees the folders of the machine it runs on.
     reveal: (machine) =>
       desktop && machine === home

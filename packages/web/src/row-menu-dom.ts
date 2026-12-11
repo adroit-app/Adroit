@@ -24,6 +24,8 @@ export interface RowMenuParts {
   run(action: Action): void;
   /** Reveals folders of the machine `machine`, where they can be, and what that is called. */
   reveal?(machine: string | undefined): { label: string; show(path: string): void } | undefined;
+  /** Drafts a scratch session on the machine `machine`, for a row in no folder of its own. */
+  scratch?(machine: string | undefined): void;
 }
 
 /** Shows the menu of the row a context menu was asked of in `tree`. */
@@ -84,6 +86,7 @@ function choose(tree: HTMLElement, at: string, entry: Entry, parts: RowMenuParts
   else if ("reveal" in entry) parts.reveal?.(machineOf(row))?.show(entry.reveal);
   else if ("start" in entry) {
     if (row.dataset.start) location.assign(row.dataset.start);
+    else if (parts.scratch) parts.scratch(machineOf(row));
     else parts.run("session.new");
   } else row.click();
 }
