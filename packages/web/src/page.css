@@ -614,11 +614,21 @@ div.list-row[role="button"]:hover {
   flex: none;
 }
 .sidebar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 12px;
   font-weight: 500;
   color: var(--text-2);
   padding: 12px 16px 6px;
   white-space: nowrap;
+}
+.sidebar-title-keys {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--text-3);
 }
 .sidebar-waiting {
   flex: none;

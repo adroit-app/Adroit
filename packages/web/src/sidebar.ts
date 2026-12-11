@@ -4,8 +4,9 @@
 
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
+import { keysOf } from "./keys.ts";
 import type { Session } from "./sessions.ts";
-import { glyph } from "./shell.ts";
+import { glyph, shownKey } from "./shell.ts";
 import type { Terminal } from "./terminals.ts";
 import { baseName, sessionState, type TreeRow, treeRows, when } from "./tree-rows.ts";
 
@@ -391,7 +392,19 @@ function waiting(
   if (waits.length === 0) return [];
   return [
     element("div", { className: "sidebar-divider" }),
-    element("div", { className: "sidebar-title" }, "Waiting on you"),
+    element(
+      "div",
+      { className: "sidebar-title" },
+      element("span", {}, "Waiting on you"),
+      element(
+        "span",
+        { className: "sidebar-title-keys", title: "The previous and the next waiting" },
+        ...(["waiting.prev", "waiting.next"] as const).flatMap((action) => {
+          const keys = keysOf(action);
+          return keys === undefined ? [] : [element("kbd", {}, shownKey(keys))];
+        }),
+      ),
+    ),
     element(
       "nav",
       { className: "list-rows sidebar-inbox", ariaLabel: "Waiting on you" },
