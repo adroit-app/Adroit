@@ -3,11 +3,11 @@
 // page listed beside the one shown.
 
 import { keptIn } from "./app-shell.ts";
+import { detailsPanelPage } from "./details-panel-page.ts";
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
 import { keysEditor } from "./keys-editor.ts";
 import { forgetPanel, keepPanel, keptPanel } from "./panel.ts";
-import { panelEditor } from "./panel-editor.ts";
 import type { AskProfiles } from "./profiles.ts";
 import { profilesView } from "./profiles-view.ts";
 import type { SettingsReply } from "./settings.ts";
@@ -26,13 +26,19 @@ import {
 } from "./theme.ts";
 import { THEMES, type ThemeKind } from "./themes.ts";
 
-export type SettingsPlace = "appearance" | "keys" | "profiles" | `extension:${string}`;
+export type SettingsPlace =
+  | "appearance"
+  | "details-panel"
+  | "keys"
+  | "profiles"
+  | `extension:${string}`;
 
 /** The page of the settings an address names; the appearance when it names none. */
 export function settingsPlace(hash: string): SettingsPlace | undefined {
   if (hash === "#/settings") return "appearance";
   const page = /^#\/settings\/(.+)$/.exec(hash)?.[1];
-  if (page === "appearance" || page === "keys" || page === "profiles") return page;
+  if (page === "appearance" || page === "details-panel" || page === "keys" || page === "profiles")
+    return page;
   const extension = page === undefined ? undefined : /^extension\/(.+)$/.exec(page)?.[1];
   return extension === undefined ? undefined : `extension:${decodeURIComponent(extension)}`;
 }
@@ -83,6 +89,7 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
     { className: "settings-nav", ariaLabel: "Settings" },
     element("p", { className: "settings-nav-heading" }, `This ${HERE}`),
     item("appearance", "palette", "Appearance"),
+    item("details-panel", "layout-sidebar-right", "Details panel"),
     item("keys", "keyboard", "Keys"),
     element("p", { className: "settings-nav-heading" }, `This machine: ${parts.machine}`),
     item("profiles", "code", "Profiles"),
@@ -129,6 +136,11 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
   const listed = read();
 
   if (place === "appearance") pane.replaceChildren(head("Appearance"), appearance());
+  else if (place === "details-panel")
+    pane.replaceChildren(
+      head("Details panel"),
+      detailsPanelPage({ read: keptPanel, keep: keepPanel, forget: forgetPanel }),
+    );
   else if (place === "keys") pane.replaceChildren(head("Keys"), keysEditor());
   else if (place === "profiles")
     pane.replaceChildren(
@@ -181,7 +193,6 @@ function appearance(): HTMLElement {
     themeChoices(),
     namedThemeChoices(),
     fontChoices(),
-    panelEditor({ read: keptPanel, keep: keepPanel, forget: forgetPanel }),
   );
 }
 

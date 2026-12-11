@@ -6,7 +6,7 @@ import type { ShowView } from "./added-view.ts";
 import { changesView } from "./changes-view.ts";
 import type { ImportedPage, Page } from "./correspondence.ts";
 import { correspondenceView } from "./correspondence-view.ts";
-import { details } from "./details.ts";
+import { type DetailView, details } from "./details.ts";
 import type { Digest } from "./digest.ts";
 import { element } from "./dom.ts";
 import type { CreateEntry } from "./file-creation.ts";
@@ -15,8 +15,8 @@ import { fileTree } from "./file-tree.ts";
 import type { FileView } from "./file-view.ts";
 import type { FileReply } from "./folders.ts";
 import { icon } from "./icons.ts";
-import { type OverviewView, overviewView } from "./overview.ts";
-import { arranged, keptPanel } from "./panel.ts";
+import { isOverviewPart, type OverviewView, overviewView } from "./overview.ts";
+import { keptPanel, type PanelComponent, shownLayout } from "./panel.ts";
 import type { ProcessSource } from "./processes.ts";
 import type { RelayPage } from "./relays.ts";
 import { relaysView } from "./relays-view.ts";
@@ -85,7 +85,6 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   let session = parts.session;
   const cwd = session.cwd;
   let work: WorkWatch | undefined;
-  let overviewWasVisible = false;
   const watch = () => {
     work ??= parts.work();
     return work;
@@ -252,119 +251,69 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     problem,
     content,
   );
-  let overview: OverviewView | undefined;
+  // The views that read while they are shown, and stop when the screen is
+  // put aside: those shown then are shown again when it comes back.
+  const pausing: { view: DetailView; wasShown: boolean }[] = [];
+  const closing: { close(): void }[] = [];
+  const overviews: OverviewView[] = [];
+  let digest: Digest | undefined;
   let stopDigest: (() => void) | undefined;
-  const readRelays = parts.relays;
-  let relays: ReturnType<typeof relaysView> | undefined;
-  let relaysWasVisible = false;
-  const changeRequests = parts.requests;
-  let requests: ReturnType<typeof requestsView> | undefined;
-  let requestsWasVisible = false;
-  const readTimeline = parts.timeline;
-  let timeline: ReturnType<typeof timelineView> | undefined;
-  let timelineWasVisible = false;
-  const readCorrespondence = parts.correspondence;
-  let correspondence: ReturnType<typeof correspondenceView> | undefined;
-  let correspondenceWasVisible = false;
   let active = true;
-  const arrangement = keptPanel();
+  const paused = <T extends DetailView>(view: T): T => {
+    pausing.push({ view, wasShown: false });
+    return view;
+  };
+  const closed = <T extends { close(): void }>(view: T): T => {
+    closing.push(view);
+    return view;
+  };
+  const make = (component: PanelComponent): DetailView => {
+    if (isOverviewPart(component)) {
+      const made = overviewView(session, digest, parts.processes, [component]);
+      overviews.push(made);
+      stopDigest ??= parts.conversation?.((read) => {
+        digest = read;
+        for (const one of overviews) one.conversation(read);
+      });
+      return paused(made);
+    }
+    switch (component) {
+      case "files":
+        return fileTree(
+          treeWatch(),
+          cwd,
+          openFile,
+          parts.find,
+          parts.createEntry,
+          parts.operateEntries,
+        );
+      case "changes":
+        return changesView(watch(), cwd);
+      case "requests":
+        return parts.requests ? paused(closed(requestsView(parts.requests))) : missing(component);
+      case "relays":
+        return parts.relays
+          ? paused(closed(relaysView(parts.relays, parts.reviewRelay)))
+          : missing(component);
+      case "timeline":
+        return parts.timeline ? paused(closed(timelineView(parts.timeline))) : missing(component);
+      case "correspondence":
+        return parts.correspondence
+          ? paused(closed(correspondenceView(parts.correspondence, parts.importedHistory)))
+          : missing(component);
+      case "added":
+        return worktreeAdded(watch, session.worktree, parts.run, parts.show);
+    }
+  };
+  const has = (component: PanelComponent) =>
+    (component !== "processes" || parts.processes !== undefined) &&
+    (component !== "requests" || parts.requests !== undefined) &&
+    (component !== "relays" || parts.relays !== undefined) &&
+    (component !== "timeline" || parts.timeline !== undefined) &&
+    (component !== "correspondence" || parts.correspondence !== undefined);
   const usage = sessionUsage(session.agent, parts.work, parts.conversation);
   frame.details.replaceChildren(
-    details(
-      arranged(
-        [
-          {
-            name: "overview",
-            label: "Overview",
-            icon: "layout-dashboard",
-            make: () => {
-              overview = overviewView(session, undefined, parts.processes, arrangement.overview);
-              stopDigest = parts.conversation?.((digest) => overview?.conversation(digest));
-              return overview;
-            },
-          },
-          {
-            name: "files",
-            label: "Files",
-            icon: "files",
-            make: () =>
-              fileTree(
-                treeWatch(),
-                cwd,
-                openFile,
-                parts.find,
-                parts.createEntry,
-                parts.operateEntries,
-              ),
-          },
-          {
-            name: "changes",
-            label: "Changes",
-            icon: "git-commit",
-            make: () => changesView(watch(), cwd),
-          },
-          ...(changeRequests
-            ? [
-                {
-                  name: "requests",
-                  label: "Requests",
-                  icon: "message" as const,
-                  make: () => {
-                    requests = requestsView(changeRequests);
-                    return requests;
-                  },
-                },
-              ]
-            : []),
-          ...(readRelays
-            ? [
-                {
-                  name: "relays",
-                  label: "Relays",
-                  icon: "message" as const,
-                  make: () => {
-                    relays = relaysView(readRelays, parts.reviewRelay);
-                    return relays;
-                  },
-                },
-              ]
-            : []),
-          ...(readTimeline
-            ? [
-                {
-                  name: "timeline",
-                  label: "Timeline",
-                  icon: "list-check" as const,
-                  make: () => {
-                    timeline = timelineView(readTimeline);
-                    return timeline;
-                  },
-                },
-              ]
-            : []),
-          ...(readCorrespondence
-            ? [
-                {
-                  name: "correspondence",
-                  label: "Correspondence",
-                  icon: "message" as const,
-                  make: () => {
-                    correspondence = correspondenceView(readCorrespondence, parts.importedHistory);
-                    return correspondence;
-                  },
-                },
-              ]
-            : []),
-          {
-            name: "added",
-            label: "Extensions",
-            icon: "puzzle",
-            make: () => worktreeAdded(watch, session.worktree, parts.run, parts.show),
-          },
-        ],
-        arrangement.tabs,
-      ),
-    ).element,
+    details(shownLayout(keptPanel(), has), make).element,
     usage.element,
   );
   frame.describes(true);
@@ -373,23 +322,11 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     active(on) {
       if (on === active) return;
       active = on;
-      if (!on) {
-        overviewWasVisible = overview !== undefined && !overview.element.hidden;
-        overview?.hide();
-        relaysWasVisible = relays !== undefined && !relays.element.hidden;
-        relays?.hide();
-        requestsWasVisible = requests !== undefined && !requests.element.hidden;
-        requests?.hide();
-        correspondenceWasVisible = correspondence !== undefined && !correspondence.element.hidden;
-        correspondence?.hide();
-        timelineWasVisible = timeline !== undefined && !timeline.element.hidden;
-        timeline?.hide();
-      } else {
-        if (overviewWasVisible) overview?.show();
-        if (relaysWasVisible) relays?.show();
-        if (requestsWasVisible) requests?.show();
-        if (correspondenceWasVisible) correspondence?.show();
-        if (timelineWasVisible) timeline?.show();
+      for (const one of pausing) {
+        if (!on) {
+          one.wasShown = !one.view.element.hidden;
+          one.view.hide();
+        } else if (one.wasShown) one.view.show();
       }
     },
     conversationVisible: () =>
@@ -397,19 +334,30 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     update(next) {
       session = next;
       draw();
-      overview?.update(next);
+      for (const one of overviews) one.update(next);
     },
     close() {
-      relays?.close();
       stopDigest?.();
-      overview?.hide();
-      requests?.close();
-      correspondence?.close();
-      timeline?.close();
+      for (const one of overviews) one.hide();
+      for (const one of closing) one.close();
       usage.close();
       work?.close();
       treeWork?.close();
       view?.file.close();
+    },
+  };
+}
+
+/** What stands for a component the session does not have, if a layout places it anyway. */
+function missing(component: PanelComponent): DetailView {
+  const note = element("p", { className: "note" }, `This session has no ${component}.`);
+  return {
+    element: note,
+    show: () => {
+      note.hidden = false;
+    },
+    hide: () => {
+      note.hidden = true;
     },
   };
 }

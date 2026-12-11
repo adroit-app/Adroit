@@ -23,12 +23,16 @@ without closing the current views. It can narrow sessions by their state and
 brings those waiting on the user first. A chosen folder can start a session,
 a shell, or a Neovim terminal on its machine.
 
-The details panel of a session can be arranged in the browser's settings:
-which of its tabs it shows and in what order, and likewise for what its
-overview shows. The arrangement is kept in that browser, applies to sessions
-opened after it changes, and can be put back to Adroit's own. A tab or part
-a session does not have is skipped, and the panel keeps its first tab when
-every tab is left out.
+The details panel of a session is laid out on a page of the browser's
+settings, on a picture of the panel: its tabs, each named and with an icon
+or none, the components each tab shows, and a foot shown under every tab.
+Components are placed by dragging them onto the picture or with the keys,
+one beside another or under it, and each can start folded to its heading.
+The layout is kept in that browser, applies to sessions opened after it
+changes, and can be restored to Adroit's own. An arrangement kept by an
+earlier version is read as the same tabs. A component a session does not
+have is skipped, as is a tab left with nothing it has, and the panel keeps
+its first tab when it would keep none.
 
 The page and its conversations are drawn in a named theme of each kind,
 light and dark, chosen in the browser's settings among the themes Adroit

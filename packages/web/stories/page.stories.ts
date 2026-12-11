@@ -6,15 +6,7 @@ import { fileView } from "../src/file-view.ts";
 import { useKeyFile } from "../src/keys.ts";
 import { machineView } from "../src/machine-view.ts";
 import { bindKeys } from "../src/page-keys.ts";
-import {
-  forgetPanel,
-  keepPanel,
-  keptPanel,
-  PANEL_LABELS,
-  panelArrangement,
-  shifted,
-  toggled,
-} from "../src/panel.ts";
+import { forgetPanel, keepPanel, keptPanel, place } from "../src/panel.ts";
 import type { ProcessSource, SessionProcess } from "../src/processes.ts";
 import type { AskProfiles, ProfileCatalog } from "../src/profiles.ts";
 import { relayReview } from "../src/relay-review.ts";
@@ -314,7 +306,9 @@ function session(
     frame.details.querySelector<HTMLButtonElement>('[title="Correspondence"]')?.click();
   else
     frame.details
-      .querySelector<HTMLButtonElement>(`.panel-tab[title="${PANEL_LABELS[tab] ?? tab}"]`)
+      .querySelector<HTMLButtonElement>(
+        `.panel-tab[title="${tab === "added" ? "Extensions" : tab[0]?.toUpperCase() + tab.slice(1)}"]`,
+      )
       ?.click();
   if (open !== undefined)
     queueMicrotask(() =>
@@ -533,37 +527,60 @@ function settings(place: SettingsPlace) {
   return frame.element;
 }
 
-export const SettingsAppearance: StoryObj = {
+export const SettingsAppearance: StoryObj = { render: () => settings("appearance") };
+export const SettingsDetailsPanel: StoryObj = {
   render: () => {
     forgetPanel();
-    return settings("appearance");
+    return settings("details-panel");
   },
-  play: async (context) => {
-    const canvas = context.canvasElement;
-    const order = (side: string) =>
-      [...canvas.querySelectorAll<HTMLElement>(`[data-side="${side}"] .panel-editor-item`)]
-        .map((one) => one.dataset.name)
-        .join();
-    const press = (label: string) => {
-      const button = canvas.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
-      if (!button) throw new Error(`no ${label}`);
-      button.click();
+  play: async ({ canvasElement }) => {
+    const find = <T extends HTMLElement>(key: string) => {
+      const found = canvasElement.querySelector<T>(`[data-key="${key}"]`);
+      if (!found) throw new Error(`no ${key}`);
+      return found;
     };
-    const reset = () =>
-      [...canvas.querySelectorAll<HTMLButtonElement>("button")].find(
-        (one) => one.textContent === "Put Adroit's back",
+    const mouse = (target: Element, type: string, x: number, y: number) =>
+      target.dispatchEvent(
+        new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          clientX: x,
+          clientY: y,
+          button: 0,
+        }),
       );
     try {
-      if (!reset()?.disabled) throw new Error("Adroit's own arrangement can be put back");
-      press("Move Files up");
-      if (!order("tabs").startsWith("files,overview,"))
-        throw new Error(`tabs are ${order("tabs")}`);
-      press("Show Images");
-      if (keptPanel().overview.find((one) => one.name === "images")?.shown !== false)
-        throw new Error("Images was not left out");
-      reset()?.click();
-      if (!order("tabs").startsWith("overview,files,") || localStorage.getItem("adroit.panel"))
-        throw new Error("Adroit's arrangement was not put back");
+      if (!find<HTMLButtonElement>("restore").disabled)
+        throw new Error("Adroit's own layout can be restored");
+      const foot = canvasElement.querySelector('.dl-area[data-slot="foot"]');
+      if (!foot) throw new Error("no foot in the picture");
+      mouse(find("card-images"), "mousedown", 10, 10);
+      mouse(foot, "mousemove", 40, 40);
+      if (!document.querySelector(".dl-ghost")) throw new Error("no ghost follows the pointer");
+      mouse(canvasElement.querySelector('.dl-area[data-slot="foot"]') ?? foot, "mousemove", 42, 42);
+      mouse(canvasElement.querySelector(".dl-pane") ?? foot, "mouseup", 42, 42);
+      if (
+        keptPanel()
+          .foot.map((one) => one.component)
+          .join() !== "images"
+      )
+        throw new Error(`the foot holds ${JSON.stringify(keptPanel().foot)}`);
+      if (canvasElement.querySelector(".dl-options .dl-box-title")?.textContent !== "Images")
+        throw new Error("the component dropped is not the one chosen");
+      find("tab-add").click();
+      const name = find<HTMLInputElement>("tab-name");
+      name.value = "Code";
+      name.dispatchEvent(new Event("change"));
+      const files = find("card-files");
+      files.focus();
+      files.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      const tabs = keptPanel().tabs;
+      const last = tabs[tabs.length - 1];
+      if (last?.title !== "Code" || last.components[0]?.component !== "files")
+        throw new Error(`the new tab is ${JSON.stringify(last)}`);
+      find<HTMLButtonElement>("restore").click();
+      if (localStorage.getItem("adroit.panel") !== null)
+        throw new Error("Adroit's layout was not put back");
     } finally {
       forgetPanel();
     }
@@ -602,27 +619,39 @@ export const SettingsTerminalFont: StoryObj = {
 };
 export const SessionWithArrangedDetails: StoryObj = {
   render: (_, context) => {
-    const start = panelArrangement(null);
-    keepPanel(
-      toggled(
-        toggled(shifted(start, "tabs", "files", -1), "overview", "facts", false),
-        "tabs",
-        "added",
-        false,
-      ),
-    );
+    keepPanel({
+      tabs: [
+        {
+          title: "Work",
+          icon: "git-branch",
+          components: [place("files"), { component: "changes", beside: true, folded: false }],
+        },
+        {
+          title: "Talk",
+          icon: null,
+          components: [place("prompts"), { component: "links", beside: false, folded: true }],
+        },
+      ],
+      foot: [place("facts")],
+    });
     try {
       return session("files", context);
     } finally {
       forgetPanel();
     }
   },
-  play: async (context) => {
-    const canvas = context.canvasElement;
-    const tabs = [...canvas.querySelectorAll<HTMLElement>(".panel-tab")]
+  play: async ({ canvasElement }) => {
+    const tabs = [...canvasElement.querySelectorAll<HTMLElement>(".panel-tab")]
       .map((one) => one.title)
       .join();
-    if (tabs !== "Files,Overview,Changes") throw new Error(`the tabs are ${tabs}`);
+    if (tabs !== "Work,Talk") throw new Error(`the tabs are ${tabs}`);
+    if (!canvasElement.querySelector(".details-line.beside .files"))
+      throw new Error("the files are not beside the changes");
+    if (!canvasElement.querySelector(".details-panel-foot .details-facts"))
+      throw new Error("the foot does not hold the facts");
+    canvasElement.querySelector<HTMLButtonElement>('.panel-tab[title="Talk"]')?.click();
+    const links = canvasElement.querySelector('.details-part[data-component="links"]');
+    if (!links?.classList.contains("folded")) throw new Error("the links do not start folded");
   },
 };
 /** Settings' keys over a keys.toml, forgotten again when the story is left. */

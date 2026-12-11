@@ -1,0 +1,119 @@
+/* A tab's body and the foot under every tab: the components placed there,
+   each a section, those beside one another on a line. */
+.details-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.details-scroll[hidden] {
+  display: none;
+}
+.details-panel-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 45%;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+.details-empty {
+  margin: 0;
+  padding: 16px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.details-part {
+  flex: none;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* A view that takes the room left: alone it fills the tab, among others it
+   keeps enough to be used. */
+.details-part.fills:not(.folded) {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.details-scroll > .details-part.fills:not(:only-child):not(.folded),
+.details-scroll > .details-line > .details-part.fills:not(.folded) {
+  min-height: 220px;
+}
+.details-part-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.details-part-body[hidden] {
+  display: none;
+}
+.details-part-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 16px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+}
+.details-part-head:hover {
+  color: var(--text-2);
+}
+.details-part-chevron {
+  display: inline-flex;
+  transition: transform 0.12s;
+}
+.details-part.folded .details-part-chevron {
+  transform: rotate(-90deg);
+}
+.details-part-count {
+  color: var(--text-4);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+/* The heading says what the list's own title would. */
+.details-part.headed .details-list-title {
+  display: none;
+}
+.details-part > .details-part-body > .details-overview {
+  padding: 8px 16px;
+  overflow: visible;
+}
+.details-part.headed > .details-part-body > .details-overview {
+  padding-top: 2px;
+}
+.details-part-body .details-list {
+  margin-top: 0;
+}
+/* A list with nothing in it, or the processes of a session not running,
+   takes no room. */
+.details-part:has(> .details-part-body > .details-overview > [hidden]:only-child) {
+  display: none;
+}
+.details-part:has(> .details-part-body > .details-overview > .details-lists:empty:only-child) {
+  display: none;
+}
+.details-line.beside {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+.details-line.beside > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.details-line.beside > * + * {
+  border-left: 1px solid var(--line);
+}
+.panel-tabs > .panel-tab.no-icon > .panel-tab-label {
+  display: inline;
+}

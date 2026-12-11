@@ -1,8 +1,17 @@
-// How this browser arranges a session's details panel: the order of its tabs
-// and of what the overview shows, and which of them it leaves out.
+// How this browser lays out a session's details panel: its tabs, each named,
+// with an icon or none, holding the components it shows, and a foot shown
+// under every tab.
 
-export const SESSION_TABS = [
-  "overview",
+import { type IconName, isIconName } from "./icons.ts";
+
+export const PANEL_COMPONENTS = [
+  "facts",
+  "processes",
+  "subagents",
+  "background",
+  "prompts",
+  "links",
+  "images",
   "files",
   "changes",
   "requests",
@@ -12,7 +21,160 @@ export const SESSION_TABS = [
   "added",
 ] as const;
 
-export const OVERVIEW_PARTS = [
+export type PanelComponent = (typeof PANEL_COMPONENTS)[number];
+
+/** The groups the editor lists components under, in its order. */
+export const COMPONENT_KINDS = [
+  "Session",
+  "Conversation",
+  "Code",
+  "Between sessions",
+  "Extensions",
+] as const;
+
+export interface ComponentInfo {
+  title: string;
+  icon: IconName;
+  about: string;
+  kind: (typeof COMPONENT_KINDS)[number];
+  /** Takes the room its tab has left, rather than as much as it holds. */
+  fills: boolean;
+}
+
+export const COMPONENTS: Readonly<Record<PanelComponent, ComponentInfo>> = {
+  facts: {
+    title: "Facts",
+    icon: "notes",
+    about: "How the session stands: its state, agent, folder, model and context.",
+    kind: "Session",
+    fills: false,
+  },
+  processes: {
+    title: "Processes",
+    icon: "cpu",
+    about: "The processes the agent started, each to stop, while the session runs.",
+    kind: "Session",
+    fills: false,
+  },
+  subagents: {
+    title: "Subagents",
+    icon: "users",
+    about: "The subagents the agent handed work to, those working marked.",
+    kind: "Conversation",
+    fills: false,
+  },
+  background: {
+    title: "Background",
+    icon: "clock",
+    about: "The work the agent left running in the background.",
+    kind: "Conversation",
+    fills: false,
+  },
+  prompts: {
+    title: "Prompts",
+    icon: "message",
+    about: "The prompts sent in the conversation, first line each.",
+    kind: "Conversation",
+    fills: false,
+  },
+  links: {
+    title: "Links",
+    icon: "link",
+    about: "The links the conversation mentions.",
+    kind: "Conversation",
+    fills: false,
+  },
+  images: {
+    title: "Images",
+    icon: "photo",
+    about: "The images in the conversation, small.",
+    kind: "Conversation",
+    fills: false,
+  },
+  files: {
+    title: "Files",
+    icon: "files",
+    about: "The session's folder as a tree, its changed files marked.",
+    kind: "Code",
+    fills: true,
+  },
+  changes: {
+    title: "Changes",
+    icon: "git-commit",
+    about: "What the worktree changes, and its history.",
+    kind: "Code",
+    fills: true,
+  },
+  requests: {
+    title: "Requests",
+    icon: "inbox",
+    about: "Whether the session takes work other sessions ask of it.",
+    kind: "Between sessions",
+    fills: true,
+  },
+  relays: {
+    title: "Relays",
+    icon: "arrow-forward-up",
+    about: "What one session proposed to say to another, and what you decided.",
+    kind: "Between sessions",
+    fills: true,
+  },
+  timeline: {
+    title: "Timeline",
+    icon: "list-check",
+    about: "The session's task plan and how it was revised.",
+    kind: "Between sessions",
+    fills: true,
+  },
+  correspondence: {
+    title: "Correspondence",
+    icon: "message",
+    about: "The messages the session exchanged with other sessions.",
+    kind: "Between sessions",
+    fills: true,
+  },
+  added: {
+    title: "Extensions",
+    icon: "puzzle",
+    about: "What the extensions add about the session's worktree.",
+    kind: "Extensions",
+    fills: true,
+  },
+};
+
+/** Whether `component` can fold to a heading; the facts are what a glance needs, so they never do. */
+export function folds(component: PanelComponent): boolean {
+  return component !== "facts";
+}
+
+export interface Placed {
+  component: PanelComponent;
+  /** Stands on the line of the one before it, rather than under it. */
+  beside: boolean;
+  /** Starts folded to its heading. */
+  folded: boolean;
+}
+
+export interface PanelTab {
+  title: string;
+  icon: IconName | null;
+  components: Placed[];
+}
+
+export interface PanelLayout {
+  tabs: PanelTab[];
+  foot: Placed[];
+}
+
+export function place(component: PanelComponent): Placed {
+  return { component, beside: false, folded: false };
+}
+
+function isComponent(name: unknown): name is PanelComponent {
+  return typeof name === "string" && (PANEL_COMPONENTS as readonly string[]).includes(name);
+}
+
+const OVERVIEW: readonly PanelComponent[] = [
   "facts",
   "processes",
   "subagents",
@@ -20,125 +182,168 @@ export const OVERVIEW_PARTS = [
   "prompts",
   "links",
   "images",
-] as const;
+];
 
-export interface Placed {
-  name: string;
-  shown: boolean;
+/** The tabs Adroit comes with: the overview's parts, then each view alone. */
+const TABS: readonly { name: string; title: string; icon: IconName }[] = [
+  { name: "overview", title: "Overview", icon: "layout-dashboard" },
+  { name: "files", title: "Files", icon: "files" },
+  { name: "changes", title: "Changes", icon: "git-commit" },
+  { name: "requests", title: "Requests", icon: "inbox" },
+  { name: "relays", title: "Relays", icon: "arrow-forward-up" },
+  { name: "timeline", title: "Timeline", icon: "list-check" },
+  { name: "correspondence", title: "Correspondence", icon: "message" },
+  { name: "added", title: "Extensions", icon: "puzzle" },
+];
+
+function shippedTab(name: string, overview: readonly PanelComponent[] = OVERVIEW): PanelTab {
+  const tab = TABS.find((one) => one.name === name) ?? TABS[0];
+  const components =
+    name === "overview" ? overview.map(place) : isComponent(name) ? [place(name)] : [];
+  return { title: tab?.title ?? name, icon: tab?.icon ?? null, components };
 }
 
-export interface PanelArrangement {
-  tabs: Placed[];
-  overview: Placed[];
+export function defaultLayout(): PanelLayout {
+  return { tabs: TABS.map((tab) => shippedTab(tab.name)), foot: [] };
 }
-
-type Side = keyof PanelArrangement;
 
 const KEY = "adroit.panel";
 
-/** `kept` read against the names Adroit has, `known` in its own order. */
-function placed(kept: unknown, known: readonly string[]): Placed[] {
-  const read: Placed[] = [];
-  if (Array.isArray(kept)) {
-    for (const one of kept) {
-      if (typeof one !== "object" || one === null) continue;
-      const name = "name" in one ? one.name : undefined;
-      const shown = "shown" in one ? one.shown : undefined;
-      if (typeof name !== "string" || !known.includes(name)) continue;
-      if (read.some((each) => each.name === name)) continue;
-      read.push({ name, shown: shown !== false });
-    }
+/** The layout `stored` keeps; Adroit's own when it keeps none that reads. */
+export function panelLayout(stored: string | null): PanelLayout {
+  let kept: unknown;
+  try {
+    kept = stored === null ? null : JSON.parse(stored);
+  } catch {
+    return defaultLayout();
   }
-  for (const name of known) {
-    if (!read.some((each) => each.name === name)) read.push({ name, shown: true });
+  if (typeof kept !== "object" || kept === null || Array.isArray(kept)) return defaultLayout();
+  const tabs = "tabs" in kept ? kept.tabs : undefined;
+  if (!Array.isArray(tabs) || tabs.length === 0) return defaultLayout();
+  if (tabs.every((one) => typeof one === "object" && one !== null && "name" in one))
+    return arrangedBefore(tabs, "overview" in kept ? kept.overview : undefined);
+  const seen = new Set<PanelComponent>();
+  const read: PanelTab[] = [];
+  for (const tab of tabs) {
+    if (typeof tab !== "object" || tab === null) continue;
+    const title = "title" in tab ? tab.title : undefined;
+    if (typeof title !== "string") continue;
+    const icon = "icon" in tab ? tab.icon : undefined;
+    read.push({
+      title,
+      icon: typeof icon === "string" && isIconName(icon) ? icon : null,
+      components: placedList("components" in tab ? tab.components : undefined, seen),
+    });
+  }
+  if (read.length === 0) return defaultLayout();
+  return { tabs: read, foot: placedList("foot" in kept ? kept.foot : undefined, seen) };
+}
+
+function placedList(kept: unknown, seen: Set<PanelComponent>): Placed[] {
+  const read: Placed[] = [];
+  if (!Array.isArray(kept)) return read;
+  for (const one of kept) {
+    const fields: { component?: unknown; beside?: unknown; folded?: unknown } =
+      typeof one === "string" ? { component: one } : typeof one === "object" && one ? one : {};
+    const component = fields.component;
+    if (!isComponent(component) || seen.has(component)) continue;
+    seen.add(component);
+    read.push({
+      component,
+      beside: fields.beside === true && read.length > 0,
+      folded: fields.folded === true,
+    });
   }
   return read;
 }
 
-/** The arrangement `stored` keeps; Adroit's own for whatever it does not. */
-export function panelArrangement(stored: string | null): PanelArrangement {
-  let kept: { tabs?: unknown; overview?: unknown } = {};
-  try {
-    const parsed: unknown = stored === null ? null : JSON.parse(stored);
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) kept = parsed;
-  } catch {
-    // Unreadable: Adroit's own.
-  }
-  return { tabs: placed(kept.tabs, SESSION_TABS), overview: placed(kept.overview, OVERVIEW_PARTS) };
-}
-
-/**
- * `here`, in the order `arrangement` gives, without those it leaves out;
- * the first of `here` when it would leave out them all.
- */
-export function arranged<T extends { name: string }>(
-  here: readonly T[],
-  arrangement: readonly Placed[],
-): T[] {
-  const shown = arrangement.flatMap((place) =>
-    place.shown ? here.filter((one) => one.name === place.name) : [],
-  );
-  const first = here[0];
+/** The names `kept` shows, in its order, then those it does not know of. */
+function shownNames(kept: unknown, known: readonly string[]): string[] {
+  const listed: { name: string; shown: boolean }[] = [];
+  if (Array.isArray(kept))
+    for (const one of kept) {
+      if (typeof one !== "object" || one === null) continue;
+      const name = "name" in one ? one.name : undefined;
+      if (typeof name !== "string" || !known.includes(name)) continue;
+      if (listed.some((each) => each.name === name)) continue;
+      listed.push({ name, shown: !("shown" in one) || one.shown !== false });
+    }
+  for (const name of known)
+    if (!listed.some((each) => each.name === name)) listed.push({ name, shown: true });
+  const shown = listed.filter((one) => one.shown).map((one) => one.name);
+  const first = listed[0]?.name;
   return shown.length === 0 && first !== undefined ? [first] : shown;
 }
 
-/** `arrangement` with `name` moved `by` places along `side`, as far as its ends allow. */
-export function shifted(
-  arrangement: PanelArrangement,
-  side: Side,
-  name: string,
-  by: -1 | 1,
-): PanelArrangement {
-  const list = [...arrangement[side]];
-  const at = list.findIndex((one) => one.name === name);
-  const to = at + by;
-  const moving = list[at];
-  const other = list[to];
-  if (at < 0 || moving === undefined || other === undefined) return arrangement;
-  list[at] = other;
-  list[to] = moving;
-  return { ...arrangement, [side]: list };
-}
-
-export function toggled(
-  arrangement: PanelArrangement,
-  side: Side,
-  name: string,
-  shown: boolean,
-): PanelArrangement {
+/** The arrangement kept before tabs could be made: shown tabs in order, each as Adroit had it. */
+function arrangedBefore(tabs: unknown, overview: unknown): PanelLayout {
+  const parts = shownNames(overview, OVERVIEW).filter(isComponent);
   return {
-    ...arrangement,
-    [side]: arrangement[side].map((one) => (one.name === name ? { ...one, shown } : one)),
+    tabs: shownNames(
+      tabs,
+      TABS.map((tab) => tab.name),
+    ).map((name) => shippedTab(name, parts)),
+    foot: [],
   };
 }
 
-export function keptPanel(): PanelArrangement {
-  return panelArrangement(localStorage.getItem(KEY));
+export function panelText(layout: PanelLayout): string {
+  const written = (one: Placed) => ({
+    component: one.component,
+    ...(one.beside ? { beside: true } : {}),
+    ...(one.folded ? { folded: true } : {}),
+  });
+  return JSON.stringify({
+    tabs: layout.tabs.map((tab) => ({
+      title: tab.title,
+      icon: tab.icon,
+      components: tab.components.map(written),
+    })),
+    foot: layout.foot.map(written),
+  });
 }
 
-export function keepPanel(arrangement: PanelArrangement): void {
-  localStorage.setItem(KEY, JSON.stringify(arrangement));
+/** `list` without what `has` refuses; one that stood beside a refused line start starts the line. */
+function kept(list: readonly Placed[], has: (name: PanelComponent) => boolean): Placed[] {
+  const out: Placed[] = [];
+  let lineUnstarted = true;
+  for (const one of list) {
+    if (!one.beside) lineUnstarted = true;
+    if (!has(one.component)) continue;
+    out.push({ ...one, beside: !lineUnstarted });
+    lineUnstarted = false;
+  }
+  return out;
+}
+
+/**
+ * `layout` as a session that `has` only some components shows it: without
+ * the others, and without a tab that holds only those; the first tab stays
+ * when none would.
+ */
+export function shownLayout(
+  layout: PanelLayout,
+  has: (name: PanelComponent) => boolean,
+): PanelLayout {
+  const tabs = layout.tabs.flatMap((tab) => {
+    const components = kept(tab.components, has);
+    return tab.components.length > 0 && components.length === 0 ? [] : [{ ...tab, components }];
+  });
+  const first = layout.tabs[0];
+  return {
+    tabs: tabs.length === 0 && first ? [{ ...first, components: [] }] : tabs,
+    foot: kept(layout.foot, has),
+  };
+}
+
+export function keptPanel(): PanelLayout {
+  return panelLayout(localStorage.getItem(KEY));
+}
+
+export function keepPanel(layout: PanelLayout): void {
+  localStorage.setItem(KEY, panelText(layout));
 }
 
 export function forgetPanel(): void {
   localStorage.removeItem(KEY);
 }
-
-/** What each arranged name is called where it is shown. */
-export const PANEL_LABELS: Readonly<Record<string, string>> = {
-  overview: "Overview",
-  files: "Files",
-  changes: "Changes",
-  requests: "Requests",
-  relays: "Relays",
-  timeline: "Timeline",
-  correspondence: "Correspondence",
-  added: "Extensions",
-  facts: "Facts",
-  processes: "Processes",
-  subagents: "Subagents",
-  background: "Background",
-  prompts: "Prompts",
-  links: "Links",
-  images: "Images",
-};

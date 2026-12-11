@@ -7,6 +7,7 @@ import { DEFAULT_THEMES } from "./themes.ts";
 describe("settingsPlace", () => {
   it("is the page of the settings an address names, the appearance by default", () => {
     expect(settingsPlace("#/settings")).toBe("appearance");
+    expect(settingsPlace("#/settings/details-panel")).toBe("details-panel");
     expect(settingsPlace("#/settings/keys")).toBe("keys");
     expect(settingsPlace("#/settings/profiles")).toBe("profiles");
     expect(settingsPlace("#/settings/extension/adroit.github")).toBe("extension:adroit.github");

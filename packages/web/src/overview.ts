@@ -5,7 +5,7 @@ import { tokens } from "@adroit-app/chat-core";
 import type { DetailView } from "./details.ts";
 import type { Digest } from "./digest.ts";
 import { element } from "./dom.ts";
-import { arranged, OVERVIEW_PARTS, type Placed, panelArrangement } from "./panel.ts";
+import type { PanelComponent } from "./panel.ts";
 import { type ProcessSource, processesSection } from "./processes.ts";
 import { agentLabel, type Session } from "./sessions.ts";
 import { type SessionState, sessionState } from "./tree-rows.ts";
@@ -80,7 +80,24 @@ export interface OverviewView extends DetailView {
 // Only formats a browser draws without running anything.
 const SHOWN_IMAGE = /^image\/(png|jpeg|gif|webp)$/;
 
-type ListedPart = Exclude<(typeof OVERVIEW_PARTS)[number], "facts" | "processes">;
+/** What an overview can show: the session's facts and processes, and what its conversation holds. */
+export const OVERVIEW_PARTS = [
+  "facts",
+  "processes",
+  "subagents",
+  "background",
+  "prompts",
+  "links",
+  "images",
+] as const satisfies readonly PanelComponent[];
+
+export type OverviewPart = (typeof OVERVIEW_PARTS)[number];
+
+export function isOverviewPart(name: string): name is OverviewPart {
+  return (OVERVIEW_PARTS as readonly string[]).includes(name);
+}
+
+type ListedPart = Exclude<OverviewPart, "facts" | "processes">;
 
 /** Whether the overview lists the session's processes: only a running session has them. */
 export function showsProcesses(session: Session): boolean {
@@ -91,13 +108,9 @@ export function overviewView(
   session: Session,
   digest?: Digest,
   processes?: ProcessSource,
-  arrangement: readonly Placed[] = panelArrangement(null).overview,
+  placed: readonly OverviewPart[] = OVERVIEW_PARTS,
 ): OverviewView {
   const facts = element("dl", { className: "details-facts" });
-  const placed = arranged(
-    OVERVIEW_PARTS.map((name) => ({ name })),
-    arrangement,
-  ).map((one) => one.name);
   const running =
     processes && placed.includes("processes") ? processesSection(processes) : undefined;
   const slots = new Map<string, HTMLElement>(

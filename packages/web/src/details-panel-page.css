@@ -1,0 +1,556 @@
+/* The details panel's layout: a picture of the panel, drawn by the panel's
+   own styles, beside what edits it. */
+
+/* The page needs the room of a picture and the list beside it, and fills the
+   height the pane has, so nothing but the list inside it scrolls. */
+.settings-pane:has(.dl-pane) {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 16px;
+}
+.settings-pane:has(.dl-pane) > .settings-pane-head {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+}
+.dl-pane {
+  flex: 1;
+  min-height: 420px;
+  display: flex;
+  flex-direction: column;
+  padding-top: 12px;
+}
+/* The picture is drawn with the panel's styles, some of which let text be
+   selected; here it is dragged instead. */
+.dl-pane,
+.dl-pane * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.dl-pane input {
+  -webkit-user-select: text;
+  user-select: text;
+}
+.dl-pane.dragging,
+.dl-pane.dragging * {
+  cursor: grabbing;
+}
+.dl-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.dl-lead {
+  flex: 1;
+  padding: 0;
+  line-height: 1.45;
+}
+.dl-restore {
+  flex: none;
+  gap: 6px;
+}
+.dl-restore:disabled {
+  opacity: 0.45;
+}
+.dl-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 16px;
+  align-items: stretch;
+}
+/* As much of the page as is left, the foot at its bottom as it is in the panel. */
+.dl-preview {
+  flex: 1 1 340px;
+  min-width: 280px;
+  max-width: 520px;
+  display: flex;
+}
+.dl-panel {
+  flex: 1;
+  min-width: 0;
+  box-shadow: 0 8px 24px var(--shadow);
+}
+.dl-area {
+  position: relative;
+}
+.dl-area.details-scroll {
+  min-height: 80px;
+}
+.dl-area.details-panel-foot {
+  min-height: 44px;
+  max-height: none;
+  overflow: visible;
+  border-top: 1px dashed var(--line-strong);
+}
+.dl-foot-mark {
+  position: absolute;
+  top: -9px;
+  right: 10px;
+  z-index: 1;
+  padding: 0 6px;
+  background: var(--panel);
+  color: var(--text-3);
+  font-size: 10px;
+}
+.dl-slot {
+  position: relative;
+  flex: none;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  cursor: grab;
+  outline: none;
+}
+.dl-slot > .details-part,
+.dl-slot > .details-part.fills:not(.folded) {
+  flex: 1 0 auto;
+}
+.dl-slot > .details-part.fills:not(.folded) {
+  min-height: 96px;
+}
+/* A list in the picture is never empty, so the rule that hides an empty one does not apply. */
+.dl-slot > .details-part:has(> .details-part-body > .details-overview) {
+  display: flex;
+}
+.details-line.beside > .dl-slot {
+  flex: 1 1 0;
+}
+.dl-slot::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  pointer-events: none;
+}
+.dl-slot:hover::after,
+.dl-slot:focus-visible::after {
+  border-color: var(--line-strong);
+}
+.dl-slot.chosen::after {
+  border-color: var(--run);
+  border-width: 2px;
+}
+.dl-slot.lifted {
+  opacity: 0.35;
+}
+/* Where a dragged component would go: a bar between lines, or beside the one
+   it would follow. */
+.dl-slot.drop-above::before,
+.dl-drop-line {
+  content: "";
+  display: block;
+  height: 2px;
+  margin: 0 12px;
+  border-radius: 1px;
+  background: var(--run);
+}
+.dl-slot.drop-above::before {
+  position: absolute;
+  top: -1px;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  margin: 0 8px;
+}
+.dl-slot.drop-beside::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: -2px;
+  z-index: 2;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--run);
+}
+.dl-slot-bar {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  z-index: 3;
+  display: none;
+  align-items: center;
+  gap: 1px;
+  padding: 1px 2px 1px 6px;
+  background: var(--ground);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px var(--shadow);
+  color: var(--text-2);
+  font-size: 11px;
+}
+.dl-slot:hover > .dl-slot-bar,
+.dl-slot:focus-visible > .dl-slot-bar {
+  display: inline-flex;
+}
+.dl-pane.dragging .dl-slot-bar {
+  display: none;
+}
+.dl-slot-name {
+  margin: 0 4px 0 3px;
+  white-space: nowrap;
+}
+.dl-rest {
+  flex: 1;
+  min-height: 16px;
+}
+.dl-rest.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  margin: 8px 12px;
+  padding: 8px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  color: var(--text-3);
+  font-size: 12px;
+  text-align: center;
+}
+.dl-area.target > .dl-rest.empty {
+  border-color: var(--run);
+}
+.dl-ghost {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: var(--ground);
+  border: 1px solid var(--run);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px var(--shadow);
+  color: var(--text);
+  font-size: 12px;
+}
+.dl-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 3px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-3);
+}
+.dl-slot-bar .dl-tool {
+  min-width: 18px;
+  height: 18px;
+  padding: 2px;
+}
+.dl-tool:disabled {
+  opacity: 0.35;
+}
+.dl-tool:hover:not(:disabled) {
+  background: var(--raised);
+  color: var(--text);
+}
+.dl-tool.danger:hover:not(:disabled) {
+  color: var(--fail);
+}
+/* As tall as the picture, the list scrolling inside, so a component is
+   dragged from it onto any place of the picture. */
+.dl-side {
+  flex: 0 0 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dl-card-box {
+  flex: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.dl-placeholder {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.dl-placeholder .icon {
+  flex: none;
+  margin-top: 1px;
+}
+.dl-about {
+  margin: -4px 0 0;
+  padding: 0;
+}
+.dl-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+.dl-option .settings-select {
+  min-width: 0;
+  max-width: 160px;
+}
+.dl-toggle {
+  accent-color: var(--run);
+}
+.dl-box-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  outline: none;
+}
+.dl-box-title {
+  font-weight: 600;
+}
+.dl-box-tools {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 2px;
+}
+.dl-tab-fields {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dl-tab-name.settings-select {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--sans);
+  font-size: 13px;
+}
+.dl-icon-picker {
+  position: relative;
+  display: inline-flex;
+}
+.dl-icon-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 6px;
+  background: var(--ground);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--text-2);
+}
+.dl-icon-pick.on {
+  border-color: var(--run);
+}
+.dl-no-icon {
+  display: inline-flex;
+  justify-content: center;
+  width: 15px;
+  font-weight: 600;
+}
+/* Laid over what is below it, so the picker is never cut by the box it opens from. */
+.dl-icon-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  width: 260px;
+  max-width: calc(100vw - 48px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--ground);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px var(--shadow);
+}
+.dl-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+}
+.dl-icon-filter {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 3px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--panel);
+}
+.dl-icons {
+  max-height: 220px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(32px, 1fr));
+  gap: 2px;
+}
+.dl-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-2);
+}
+.dl-icon:hover,
+.dl-icon:focus-visible {
+  background: var(--raised);
+  color: var(--text);
+}
+.dl-icon.on {
+  background: var(--select);
+  color: var(--text);
+  outline: 1px solid var(--run);
+}
+.dl-palette {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dl-palette-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 2px;
+}
+.dl-kind {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dl-kind-title {
+  padding: 0 2px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.dl-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: grab;
+}
+.dl-card:hover,
+.dl-card:focus-visible {
+  border-color: var(--line-strong);
+  background: var(--raised);
+  outline: none;
+}
+.dl-card-icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--text-2);
+}
+.dl-card-text {
+  flex: 1;
+  min-width: 0;
+}
+.dl-card-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+}
+.dl-card-mark {
+  display: inline-flex;
+  color: var(--done);
+}
+.dl-card-about {
+  margin-top: 1px;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.dl-card.placed .dl-card-title {
+  color: var(--text-2);
+}
+/* A view in the picture: what it is, and lines standing for what it shows. */
+.dl-specimen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 16px 12px;
+}
+.dl-specimen-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.dl-specimen-about {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.dl-specimen-bar {
+  display: block;
+  height: 6px;
+  width: 80%;
+  border-radius: 3px;
+  background: var(--raised);
+}
+.dl-specimen-bar.short {
+  width: 50%;
+}
+.dl-thumb {
+  display: block;
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
+  background: var(--raised);
+}
+/* Too narrow for the picture and the list side by side: the list goes under
+   the picture, and the page scrolls instead of the list. */
+@container (max-width: 680px) {
+  .dl-top {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .dl-editor {
+    flex-direction: column;
+  }
+  .dl-preview {
+    flex: none;
+    height: 460px;
+    max-width: none;
+    min-width: 0;
+  }
+  .dl-side {
+    flex: none;
+  }
+  .dl-palette-list {
+    overflow: visible;
+  }
+}
+/* While dragging, a tab hovered is chosen; were its name to show, the tabs
+   after it would move from under the pointer and be chosen in turn. */
+.dl-pane.dragging .panel-tab:not(.no-icon) > .panel-tab-label {
+  display: none;
+}
