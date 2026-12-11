@@ -27,6 +27,7 @@ import { fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FilePlaces, FileReply } from "./folders.ts";
 import { InitialPrompts } from "./initial-prompts.ts";
+import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
 import { type Action, isAction } from "./keys.ts";
 import { keepLinked } from "./linked.ts";
@@ -297,6 +298,8 @@ async function main(): Promise<void> {
   applyTheme(keptTheme());
   applyFont();
   useKeys();
+  let keysChanged: (() => void) | undefined;
+  followKept(() => keysChanged?.());
   const frame = shell(localStorage, narrow);
   if (desktop && settingsWindow) beSettingsWindow(desktop, frame.element);
   else if (desktop) followKeptZoom();
@@ -1095,7 +1098,7 @@ async function main(): Promise<void> {
         .catch((error: unknown) => console.warn("the session was not stopped", error));
     },
   });
-  if (desktop) followMenu(desktop, runAction);
+  if (desktop) keysChanged = followMenu(desktop, runAction);
   const linked = (place: Place, made: Link) => {
     place.link = made;
     place.tree.linked();
