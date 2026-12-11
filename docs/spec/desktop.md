@@ -16,7 +16,8 @@ system's file manager elsewhere, from its row's context menu.
 
 While this machine's server is not running, the app says so and offers to
 start it as the user's service, as `adroit-next service enable` does; it
-links as soon as the server runs.
+links as soon as the server runs. The app as it is installed carries the
+`adroit-next` it starts, so nothing else need be installed first.
 
 Prompts are written in Neovim: the app runs the `adroit.nvim` editor beside
 it and draws it where a conversation's prompt is written, holding the

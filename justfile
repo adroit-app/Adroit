@@ -79,5 +79,13 @@ shots *stories: playwright-pin storybook-build
 stamp-check:
     tmp=$(mktemp -d) && cp Cargo.toml Cargo.lock "$tmp" && perl scripts/stamp-version.pl 0.0.0-ci "$tmp"
 
+# Bundle the desktop app with the `adroit-next` it starts, beside its own
+# program, into target/release/bundle. Kept out of `tauri.conf.json`, as
+# building the app checks every program it bundles is there.
+app: page
+    cargo build --release -p adroit-next
+    perl scripts/sidecar.pl target/release/adroit-next crates/desktop-app/binaries
+    cd crates/desktop-app && bun x tauri build --config tauri.bundle.json
+
 # Everything CI runs.
 ci: install fmt-check lint typecheck test storybook-build stamp-check

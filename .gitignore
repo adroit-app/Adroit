@@ -10,3 +10,6 @@ dist/
 /packages/term/wasm/
 # What tauri-build writes for the desktop app on each build
 /crates/desktop-app/gen/
+
+# The programs the desktop app bundles, copied in by `just app`.
+/crates/desktop-app/binaries/
