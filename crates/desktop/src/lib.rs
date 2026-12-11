@@ -38,17 +38,50 @@ pub async fn home_server(state: &Path) -> Result<String, String> {
     Ok(server.to_string())
 }
 
-/// What this machine calls itself, its host name before any domain.
+/// What this machine calls itself: the computer name on macOS, elsewhere its
+/// host name before any domain.
 pub fn host_name() -> String {
-    let mut name = [0u8; 256];
-    // SAFETY: the buffer is as long as the length given.
-    let done = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } == 0;
-    let end = name.iter().position(|b| *b == 0).unwrap_or(name.len());
-    let name = String::from_utf8_lossy(&name[..end]);
-    match name.split('.').next() {
-        Some(short) if done && !short.is_empty() => short.to_string(),
-        _ => "This computer".into(),
-    }
+    computer_name()
+        .or_else(|| {
+            let mut name = [0u8; 256];
+            // SAFETY: the buffer is as long as the length given.
+            let done = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } == 0;
+            let end = name.iter().position(|b| *b == 0).unwrap_or(name.len());
+            done.then(|| host_label(&String::from_utf8_lossy(&name[..end])))
+                .flatten()
+        })
+        .unwrap_or_else(|| "This computer".into())
+}
+
+/// The name macOS shows for the computer in its settings, which its host
+/// name need not resemble.
+#[cfg(target_os = "macos")]
+fn computer_name() -> Option<String> {
+    let out = std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| shown_name(&String::from_utf8_lossy(&out.stdout)))
+        .flatten()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn computer_name() -> Option<String> {
+    None
+}
+
+/// A host name's first label, as a name to show.
+fn host_label(host: &str) -> Option<String> {
+    shown_name(host.split('.').next()?)
+}
+
+/// `name` without the characters that cannot be shown, if anything is left.
+fn shown_name(name: &str) -> Option<String> {
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_string())
 }
 
 /// The state folder of this machine's server, as the server finds it: under
@@ -100,6 +133,21 @@ pub fn revealable(path: &Path) -> Result<std::path::PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_keeps_only_what_can_be_shown() {
+        assert_eq!(shown_name("R9X\u{5}\n"), Some("R9X".into()));
+        assert_eq!(shown_name("  My Mac  "), Some("My Mac".into()));
+        assert_eq!(shown_name("\u{5}"), None);
+        assert_eq!(shown_name(""), None);
+    }
+
+    #[test]
+    fn a_host_name_is_named_by_its_first_label() {
+        assert_eq!(host_label("build.tail.ts.net"), Some("build".into()));
+        assert_eq!(host_label("R9X\u{5}"), Some("R9X".into()));
+        assert_eq!(host_label(".local"), None);
+    }
 
     #[test]
     fn the_state_folder_is_found_where_the_server_keeps_it() {
