@@ -438,19 +438,21 @@ describe("sessionChat", () => {
     const stream = new FakeStream();
     const chat = await opened(stream);
 
-    const refused = chat.prompt({ prompt: [], idempotencyKey: "k1" });
+    const refused = chat
+      .prompt({ prompt: [], idempotencyKey: "k1" })
+      .catch((error: unknown) => error);
     await settle();
     const request = stream.acp().find((m) => m.method === "session/prompt");
     stream.reply({
       op: "acp",
       acp: { jsonrpc: "2.0", id: request?.id, error: { code: -32603, message: "agent broke" } },
     });
-    const lost = chat.prompt({ prompt: [], idempotencyKey: "k2" });
+    const lost = chat.prompt({ prompt: [], idempotencyKey: "k2" }).catch((error: unknown) => error);
     await settle();
     stream.raw(undefined);
 
-    const refusal = await refused.catch((error: unknown) => error);
-    const loss = await lost.catch((error: unknown) => error);
+    const refusal = await refused;
+    const loss = await lost;
     expect(unanswered(refusal)).toBe(false);
     expect(unanswered(loss)).toBe(true);
     expect(unanswered(new Error("the link failed"))).toBe(true);
