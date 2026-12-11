@@ -1,0 +1,68 @@
+/* Where the focus is, drawn as Adroit's window draws it: the part that has
+   it is a card whose border lights, not an outline laid over its content. */
+
+.app-panel:focus-visible {
+  outline: none;
+}
+.app-panel.focused {
+  border-color: var(--focus-line);
+}
+
+/* The content's panes are cards a little apart; the one the keys go to
+   has a lighter border and a lit strip. */
+.content-pane {
+  margin: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+/* A pane's body takes the focus only to hold it for the pane; the pane's
+   own border shows where it is. */
+.content-pane-body:focus-visible {
+  outline: none;
+}
+.content-pane.focused {
+  outline: none;
+  border-color: var(--focus-border);
+}
+.content-pane.focused .content-pane-strip {
+  background: var(--raised);
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* Tabs are pills, so nothing is drawn along the pane's edge. */
+.content-tabs {
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+}
+.content-tab {
+  height: 28px;
+  border-right: 0;
+  border-radius: 7px;
+}
+.content-tab[aria-selected="true"] {
+  background: var(--select);
+  box-shadow: none;
+  font-weight: 500;
+}
+.content-tab:focus-visible {
+  outline: 1px solid var(--focus-border);
+  outline-offset: -1px;
+}
+
+/* A row with the focus is ringed inside its own rounded corners. */
+.list-row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--focus-border);
+}
+.list-row.shown:focus-visible {
+  box-shadow:
+    inset 3px 0 0 var(--run),
+    inset 0 0 0 1px var(--focus-border);
+}
+
+/* The prompt's card lights as the prompt's own does, not in the run colour. */
+.editor-surface:focus-within {
+  border-color: var(--focus-border);
+}

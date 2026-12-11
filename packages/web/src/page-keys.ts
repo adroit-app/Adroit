@@ -210,6 +210,9 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
     // A step moves the focus itself, so only a key or a press ends repeating.
     if (key === undefined || key !== focused) keys.forgetTyped();
     focused = key;
+    const active = deepActive();
+    const holding = active && paneOf(frame, active);
+    for (const pane of panes(frame)) pane.classList.toggle("focused", pane === holding);
     frame.keysAt(where(), keys.pending ?? (keys.repeating ? "REPEAT" : undefined));
   };
   document.addEventListener("focusin", focusChanged, { signal: parts.signal });

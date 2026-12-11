@@ -4,6 +4,7 @@
 
 import "@adroit-app/chat-ui";
 import "./page.css";
+import "./focus.css";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Invoke, linkHome } from "@next-adroit/link/shell";
