@@ -3853,6 +3853,11 @@ adroit-chat[hidden] {
   overflow: hidden;
   line-height: var(--editor-line);
 }
+/* A stopped session takes no prompt: its note stands in the composer slot
+   alone, as it does in place of the chat's own composer. */
+adroit-chat:has(> .note[slot="composer"]) > .editor-surface {
+  display: none;
+}
 .content-pane:has(> .editor-reader) {
   position: relative;
 }
