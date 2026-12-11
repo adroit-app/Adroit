@@ -2,13 +2,13 @@
 // with which agent in a card, and its first prompt written below; sending
 // the prompt starts it.
 
-import { startupControls, startupValues, type StartupControl } from "@next-adroit/chat";
+import { type StartupControl, startupControls, startupValues } from "@next-adroit/chat";
 import { element } from "./dom.ts";
 import { icon } from "./icons.ts";
-import type { Shell } from "./shell.ts";
+import { SEND_KEY, type Shell } from "./shell.ts";
 import { baseName } from "./tree-rows.ts";
 import type { Fetched } from "./work.ts";
-import { worktreeBase, type WorktreeBase } from "./worktree-base.ts";
+import { type WorktreeBase, worktreeBase } from "./worktree-base.ts";
 
 /** The folder a new session's address, `#/new/<folder>`, names. */
 export function draftPlace(hash: string): string | undefined {
@@ -211,7 +211,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
       { className: "prompt-foot" },
       element("span", { className: "prompt-foot-target" }, footIcon(), "new session"),
       element("span", { className: "flex-spacer" }),
-      element("kbd", {}, "Cmd+Enter"),
+      element("kbd", {}, SEND_KEY),
       " send",
       send,
     ),
@@ -231,7 +231,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
       "div",
       { className: "console-legend" },
       element("span", {}, "Send the prompt written below"),
-      element("span", { className: "console-legend-keys" }, element("kbd", {}, "Cmd+Enter")),
+      element("span", { className: "console-legend-keys" }, element("kbd", {}, SEND_KEY)),
     ),
     problem,
   );

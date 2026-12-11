@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { boundKeys, hints, isAction, Keys, keyFile, keyName, useKeyFile } from "./keys.ts";
+import { boundKeys, hints, isAction, Keys, keyFile, keyName, sendKey, useKeyFile } from "./keys.ts";
 
 const press = (
   key: string,
@@ -412,5 +412,13 @@ describe("an action named from elsewhere", () => {
     expect(isAction("window.next")).toBe(true);
     expect(isAction("prompt.dance")).toBe(false);
     expect(isAction("toString")).toBe(false);
+  });
+});
+
+describe("sendKey", () => {
+  it("is the key a prompt sends with, as this computer's keyboard writes it", () => {
+    expect(sendKey(true)).toBe("Cmd+Enter");
+    expect(sendKey(false)).toBe("Ctrl+Enter");
+    expect(hints("prompt", false)).toContainEqual({ keys: sendKey(false), does: "send" });
   });
 });

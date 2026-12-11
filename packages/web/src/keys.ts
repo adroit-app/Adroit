@@ -439,10 +439,15 @@ const HINTS: Readonly<Record<Area, readonly Hint[]>> = {
  * sent with Command and Enter on macOS, and with Ctrl and Enter elsewhere,
  * as the composer takes it.
  */
+/** The key a prompt sends with, as this computer's keyboard writes it. */
+export function sendKey(mac: boolean): string {
+  return mac ? "Cmd+Enter" : "Ctrl+Enter";
+}
+
 export function hints(area: Area, mac = true): Hint[] {
   return [
     ...HINTS[area],
-    ...(area === "prompt" ? [{ keys: mac ? "Cmd+Enter" : "Ctrl+Enter", does: "send" }] : []),
+    ...(area === "prompt" ? [{ keys: sendKey(mac), does: "send" }] : []),
     { keys: "Ctrl+q h l", does: "move between panes" },
     { keys: "Mod+j", does: "next waiting" },
     { keys: "Mod+p", does: "find" },

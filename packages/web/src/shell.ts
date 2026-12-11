@@ -4,7 +4,7 @@
 
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
-import { type Area, hints } from "./keys.ts";
+import { type Area, hints, sendKey } from "./keys.ts";
 import type { SessionState } from "./tree-rows.ts";
 
 export type Side = "sidebar" | "details";
@@ -269,6 +269,9 @@ const GLYPHS: Record<SessionState, [IconName, string]> = {
 };
 
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+/** The key a prompt sends with on this computer. */
+export const SEND_KEY = sendKey(MAC);
 
 /** A key as this computer's keyboard writes it: `Mod` is Command on macOS. */
 export function shownKey(key: string): string {
