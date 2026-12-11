@@ -25,7 +25,6 @@ mod questions;
 mod service;
 mod session_cli;
 mod settings;
-mod settings_import;
 mod terminal_cli;
 
 #[derive(Parser)]
@@ -189,16 +188,6 @@ enum ServiceCommand {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Write the old Adroit's settings and profiles as this one's settings,
-    /// where none are yet, and name what they had that these cannot hold.
-    ImportSettings {
-        /// The old Adroit's settings [default: ~/.config/adroit/settings.toml].
-        #[arg(long)]
-        from: Option<PathBuf>,
-        /// The settings file to write [default: this program's settings file].
-        #[arg(long)]
-        settings: Option<PathBuf>,
-    },
     /// Import explicitly mapped old correspondence as inactive history.
     ImportCorrespondence {
         #[command(flatten)]
@@ -1272,27 +1261,6 @@ fn run(command: Command) -> Result<(), String> {
         } => {
             let state = state.resolve()?;
             runtime.block_on(operator::open(&state, &page, minutes))
-        }
-        Command::ImportSettings { from, settings } => {
-            let config = || {
-                settings::base(
-                    std::env::var_os("XDG_CONFIG_HOME"),
-                    std::env::var_os("HOME"),
-                    ".config",
-                )
-            };
-            let from = from
-                .or_else(|| Some(config()?.join("adroit").join("settings.toml")))
-                .ok_or("no old settings: set HOME or pass --from")?;
-            let settings = settings
-                .or_else(|| Some(config()?.join("adroit-next").join("settings.toml")))
-                .ok_or("no settings file: set HOME or pass --settings")?;
-            let dropped = settings_import::import(&from, &settings)?;
-            println!("wrote {}", settings.display());
-            for key in dropped {
-                println!("not carried: {key}");
-            }
-            Ok(())
         }
         Command::ImportCorrespondence { state, from, map } => {
             let report = history_import::import(&state.resolve()?, &from, &map)?;

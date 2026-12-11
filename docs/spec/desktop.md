@@ -14,11 +14,6 @@ conversation that comes to need the user is told of once, not once a window.
 A folder of the machine the app runs on can be shown in Finder, or the
 system's file manager elsewhere, from its row's context menu.
 
-The app carries over, when asked in the appearance settings, what the old
-Adroit's window kept on the machine it runs on: its appearance, its font
-and its keys, under the names they have here. Keys this window already
-binds stay as they are, and whatever could not be carried is named.
-
 While this machine's server is not running, the app says so and offers to
 start it as the user's service, as `adroit-next service enable` does; it
 links as soon as the server runs. The app as it is installed carries the

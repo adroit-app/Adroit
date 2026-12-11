@@ -1833,13 +1833,6 @@ adroit-chat[hidden],
   color: var(--text-3);
   font-size: 12px;
 }
-.settings-told {
-  margin: 0;
-  padding: 0 10px 0 28px;
-  color: var(--text-2);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
 .settings-sections {
   display: grid;
   gap: 20px;
