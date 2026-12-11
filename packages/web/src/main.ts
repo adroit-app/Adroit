@@ -865,6 +865,8 @@ async function main(): Promise<void> {
           openTerminal: (terminal) => {
             location.hash = on(place, `#/terminal/${encodeURIComponent(terminal.id)}`);
           },
+          // Only the app reads the machine it runs on, where the old Adroit ran.
+          ...(desktop && place.server === home ? { oldAdroit: () => desktop("old_adroit") } : {}),
           at: (hash) => on(place, hash),
         });
       } else {

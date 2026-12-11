@@ -46,8 +46,17 @@ function tables(text: string): Tables | string {
   for (const [area, entries] of Object.entries(read)) {
     if (typeof entries !== "object" || entries === null || Array.isArray(entries)) continue;
     const bindings: Record<string, string> = {};
-    for (const [keys, action] of Object.entries(entries))
+    for (const [keys, action] of Object.entries(entries)) {
       if (typeof action === "string") bindings[keys] = action;
+      // A table within an area, such as one agent's console, is an area of
+      // its own, so its bindings are told rather than passed over.
+      else if (typeof action === "object" && action !== null && !Array.isArray(action))
+        found[`${area}.${keys}`] = Object.fromEntries(
+          Object.entries(action).filter(
+            (binding): binding is [string, string] => typeof binding[1] === "string",
+          ),
+        );
+    }
     found[area] = bindings;
   }
   return found;
@@ -65,27 +74,99 @@ function renamed(action: string): string {
 export function oldKeys(
   old: string,
   kept: string,
+  mac = /Mac/.test(globalThis.navigator?.userAgent ?? ""),
 ): { keys: string; dropped: string[] } | string {
   const from = tables(old);
   if (typeof from === "string") return from;
+  // A kept file with a mistake is not in force, and carrying into it would
+  // put what it holds in force untold.
+  const mistake = keyFile(kept);
+  if (typeof mistake === "string") return `the keys.toml kept here has a mistake: ${mistake}`;
   const into = tables(kept);
   const keys: Tables = typeof into === "string" ? {} : into;
+  // What the kept file binds, as the bindings read it: a global binding
+  // holds in every area, and one sequence may be written more ways than one.
+  const held = new Set<string>();
+  for (const [place, bindings] of Object.entries(keys))
+    for (const sequence of Object.keys(bindings)) {
+      const read = normal(sequence);
+      if (read !== undefined) held.add(`${place} ${read}`);
+    }
+  const carried = new Set<string>();
   const dropped: string[] = [];
   for (const [area, bindings] of Object.entries(from)) {
     for (const [sequence, action] of Object.entries(bindings)) {
       const named = renamed(action);
-      const place =
-        area === "tree" && named.startsWith("file.") ? "files" : (AREAS[area] ?? undefined);
-      const one = place === undefined ? undefined : { [place]: { [sequence]: named } };
-      if (place === undefined || one === undefined || typeof keyFile(stringify(one)) === "string") {
+      const read = normal(
+        sequence
+          .split(" ")
+          .map((chord) => oldChord(chord, mac))
+          .join(" "),
+      );
+      const places = placesOf(area, named);
+      const fits =
+        read !== undefined &&
+        places.length > 0 &&
+        places.every(
+          (place) => typeof keyFile(stringify({ [place]: { [read]: named } })) !== "string",
+        );
+      if (!fits || read === undefined) {
         dropped.push(`${JSON.stringify(sequence)} = ${JSON.stringify(action)} in [${area}]`);
         continue;
       }
-      const table = (keys[place] ??= {});
-      table[sequence] ??= named;
+      for (const place of places) {
+        const at = `${place} ${read}`;
+        if (held.has(at) || held.has(`global ${read}`) || carried.has(at)) continue;
+        carried.add(at);
+        keys[place] = { ...keys[place], [read]: named };
+      }
     }
   }
   return { keys: stringify(keys), dropped };
+}
+
+/**
+ * One key as the old Adroit wrote it, written as this page does: `Plus` is
+ * `+`, Shift with a letter is its capital, and `Mod` is Command on macOS
+ * and Ctrl with Shift elsewhere, as a key pressed here is read.
+ */
+function oldChord(chord: string, mac: boolean): string {
+  const parts = chord.split("+");
+  const last = parts.pop() ?? "";
+  let key = last === "Plus" ? "+" : last;
+  let held = parts;
+  if (!mac && held.includes("Ctrl") && held.includes("Shift") && key !== "Tab") {
+    held = ["Mod", ...held.filter((one) => one !== "Ctrl" && one !== "Shift")];
+    if ([...key].length === 1) key = key.toLowerCase();
+  }
+  if (held.includes("Shift") && /^\p{L}$/u.test(key)) {
+    key = key.toUpperCase();
+    held = held.filter((one) => one !== "Shift");
+  }
+  if (mac) held = held.map((one) => (one === "Cmd" ? "Mod" : one));
+  return [...held, key].join("+");
+}
+
+/** `sequence` as a binding reads it; none when it is not one. */
+function normal(sequence: string): string | undefined {
+  const file = keyFile(stringify({ global: { [sequence]: "none" } }));
+  return typeof file === "string" ? undefined : Object.keys(file.global)[0];
+}
+
+/**
+ * Where a binding of the old area `area` goes here. The old tree held its
+ * files too, which have an area of their own here: their actions go there,
+ * and a key the old tree took away is taken from both.
+ */
+function placesOf(area: string, action: string): string[] {
+  if (area === "tree") {
+    if (action.startsWith("file.") || action === "directory.new") return ["files"];
+    if (action === "none") return ["tree", "files"];
+  }
+  // The old details moved their own cursor; here the cursor is the tree's.
+  if (area === "details" && action.startsWith("cursor.")) return [];
+  const place = AREAS[area];
+  return place === undefined ? [] : [place];
 }
 
 export interface OldLooks {

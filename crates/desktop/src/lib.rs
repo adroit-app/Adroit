@@ -97,9 +97,54 @@ pub fn revealable(path: &Path) -> Result<std::path::PathBuf, String> {
     Ok(path.to_path_buf())
 }
 
+/// The old Adroit's settings folder: under `XDG_CONFIG_HOME` when that is
+/// absolute, else under the home folder.
+pub fn old_config_folder(
+    xdg_config_home: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+) -> Option<std::path::PathBuf> {
+    let base = xdg_config_home
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| home.map(|home| std::path::PathBuf::from(home).join(".config")))?;
+    Some(base.join("adroit"))
+}
+
+/// What the old Adroit's window kept in `folder`, for the page to carry
+/// over: its `keys.toml`, and its window settings, which it read from
+/// `settings.toml` before it kept `window.toml`.
+pub fn old_window_files(folder: &Path) -> serde_json::Value {
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
+    serde_json::json!({
+        "keys": read("keys.toml"),
+        "window": read("window.toml").or_else(|| read("settings.toml")),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_old_window_files_are_read_where_the_old_adroit_kept_them() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            old_window_files(dir.path()),
+            serde_json::json!({"keys": null, "window": null})
+        );
+        std::fs::write(dir.path().join("settings.toml"), "zoom = 1.0\n").unwrap();
+        std::fs::write(dir.path().join("keys.toml"), "[global]\n").unwrap();
+        assert_eq!(
+            old_window_files(dir.path()),
+            serde_json::json!({"keys": "[global]\n", "window": "zoom = 1.0\n"})
+        );
+        std::fs::write(dir.path().join("window.toml"), "font_size = 13.0\n").unwrap();
+        assert_eq!(old_window_files(dir.path())["window"], "font_size = 13.0\n");
+        assert_eq!(
+            old_config_folder(None, Some("/home/me".into())),
+            Some("/home/me/.config/adroit".into())
+        );
+    }
 
     #[test]
     fn the_state_folder_is_found_where_the_server_keeps_it() {

@@ -7,6 +7,7 @@ import { type IconName, icon } from "./icons.ts";
 import { keepKeys, keptKeys } from "./kept-keys.ts";
 import { keyList } from "./key-list.ts";
 import { keyFile } from "./keys.ts";
+import { oldAdroitSection, type ReadOldAdroit } from "./old-adroit-dom.ts";
 import { forgetPanel, keepPanel, keptPanel } from "./panel.ts";
 import { panelEditor } from "./panel-editor.ts";
 import type { AskProfiles } from "./profiles.ts";
@@ -50,6 +51,8 @@ export interface SettingsParts {
   profileAsk?: AskProfiles;
   profileKey?: string;
   openTerminal?: (terminal: Terminal) => void;
+  /** The old Adroit's window files on this machine, where they can be read. */
+  oldAdroit?: ReadOldAdroit;
   /** A settings place as a place on the machine they are of. */
   at?: (hash: string) => string;
 }
@@ -126,7 +129,12 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
   });
   const listed = read();
 
-  if (place === "appearance") pane.replaceChildren(head("Appearance"), appearance());
+  const drawAppearance = (told?: string[]): void => {
+    const { oldAdroit } = parts;
+    const old = oldAdroit === undefined ? [] : [oldAdroitSection(oldAdroit, drawAppearance, told)];
+    pane.replaceChildren(head("Appearance"), appearance(...old));
+  };
+  if (place === "appearance") drawAppearance();
   else if (place === "keys") pane.replaceChildren(head("Keys"), ...keysEditor());
   else if (place === "profiles")
     pane.replaceChildren(
@@ -210,10 +218,11 @@ function note(text: string): HTMLElement {
   return element("p", { className: "settings-note" }, text);
 }
 
-function appearance(): HTMLElement {
+function appearance(...more: HTMLElement[]): HTMLElement {
   return element(
     "div",
     { className: "settings-sections" },
+    ...more,
     themeChoices(),
     namedThemeChoices(),
     fontChoices(),

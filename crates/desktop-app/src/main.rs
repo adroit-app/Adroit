@@ -53,6 +53,18 @@ async fn server_start() -> Result<(), String> {
     adroit_desktop::start_server(tokio::process::Command::new(editors::program())).await
 }
 
+/// What the old Adroit's window kept on this machine, for the page to carry
+/// over.
+#[tauri::command]
+fn old_adroit() -> serde_json::Value {
+    adroit_desktop::old_config_folder(
+        std::env::var_os("XDG_CONFIG_HOME"),
+        std::env::var_os("HOME"),
+    )
+    .map(|folder| adroit_desktop::old_window_files(&folder))
+    .unwrap_or(serde_json::Value::Null)
+}
+
 /// Shows the folder or file at `path` in the system's file manager.
 #[tauri::command]
 fn reveal(path: PathBuf) -> Result<(), String> {
@@ -276,6 +288,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             page_error,
             reveal,
+            old_adroit,
             server_start,
             editor_ask,
             home_server,
