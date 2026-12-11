@@ -140,6 +140,16 @@ impl PickerSettings {
     }
 }
 
+/// Whether `value` is a folder `setting` may name: absolute, under `~/`, or
+/// empty.
+pub(crate) fn check_directory(
+    value: &str,
+    setting: &str,
+    home: Option<&Path>,
+) -> Result<(), String> {
+    absolute_directory(value, setting, home).map(drop)
+}
+
 fn directory(value: &str, setting: &str, home: Option<&Path>) -> Result<Option<PathBuf>, String> {
     Ok(absolute_directory(value, setting, home)?.map(adroit_files::normalize))
 }

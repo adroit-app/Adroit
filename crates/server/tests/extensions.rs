@@ -7,7 +7,10 @@ use adroit_extension::Manifest;
 use adroit_extension_host::Extension;
 use adroit_link::{Connection, Identity, byte_stream, connect, local};
 use adroit_protocol::extension::{ClientKind, CommandReply, CommandRequest, Contribution, Subject};
-use adroit_protocol::extension::{SettingKind, SettingShown, SettingsReply, SettingsRequest};
+use adroit_protocol::extension::{
+    MachineChange, MachineSettings, PickerSettings, SettingKind, SettingShown, SettingsReply,
+    SettingsRequest,
+};
 use adroit_protocol::work::{Sight, WorkChange, WorkMessage};
 use adroit_server::serve::{Config, serve};
 use adroit_server::settings::KeepSettings;
@@ -61,12 +64,34 @@ default = "GB"
 
 /// Keeps what a window sets in memory, as the settings file would.
 #[derive(Default)]
-struct Kept(Mutex<Vec<(String, String, Value)>>);
+struct Kept(
+    Mutex<Vec<(String, String, Value)>>,
+    Mutex<Vec<MachineChange>>,
+);
 
 impl KeepSettings for Kept {
     fn keep(&self, extension: &str, key: &str, value: &Value) -> Result<(), String> {
         let kept = (extension.into(), key.into(), value.clone());
         self.0.lock().unwrap().push(kept);
+        Ok(())
+    }
+
+    fn machine(&self) -> Result<MachineSettings, String> {
+        Ok(MachineSettings {
+            keep_awake: true,
+            scratch_dir: String::new(),
+            picker: PickerSettings {
+                ghq: true,
+                roots: Vec::new(),
+            },
+        })
+    }
+
+    fn keep_machine(&self, change: &MachineChange) -> Result<(), String> {
+        if *change == MachineChange::ScratchDir("relative".into()) {
+            return Err("scratch_dir: relative is not an absolute path".into());
+        }
+        self.1.lock().unwrap().push(change.clone());
         Ok(())
     }
 }
@@ -298,4 +323,46 @@ async fn a_setting_is_not_changed_where_nothing_keeps_it() {
     .await;
 
     assert!(matches!(refused, SettingsReply::Refused { .. }));
+}
+
+#[tokio::test]
+async fn a_window_reads_the_machine_s_own_settings_and_keeps_a_change_to_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let kept = Arc::new(Kept::default());
+    let connection = start_keeping(dir.path(), Some(kept.clone())).await;
+    let change = |change| SettingsRequest::SetMachine { change };
+
+    let read = settings(&connection, &SettingsRequest::Machine).await;
+    let changed = settings(&connection, &change(MachineChange::PickerGhq(false))).await;
+    let wrong = settings(
+        &connection,
+        &change(MachineChange::ScratchDir("relative".into())),
+    )
+    .await;
+
+    assert!(matches!(
+        read,
+        SettingsReply::Machine { settings } if settings.keep_awake && settings.picker.ghq
+    ));
+    assert_eq!(changed, SettingsReply::Set);
+    assert!(matches!(wrong, SettingsReply::Refused { reason } if reason.contains("absolute")));
+    assert_eq!(*kept.1.lock().unwrap(), [MachineChange::PickerGhq(false)]);
+}
+
+#[tokio::test]
+async fn the_machine_s_own_settings_are_neither_read_nor_changed_where_nothing_keeps_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let connection = start(dir.path()).await;
+
+    let read = settings(&connection, &SettingsRequest::Machine).await;
+    let changed = settings(
+        &connection,
+        &SettingsRequest::SetMachine {
+            change: MachineChange::KeepAwake(false),
+        },
+    )
+    .await;
+
+    assert!(matches!(read, SettingsReply::Refused { .. }));
+    assert!(matches!(changed, SettingsReply::Refused { .. }));
 }

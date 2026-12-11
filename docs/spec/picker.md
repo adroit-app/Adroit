@@ -23,4 +23,6 @@ true by default; false leaves ghq's repositories and roots out of these
 offers. `roots` is an array of directory strings, empty by default. Each
 nonempty directory is an absolute path, or `~` or `~/…` for a path under the
 machine user's home folder. Unreadable roots do not prevent other sources
-from being offered.
+from being offered. Both can be changed in the machine's General settings; the change is
+written into the settings file, and the picker offers from it at once. A root
+that is neither absolute nor under `~` is refused.

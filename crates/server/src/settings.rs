@@ -4,7 +4,8 @@
 use adroit_extension::SettingValue;
 use adroit_extension_host::Host;
 use adroit_protocol::extension::{
-    Configured, SettingKind, SettingShown, SettingsReply, SettingsRequest,
+    Configured, MachineChange, MachineSettings, SettingKind, SettingShown, SettingsReply,
+    SettingsRequest,
 };
 use serde_json::Value;
 
@@ -12,6 +13,12 @@ use serde_json::Value;
 pub trait KeepSettings: Send + Sync {
     /// Keeps `key` of `extension` as `value`, or says why it could not.
     fn keep(&self, extension: &str, key: &str, value: &Value) -> Result<(), String>;
+
+    /// The machine's own settings, as the file holds them.
+    fn machine(&self) -> Result<MachineSettings, String>;
+
+    /// Keeps `change` to the machine's own settings, or says why it could not.
+    fn keep_machine(&self, change: &MachineChange) -> Result<(), String>;
 }
 
 /// Answers `asked` of the extensions `extensions` runs; a change is kept by
@@ -31,9 +38,7 @@ pub(crate) fn answer(
             value,
         } => {
             let Some(kept) = kept else {
-                return SettingsReply::Refused {
-                    reason: "this machine keeps no settings file".into(),
-                };
+                return no_file();
             };
             let keep = || kept.keep(&extension, &key, &value);
             match extensions.set(&extension, &key, value.clone(), keep) {
@@ -43,6 +48,23 @@ pub(crate) fn answer(
                 },
             }
         }
+        SettingsRequest::Machine => match kept.map(KeepSettings::machine) {
+            Some(Ok(settings)) => SettingsReply::Machine { settings },
+            Some(Err(reason)) => SettingsReply::Refused { reason },
+            None => no_file(),
+        },
+        SettingsRequest::SetMachine { change } => match kept.map(|kept| kept.keep_machine(&change))
+        {
+            Some(Ok(())) => SettingsReply::Set,
+            Some(Err(reason)) => SettingsReply::Refused { reason },
+            None => no_file(),
+        },
+    }
+}
+
+fn no_file() -> SettingsReply {
+    SettingsReply::Refused {
+        reason: "this machine keeps no settings file".into(),
     }
 }
 

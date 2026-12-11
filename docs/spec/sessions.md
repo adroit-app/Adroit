@@ -77,7 +77,9 @@ server does not release it while the session goes on.
 The machine settings accept the top-level boolean `keep_awake`, which is
 `true` by default. Starting the server with `keep_awake = false` lets the
 session hosts it starts follow the machine's normal idle-sleep policy.
-Hosts already running keep the policy they started with.
+Hosts already running keep the policy they started with. The machine's General
+settings change it in the settings file; the server takes it when it starts
+again.
 
 An idle session can sleep without ending its conversation. Its cached history
 stays readable; opening it or initializing a client does not start the agent.

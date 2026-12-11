@@ -10,7 +10,8 @@ The settings file's top-level `scratch_dir` is an absolute directory, or a
 path under `~/` on the machine. Empty, the default, uses
 `$XDG_DATA_HOME/adroit-next/scratch`, or `~/.local/share/adroit-next/scratch`
 when that variable names no absolute directory. New uses read the setting
-again. Adroit creates a missing folder privately and preserves the contents
+again. The machine's General settings change it, writing it into the
+settings file. Adroit creates a missing folder privately and preserves the contents
 and permissions of an existing one.
 
 The tree gathers scratch work under Scratch after the projects, including

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use adroit_protocol::extension::{MachineChange, MachineSettings, PickerSettings};
 use adroit_server::settings::KeepSettings;
 use serde_json::Value;
 use toml_edit::{DocumentMut, Item, Table};
@@ -79,6 +80,51 @@ impl KeepSettings for SettingsFile {
             let own = &mut extensions[extension];
             table(own)?;
             own[key] = Item::Value(toml_value(value)?);
+            Ok(())
+        })
+    }
+
+    fn machine(&self) -> Result<MachineSettings, String> {
+        let _writing = self.writing.lock().map_err(|error| error.to_string())?;
+        let settings = crate::settings::load(&self.path)?;
+        Ok(MachineSettings {
+            keep_awake: settings.keep_awake,
+            scratch_dir: settings.scratch_dir,
+            picker: PickerSettings {
+                ghq: settings.picker.ghq,
+                roots: settings.picker.roots,
+            },
+        })
+    }
+
+    fn keep_machine(&self, change: &MachineChange) -> Result<(), String> {
+        let home = std::env::home_dir();
+        let folder = |value: &str, setting: &str| {
+            crate::settings::check_directory(value, setting, home.as_deref())
+        };
+        match change {
+            MachineChange::ScratchDir(dir) => folder(dir, "scratch_dir")?,
+            MachineChange::PickerRoots(roots) => {
+                for root in roots {
+                    folder(root, "picker.roots")?;
+                }
+            }
+            MachineChange::KeepAwake(_) | MachineChange::PickerGhq(_) => {}
+        }
+        self.edit(|document| {
+            match change {
+                MachineChange::KeepAwake(on) => document["keep_awake"] = toml_edit::value(*on),
+                MachineChange::ScratchDir(dir) => {
+                    document["scratch_dir"] = toml_edit::value(dir.trim());
+                }
+                MachineChange::PickerGhq(on) => {
+                    picker_table(document)?["ghq"] = toml_edit::value(*on)
+                }
+                MachineChange::PickerRoots(roots) => {
+                    let roots: toml_edit::Array = roots.iter().map(|root| root.trim()).collect();
+                    picker_table(document)?["roots"] = toml_edit::value(roots);
+                }
+            }
             Ok(())
         })
     }
@@ -222,6 +268,19 @@ impl SettingsFile {
             std::fs::rename(&written, &path)
         };
         write().map_err(|e| format!("cannot write {shown}: {e}"))
+    }
+}
+
+/// The settings file's `[picker]` table, made when it has none.
+fn picker_table(document: &mut DocumentMut) -> Result<&mut Item, String> {
+    let picker = &mut document["picker"];
+    if picker.is_none() {
+        *picker = Item::Table(Table::new());
+    }
+    if picker.is_table_like() {
+        Ok(picker)
+    } else {
+        Err("picker in the settings file is not a table".into())
     }
 }
 
@@ -443,6 +502,69 @@ mod tests {
             read["extensions"]["adroit.resources"]["enabled"].as_bool(),
             Some(false)
         );
+    }
+
+    #[test]
+    fn the_machine_s_own_settings_are_read_as_written_with_the_defaults_for_those_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let file = SettingsFile::new(&path);
+
+        let missing = file.machine().unwrap();
+        std::fs::write(
+            &path,
+            "scratch_dir = '~/scratch'\n[picker]\nroots = ['~/src']\n",
+        )
+        .unwrap();
+        let written = file.machine().unwrap();
+
+        assert!(missing.keep_awake && missing.picker.ghq && missing.scratch_dir.is_empty());
+        assert_eq!(written.scratch_dir, "~/scratch");
+        assert_eq!(written.picker.roots, ["~/src"]);
+        assert!(written.keep_awake && written.picker.ghq);
+    }
+
+    #[test]
+    fn a_change_to_the_machine_s_own_settings_is_written_leaving_the_rest_as_it_was() {
+        use adroit_protocol::extension::MachineChange;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let before = "# mine\nkeep_awake = true # awake\n\n[picker]\nghq = true\n";
+        std::fs::write(&path, before).unwrap();
+        let file = SettingsFile::new(&path);
+
+        file.keep_machine(&MachineChange::KeepAwake(false)).unwrap();
+        file.keep_machine(&MachineChange::ScratchDir("~/scratch".into()))
+            .unwrap();
+        file.keep_machine(&MachineChange::PickerGhq(false)).unwrap();
+        file.keep_machine(&MachineChange::PickerRoots(vec![
+            "~/src".into(),
+            "/work".into(),
+        ]))
+        .unwrap();
+
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert!(after.starts_with("# mine\n"), "{after}");
+        let read = file.machine().unwrap();
+        assert!(!read.keep_awake && !read.picker.ghq);
+        assert_eq!(read.scratch_dir, "~/scratch");
+        assert_eq!(read.picker.roots, ["~/src", "/work"]);
+    }
+
+    #[test]
+    fn a_folder_that_is_not_absolute_is_refused_and_the_file_left_as_it_was() {
+        use adroit_protocol::extension::MachineChange;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, "# mine\n").unwrap();
+        let file = SettingsFile::new(&path);
+
+        let scratch = file.keep_machine(&MachineChange::ScratchDir("scratch".into()));
+        let roots = file.keep_machine(&MachineChange::PickerRoots(vec!["/a".into(), "b".into()]));
+
+        assert!(scratch.is_err_and(|reason| reason.contains("scratch_dir")));
+        assert!(roots.is_err_and(|reason| reason.contains("picker.roots")));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# mine\n");
     }
 
     #[test]

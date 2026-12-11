@@ -252,6 +252,10 @@ pub enum SettingsRequest {
         key: String,
         value: serde_json::Value,
     },
+    /// The machine's own settings, as its settings file holds them.
+    Machine,
+    /// Keeps one of the machine's own settings in its settings file.
+    SetMachine { change: MachineChange },
 }
 
 /// The answer to a [`SettingsRequest`].
@@ -259,8 +263,38 @@ pub enum SettingsRequest {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum SettingsReply {
     Listed { extensions: Vec<Configured> },
+    Machine { settings: MachineSettings },
     Set,
     Refused { reason: String },
+}
+
+/// The settings of the machine itself that a window shows and changes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineSettings {
+    /// Whether session hosts the server starts keep the machine awake.
+    pub keep_awake: bool,
+    /// Where scratch sessions run, as written; empty for Adroit's own.
+    pub scratch_dir: String,
+    pub picker: PickerSettings,
+}
+
+/// What the picker offers besides the folders worked in before.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PickerSettings {
+    /// Whether the repositories ghq keeps are offered.
+    pub ghq: bool,
+    /// Folders whose folders are offered, as written.
+    pub roots: Vec<String>,
+}
+
+/// One change to the machine's own settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "key", content = "value", rename_all = "snake_case")]
+pub enum MachineChange {
+    KeepAwake(bool),
+    ScratchDir(String),
+    PickerGhq(bool),
+    PickerRoots(Vec<String>),
 }
 
 /// An extension the machine runs, and its settings.
@@ -644,6 +678,46 @@ mod tests {
             json!({"op": "listed", "extensions": [{"id": "me.load", "settings": [
                 {"key": "unit", "title": "Unit", "type": "choice", "of": ["GB", "GiB"], "value": "GB"}
             ]}]}),
+        );
+    }
+
+    #[test]
+    fn the_machine_s_own_settings_are_read_whole_and_changed_one_at_a_time() {
+        round_trip(SettingsRequest::Machine, json!({"op": "machine"}));
+        round_trip(
+            SettingsReply::Machine {
+                settings: MachineSettings {
+                    keep_awake: true,
+                    scratch_dir: "~/scratch".into(),
+                    picker: PickerSettings {
+                        ghq: false,
+                        roots: vec!["~/src".into()],
+                    },
+                },
+            },
+            json!({"op": "machine", "settings": {
+                "keep_awake": true,
+                "scratch_dir": "~/scratch",
+                "picker": {"ghq": false, "roots": ["~/src"]},
+            }}),
+        );
+        round_trip(
+            SettingsRequest::SetMachine {
+                change: MachineChange::KeepAwake(false),
+            },
+            json!({"op": "set_machine", "change": {"key": "keep_awake", "value": false}}),
+        );
+        round_trip(
+            MachineChange::ScratchDir("/tmp/s".into()),
+            json!({"key": "scratch_dir", "value": "/tmp/s"}),
+        );
+        round_trip(
+            MachineChange::PickerGhq(true),
+            json!({"key": "picker_ghq", "value": true}),
+        );
+        round_trip(
+            MachineChange::PickerRoots(vec!["~/a".into(), "/b".into()]),
+            json!({"key": "picker_roots", "value": ["~/a", "/b"]}),
         );
     }
 
