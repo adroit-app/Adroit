@@ -34,6 +34,8 @@ export interface KeyParts {
   stop?(row: Row | undefined): void;
   /** Reads the conversation `chat` shows, over `pane`. */
   read?(pane: HTMLElement, chat: HTMLElementTagNameMap["adroit-chat"]): void;
+  /** Zooms the window a level in or out, or back to the zoom the settings keep. */
+  zoom?(step: 1 | -1 | 0): void;
   /** Takes the keys away from the page when aborted. */
   signal?: AbortSignal;
 }
@@ -75,6 +77,12 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         return;
       case "keys.help":
         return showKeyList(area);
+      case "zoom.in":
+        return parts.zoom?.(1);
+      case "zoom.out":
+        return parts.zoom?.(-1);
+      case "zoom.reset":
+        return parts.zoom?.(0);
       case "tree.toggle":
         return frame.toggle("sidebar");
       case "details.toggle":

@@ -42,6 +42,7 @@ import {
   renameMachine,
   routed,
 } from "./machines.ts";
+import { followMenu } from "./menu.ts";
 import { nativeSession } from "./native-session.ts";
 import { Notifier } from "./notifier.ts";
 import { bindKeys } from "./page-keys.ts";
@@ -92,7 +93,7 @@ import { UnsettledPrompts } from "./unsettled.ts";
 import { showView } from "./view-dialog.ts";
 import { WaitingNotices } from "./waiting-notices.ts";
 import { WindowReadings } from "./window-readings.ts";
-import { followKeptZoom, keptNotify } from "./window-settings.ts";
+import { followKeptZoom, keptNotify, zoomBy } from "./window-settings.ts";
 import { addedAbout, runCommand, type StartOffer, type WorkWatch, watchWork } from "./work.ts";
 
 const app = document.getElementById("app") as HTMLElement;
@@ -1040,6 +1041,7 @@ async function main(): Promise<void> {
       const one = waiting[next];
       if (one) location.hash = on(one.place, `#/session/${encodeURIComponent(one.session.id)}`);
     },
+    zoom: desktop ? zoomBy : undefined,
     draft: () => scratchDraft(current()),
     resume: (machine) => resumeDraft((machine && places.get(machine)) || current()),
     settings: () => {
@@ -1093,6 +1095,7 @@ async function main(): Promise<void> {
         .catch((error: unknown) => console.warn("the session was not stopped", error));
     },
   });
+  if (desktop) followMenu(desktop, runAction);
   const linked = (place: Place, made: Link) => {
     place.link = made;
     place.tree.linked();

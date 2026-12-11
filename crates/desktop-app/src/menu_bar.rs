@@ -1,0 +1,568 @@
+//! The menu bar, as the old Adroit's: the page's actions under the menus
+//! they belong to, each shown with the key the page binds it to, and the
+//! platform's own items where it has them.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use tauri::menu::{AboutMetadata, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, State, WebviewWindow, Wry};
+
+use crate::settings_window;
+
+/// An item of the menu bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Item {
+    /// One of the page's actions, run by the page as its key would; the
+    /// key shown is the page's, else `fallback` when no key of the page's
+    /// is that one.
+    Page {
+        action: &'static str,
+        label: &'static str,
+        fallback: Option<&'static str>,
+    },
+    /// One the app runs itself, with its key unless the page binds it.
+    Own {
+        id: &'static str,
+        label: &'static str,
+        key: Option<&'static str>,
+    },
+    Native(Native),
+    Separator,
+}
+
+/// The platform's own items.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Native {
+    About,
+    Services,
+    Hide,
+    HideOthers,
+    ShowAll,
+    Quit,
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    Minimize,
+    Zoom,
+    BringAllToFront,
+    Fullscreen,
+}
+
+/// What a menu is to the platform besides its items.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Plain,
+    /// The menu the platform lists the app's windows in.
+    Windows,
+    /// The menu the platform puts its help search in.
+    Help,
+}
+
+pub struct MenuSpec {
+    pub title: &'static str,
+    pub role: Role,
+    pub items: Vec<Item>,
+}
+
+pub const NEW_WINDOW: &str = "window.new";
+pub const CLOSE_WINDOW: &str = "window.close";
+pub const MINIMIZE: &str = "window.minimize";
+pub const MAXIMIZE: &str = "window.maximize";
+
+const fn page(action: &'static str, label: &'static str) -> Item {
+    Item::Page {
+        action,
+        label,
+        fallback: None,
+    }
+}
+
+/// The menus, left to right, `mac` telling whether the platform has an app
+/// menu and runs its own window items.
+pub fn menus(mac: bool) -> Vec<MenuSpec> {
+    use Item::{Native as N, Separator as Sep};
+    let app = if mac {
+        vec![
+            N(Native::About),
+            page("settings.open", "Settings…"),
+            Sep,
+            N(Native::Services),
+            Sep,
+            N(Native::Hide),
+            N(Native::HideOthers),
+            N(Native::ShowAll),
+            Sep,
+            N(Native::Quit),
+        ]
+    } else {
+        vec![
+            N(Native::About),
+            page("settings.open", "Settings…"),
+            Sep,
+            N(Native::Quit),
+        ]
+    };
+    let edit = if mac {
+        vec![
+            N(Native::Undo),
+            N(Native::Redo),
+            Sep,
+            N(Native::Cut),
+            N(Native::Copy),
+            N(Native::Paste),
+            N(Native::SelectAll),
+        ]
+    } else {
+        // Beside macOS the menu's Undo and Redo take Ctrl+Z and Ctrl+Y from
+        // the page, where Neovim and the text fields undo for themselves.
+        vec![
+            N(Native::Cut),
+            N(Native::Copy),
+            N(Native::Paste),
+            N(Native::SelectAll),
+        ]
+    };
+    // GTK cannot run the platform's own Minimize and Maximize, and draws them
+    // disabled; the app runs its own in their places.
+    let window = if mac {
+        vec![
+            N(Native::Minimize),
+            N(Native::Zoom),
+            Sep,
+            N(Native::BringAllToFront),
+        ]
+    } else {
+        vec![
+            Item::Own {
+                id: MINIMIZE,
+                label: "Minimize",
+                key: None,
+            },
+            Item::Own {
+                id: MAXIMIZE,
+                label: "Maximize",
+                key: None,
+            },
+        ]
+    };
+    vec![
+        MenuSpec {
+            title: "adroit-next",
+            role: Role::Plain,
+            items: app,
+        },
+        MenuSpec {
+            title: "Session",
+            role: Role::Plain,
+            items: vec![
+                page("session.new", "New Scratch Session"),
+                page("picker.open", "Go to or Start Session…"),
+                page("session.resume", "Resume Conversation…"),
+                Sep,
+                page("shell.open", "Open Shell"),
+                page("neovim.open", "Open Neovim"),
+                page("conversation.read", "Read Conversation in Neovim"),
+                Sep,
+                page("tab.close", "Close Tab"),
+                Item::Own {
+                    id: NEW_WINDOW,
+                    label: "New Window",
+                    key: Some(if mac { "Cmd+N" } else { "Ctrl+Shift+N" }),
+                },
+                Item::Own {
+                    id: CLOSE_WINDOW,
+                    label: "Close Window",
+                    key: mac.then_some("Cmd+Shift+W"),
+                },
+                Sep,
+                page("session.rename", "Rename…"),
+                page("session.stop", "Stop Session"),
+            ],
+        },
+        MenuSpec {
+            title: "Edit",
+            role: Role::Plain,
+            items: edit,
+        },
+        MenuSpec {
+            title: "View",
+            role: Role::Plain,
+            items: vec![
+                page("tree.toggle", "Toggle Tree"),
+                page("details.toggle", "Toggle Details"),
+                Sep,
+                page("filter", "Filter…"),
+                Sep,
+                Item::Page {
+                    action: "zoom.in",
+                    label: "Zoom In",
+                    fallback: mac.then_some("Cmd+="),
+                },
+                Item::Page {
+                    action: "zoom.out",
+                    label: "Zoom Out",
+                    fallback: mac.then_some("Cmd+-"),
+                },
+                Item::Page {
+                    action: "zoom.reset",
+                    label: "Actual Size",
+                    fallback: mac.then_some("Cmd+0"),
+                },
+                Sep,
+                N(Native::Fullscreen),
+            ],
+        },
+        MenuSpec {
+            title: "Go",
+            role: Role::Plain,
+            items: vec![
+                page("tab.next", "Next Tab"),
+                page("tab.prev", "Previous Tab"),
+                page("tab.last", "Tab Before"),
+                Sep,
+                page("waiting.next", "Next Waiting"),
+                page("waiting.prev", "Previous Waiting"),
+                Sep,
+                page("window.left", "Left Window"),
+                page("window.down", "Window Below"),
+                page("window.up", "Window Above"),
+                page("window.right", "Right Window"),
+                page("window.next", "Next Window"),
+                page("window.prev", "Previous Window"),
+                page("window.top", "First Window"),
+                page("window.bottom", "Last Window"),
+                page("prompt.write", "Prompt"),
+            ],
+        },
+        MenuSpec {
+            title: "Layout",
+            role: Role::Plain,
+            items: vec![
+                page("pane.columns", "Split Side by Side"),
+                page("pane.rows", "Split One Above the Other"),
+                page("pane.close", "Close Split"),
+                page("pane.only", "Close Other Splits"),
+                Sep,
+                page("pane.edge-left", "Move Window to the Left"),
+                page("pane.edge-down", "Move Window to the Bottom"),
+                page("pane.edge-up", "Move Window to the Top"),
+                page("pane.edge-right", "Move Window to the Right"),
+                page("pane.exchange", "Exchange"),
+                page("pane.rotate", "Rotate"),
+                page("tab.move_prev", "Move Tab Left"),
+                page("tab.move_next", "Move Tab Right"),
+                Sep,
+                page("pane.equalize", "Equal Sizes"),
+                page("window.wider", "Wider"),
+                page("window.narrower", "Narrower"),
+                page("window.taller", "Taller"),
+                page("window.shorter", "Shorter"),
+            ],
+        },
+        MenuSpec {
+            title: "Window",
+            role: Role::Windows,
+            items: window,
+        },
+        MenuSpec {
+            title: "Help",
+            role: Role::Help,
+            items: vec![page("keys.help", "Keyboard Shortcuts")],
+        },
+    ]
+}
+
+/// The key `item` shows, given the keys the page binds its actions to: an
+/// item of the app's own, or a fallback, gives way to a key of the page's,
+/// so the menu never takes a key the page binds to something else.
+pub fn key_of(item: &Item, page_keys: &HashMap<String, String>) -> Option<String> {
+    let taken = |key: &str| {
+        page_keys
+            .values()
+            .any(|bound| bound.eq_ignore_ascii_case(key))
+    };
+    match item {
+        Item::Page {
+            action, fallback, ..
+        } => page_keys
+            .get(*action)
+            .cloned()
+            .or_else(|| fallback.filter(|key| !taken(key)).map(String::from)),
+        Item::Own { key, .. } => key.filter(|key| !taken(key)).map(String::from),
+        Item::Native(_) | Item::Separator => None,
+    }
+}
+
+/// The keys the page last said it binds, by action.
+#[derive(Default)]
+pub struct PageKeys(Mutex<HashMap<String, String>>);
+
+/// Builds the menu bar, the page's items showing `page_keys`.
+pub fn build(app: &AppHandle, page_keys: &HashMap<String, String>) -> tauri::Result<Menu<Wry>> {
+    let menu = Menu::new(app)?;
+    for spec in menus(cfg!(target_os = "macos")) {
+        let submenu = Submenu::new(app, spec.title, true)?;
+        for item in &spec.items {
+            submenu.append(made(app, item, page_keys)?.as_ref())?;
+        }
+        menu.append(&submenu)?;
+        match spec.role {
+            #[cfg(target_os = "macos")]
+            Role::Windows => submenu.set_as_windows_menu_for_nsapp()?,
+            #[cfg(target_os = "macos")]
+            Role::Help => submenu.set_as_help_menu_for_nsapp()?,
+            _ => {}
+        }
+    }
+    Ok(menu)
+}
+
+fn made(
+    app: &AppHandle,
+    item: &Item,
+    page_keys: &HashMap<String, String>,
+) -> tauri::Result<Box<dyn IsMenuItem<Wry>>> {
+    let key = key_of(item, page_keys);
+    Ok(match *item {
+        Item::Page { action, label, .. } => {
+            Box::new(MenuItem::with_id(app, action, label, true, key.as_deref())?)
+        }
+        Item::Own { id, label, .. } => {
+            Box::new(MenuItem::with_id(app, id, label, true, key.as_deref())?)
+        }
+        Item::Separator => Box::new(PredefinedMenuItem::separator(app)?),
+        Item::Native(native) => Box::new(match native {
+            Native::About => PredefinedMenuItem::about(
+                app,
+                Some("About adroit-next"),
+                Some(AboutMetadata {
+                    name: Some("adroit-next".into()),
+                    version: Some(app.package_info().version.to_string()),
+                    license: Some("MIT".into()),
+                    ..Default::default()
+                }),
+            )?,
+            Native::Services => PredefinedMenuItem::services(app, None)?,
+            Native::Hide => PredefinedMenuItem::hide(app, None)?,
+            Native::HideOthers => PredefinedMenuItem::hide_others(app, None)?,
+            Native::ShowAll => PredefinedMenuItem::show_all(app, None)?,
+            Native::Quit => PredefinedMenuItem::quit(app, None)?,
+            Native::Undo => PredefinedMenuItem::undo(app, None)?,
+            Native::Redo => PredefinedMenuItem::redo(app, None)?,
+            Native::Cut => PredefinedMenuItem::cut(app, None)?,
+            Native::Copy => PredefinedMenuItem::copy(app, None)?,
+            Native::Paste => PredefinedMenuItem::paste(app, None)?,
+            Native::SelectAll => PredefinedMenuItem::select_all(app, None)?,
+            Native::Minimize => PredefinedMenuItem::minimize(app, None)?,
+            Native::Zoom => PredefinedMenuItem::maximize(app, Some("Zoom"))?,
+            Native::BringAllToFront => PredefinedMenuItem::bring_all_to_front(app, None)?,
+            Native::Fullscreen => PredefinedMenuItem::fullscreen(app, None)?,
+        }),
+    })
+}
+
+/// Shows the keys the page binds its actions to beside their items.
+#[tauri::command]
+pub fn menu_keys(
+    app: AppHandle,
+    kept: State<'_, PageKeys>,
+    keys: HashMap<String, String>,
+) -> Result<(), String> {
+    let mut page_keys = kept.0.lock().map_err(|e| e.to_string())?;
+    if *page_keys == keys {
+        return Ok(());
+    }
+    *page_keys = keys;
+    let menu = build(&app, &page_keys).map_err(|e| e.to_string())?;
+    app.set_menu(menu).map(drop).map_err(|e| e.to_string())
+}
+
+/// The window on the machine's work last in front, which the page's items
+/// act in while the settings window is.
+#[derive(Default)]
+pub struct LastFront(Mutex<Option<String>>);
+
+impl LastFront {
+    pub fn came(&self, label: &str) {
+        if label == settings_window::LABEL {
+            return;
+        }
+        if let Ok(mut last) = self.0.lock() {
+            *last = Some(label.to_string());
+        }
+    }
+}
+
+/// Runs the item `id` chosen: the page's action in the window it acts in,
+/// or the app's own.
+pub fn chosen(app: &AppHandle, id: &str) -> tauri::Result<()> {
+    let front = app
+        .webview_windows()
+        .into_values()
+        .find(|window| window.is_focused().unwrap_or(false));
+    match id {
+        NEW_WINDOW => crate::new_window(app),
+        CLOSE_WINDOW => front.map_or(Ok(()), |window| window.close()),
+        MINIMIZE => front.map_or(Ok(()), |window| window.minimize()),
+        MAXIMIZE => match front {
+            Some(window) if window.is_maximized()? => window.unmaximize(),
+            Some(window) => window.maximize(),
+            None => Ok(()),
+        },
+        action => {
+            let Some(target) = acting(app, front, action) else {
+                return Ok(());
+            };
+            app.emit_to(
+                EventTarget::webview_window(target.label()),
+                "menu",
+                action.to_string(),
+            )
+        }
+    }
+}
+
+/// The window `action` acts in: the one in front, or, while the settings
+/// window is, the settings window for what it does itself and the window
+/// on the work last in front for the rest.
+fn acting(app: &AppHandle, front: Option<WebviewWindow>, action: &str) -> Option<WebviewWindow> {
+    let last = || {
+        let label = app.state::<LastFront>().0.lock().ok()?.clone()?;
+        app.get_webview_window(&label)
+    };
+    match front {
+        Some(window) if window.label() != settings_window::LABEL => Some(window),
+        Some(window) if settings_acts(action) => Some(window),
+        _ => last().or_else(|| {
+            app.webview_windows()
+                .into_values()
+                .find(|window| window.label() != settings_window::LABEL)
+        }),
+    }
+}
+
+/// Whether the settings window does `action` itself rather than pass it on.
+fn settings_acts(action: &str) -> bool {
+    matches!(
+        action,
+        "settings.open" | "tab.close" | "keys.help" | "zoom.in" | "zoom.out" | "zoom.reset"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keys(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(action, key)| (action.to_string(), key.to_string()))
+            .collect()
+    }
+
+    fn find(mac: bool, wanted: &str) -> Item {
+        menus(mac)
+            .into_iter()
+            .flat_map(|menu| menu.items)
+            .find(|item| match item {
+                Item::Page { action, .. } => *action == wanted,
+                Item::Own { id, .. } => *id == wanted,
+                _ => false,
+            })
+            .unwrap_or_else(|| panic!("no item {wanted}"))
+    }
+
+    #[test]
+    fn the_menus_are_the_old_adroit_s_in_its_order() {
+        let titles: Vec<_> = menus(true).iter().map(|menu| menu.title).collect();
+        assert_eq!(
+            titles,
+            [
+                "adroit-next",
+                "Session",
+                "Edit",
+                "View",
+                "Go",
+                "Layout",
+                "Window",
+                "Help"
+            ]
+        );
+    }
+
+    #[test]
+    fn settings_follows_about_in_the_app_menu() {
+        let app = &menus(true)[0].items;
+        assert_eq!(app[0], Item::Native(Native::About));
+        assert!(matches!(
+            app[1],
+            Item::Page {
+                action: "settings.open",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_page_item_shows_the_key_the_page_binds_it_to() {
+        let page_keys = keys(&[("settings.open", "Cmd+,"), ("tab.close", "Cmd+W")]);
+        assert_eq!(
+            key_of(&find(true, "settings.open"), &page_keys).as_deref(),
+            Some("Cmd+,")
+        );
+        assert_eq!(
+            key_of(&find(true, "tab.close"), &page_keys).as_deref(),
+            Some("Cmd+W")
+        );
+        assert_eq!(key_of(&find(true, "filter"), &page_keys), None);
+    }
+
+    #[test]
+    fn closing_the_window_leaves_command_w_to_the_page_s_tab() {
+        let page_keys = keys(&[("tab.close", "Cmd+W")]);
+        assert_eq!(
+            key_of(&find(true, CLOSE_WINDOW), &page_keys).as_deref(),
+            Some("Cmd+Shift+W")
+        );
+        assert_eq!(
+            key_of(&find(true, NEW_WINDOW), &page_keys).as_deref(),
+            Some("Cmd+N")
+        );
+    }
+
+    #[test]
+    fn an_item_of_the_app_s_own_gives_way_to_a_key_the_page_binds() {
+        let page_keys = keys(&[("session.new", "Cmd+N"), ("filter", "cmd+=")]);
+        assert_eq!(key_of(&find(true, NEW_WINDOW), &page_keys), None);
+        assert_eq!(key_of(&find(true, "zoom.in"), &page_keys), None);
+        assert_eq!(
+            key_of(&find(true, "zoom.out"), &page_keys).as_deref(),
+            Some("Cmd+-")
+        );
+    }
+
+    #[test]
+    fn beside_macos_the_app_runs_its_own_window_items_and_leaves_undo_to_the_page() {
+        let all: Vec<Item> = menus(false)
+            .into_iter()
+            .flat_map(|menu| menu.items)
+            .collect();
+        assert!(all.contains(&find(false, MINIMIZE)));
+        assert!(all.contains(&find(false, MAXIMIZE)));
+        assert!(!all.contains(&Item::Native(Native::Undo)));
+        assert!(!all.contains(&Item::Native(Native::Services)));
+        assert_eq!(key_of(&find(false, "zoom.in"), &HashMap::new()), None);
+    }
+
+    #[test]
+    fn the_settings_window_does_only_what_it_has_itself() {
+        assert!(settings_acts("tab.close"));
+        assert!(settings_acts("keys.help"));
+        assert!(!settings_acts("tree.toggle"));
+        assert!(!settings_acts("session.new"));
+    }
+}

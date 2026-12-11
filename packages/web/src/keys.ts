@@ -64,7 +64,10 @@ export type Action =
   | "cursor.fold"
   | "prompt.write"
   | "prompt.leave"
-  | "conversation.read";
+  | "conversation.read"
+  | "zoom.in"
+  | "zoom.out"
+  | "zoom.reset";
 
 type Bindings = Readonly<Record<string, Action>>;
 
@@ -209,6 +212,11 @@ function table(area: "global" | Area): Changes {
   const own = area === "global" ? GLOBAL : AREAS[area];
   const changes = changesTo(area);
   return changes === undefined ? own : { ...own, ...changes };
+}
+
+/** What each key does in `area`, its own bindings over the global ones. */
+export function boundAt(area: Area): Readonly<Record<string, Action | "none">> {
+  return boundIn(area);
 }
 
 // The area's own bindings over the global ones, so that its none hides one.
@@ -559,6 +567,9 @@ const DOES: Readonly<Record<Action, string>> = {
   "prompt.write": "Write in the prompt",
   "prompt.leave": "Leave the prompt",
   "conversation.read": "Read the conversation in Neovim",
+  "zoom.in": "Draw the window larger",
+  "zoom.out": "Draw the window smaller",
+  "zoom.reset": "Draw the window at the zoom the settings keep",
 };
 
 export interface Bound {

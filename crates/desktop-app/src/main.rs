@@ -11,12 +11,10 @@ use adroit_extension_host::{EditorNotice, Host};
 use serde_json::{Value, json};
 use tauri::State;
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::menu::{Menu, MenuItem, MenuItemKind, Submenu};
-use tauri::{
-    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent, Wry,
-};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
 use tokio::sync::broadcast::error::RecvError;
 
+mod menu_bar;
 mod settings_window;
 
 /// The state folder of this machine's server.
@@ -160,7 +158,7 @@ fn window_gone(app: &AppHandle, label: &str) {
 }
 
 /// Opens one more window on the page.
-fn new_window(app: &AppHandle) -> tauri::Result<()> {
+pub(crate) fn new_window(app: &AppHandle) -> tauri::Result<()> {
     static MADE: AtomicU64 = AtomicU64::new(1);
     let label = format!("window-{}", MADE.fetch_add(1, Ordering::Relaxed) + 1);
     WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
@@ -168,100 +166,6 @@ fn new_window(app: &AppHandle) -> tauri::Result<()> {
         .inner_size(1280.0, 800.0)
         .build()?;
     Ok(())
-}
-
-/// The platform's menu, with New Window first in its File menu.
-fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-    let menu = Menu::default(app)?;
-    let item = MenuItem::with_id(
-        app,
-        NEW_WINDOW,
-        "New Window",
-        true,
-        Some("CmdOrCtrl+Shift+N"),
-    )?;
-    let file = menu.items()?.into_iter().find_map(|item| match item {
-        MenuItemKind::Submenu(submenu) if submenu.text().is_ok_and(|text| text == "File") => {
-            Some(submenu)
-        }
-        _ => None,
-    });
-    match file {
-        Some(file) => file.prepend(&item)?,
-        None => menu.insert(&Submenu::with_items(app, "File", true, &[&item])?, 0)?,
-    }
-    // Beside macOS the menu's Undo and Redo take Ctrl+Z and Ctrl+Y from the
-    // page, where Neovim and the text fields undo for themselves.
-    #[cfg(not(target_os = "macos"))]
-    for item in menu.items()? {
-        let MenuItemKind::Submenu(submenu) = item else {
-            continue;
-        };
-        for one in submenu.items()? {
-            if let MenuItemKind::Predefined(predefined) = &one
-                && predefined
-                    .text()
-                    .is_ok_and(|text| text == "Undo" || text == "Redo")
-            {
-                submenu.remove(predefined)?;
-            }
-        }
-    }
-    // GTK cannot run the platform's own Minimize, Maximize and Close Window,
-    // and draws them disabled; the app runs its own in their places.
-    #[cfg(target_os = "linux")]
-    for item in menu.items()? {
-        let MenuItemKind::Submenu(submenu) = item else {
-            continue;
-        };
-        for (at, one) in submenu.items()?.into_iter().enumerate() {
-            let MenuItemKind::Predefined(predefined) = &one else {
-                continue;
-            };
-            let Some(id) = predefined.text().ok().and_then(|text| window_action(&text)) else {
-                continue;
-            };
-            let own = MenuItem::with_id(app, id, predefined.text()?, true, None::<&str>)?;
-            submenu.remove(predefined)?;
-            submenu.insert(&own, at)?;
-        }
-    }
-    Ok(menu)
-}
-
-const NEW_WINDOW: &str = "window.new";
-const MINIMIZE: &str = "window.minimize";
-const MAXIMIZE: &str = "window.maximize";
-const CLOSE_WINDOW: &str = "window.close";
-
-/// The app's own item for the platform's window item labelled `text`, its
-/// mnemonic marks aside.
-#[cfg(target_os = "linux")]
-fn window_action(text: &str) -> Option<&'static str> {
-    match text.replace('&', "").as_str() {
-        "Minimize" => Some(MINIMIZE),
-        "Maximize" => Some(MAXIMIZE),
-        "Close Window" => Some(CLOSE_WINDOW),
-        _ => None,
-    }
-}
-
-/// Runs a window item of the app's own on the focused window.
-fn window_item(app: &AppHandle, id: &str) -> tauri::Result<()> {
-    let Some(window) = app
-        .webview_windows()
-        .into_values()
-        .find(|window| window.is_focused().unwrap_or(false))
-    else {
-        return Ok(());
-    };
-    match id {
-        MINIMIZE => window.minimize(),
-        MAXIMIZE if window.is_maximized()? => window.unmaximize(),
-        MAXIMIZE => window.maximize(),
-        CLOSE_WINDOW => window.close(),
-        _ => Ok(()),
-    }
 }
 
 /// Tells the page, as the event `editor`, what each editor draws and asks
@@ -305,6 +209,8 @@ fn main() {
         .manage(Carrier::default())
         .manage(home)
         .manage(settings_window::Place::default())
+        .manage(menu_bar::PageKeys::default())
+        .manage(menu_bar::LastFront::default())
         .setup(|app| {
             let host =
                 tauri::async_runtime::block_on(async { editors::start(&editors::program()) })?;
@@ -313,21 +219,19 @@ fn main() {
                 host,
                 open: OpenEditors::default(),
             });
-            app.set_menu(menu(app.handle())?)?;
+            app.set_menu(menu_bar::build(app.handle(), &Default::default())?)?;
             Ok(())
         })
         .on_menu_event(|app, event| {
             let id = event.id().as_ref();
-            let done = if id == NEW_WINDOW {
-                new_window(app)
-            } else {
-                window_item(app, id)
-            };
-            if let Err(e) = done {
+            if let Err(e) = menu_bar::chosen(app, id) {
                 eprintln!("adroit-next-desktop: menu item {id} failed: {e}");
             }
         })
         .on_window_event(|window, event| {
+            if let WindowEvent::Focused(true) = event {
+                window.state::<menu_bar::LastFront>().came(window.label());
+            }
             if let WindowEvent::Destroyed = event {
                 window_gone(window.app_handle(), window.label());
                 if window.label() != settings_window::LABEL {
@@ -353,23 +257,11 @@ fn main() {
             stream_free,
             settings_window::settings_open,
             settings_window::settings_place,
+            menu_bar::menu_keys,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {
             eprintln!("adroit-next-desktop: {e}");
             std::process::exit(1);
         });
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_platform_window_items_are_known_by_their_labels_with_mnemonics() {
-        assert_eq!(window_action("&Minimize"), Some(MINIMIZE));
-        assert_eq!(window_action("Ma&ximize"), Some(MAXIMIZE));
-        assert_eq!(window_action("C&lose Window"), Some(CLOSE_WINDOW));
-        assert_eq!(window_action("&Quit"), None);
-    }
 }
