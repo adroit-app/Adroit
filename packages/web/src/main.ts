@@ -259,7 +259,7 @@ async function main(): Promise<void> {
   applyTheme(keptTheme());
   applyFont();
   useKeys();
-  const frame = shell(localStorage);
+  const frame = shell(localStorage, narrow);
   addEventListener("focus", () => focus.focused());
   addEventListener("blur", () => focus.blurred());
   addEventListener("pagehide", () => focus.blurred());

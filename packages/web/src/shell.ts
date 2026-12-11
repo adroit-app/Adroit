@@ -5,9 +5,10 @@
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
 import { type Area, hints, sendKey } from "./keys.ts";
+import { onNarrow, type Side, toggled } from "./sides.ts";
 import type { SessionState } from "./tree-rows.ts";
 
-export type Side = "sidebar" | "details";
+export type { Side } from "./sides.ts";
 
 export interface Crumb {
   icon: IconName;
@@ -51,7 +52,10 @@ export type Keep = Pick<Storage, "getItem" | "setItem">;
 const WIDTH = { sidebar: 280, details: 360 } as const;
 const MIN = 180;
 
-export function shell(keep?: Keep): Shell {
+/** Whether the screen is narrow, and word when that changes; `matchMedia` gives one. */
+export type Narrow = Pick<MediaQueryList, "matches" | "addEventListener">;
+
+export function shell(keep?: Keep, narrow?: Narrow): Shell {
   const crumbs = element("div", { className: "header-crumbs" });
   const chips = element("div", { className: "header-chips" });
   const toggles = {
@@ -95,10 +99,15 @@ export function shell(keep?: Keep): Shell {
   details.tabIndex = -1;
   const app = element("div", { className: "app" }, header, body, footer);
   let describing = false;
-  const shown = {
+  let shown = {
     sidebar: keep?.getItem("adroit.sidebar") !== "hidden",
     details: keep?.getItem("adroit.details") !== "hidden",
   };
+  narrow?.addEventListener("change", () => {
+    if (!narrow.matches) return;
+    shown = onNarrow(shown);
+    draw();
+  });
   const draw = () => {
     for (const side of ["sidebar", "details"] as const) {
       app.classList.toggle(`no-${side}`, !shown[side]);
@@ -193,7 +202,8 @@ export function shell(keep?: Keep): Shell {
         );
     },
     toggle(side, on, remember = true) {
-      shown[side] = on ?? !shown[side];
+      shown = toggled(shown, side, on, narrow?.matches ?? false);
+      // Only the side asked about: one a narrow screen put away stays as chosen.
       if (remember) keep?.setItem(`adroit.${side}`, shown[side] ? "shown" : "hidden");
       draw();
     },
