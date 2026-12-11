@@ -143,19 +143,20 @@ export function sidebar(
   let terminals: readonly Terminal[] = [];
   let shownTerminal: string | undefined;
   const draw = () => {
-    const made = treeRows(sessions, { machine: name, filter: input.value, turned, terminals }).map(
-      (row) =>
-        drawRow(
-          { at, standing, place },
-          row,
-          (row.kind === "session" && row.id === shown) ||
-            (row.kind === "terminal" && row.id === shownTerminal),
-          now(),
-          turn,
-          open,
-        ),
+    const listed = treeRows(sessions, { machine: name, filter: input.value, turned, terminals });
+    const folded = listed[0]?.kind === "environment" && !listed[0].open;
+    const made = listed.map((row) =>
+      drawRow(
+        { at, standing, place },
+        row,
+        (row.kind === "session" && row.id === shown) ||
+          (row.kind === "terminal" && row.id === shownTerminal),
+        now(),
+        turn,
+        open,
+      ),
     );
-    if ((sessions.length === 0 && terminals.length === 0) || made.length === 1)
+    if (!folded && ((sessions.length === 0 && terminals.length === 0) || made.length === 1))
       made.push(
         element(
           "div",
