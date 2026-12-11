@@ -231,6 +231,21 @@ said beside its title and `folded: true` to be shown folded until opened:
    "view": {"as": "diff", "patch": "…"}}]}
 ```
 
+A view may also be gauges, each how much of an allowance is used: a
+`label`, `percent`, the whole percent used, past 100 once it is passed, and
+optionally a `tone`, a `note` said under it, `resets_at`, when it starts
+again in milliseconds since the Unix epoch, and an `id` a window may pick it
+out by. The window says how much is left and how long until it resets, kept
+current as time passes, and shows it empty once that time has passed. The
+view's optional `link`, an `http` or `https` address, leads to a page that
+shows more of them:
+
+```json
+{"as": "gauges", "link": "https://claude.ai/settings/usage", "gauges": [
+  {"id": "session", "label": "Session", "percent": 42, "tone": "ok",
+   "resets_at": 1800000000000}]}
+```
+
 A command a window may run about the subject now:
 
 ```json

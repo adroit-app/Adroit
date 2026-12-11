@@ -139,6 +139,32 @@ pub enum View {
     Sections {
         sections: Vec<Section>,
     },
+    /// Allowances, each a gauge of how much of it is used, and a page,
+    /// `http` or `https`, that shows more of them.
+    Gauges {
+        gauges: Vec<Gauge>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        link: Option<String>,
+    },
+}
+
+/// One of the gauges of [`View::Gauges`]: how much of an allowance is used.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gauge {
+    /// What a window may pick it out by, unique among the view's gauges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub label: String,
+    /// How much of it is used, in whole percent; past 100 once it is passed.
+    pub percent: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+    /// What it says under it besides how much is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// When the allowance starts again, in milliseconds since the Unix epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<u64>,
 }
 
 /// One of the views of [`View::Sections`].
@@ -550,6 +576,44 @@ mod tests {
                 {"title": "alice opened", "view": {"as": "markdown", "markdown": "Fails"}},
                 {"title": "src/a.rs", "text": "+1 −1", "view": {"as": "diff", "patch": "@@ -1 +1 @@\n-a\n+b"}, "folded": true},
             ]}),
+        );
+    }
+
+    #[test]
+    fn gauges_say_how_much_of_each_allowance_is_used_and_when_it_resets() {
+        round_trip(
+            View::Gauges {
+                gauges: vec![
+                    Gauge {
+                        id: Some("session".into()),
+                        label: "Session".into(),
+                        percent: 42,
+                        tone: Some(Tone::Ok),
+                        note: None,
+                        resets_at: Some(1_800_000_000_000),
+                    },
+                    Gauge {
+                        id: None,
+                        label: "Requests".into(),
+                        percent: 120,
+                        tone: None,
+                        note: Some("60 / 50 requests".into()),
+                        resets_at: None,
+                    },
+                ],
+                link: Some("https://claude.ai/settings/usage".into()),
+            },
+            json!({"as": "gauges", "gauges": [
+                {"id": "session", "label": "Session", "percent": 42, "tone": "ok", "resets_at": 1_800_000_000_000u64},
+                {"label": "Requests", "percent": 120, "note": "60 / 50 requests"},
+            ], "link": "https://claude.ai/settings/usage"}),
+        );
+        round_trip(
+            View::Gauges {
+                gauges: vec![],
+                link: None,
+            },
+            json!({"as": "gauges", "gauges": []}),
         );
     }
 
