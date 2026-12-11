@@ -57,8 +57,12 @@ export function keyList(area?: Area): HTMLElement {
           bound.changed ? { className: "settings-keys-changed", title: "Bound by keys.toml" } : {},
           element(
             "td",
-            { className: "settings-keys-keys" },
-            ...bound.keys.split(" ").map((key) => element("kbd", {}, shownKey(key))),
+            {},
+            element(
+              "span",
+              { className: "settings-keys-keys" },
+              ...bound.keys.split(" ").map((key) => element("kbd", {}, shownKey(key))),
+            ),
           ),
           element(
             "td",

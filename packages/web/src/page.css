@@ -1800,6 +1800,7 @@ adroit-chat[hidden],
   min-width: 0;
   overflow-y: auto;
   padding: 0 32px 32px;
+  container-type: inline-size;
 }
 .settings-pane-head {
   max-width: 680px;
@@ -1909,8 +1910,38 @@ adroit-chat[hidden],
   padding: 5px 8px;
   border-bottom: 1px solid var(--line);
 }
+/* The keys take no more room than their widest key; the rest goes to what they do. */
+.settings-keys td:first-child {
+  width: 1%;
+}
 .settings-keys-where {
   color: var(--text-2);
+}
+/* Too narrow for three columns: each binding is its keys beside what they do,
+   and where they do it beneath. */
+@container (max-width: 440px) {
+  .settings-keys thead {
+    display: none;
+  }
+  .settings-keys tr {
+    display: grid;
+    grid-template-columns: 11em minmax(0, 1fr);
+    column-gap: 8px;
+    padding-block: 5px;
+    border-bottom: 1px solid var(--line);
+  }
+  .settings-keys td {
+    border-bottom: 0;
+    padding-block: 0;
+  }
+  .settings-keys td:first-child {
+    width: auto;
+    grid-row: span 2;
+  }
+  .settings-keys-where > .settings-keys-action {
+    display: inline;
+    margin-left: 6px;
+  }
 }
 .settings-row {
   display: grid;
@@ -2435,7 +2466,13 @@ kbd {
 .meter-head > .contributed-command.quiet {
   margin: -2px -4px -2px 0;
 }
+/* A sequence wraps between its keys on a narrow pane; no key breaks. */
 .settings-keys-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.settings-keys-keys kbd {
   white-space: nowrap;
 }
 
@@ -3571,6 +3608,7 @@ adroit-chat[hidden] {
 }
 .settings-keys-file {
   width: 100%;
+  height: 14em;
   padding: 6px 8px;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
@@ -3594,6 +3632,7 @@ adroit-chat[hidden] {
 }
 .settings-keys-action {
   display: block;
+  overflow-wrap: anywhere;
   color: var(--text-3);
   font-family: var(--mono);
   font-size: 11px;
