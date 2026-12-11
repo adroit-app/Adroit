@@ -239,6 +239,67 @@ async fn a_client_starts_a_terminal_types_into_it_and_reads_its_screen() {
 }
 
 #[tokio::test]
+async fn a_client_types_into_a_terminal_and_reads_its_rows_without_attaching() {
+    let state = State::new();
+    let _server = state.serve();
+    let connection = link(&state.path()).await;
+    let terminal = start(
+        &connection,
+        state.dir.path(),
+        "read line; echo \"got:$line\"; sleep 60",
+    )
+    .await;
+    let sent = ask(
+        &connection,
+        TerminalsRequest::Input {
+            id: terminal.id.clone(),
+            text: "abc".into(),
+            pasted: false,
+            keys: vec!["Enter".into()],
+        },
+    )
+    .await;
+    assert_eq!(
+        sent,
+        TerminalsReply::Sent {
+            id: terminal.id.clone()
+        }
+    );
+    let mut shown = Vec::new();
+    for _ in 0..100 {
+        let reply = ask(
+            &connection,
+            TerminalsRequest::Capture {
+                id: terminal.id.clone(),
+                history: true,
+            },
+        )
+        .await;
+        let TerminalsReply::Captured { rows, .. } = reply else {
+            panic!("expected the rows, got {reply:?}");
+        };
+        shown = rows.into_iter().map(|row| row.text).collect();
+        if shown.iter().any(|row| row == "got:abc") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(shown.iter().any(|row| row == "got:abc"), "{shown:?}");
+    let missing = ask(
+        &connection,
+        TerminalsRequest::Capture {
+            id: "0".repeat(32),
+            history: false,
+        },
+    )
+    .await;
+    assert!(
+        matches!(missing, TerminalsReply::Refused { .. }),
+        "{missing:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_terminal_keeps_its_starting_place_across_cwd_changes_and_server_restart() {
     let state = State::new();
     let server = state.serve();

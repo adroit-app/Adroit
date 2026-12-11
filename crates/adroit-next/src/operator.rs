@@ -15,6 +15,9 @@ use tokio::net::UnixStream;
 /// Links to the server whose state folder is `state`, as a client of its own
 /// user.
 pub(crate) async fn link(state: &Path) -> Result<Connection, String> {
+    if let Some(linked) = crate::machines::link_elsewhere(state).await {
+        return linked;
+    }
     let socket = state.join(local::SOCKET_FILE);
     let stream = UnixStream::connect(&socket)
         .await

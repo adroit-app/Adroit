@@ -17,7 +17,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use adroit_link::Stream;
-use adroit_protocol::terminals::{Terminal, TerminalsReply, TerminalsRequest};
+use adroit_protocol::terminals::{Row, Terminal, TerminalsReply, TerminalsRequest};
 use adroit_term::{Attached, Host, Start, id_of, name_of};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
@@ -127,6 +127,19 @@ impl Terminals {
             },
             TerminalsRequest::Stop { id } => match self.stop(&id).await {
                 Ok(()) => TerminalsReply::Stopped { id },
+                Err(reason) => TerminalsReply::Refused { reason },
+            },
+            TerminalsRequest::Capture { id, history } => match self.capture(&id, history).await {
+                Ok(rows) => TerminalsReply::Captured { id, rows },
+                Err(reason) => TerminalsReply::Refused { reason },
+            },
+            TerminalsRequest::Input {
+                id,
+                text,
+                pasted,
+                keys,
+            } => match self.input(&id, &text, pasted, &keys).await {
+                Ok(()) => TerminalsReply::Sent { id },
                 Err(reason) => TerminalsReply::Refused { reason },
             },
         }
@@ -256,6 +269,62 @@ impl Terminals {
             Ok(false) => Err(missing()),
             Err(e) => Err(format!("the terminal could not be stopped: {e}")),
         }
+    }
+
+    /// Every row a terminal keeps, or those its screen shows.
+    pub async fn capture(&self, id: &str, history: bool) -> Result<Vec<Row>, String> {
+        let (host, found) = self.kept(id, false).await?;
+        let capture = host
+            .capture(found, u32::MAX, history)
+            .await
+            .map_err(|e| format!("the terminal could not be read: {e}"))?;
+        Ok(capture
+            .rows
+            .into_iter()
+            .map(|row| Row {
+                text: row.text,
+                continued: row.soft_wrap_continued,
+            })
+            .collect())
+    }
+
+    /// Sends a running terminal `text`, typed or pasted, then `keys`.
+    pub async fn input(
+        &self,
+        id: &str,
+        text: &str,
+        pasted: bool,
+        keys: &[String],
+    ) -> Result<(), String> {
+        let (host, found) = self.kept(id, true).await?;
+        let sent = if pasted {
+            host.input(found, text, keys, None).await.map(|_| ())
+        } else {
+            host.typed(found, text, keys).await
+        };
+        sent.map_err(|e| format!("the terminal could not be sent it: {e}"))
+    }
+
+    /// The host, and the terminal named `id` while the host keeps it, or
+    /// with `runs` only while its program runs.
+    async fn kept(&self, id: &str, runs: bool) -> Result<(Host, u128), String> {
+        let missing = || format!("no terminal {id} runs on this machine");
+        let found = id_of(id).ok_or_else(missing)?;
+        let host = self.host();
+        if !host.answers().await {
+            return Err(missing());
+        }
+        let listed = host
+            .terminals()
+            .await
+            .map_err(|e| format!("the terminals could not be read: {e}"))?;
+        if !listed
+            .iter()
+            .any(|one| one.id == found && !(runs && one.exited))
+        {
+            return Err(missing());
+        }
+        Ok((host, found))
     }
 
     /// The program the running host runs from, if one runs.

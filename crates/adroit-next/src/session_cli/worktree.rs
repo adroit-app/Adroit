@@ -53,6 +53,11 @@ fn worktree_changes(dir: &str, changed: Option<&adroit_vcs::Changed>) -> Value {
 }
 
 pub async fn changes(state: &Path, name: &str, as_json: bool) -> Result<(), Failure> {
+    // The changes are read from the worktree itself, which is on the machine
+    // the session runs on; its server tells no one what changed.
+    if let Some(machine) = crate::machines::elsewhere() {
+        return Err(format!("the changes of a session on {machine} are read there").into());
+    }
     let connection = link(state).await?;
     let sessions = listed(&connection).await?;
     let session = resolve(&sessions, name)?;

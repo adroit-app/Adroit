@@ -2,7 +2,7 @@
 //! its state folder with the key it pairs and links with, and reaching one of
 //! them in place of this machine's own server.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -58,7 +58,9 @@ pub(crate) fn named(state: &Path, name: &str) -> Result<Machine, String> {
     list(state)?
         .into_iter()
         .find(|machine| machine.name == name)
-        .ok_or_else(|| format!("no machine is called {name}: `adroit-next machine list` lists them"))
+        .ok_or_else(|| {
+            format!("no machine is called {name}: `adroit-next machine list` lists them")
+        })
 }
 
 /// Keeps `machine`. One kept already under its key takes the new address and
@@ -75,7 +77,11 @@ pub(crate) fn keep(state: &Path, machine: Machine) -> Result<Machine, String> {
         write(state, &catalog)?;
         return Ok(kept);
     }
-    if catalog.machines.iter().any(|kept| kept.name == machine.name) {
+    if catalog
+        .machines
+        .iter()
+        .any(|kept| kept.name == machine.name)
+    {
         return Err(format!("another machine is called {}", machine.name));
     }
     catalog.machines.push(machine.clone());
@@ -140,14 +146,27 @@ fn identity(state: &Path) -> Result<Identity, String> {
 pub(crate) fn with_port(address: &str) -> String {
     let bracketed = address.starts_with('[') && address.ends_with(']');
     let has_port = !bracketed
-        && address
-            .rsplit_once(':')
-            .is_some_and(|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok() && !host.contains(':'));
+        && address.rsplit_once(':').is_some_and(|(host, port)| {
+            !host.is_empty() && port.parse::<u16>().is_ok() && !host.contains(':')
+        });
     if has_port || address.parse::<std::net::SocketAddr>().is_ok() {
         address.to_string()
     } else {
         format!("{address}:{PORT}")
     }
+}
+
+/// Connects to `address`, noticing within a minute a machine that stops
+/// answering: the link sends nothing while a command waits, and a peer
+/// gone without a word would otherwise hold it for hours.
+async fn reach_at(address: &str) -> std::io::Result<TcpStream> {
+    let stream = TcpStream::connect(address).await?;
+    let alive = socket2::TcpKeepalive::new()
+        .with_time(Duration::from_secs(15))
+        .with_interval(Duration::from_secs(5))
+        .with_retries(6);
+    socket2::SockRef::from(&stream).set_tcp_keepalive(&alive)?;
+    Ok(stream)
 }
 
 /// What a machine is called unless the user names it: its host.
@@ -157,11 +176,11 @@ pub(crate) fn host_name(address: &str) -> String {
         .rsplit_once(':')
         .filter(|(_, port)| port.parse::<u16>().is_ok())
         .map_or(address, |(host, _)| host);
-    host.trim_end_matches(']')
-        .split('.')
-        .next()
-        .unwrap_or(host)
-        .to_string()
+    let host = host.trim_end_matches(']');
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return host.to_string();
+    }
+    host.split('.').next().unwrap_or(host).to_string()
 }
 
 /// Pairs with the machine at `address`, showing `code` through `told` once
@@ -179,7 +198,7 @@ pub(crate) async fn add(
     told(&code);
     let device = format!("{} (command line)", local_host());
     let server = loop {
-        let stream = TcpStream::connect(&address)
+        let stream = reach_at(&address)
             .await
             .map_err(|e| format!("cannot reach {address}: {e}"))?;
         let (read, write) = byte_stream(stream);
@@ -212,31 +231,33 @@ fn local_host() -> String {
         .unwrap_or_else(|| "this computer".into())
 }
 
-/// The machine `session` and `terminal` commands act on in place of this
-/// machine's own server, set once from `--machine` before they run.
-static ELSEWHERE: OnceLock<(PathBuf, Machine)> = OnceLock::new();
+/// The name of the machine `session` and `terminal` commands act on in place
+/// of this machine's own server, set once from `--machine` before they run.
+static ELSEWHERE: OnceLock<String> = OnceLock::new();
 
-/// Makes the commands that follow act on `machine`, with the key kept in
-/// `state`.
-pub(crate) fn reach(state: &Path, machine: Machine) {
-    let _ = ELSEWHERE.set((state.to_path_buf(), machine));
+/// Makes the commands that follow act on the machine called `name`, looked
+/// up among those kept in the state folder each command names.
+pub(crate) fn reach(name: &str) {
+    let _ = ELSEWHERE.set(name.to_string());
 }
 
-/// Whether the commands act on another machine, which reading this
-/// computer's own files would not describe.
-pub(crate) fn elsewhere() -> Option<&'static Machine> {
-    ELSEWHERE.get().map(|(_, machine)| machine)
+/// The name of the machine the commands act on, if not this one: reading
+/// this computer's own folders would not describe it.
+pub(crate) fn elsewhere() -> Option<&'static str> {
+    ELSEWHERE.get().map(String::as_str)
 }
 
-/// Links to the machine the commands act on elsewhere, if any.
-pub(crate) async fn link_elsewhere() -> Option<Result<Connection, String>> {
-    let (state, machine) = ELSEWHERE.get()?;
+/// Links to the machine the commands act on elsewhere, if any, with the key
+/// and the machines kept in `state`.
+pub(crate) async fn link_elsewhere(state: &Path) -> Option<Result<Connection, String>> {
+    let name = elsewhere()?;
     Some(
         async {
+            let machine = named(state, name)?;
             let identity = identity(state)?;
-            let stream = TcpStream::connect(&machine.address)
-                .await
-                .map_err(|e| format!("cannot reach {} at {}: {e}", machine.name, machine.address))?;
+            let stream = reach_at(&machine.address).await.map_err(|e| {
+                format!("cannot reach {} at {}: {e}", machine.name, machine.address)
+            })?;
             let (read, write) = byte_stream(stream);
             adroit_link::connect(read, write, &identity, machine.server)
                 .await
@@ -266,7 +287,10 @@ mod tests {
         keep(state, machine("build", "build.example:7413", 1)).unwrap();
         keep(state, machine("pi", "pi.example:7413", 2)).unwrap();
         rename(state, "build", "build box").unwrap();
-        assert_eq!(named(state, "build box").unwrap().address, "build.example:7413");
+        assert_eq!(
+            named(state, "build box").unwrap().address,
+            "build.example:7413"
+        );
         assert!(named(state, "build").is_err());
         remove(state, "pi").unwrap();
         assert_eq!(
@@ -295,7 +319,10 @@ mod tests {
         let first = identity(dir.path()).unwrap();
         let again = identity(dir.path()).unwrap();
         assert_eq!(first.fingerprint(), again.fingerprint());
-        let mode = std::fs::metadata(dir.path().join(KEY)).unwrap().permissions().mode();
+        let mode = std::fs::metadata(dir.path().join(KEY))
+            .unwrap()
+            .permissions()
+            .mode();
         assert_eq!(mode & 0o777, 0o600);
     }
 
@@ -307,6 +334,6 @@ mod tests {
         assert_eq!(with_port("[::1]:9000"), "[::1]:9000");
         assert_eq!(with_port("[::1]"), "[::1]:7413");
         assert_eq!(host_name("build.tail.ts.net:7413"), "build");
-        assert_eq!(host_name("10.0.0.2:7413"), "10");
+        assert_eq!(host_name("10.0.0.2:7413"), "10.0.0.2");
     }
 }

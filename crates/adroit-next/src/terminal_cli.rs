@@ -1,11 +1,13 @@
 //! What a program of this machine's user does with a terminal from the
 //! command line: type and press keys into it, read its screen, and wait for
-//! a line of its output. It reaches the machine's terminal host itself.
+//! a line of its output. It reaches the machine's terminal host itself, or
+//! another machine's terminals through its server.
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
+use adroit_protocol::terminals::{TerminalsReply, TerminalsRequest};
 use adroit_term::Host;
 use serde_json::json;
 
@@ -190,24 +192,136 @@ fn found<'a>(
     })
 }
 
-fn host(state: &Path) -> Host {
-    Host::new(adroit_server::serve::terminals_in(state).join("host.sock"))
+/// Where the terminals are reached: this machine's terminal host, or the
+/// server of the machine `--machine` names, over the link.
+enum Reach {
+    Host(Host),
+    Link(adroit_link::Connection),
 }
+
+impl Reach {
+    async fn of(state: &Path) -> Result<Self, String> {
+        if crate::machines::elsewhere().is_some() {
+            return Ok(Self::Link(crate::operator::link(state).await?));
+        }
+        Ok(Self::Host(Host::new(
+            adroit_server::serve::terminals_in(state).join("host.sock"),
+        )))
+    }
+
+    async fn ask(
+        connection: &adroit_link::Connection,
+        request: TerminalsRequest,
+    ) -> Result<TerminalsReply, String> {
+        // As long as this machine's host is given to answer, so a machine gone
+        // quiet fails a wait no later than its deadline and this.
+        let asked = async {
+            let mut stream = connection.open("terminals").map_err(|e| e.to_string())?;
+            let request = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
+            stream.send(request).await.map_err(|e| e.to_string())?;
+            let reply = stream
+                .recv()
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or("the server ended the stream with no answer")?;
+            Ok::<_, String>(reply)
+        };
+        let reply = tokio::time::timeout(ASK, asked)
+            .await
+            .map_err(|_| "the machine did not answer in time".to_string())??;
+        match serde_json::from_slice(&reply).map_err(|e| e.to_string())? {
+            TerminalsReply::Refused { reason } => Err(reason),
+            reply => Ok(reply),
+        }
+    }
+
+    /// How wide the terminal is, and whether its program still runs; none
+    /// when it is not kept.
+    async fn kept(&self, terminal: &str) -> Result<Option<(u16, bool)>, String> {
+        match self {
+            Self::Host(host) => {
+                let id = id(terminal)?;
+                let listed = host.terminals().await.map_err(|e| e.to_string())?;
+                Ok(listed
+                    .iter()
+                    .find(|one| one.id == id)
+                    .map(|one| (one.cols, !one.exited)))
+            }
+            Self::Link(connection) => {
+                let TerminalsReply::Terminals { terminals } =
+                    Self::ask(connection, TerminalsRequest::List).await?
+                else {
+                    return Err("the server answered something other than the terminals".into());
+                };
+                Ok(terminals
+                    .iter()
+                    .find(|one| one.id == terminal)
+                    .map(|one| (one.cols, one.running)))
+            }
+        }
+    }
+
+    async fn rows(&self, terminal: &str, history: bool) -> Result<Vec<(String, bool)>, String> {
+        match self {
+            Self::Host(host) => {
+                let capture = host
+                    .capture(id(terminal)?, u32::MAX, history)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                Ok(capture
+                    .rows
+                    .into_iter()
+                    .map(|row| (row.text, row.soft_wrap_continued))
+                    .collect())
+            }
+            Self::Link(connection) => {
+                let request = TerminalsRequest::Capture {
+                    id: terminal.to_string(),
+                    history,
+                };
+                let TerminalsReply::Captured { rows, .. } = Self::ask(connection, request).await?
+                else {
+                    return Err("the server answered something other than the rows".into());
+                };
+                Ok(rows
+                    .into_iter()
+                    .map(|row| (row.text, row.continued))
+                    .collect())
+            }
+        }
+    }
+
+    async fn send(&self, terminal: &str, send: &Send) -> Result<(), String> {
+        match self {
+            Self::Host(host) => {
+                let id = id(terminal)?;
+                if send.typed {
+                    host.typed(id, &send.text, &send.keys).await
+                } else {
+                    host.input(id, &send.text, &send.keys, None)
+                        .await
+                        .map(|_| ())
+                }
+                .map_err(|e| e.to_string())
+            }
+            Self::Link(connection) => {
+                let request = TerminalsRequest::Input {
+                    id: terminal.to_string(),
+                    text: send.text.clone(),
+                    pasted: !send.typed,
+                    keys: send.keys.clone(),
+                };
+                Self::ask(connection, request).await.map(|_| ())
+            }
+        }
+    }
+}
+
+/// How long another machine has to answer one request.
+const ASK: Duration = Duration::from_secs(10);
 
 fn id(terminal: &str) -> Result<u128, String> {
     adroit_term::id_of(terminal).ok_or_else(|| format!("{terminal} is not a terminal's id"))
-}
-
-async fn rows(host: &Host, terminal: u128, history: bool) -> Result<Vec<(String, bool)>, String> {
-    let capture = host
-        .capture(terminal, u32::MAX, history)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(capture
-        .rows
-        .into_iter()
-        .map(|row| (row.text, row.soft_wrap_continued))
-        .collect())
 }
 
 /// The lines of output `rows` of a terminal `cols` wide hold: a row
@@ -231,27 +345,20 @@ fn joined(rows: Vec<(String, bool)>, cols: u16) -> Vec<String> {
 }
 
 /// The terminal's output, every line it keeps, each whole across wraps.
-async fn output(host: &Host, terminal: u128) -> Result<Vec<String>, String> {
-    let cols = host
-        .terminals()
-        .await
-        .map_err(|e| e.to_string())?
-        .iter()
-        .find(|one| one.id == terminal)
-        .map_or(0, |one| one.cols);
-    Ok(joined(rows(host, terminal, true).await?, cols))
+async fn output(reach: &Reach, terminal: &str) -> Result<Vec<String>, String> {
+    let cols = reach.kept(terminal).await?.map_or(0, |(cols, _)| cols);
+    Ok(joined(reach.rows(terminal, true).await?, cols))
 }
 
 /// The rows its screen shows.
-async fn screen_rows(host: &Host, terminal: u128) -> Result<Vec<String>, String> {
-    let rows = rows(host, terminal, false).await?;
+async fn screen_rows(reach: &Reach, terminal: &str) -> Result<Vec<String>, String> {
+    let rows = reach.rows(terminal, false).await?;
     Ok(rows.into_iter().map(|(text, _)| text).collect())
 }
 
 /// Whether the terminal's program still runs.
-async fn running(host: &Host, terminal: u128) -> Result<bool, String> {
-    let listed = host.terminals().await.map_err(|e| e.to_string())?;
-    Ok(listed.iter().any(|one| one.id == terminal && !one.exited))
+async fn running(reach: &Reach, terminal: &str) -> Result<bool, String> {
+    Ok(reach.kept(terminal).await?.is_some_and(|(_, runs)| runs))
 }
 
 pub async fn input(
@@ -264,20 +371,12 @@ pub async fn input(
     if sends.is_empty() {
         return Err("there is nothing to send: give --text, --paste or --keys".into());
     }
-    let host = host(state);
-    let id = id(terminal)?;
-    if !running(&host, id).await? {
+    let reach = Reach::of(state).await?;
+    if !running(&reach, terminal).await? {
         return Err(format!("no terminal {terminal} runs"));
     }
     for send in &sends {
-        if send.typed {
-            host.typed(id, &send.text, &send.keys).await
-        } else {
-            host.input(id, &send.text, &send.keys, None)
-                .await
-                .map(|_| ())
-        }
-        .map_err(|e| e.to_string())?;
+        reach.send(terminal, send).await?;
     }
     if as_json {
         println!("{}", json!({"resource_id": terminal, "sent": true}));
@@ -288,8 +387,8 @@ pub async fn input(
 }
 
 pub async fn screen(state: &Path, terminal: &str, as_json: bool) -> Result<(), String> {
-    let host = host(state);
-    let lines = trimmed(screen_rows(&host, id(terminal)?).await?);
+    let reach = Reach::of(state).await?;
+    let lines = trimmed(screen_rows(&reach, terminal).await?);
     if as_json {
         println!("{}", json!({"resource_id": terminal, "lines": lines}));
     } else {
@@ -316,9 +415,8 @@ pub async fn wait(
     timeout: Duration,
     as_json: bool,
 ) -> Result<(), String> {
-    let host = host(state);
-    let id = id(terminal)?;
-    let at_first = output(&host, id).await?;
+    let reach = Reach::of(state).await?;
+    let at_first = output(&reach, terminal).await?;
     let mut before: HashMap<&str, usize> = HashMap::new();
     for line in &at_first {
         *before.entry(line.as_str()).or_default() += 1;
@@ -331,9 +429,9 @@ pub async fn wait(
             print_found(terminal, line, as_json);
             return Ok(());
         }
-        if !running(&host, id).await? {
+        if !running(&reach, terminal).await? {
             // What it wrote as it ended came after the lines last read.
-            let last = output(&host, id).await.unwrap_or_default();
+            let last = output(&reach, terminal).await.unwrap_or_default();
             if let Some(line) = found(&last, wanted, before) {
                 print_found(terminal, line, as_json);
                 return Ok(());
@@ -341,14 +439,14 @@ pub async fn wait(
             return Err(format!("terminal {terminal} ended with no such line"));
         }
         if tokio::time::Instant::now() >= deadline {
-            let screen = trimmed(screen_rows(&host, id).await?);
+            let screen = trimmed(screen_rows(&reach, terminal).await?);
             let ends = screen.last().map(String::as_str).unwrap_or("");
             return Err(format!(
                 "no such line came in time; the screen ends with: {ends}"
             ));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
-        shown = output(&host, id).await?;
+        shown = output(&reach, terminal).await?;
     }
 }
 

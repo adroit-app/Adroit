@@ -153,6 +153,32 @@ with 1.
 `--json` prints `input` as its `resource_id` and `sent`, `screen` as its
 `resource_id` and `lines`, and `wait` as its `resource_id` and `line`.
 
+## Other machines
+
+```console
+$ adroit-next machine add <address> [--name <name>]
+$ adroit-next machine list [--json]
+$ adroit-next machine rename <name> <to>
+$ adroit-next machine remove <name>
+$ adroit-next --machine <name> session …
+$ adroit-next --machine <name> terminal …
+```
+
+`machine add` pairs this computer with the server of another machine, as a
+device of its own: it prints a code, to be typed into `adroit-next pair` run
+on that machine. The machine is kept under a name, its host's unless
+`--name` gives one, and the names stay distinct. Adding a machine paired
+before keeps its name and takes the new address.
+
+`--machine` runs a `session` or `terminal` command on the named machine's
+server rather than on this one's, with the same output and exit statuses. A
+folder it names is that machine's, given whole: one relative to the folder
+the command was typed in, or left to default to it, is refused. When the
+machine cannot be reached or does not admit this computer, nothing is done
+and the command exits with 1.
+`session changes` reads a worktree on this computer, and is refused with
+`--machine`.
+
 ## The service
 
 ```console

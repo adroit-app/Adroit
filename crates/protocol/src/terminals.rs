@@ -1,5 +1,5 @@
-//! The `terminals` stream: the terminals a machine keeps, and starting and
-//! ending one.
+//! The `terminals` stream: the terminals a machine keeps, starting and ending
+//! one, and reading its rows and sending it input without attaching to it.
 //!
 //! A client opens the stream for one request, and the server answers once
 //! and ends it; or for a watch, which it answers with the list and then again
@@ -36,6 +36,24 @@ pub enum TerminalsRequest {
     },
     /// Ends a terminal, hanging up its program.
     Stop { id: String },
+    /// The terminal's rows as text without colours: those its screen shows,
+    /// or with `history` every row it keeps, the scrolled-off ones first.
+    Capture {
+        id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        history: bool,
+    },
+    /// Sends a terminal `text`, typed as it is or, with `pasted`, pasted as
+    /// its program asks, then presses each of `keys`, named as the keys file
+    /// names one.
+    Input {
+        id: String,
+        text: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pasted: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keys: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,10 +68,28 @@ pub enum TerminalsReply {
     Stopped {
         id: String,
     },
+    Captured {
+        id: String,
+        rows: Vec<Row>,
+    },
+    /// The terminal took what it was sent.
+    Sent {
+        id: String,
+    },
     /// The request was not carried out, and why, in words for the user.
     Refused {
         reason: String,
     },
+}
+
+/// One row of a terminal, as text without colours.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Row {
+    pub text: String,
+    /// Whether it goes on the row before, which a line too long for it
+    /// filled.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continued: bool,
 }
 
 /// A terminal as the machine keeps it.
@@ -176,6 +212,66 @@ mod tests {
         round_trip_request(
             TerminalsRequest::Stop { id: "t1".into() },
             json!({"op": "stop", "id": "t1"}),
+        );
+    }
+
+    #[test]
+    fn capturing_asks_for_the_screen_unless_it_asks_for_history() {
+        round_trip_request(
+            TerminalsRequest::Capture {
+                id: "t1".into(),
+                history: false,
+            },
+            json!({"op": "capture", "id": "t1"}),
+        );
+        round_trip_request(
+            TerminalsRequest::Capture {
+                id: "t1".into(),
+                history: true,
+            },
+            json!({"op": "capture", "id": "t1", "history": true}),
+        );
+        round_trip_reply(
+            TerminalsReply::Captured {
+                id: "t1".into(),
+                rows: vec![
+                    Row {
+                        text: "a long".into(),
+                        continued: false,
+                    },
+                    Row {
+                        text: " line".into(),
+                        continued: true,
+                    },
+                ],
+            },
+            json!({"op": "captured", "id": "t1", "rows": [{"text": "a long"}, {"text": " line", "continued": true}]}),
+        );
+    }
+
+    #[test]
+    fn input_is_typed_unless_pasted_then_presses_its_keys() {
+        round_trip_request(
+            TerminalsRequest::Input {
+                id: "t1".into(),
+                text: "ls".into(),
+                pasted: false,
+                keys: vec!["Enter".into()],
+            },
+            json!({"op": "input", "id": "t1", "text": "ls", "keys": ["Enter"]}),
+        );
+        round_trip_request(
+            TerminalsRequest::Input {
+                id: "t1".into(),
+                text: "a\nb".into(),
+                pasted: true,
+                keys: vec![],
+            },
+            json!({"op": "input", "id": "t1", "text": "a\nb", "pasted": true}),
+        );
+        round_trip_reply(
+            TerminalsReply::Sent { id: "t1".into() },
+            json!({"op": "sent", "id": "t1"}),
         );
     }
 

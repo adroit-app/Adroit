@@ -6,7 +6,7 @@
 
 use std::ffi::OsString;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use adroit_protocol::session::AcpRevision;
@@ -18,6 +18,7 @@ use clap::{Args, Parser, Subcommand};
 mod extensions;
 mod history_import;
 mod kept_settings;
+mod machines;
 mod mcp;
 mod operator;
 mod questions;
@@ -29,6 +30,10 @@ mod terminal_cli;
 #[derive(Parser)]
 #[command(name = "adroit-next", version, about)]
 struct Cli {
+    /// Run a `session` or `terminal` command on the machine of this name,
+    /// as `machine list` lists them, rather than on this one.
+    #[arg(long, value_name = "NAME")]
+    machine: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
@@ -264,6 +269,12 @@ enum Command {
         #[command(subcommand)]
         command: ServiceCommand,
     },
+    /// Pair with other machines, and list, rename and forget them, so that
+    /// `--machine` runs commands there.
+    Machine {
+        #[command(subcommand)]
+        command: MachineCommand,
+    },
     /// List the devices paired with this machine.
     Devices {
         #[command(flatten)]
@@ -390,6 +401,43 @@ enum Command {
     NativeTui {
         #[arg(long)]
         request: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum MachineCommand {
+    /// Pair with the machine at an address, and keep it under a name. Run
+    /// `adroit-next pair` there and type the code this prints.
+    Add {
+        #[command(flatten)]
+        state: State,
+        /// Where its server links paired devices: a host, with a port unless
+        /// it is 7413.
+        address: String,
+        /// What to call it [default: its host name].
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// List the machines paired with.
+    List {
+        #[command(flatten)]
+        state: State,
+        /// Print them as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Call a machine by another name.
+    Rename {
+        #[command(flatten)]
+        state: State,
+        name: String,
+        to: String,
+    },
+    /// Forget a machine; it must be added again to be reached.
+    Remove {
+        #[command(flatten)]
+        state: State,
+        name: String,
     },
 }
 
@@ -690,6 +738,32 @@ enum SessionCommand {
 }
 
 /// Runs a `session` command, exiting with what it tells.
+/// Makes the `session` or `terminal` command act on the machine called `name`.
+fn reach(name: &str, command: &Command) -> Result<(), String> {
+    if !matches!(command, Command::Session { .. } | Command::Terminal { .. }) {
+        return Err("--machine runs only `session` and `terminal` commands".into());
+    }
+    machines::reach(name);
+    Ok(())
+}
+
+/// The folder a command was typed in, which names nothing on another machine.
+fn here() -> Result<PathBuf, String> {
+    if let Some(machine) = machines::elsewhere() {
+        return Err(format!("name the folder on {machine} whole"));
+    }
+    std::env::current_dir().map_err(|e| e.to_string())
+}
+
+/// `path` made absolute against the folder the command was typed in; on
+/// another machine only a path given whole names a folder there.
+fn absolute(path: &Path) -> Result<PathBuf, String> {
+    if path.is_absolute() {
+        return Ok(path.to_path_buf());
+    }
+    std::path::absolute(here()?.join(path)).map_err(|e| e.to_string())
+}
+
 fn session(command: SessionCommand) -> Result<(), session_cli::Failure> {
     use std::io::Read;
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
@@ -713,9 +787,9 @@ fn session(command: SessionCommand) -> Result<(), session_cli::Failure> {
             let state = state.resolve()?;
             let dir = match dir {
                 Some(dir) => dir,
-                None => std::env::current_dir().map_err(|e| e.to_string())?,
+                None => here()?,
             };
-            let dir = std::path::absolute(&dir).map_err(|e| e.to_string())?;
+            let dir = absolute(&dir)?;
             let permissions = match (permissions, permissions_file) {
                 (Some(named), _) => Some(serde_json::Value::String(named)),
                 (None, Some(file)) => {
@@ -758,9 +832,7 @@ fn session(command: SessionCommand) -> Result<(), session_cli::Failure> {
             json,
         } => {
             let state = state.resolve()?;
-            let dir = dir
-                .map(|dir| std::path::absolute(&dir).map_err(|e| e.to_string()))
-                .transpose()?;
+            let dir = dir.map(|dir| absolute(&dir)).transpose()?;
             runtime.block_on(session_cli::list(&state, dir.as_deref(), ended, json))
         }
         SessionCommand::Show {
@@ -929,7 +1001,13 @@ fn served(socket: &std::path::Path) -> Option<(&std::path::Path, &str)> {
 }
 
 fn main() -> ExitCode {
-    let command = Cli::parse().command;
+    let Cli { machine, command } = Cli::parse();
+    if let Some(name) = machine
+        && let Err(e) = reach(&name, &command)
+    {
+        eprintln!("adroit-next: {e}");
+        return ExitCode::FAILURE;
+    }
     if let Command::Session { command } = command {
         return match session(command) {
             Ok(()) => ExitCode::SUCCESS,
@@ -987,6 +1065,44 @@ fn service_unit(state: State, serve: Vec<String>) -> Result<service::Unit, Strin
         dir: std::env::current_dir().map_err(|e| e.to_string())?,
     };
     Ok(service::unit(&plan, service::Platform::current()))
+}
+
+fn machine(command: MachineCommand, runtime: &tokio::runtime::Runtime) -> Result<(), String> {
+    match command {
+        MachineCommand::Add {
+            state,
+            address,
+            name,
+        } => {
+            let state = state.resolve()?;
+            let added =
+                runtime.block_on(machines::add(&state, &address, name.as_deref(), |code| {
+                    println!(
+                        "Run `adroit-next pair` on {address} and type this code there: {code}"
+                    );
+                }))?;
+            println!("Paired with {} at {}.", added.name, added.address);
+            Ok(())
+        }
+        MachineCommand::List { state, json } => {
+            let listed = machines::list(&state.resolve()?)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string(&listed).map_err(|e| e.to_string())?
+                );
+            } else {
+                for machine in listed {
+                    println!("{}\t{}\t{}", machine.name, machine.address, machine.server);
+                }
+            }
+            Ok(())
+        }
+        MachineCommand::Rename { state, name, to } => {
+            machines::rename(&state.resolve()?, &name, &to)
+        }
+        MachineCommand::Remove { state, name } => machines::remove(&state.resolve()?, &name),
+    }
 }
 
 fn service(command: ServiceCommand) -> Result<(), String> {
@@ -1166,6 +1282,7 @@ fn run(command: Command) -> Result<(), String> {
             let state = state.resolve()?;
             runtime.block_on(operator::devices(&state))
         }
+        Command::Machine { command } => machine(command, &runtime),
         Command::Service { command } => service(command),
         Command::Forget { state, client } => {
             let state = state.resolve()?;
@@ -1401,11 +1518,11 @@ fn run(command: Command) -> Result<(), String> {
                 let state = state.resolve()?;
                 let cwd = match cwd {
                     Some(cwd) => cwd,
-                    None => std::env::current_dir().map_err(|e| e.to_string())?,
+                    None => here()?,
                 };
                 // The server takes absolute paths only, and resolves none
                 // against a folder of its own.
-                let cwd = std::path::absolute(&cwd).map_err(|e| e.to_string())?;
+                let cwd = absolute(&cwd)?;
                 runtime.block_on(operator::start_terminal(
                     &state,
                     TerminalsRequest::Start {
