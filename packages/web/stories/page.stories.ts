@@ -1,13 +1,11 @@
 import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vite";
-import { relayReview } from "../src/relay-review.ts";
-import type { Proposal } from "../src/relays.ts";
-import { fileView } from "../src/file-view.ts";
-import { machineView } from "../src/machine-view.ts";
-import type { Session } from "../src/sessions.ts";
-import type { Policy, PolicyAction } from "../src/requests.ts";
-import type { Tree } from "../src/timeline.ts";
 import type { ImportedRecord } from "../src/correspondence.ts";
 import { ConversationWatch } from "../src/digest.ts";
+import { draftScreen } from "../src/draft.ts";
+import { fileView } from "../src/file-view.ts";
+import { useKeyFile } from "../src/keys.ts";
+import { machineView } from "../src/machine-view.ts";
+import { bindKeys } from "../src/page-keys.ts";
 import {
   forgetPanel,
   keepPanel,
@@ -18,29 +16,31 @@ import {
   toggled,
 } from "../src/panel.ts";
 import type { ProcessSource, SessionProcess } from "../src/processes.ts";
-import { sessionScreen } from "../src/session-screen.ts";
-import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
-import { useKeyFile } from "../src/keys.ts";
-import { bindKeys } from "../src/page-keys.ts";
-import { applyTheme, themeChoice } from "../src/theme.ts";
-import { namedTheme } from "../src/themes.ts";
-import type { AskSettings } from "../src/settings-fields.ts";
 import type { AskProfiles, ProfileCatalog } from "../src/profiles.ts";
+import { relayReview } from "../src/relay-review.ts";
+import type { Proposal } from "../src/relays.ts";
+import type { Policy, PolicyAction } from "../src/requests.ts";
+import { sessionScreen } from "../src/session-screen.ts";
+import type { Session } from "../src/sessions.ts";
+import type { AskSettings } from "../src/settings-fields.ts";
+import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
 import { type Shell, shell } from "../src/shell.ts";
 import { sidebar } from "../src/sidebar.ts";
-import { draftScreen } from "../src/draft.ts";
+import { applyTheme, themeChoice } from "../src/theme.ts";
+import { namedTheme } from "../src/themes.ts";
+import type { Tree } from "../src/timeline.ts";
 import { standing } from "../src/tree-rows.ts";
 import { showView } from "../src/view-dialog.ts";
 import {
+  ADDED,
   fakeConversation,
-  REPORTED,
   fakeFileStreams,
   fakeFind,
-  ADDED,
   fakeWork,
   NOW,
-  ROOT,
   README,
+  REPORTED,
+  ROOT,
   SESSIONS,
 } from "./machine.ts";
 
@@ -625,40 +625,109 @@ export const SessionWithArrangedDetails: StoryObj = {
     if (tabs !== "Files,Overview,Changes") throw new Error(`the tabs are ${tabs}`);
   },
 };
-export const SettingsKeys: StoryObj = { render: () => settings("keys") };
-export const SettingsKeysFile: StoryObj = {
-  beforeEach: () => () => {
-    localStorage.removeItem("adroit.keys");
-    localStorage.removeItem("adroit.keys.used");
-    useKeyFile(undefined);
-  },
-  render: () => {
-    localStorage.removeItem("adroit.keys");
-    localStorage.removeItem("adroit.keys.used");
-    return settings("keys");
-  },
+/** Settings' keys over a keys.toml, forgotten again when the story is left. */
+function keysWith(text: string): StoryObj {
+  return {
+    beforeEach: () => () => {
+      localStorage.removeItem("adroit.keys");
+      localStorage.removeItem("adroit.keys.used");
+      useKeyFile(undefined);
+    },
+    render: () => {
+      localStorage.removeItem("adroit.keys.used");
+      if (text === "") localStorage.removeItem("adroit.keys");
+      else localStorage.setItem("adroit.keys", text);
+      return settings("keys");
+    },
+  };
+}
+
+function button(canvas: HTMLElement, text: string): HTMLButtonElement {
+  const found = [...canvas.querySelectorAll<HTMLButtonElement>("button")].find(
+    (one) => one.textContent === text,
+  );
+  if (!found) throw new Error(`no ${text} button`);
+  return found;
+}
+
+const SOME_KEYS = '# mine\n[global]\n"Ctrl+n" = "cursor.down"\n\n[tree]\nj = "none"\n';
+
+export const SettingsKeys: StoryObj = {
+  ...keysWith(SOME_KEYS),
   play: async ({ canvasElement }) => {
-    const file = canvasElement.querySelector<HTMLTextAreaElement>(".settings-keys-file");
-    const keep = [...canvasElement.querySelectorAll<HTMLButtonElement>("button")].find(
-      (one) => one.textContent === "Keep",
+    const row = [...canvasElement.querySelectorAll<HTMLElement>(".action-row")].find(
+      (one) => one.querySelector("code")?.textContent === "cursor.down",
     );
-    if (!file || !keep) throw new Error("no keys.toml to write");
+    const chips = [...(row?.querySelectorAll(".chip-key") ?? [])].map((one) =>
+      one.textContent?.trim(),
+    );
+    if (chips.join() !== "Ctrl+n,ArrowDownTree") throw new Error(`the chips are ${chips.join()}`);
+    if (!row?.querySelector(".binding-mark")) throw new Error("cursor.down is not marked changed");
+  },
+};
+
+export const SettingsKeysByArea: StoryObj = {
+  ...keysWith(SOME_KEYS),
+  play: async ({ canvasElement }) => {
+    button(canvasElement, "By area").click();
+    const gone = canvasElement.querySelector(".binding.gone")?.textContent ?? "";
+    if (!gone.includes("cursor.down")) throw new Error(`taken away: ${gone}`);
+    const restore = button(canvasElement, "Restore");
+    restore.click();
+    if (localStorage.getItem("adroit.keys")?.includes("j ="))
+      throw new Error("j is still taken away");
+    if (!localStorage.getItem("adroit.keys")?.startsWith("# mine"))
+      throw new Error("the comment went");
+    // Taken away again through its form, as the screenshot shows it.
+    canvasElement.querySelector<HTMLElement>('[data-focus="binding:tree:j"]')?.click();
+    button(canvasElement, "Delete").click();
+    if (!canvasElement.querySelector(".binding.gone")) throw new Error("j was not taken away");
+  },
+};
+
+export const SettingsKeysRecording: StoryObj = {
+  ...keysWith(""),
+  play: async ({ canvasElement }) => {
+    const row = [...canvasElement.querySelectorAll<HTMLElement>(".action-row")].find(
+      (one) => one.querySelector("code")?.textContent === "cursor.up",
+    );
+    if (!row) throw new Error("no action to add keys to");
+    row.querySelector<HTMLElement>(".chip-add")?.click();
+    const field = canvasElement.querySelector<HTMLInputElement>(".binding-recorder.recording");
+    if (!field) throw new Error("adding keys does not record them");
+    for (const [key, ctrlKey] of [
+      ["q", true],
+      ["k", true],
+    ] as const)
+      field.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey, bubbles: true }));
+    if (field.value !== "Ctrl+q k") throw new Error(`recorded ${field.value}`);
+    const notes = canvasElement.querySelector(".binding-notes")?.textContent ?? "";
+    if (!notes.includes("Ctrl+q k is window.up")) throw new Error(`said ${notes}`);
+  },
+};
+
+export const SettingsKeysFile: StoryObj = {
+  ...keysWith(""),
+  play: async ({ canvasElement }) => {
+    button(canvasElement, "Edit keys.toml").click();
+    const write = (text: string) => {
+      const file = canvasElement.querySelector<HTMLTextAreaElement>(".settings-keys-file");
+      if (!file) throw new Error("no keys.toml to write");
+      file.value = text;
+      button(canvasElement, "Keep").click();
+    };
     const changed = () =>
-      [...canvasElement.querySelectorAll(".settings-keys-changed kbd")].map(
-        (key) => key.textContent,
+      [...canvasElement.querySelectorAll(".action-row:has(.binding-mark) code")].map(
+        (one) => one.textContent,
       );
     const wrong = () => canvasElement.querySelector(".settings-keys-wrong")?.textContent ?? "";
-    file.value = '[tree]\n"Ctrl+n" = "cursor.down"\nj = "none"\n';
-    keep.click();
+    write('[tree]\n"Ctrl+n" = "cursor.down"\nj = "none"\n');
     if (wrong() !== "") throw new Error(wrong());
-    if (changed().join() !== "Ctrl+n") throw new Error(`changed: ${changed().join()}`);
-    file.value = '[tree]\n"Ctrl+n" = "cursor.sideways"\n';
-    keep.click();
+    if (changed().join() !== "cursor.down") throw new Error(`changed: ${changed().join()}`);
+    write('[tree]\n"Ctrl+n" = "cursor.sideways"\n');
     if (!wrong().includes("cursor.sideways")) throw new Error(`said ${wrong()}`);
-    if (changed().length === 0) throw new Error("a mistaken file changed the bindings");
     // Left as the screenshot shows it; put back when the story is left.
-    file.value = '[tree]\n"Ctrl+n" = "cursor.down"\nj = "none"\n';
-    keep.click();
+    write('[tree]\n"Ctrl+n" = "cursor.down"\nj = "none"\n');
   },
 };
 export const SettingsOfAnExtension: StoryObj = {

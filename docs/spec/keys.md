@@ -3,8 +3,7 @@
 The key list can be opened while working, including while writing a prompt
 or using a terminal. It shows the current bindings, their actions and where
 they apply, with the current area first. Closing it returns to the work
-without changing the text being written. The same list is available in
-Settings.
+without changing the text being written.
 
 An action that steps through something, such as the tabs, the waiting
 sessions or a window's size, repeats: once a sequence bound to it runs, its
@@ -13,8 +12,7 @@ the same keys before it, a binding stepping through the same. A key held with
 Ctrl repeats only as it is bound. The mode chip says `REPEAT` meanwhile, and
 any other key ends it and does what it does.
 
-The bindings can be changed with a `keys.toml`, written in Settings and kept
-by the browser:
+The bindings can be changed with a `keys.toml`, kept by the browser:
 
 ```toml
 [tree]
@@ -30,6 +28,16 @@ entry binds a sequence of keys to an action; `none` takes the keys away
 there. The keys list names each binding's action and table, and marks those
 the file changed. A file with a mistake is kept as written and reported, and
 the bindings in force stay as they were.
+
+Settings lists every binding, action by action or area by area, and changes
+the `keys.toml` for whoever would rather not write it. Keys are recorded as
+they are pressed, or typed as the file writes them; keys that clash with
+another binding there, or that a plain key bound everywhere would take from
+typing, are warned of before they are kept. Each change is written into the
+file at once and goes into force; a file that writes one binding to a line
+keeps its comments and order. A binding, an action's
+keys or every binding can be put back to Adroit's own. The file itself can
+still be written by hand there.
 
 A row of the tree has a context menu offering what its keys and its own
 buttons do there, and copying its name or its folder's path. The menu is

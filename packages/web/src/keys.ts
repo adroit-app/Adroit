@@ -171,7 +171,19 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
   terminal: {},
 };
 
-const AREA_NAMES: readonly Area[] = ["tree", "content", "details", "files", "prompt", "terminal"];
+export const AREA_NAMES: readonly Area[] = [
+  "tree",
+  "content",
+  "details",
+  "files",
+  "prompt",
+  "terminal",
+];
+
+/** Adroit's own bindings everywhere, or in `area`, before any `keys.toml`. */
+export function ownBindings(area: "global" | Area): Bindings {
+  return area === "global" ? GLOBAL : AREAS[area];
+}
 
 /** Bindings a `keys.toml` changes: keys to an action, or `none` to take them away. */
 type Changes = Readonly<Record<string, Action | "none">>;
@@ -227,6 +239,12 @@ function laterKey(first: string | undefined, key: string): string {
     : key;
 }
 
+/** `keys` as a binding is matched: each later key read as `laterKey` reads it. */
+export function sequence(keys: string): string {
+  const [first, ...later] = keys.split(" ");
+  return [first, ...later.map((key) => laterKey(first, key))].join(" ");
+}
+
 /** The changes `text` makes, or what is wrong with it. */
 export function keyFile(text: string): KeyFile | string {
   let read: Record<string, unknown>;
@@ -257,8 +275,7 @@ export function keyFile(text: string): KeyFile | string {
       if (typeof action !== "string") return `${keys} in [${name}] is bound to no action`;
       const known = action === "none" ? action : ACTIONS.find((one) => one === action);
       if (known === undefined) return `${action}, bound to ${keys} in [${name}], is not an action`;
-      const [first, ...later] = keys.split(" ");
-      changes[[first, ...later.map((key) => laterKey(first, key))].join(" ")] = known;
+      changes[sequence(keys)] = known;
     }
     if (area === "global") file.global = changes;
     else file.areas[area] = changes;
@@ -579,7 +596,13 @@ export function keysOf(action: Action): string | undefined {
   return boundKeys().find((bound) => bound.area === "global" && bound.action === action)?.keys;
 }
 
-const ACTIONS = Object.keys(DOES).filter((one): one is Action => one in DOES);
+/** Every action, in the order the key list tells them. */
+export const ACTIONS = Object.keys(DOES).filter((one): one is Action => one in DOES);
+
+/** What `action` does, in a sentence. */
+export function does(action: Action): string {
+  return DOES[action];
+}
 
 /** Whether `name` is an action the page has, as something else names one. */
 export function isAction(name: string): name is Action {

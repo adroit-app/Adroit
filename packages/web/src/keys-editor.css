@@ -1,0 +1,420 @@
+.keys-editor {
+  max-width: 680px;
+  margin: 16px auto 0;
+  font-size: 13px;
+}
+.keys-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.keys-bar-search {
+  flex: 1 1 200px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--ground);
+  color: var(--text);
+  font: inherit;
+}
+.keys-editor .button:disabled {
+  opacity: 0.5;
+}
+.keys-editor .button.primary {
+  background: var(--run);
+  color: var(--on-run);
+  font-weight: 500;
+}
+.keys-editor .button.danger {
+  color: var(--fail);
+}
+.keys-editor .button.danger:hover {
+  background: var(--fail-tint);
+}
+.keys-lead {
+  margin: 0 2px 14px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.keys-error {
+  margin: 0 2px 12px;
+  color: var(--fail);
+  user-select: text;
+}
+.keys-confirm {
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--fail);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.keys-confirm-head {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+.keys-file {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 18px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.keys-group {
+  margin-bottom: 18px;
+  padding: 2px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.keys-group h2 {
+  margin: 0 0 4px;
+  padding: 8px 14px 0;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.keys-area {
+  padding: 4px 0 6px;
+}
+.keys-area-head {
+  padding: 8px 14px 6px;
+}
+.keys-area-head h2 {
+  margin: 0;
+  padding: 0;
+}
+.keys-editor .settings-hint {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+.keys-editor code {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.keys-kbd {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.keys-kbd kbd {
+  white-space: nowrap;
+}
+.keys-link {
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--run);
+  font: inherit;
+  font-size: 12px;
+}
+.keys-link:hover {
+  text-decoration: underline;
+}
+.binding-mark {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--wait-tint-soft);
+  color: var(--wait);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* By action */
+.action-row {
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+}
+.keys-group h2 + .action-row {
+  border-top: 0;
+}
+.action-row.open {
+  background: var(--raised);
+}
+.action-row-main {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.action-row-text {
+  flex: 1;
+  min-width: 0;
+}
+.action-row-text .settings-hint {
+  white-space: nowrap;
+}
+.action-row-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+.action-row-label .keys-link {
+  padding: 0 2px;
+}
+.action-keys {
+  flex: 0 1 auto;
+  max-width: 55%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+.key-chip {
+  display: inline-flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--ground);
+}
+.key-chip.partial {
+  border-style: dashed;
+}
+.key-chip button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.key-chip button:hover,
+.key-chip button:focus-visible {
+  background: var(--select);
+}
+.chip-where {
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+.key-chip .chip-remove {
+  border-left: 1px solid var(--line);
+  color: var(--text-3);
+}
+.key-chip .chip-remove:hover {
+  color: var(--fail);
+}
+.chip-add {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 6px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+}
+.chip-add:hover,
+.chip-add:focus-visible {
+  background: var(--select);
+  color: var(--text);
+}
+.action-none {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+/* By area */
+.binding {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px;
+  border-top: 1px solid var(--line);
+}
+.binding:hover,
+.binding:focus-visible {
+  outline: none;
+  background: var(--raised);
+}
+.binding-keys {
+  flex: 0 0 200px;
+  min-width: 0;
+}
+.binding-action {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+}
+.binding-name {
+  margin-left: 8px;
+  color: var(--text-3);
+}
+.binding.gone .binding-keys,
+.binding.gone .binding-action {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.binding.gone .binding-mark {
+  background: var(--raised);
+  color: var(--text-3);
+}
+.binding-add {
+  padding: 4px 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+/* The form a binding is added or changed in */
+.binding-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--raised);
+}
+.binding-field {
+  display: grid;
+  gap: 6px;
+}
+.binding-fields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.binding-recorder {
+  flex: 1;
+  font-family: var(--mono);
+  font-size: 12px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--ground);
+  color: var(--text);
+}
+.keys-editor .binding-recorder.recording {
+  border-color: var(--wait);
+  box-shadow: 0 0 0 2px var(--wait-tint);
+}
+.binding-recorder-buttons {
+  display: flex;
+  gap: 8px;
+}
+.binding-action-select {
+  max-width: 100%;
+  height: 28px;
+  color: var(--text);
+}
+.binding-notes {
+  display: grid;
+  gap: 4px;
+}
+.binding-notes:empty {
+  display: none;
+}
+.binding-note {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.binding-note.warn {
+  color: var(--wait);
+}
+.binding-note.bad {
+  color: var(--fail);
+}
+.binding-areas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+}
+.binding-areas-label {
+  color: var(--text-3);
+}
+.binding-area {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.binding-area input {
+  margin: 0;
+  accent-color: var(--run);
+}
+.binding-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.binding-actions-spacer {
+  flex: 1;
+}
+
+.keys-editor .segmented {
+  flex: none;
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+}
+.keys-editor .segmented button {
+  height: 24px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+}
+.keys-editor .segmented button:hover {
+  color: var(--text);
+}
+.keys-editor .segmented button.on {
+  background: var(--wait-tint);
+  color: var(--wait);
+  font-weight: 500;
+}
+.keys-confirm .binding-note {
+  margin: 0 0 12px;
+  line-height: 1.5;
+}
+.action-row .binding-form {
+  padding: 10px 0 2px;
+  border-top: 0;
+  background: transparent;
+}
+.keys-editor input:focus,
+.keys-editor select:focus,
+.keys-editor textarea:focus {
+  outline: none;
+  border-color: var(--focus-border);
+}
+
+/* Too narrow for keys beside what they do: the keys go beneath. */
+@container (max-width: 560px) {
+  .action-row-main,
+  .binding {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .action-row-text {
+    flex-basis: 100%;
+  }
+  .action-row-text .settings-hint {
+    white-space: normal;
+  }
+  .action-keys {
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+  .binding-keys {
+    flex-basis: 120px;
+  }
+}
