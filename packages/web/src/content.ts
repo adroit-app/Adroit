@@ -35,6 +35,7 @@ import {
   serializeLayout,
   splitPane,
 } from "./layout.ts";
+import { pointerDrag } from "./pointer-drag.ts";
 import type { SessionScreen } from "./session-screen.ts";
 import type { Crumb, Keep, Shell } from "./shell.ts";
 import { resizeRatio, splitTracks } from "./split-geometry.ts";
@@ -194,38 +195,37 @@ export function content(frame: Shell, parts: ContentParts) {
       center,
     );
     el.dataset.paneId = pane.id;
-    name.draggable = true;
     name.title = "Drag pane beside another view or onto a tab";
-    name.addEventListener("dragstart", (event) =>
-      event.dataTransfer?.setData("application/x-adroit-pane", pane.id),
-    );
-    name.addEventListener("dragend", clearDrop);
-    el.addEventListener("dragover", (event) => {
-      if (!event.dataTransfer?.types.includes("application/x-adroit-pane")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      el.dataset.dropSide = dropSide(el, event);
-    });
-    el.addEventListener("dragleave", (event) => {
-      if (!(event.relatedTarget instanceof Node) || !el.contains(event.relatedTarget))
-        delete el.dataset.dropSide;
-    });
-    el.addEventListener("drop", (event) => {
-      if (!event.dataTransfer?.types.includes("application/x-adroit-pane")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const side = dropSide(el, event);
-      clearDrop();
-      update(
-        movePane(
-          layout,
-          event.dataTransfer.getData("application/x-adroit-pane"),
-          pane.id,
-          side,
-          crypto.randomUUID(),
-        ),
-        true,
-      );
+    pointerDrag(name, () => {
+      const under = (x: number, y: number) => {
+        const at = document.elementFromPoint(x, y);
+        const tab = at?.closest<HTMLElement>(".content-tab");
+        if (tab && tabs.contains(tab)) return { tab };
+        const pane = at?.closest<HTMLElement>(".content-pane");
+        if (pane?.dataset.paneId && root.contains(pane))
+          return { pane, side: dropDirection(pane.getBoundingClientRect(), x, y) };
+        return {};
+      };
+      return {
+        over(x, y) {
+          clearDrop();
+          const { tab, pane: target, side } = under(x, y);
+          tab?.classList.add("drop-target");
+          if (target && side) target.dataset.dropSide = side;
+        },
+        drop(x, y) {
+          const { tab, pane: target, side } = under(x, y);
+          const into = layout.tabs.find((one) => one.id === tab?.dataset.tabId);
+          if (into)
+            update(movePane(layout, pane.id, into.focused, "right", crypto.randomUUID()), true);
+          else if (target?.dataset.paneId && side)
+            update(
+              movePane(layout, pane.id, target.dataset.paneId, side, crypto.randomUUID()),
+              true,
+            );
+        },
+        end: clearDrop,
+      };
     });
     const one: Mounted = {
       pane,
@@ -284,9 +284,7 @@ export function content(frame: Shell, parts: ContentParts) {
   function clearDrop(): void {
     for (const pane of root.querySelectorAll<HTMLElement>("[data-drop-side]"))
       delete pane.dataset.dropSide;
-  }
-  function dropSide(pane: HTMLElement, event: DragEvent): Direction {
-    return dropDirection(pane.getBoundingClientRect(), event.clientX, event.clientY);
+    for (const tab of tabs.querySelectorAll(".drop-target")) tab.classList.remove("drop-target");
   }
   function place(parent: HTMLElement, child: HTMLElement, before: Element | null = null): void {
     if (child.parentElement === parent && (before === child || child.nextElementSibling === before))
@@ -431,49 +429,26 @@ export function content(frame: Shell, parts: ContentParts) {
             tabs.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
           }
         });
-        button.draggable = true;
-        button.addEventListener("dragstart", (event) =>
-          event.dataTransfer?.setData("application/x-adroit-tab", tab.id),
-        );
-        button.addEventListener("dragover", (event) => {
-          if (
-            event.dataTransfer?.types.some((type) =>
-              ["application/x-adroit-tab", "application/x-adroit-pane"].includes(type),
-            )
-          )
-            event.preventDefault();
-        });
-        button.addEventListener("drop", (event) => {
-          const transfer = event.dataTransfer;
-          if (
-            !transfer?.types.some((type) =>
-              ["application/x-adroit-tab", "application/x-adroit-pane"].includes(type),
-            )
-          )
-            return;
-          event.preventDefault();
-          if (transfer.types.includes("application/x-adroit-pane")) {
-            const target = layout.tabs.find((one) => one.id === tab.id);
-            if (target)
-              update(
-                movePane(
-                  layout,
-                  transfer.getData("application/x-adroit-pane"),
-                  target.focused,
-                  "right",
-                  crypto.randomUUID(),
-                ),
-                true,
-              );
-            return;
-          }
-          update(
-            moveTab(
-              layout,
-              event.dataTransfer?.getData("application/x-adroit-tab") ?? "",
-              layout.tabs.findIndex((one) => one.id === tab.id),
-            ),
-          );
+        const dragged = button;
+        pointerDrag(dragged, () => {
+          dragged.classList.add("dragging");
+          const under = (x: number, y: number) =>
+            document.elementFromPoint(x, y)?.closest<HTMLElement>(".content-tab") ?? undefined;
+          return {
+            over(x, y) {
+              clearDrop();
+              const at = under(x, y);
+              if (at !== dragged && at && tabs.contains(at)) at.classList.add("drop-target");
+            },
+            drop(x, y) {
+              const to = layout.tabs.findIndex((one) => one.id === under(x, y)?.dataset.tabId);
+              if (to >= 0) update(moveTab(layout, tab.id, to));
+            },
+            end() {
+              dragged.classList.remove("dragging");
+              clearDrop();
+            },
+          };
         });
         tabButtons.set(tab.id, button);
       }

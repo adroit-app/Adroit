@@ -2634,8 +2634,20 @@ adroit-chat[hidden] {
   background: transparent;
   font: inherit;
 }
-.content-pane-name[draggable="true"] {
+.content-pane-name {
   cursor: grab;
+}
+body.pointer-dragging,
+body.pointer-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+.content-tab.dragging {
+  opacity: 0.5;
+}
+.content-tab.drop-target {
+  box-shadow: inset 2px 0 var(--run);
+  color: var(--text);
 }
 .content-pane[data-drop-side] {
   position: relative;
