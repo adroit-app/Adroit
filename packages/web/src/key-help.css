@@ -1,0 +1,94 @@
+.view-dialog.keys-help-dialog {
+  width: min(1600px, calc(100% - 32px));
+  max-width: none;
+  height: calc(100% - 32px);
+  max-height: none;
+}
+.keys-help-dialog .view-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.keys-help-columns {
+  columns: 400px;
+  column-gap: 28px;
+  column-rule: 1px dashed var(--line-strong);
+}
+.keys-help-group {
+  padding: 4px 0 16px;
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(0, max-content);
+}
+.keys-help-head {
+  break-after: avoid-column;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+}
+.keys-help-title {
+  color: var(--text);
+  font-weight: 500;
+}
+.keys-help-group.here .keys-help-title {
+  color: var(--wait);
+}
+.keys-help-here {
+  font-size: 10.5px;
+  color: var(--wait);
+  background: var(--wait-tint);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+.keys-help-hint {
+  break-after: avoid-column;
+  grid-column: 1 / -1;
+  color: var(--text-3);
+  font-size: 11.5px;
+  margin-bottom: 6px;
+}
+.keys-help-row {
+  break-inside: avoid-column;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: start;
+  padding: 3px 0;
+  border-radius: 6px;
+  font-size: 12.5px;
+}
+.keys-help-row:hover {
+  background: var(--select);
+}
+.keys-help-label {
+  padding: 0 12px 0 6px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+.keys-help-row.changed .keys-help-label::after {
+  content: "changed";
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  color: var(--wait);
+  background: var(--wait-tint);
+}
+.keys-help-keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 6px;
+  padding-right: 6px;
+}
+.keys-help-seq {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 3px;
+  border-radius: 5px;
+  background: var(--ground);
+  white-space: nowrap;
+}

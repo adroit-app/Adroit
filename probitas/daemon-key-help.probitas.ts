@@ -27,21 +27,23 @@ async function help(
 ) {
   const b = d.browser as NonNullable<typeof d.browser>;
   await b.page.keyboard.press("F1");
-  const dialog = b.page.getByRole("dialog", { name: "Keys", exact: true });
+  const dialog = b.page.getByRole("dialog", { name: "Keyboard Shortcuts", exact: true });
   await dialog.waitFor({ state: "visible", timeout: 5000 });
-  await dialog.getByRole("heading", { name: "Keys", exact: true }).waitFor();
-  const ownKey = dialog.getByRole("row").filter({ hasText: "Show the key list" });
+  await dialog.getByRole("heading", { name: "Keyboard Shortcuts", exact: true }).waitFor();
+  const global = dialog
+    .locator(".keys-help-group")
+    .filter({ has: b.page.locator(".keys-help-title", { hasText: /^Global$/ }) });
+  const ownKey = global.locator(".keys-help-row").filter({ hasText: "Show the key list" });
   expect(await ownKey.locator("kbd").allTextContents()).toEqual(["F1"]);
-  expect(await ownKey.textContent()).toContain("Everywhere");
-  const split = dialog.getByRole("row").filter({ hasText: "Split the pane below" });
+  const split = global.locator(".keys-help-row").filter({ hasText: "Split the pane below" });
   expect(await split.locator("kbd").allTextContents()).toEqual(["Ctrl+q", "s"]);
-  expect(await split.textContent()).toContain("Everywhere");
   if (context === "composer") {
-    const areas = await dialog
-      .locator("tbody tr")
-      .evaluateAll((rows) => rows.map((row) => row.lastElementChild?.textContent));
-    expect(areas[0]).toBe("Writing");
-    expect(areas.lastIndexOf("Writing") < areas.indexOf("Everywhere")).toBe(true);
+    const titles = await dialog.locator(".keys-help-title").allTextContents();
+    expect(titles[0]).toBe("Prompt");
+    expect(titles[1]).toBe("Global");
+    expect(await dialog.locator(".keys-help-group.here .keys-help-title").textContent()).toBe(
+      "Prompt",
+    );
     b.evidence.promptAreaBeforeGlobal = true;
   }
   await d.capture(`daemon-key-help-${context}-${close.toLowerCase()}`);

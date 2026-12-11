@@ -4,6 +4,7 @@
 
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
+import { keyGlyphs } from "./key-glyph.ts";
 import { type Action, type Area, hints, keysOf, sendKey } from "./keys.ts";
 import { onNarrow, type Side, toggled } from "./sides.ts";
 import type { SessionState } from "./tree-rows.ts";
@@ -304,5 +305,5 @@ export const SEND_KEY = sendKey(MAC);
 
 /** A key as this computer's keyboard writes it: `Mod` is Command on macOS. */
 export function shownKey(key: string): string {
-  return key.replace(/^Mod\+/, MAC ? "Cmd+" : "Ctrl+Shift+");
+  return keyGlyphs(key.replace(/^Mod\+/, MAC ? "Cmd+" : "Ctrl+Shift+"));
 }

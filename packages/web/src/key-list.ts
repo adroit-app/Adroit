@@ -1,22 +1,16 @@
-// The current key bindings, shared by Settings and the in-place key list.
+// The keys help drawn over the window: every binding, area by area, in
+// columns, the area the focus is in first.
 
 import { element } from "./dom.ts";
-import { type Area, boundKeys } from "./keys.ts";
+import { type HelpGroup, helpGroups } from "./key-help.ts";
+import type { Area } from "./keys.ts";
 import { shownKey } from "./shell.ts";
 import { showView } from "./view-dialog.ts";
-
-const WHERE: Readonly<Record<string, string>> = {
-  global: "Everywhere",
-  tree: "The tree",
-  content: "The content",
-  details: "The details",
-  files: "Files",
-  prompt: "Writing",
-  terminal: "A terminal",
-};
+import "./key-help.css";
 
 export function showKeyList(area: Area): void {
-  const dialog = showView("Keys", keyList(area));
+  const dialog = showView("Keyboard Shortcuts", keyList(area));
+  dialog.classList.add("keys-help-dialog");
   dialog.addEventListener("keydown", (event) => {
     if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
       return;
@@ -24,57 +18,52 @@ export function showKeyList(area: Area): void {
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) dialog.close();
+      return;
     }
+    const by = { j: 40, k: -40, d: 320, u: -320 }[event.key];
+    const groups = dialog.querySelector(".view-body");
+    if (by === undefined || !groups) return;
+    event.preventDefault();
+    groups.scrollBy({ top: by, behavior: "smooth" });
   });
 }
 
 export function keyList(area?: Area): HTMLElement {
-  const bindings = boundKeys();
-  if (area !== undefined) {
-    const rank = (of: string) => (of === area ? 0 : of === "global" ? 1 : 2);
-    bindings.sort((a, b) => rank(a.area) - rank(b.area));
-  }
   return element(
-    "table",
-    { className: "settings-keys" },
+    "div",
+    { className: "keys-help-columns" },
+    ...helpGroups(undefined, area).map(group),
+  );
+}
+
+function group(shown: HelpGroup): HTMLElement {
+  return element(
+    "section",
+    { className: `keys-help-group${shown.here ? " here" : ""}` },
     element(
-      "thead",
-      {},
-      element(
-        "tr",
-        {},
-        element("th", {}, "Keys"),
-        element("th", {}, "Does"),
-        element("th", {}, "Where"),
-      ),
+      "div",
+      { className: "keys-help-head" },
+      element("span", { className: "keys-help-title" }, shown.title),
+      ...(shown.here ? [element("span", { className: "keys-help-here" }, "Here")] : []),
     ),
-    element(
-      "tbody",
-      {},
-      ...bindings.map((bound) =>
+    element("div", { className: "keys-help-hint" }, shown.hint),
+    ...shown.rows.map((row) =>
+      element(
+        "div",
+        {
+          className: `keys-help-row${row.changed ? " changed" : ""}`,
+          title: row.changed ? `${row.action}, bound by keys.toml` : row.action,
+        },
+        element("span", { className: "keys-help-label" }, row.does),
         element(
-          "tr",
-          bound.changed ? { className: "settings-keys-changed", title: "Bound by keys.toml" } : {},
-          element(
-            "td",
-            {},
+          "span",
+          { className: "keys-help-keys" },
+          ...row.keys.map((keys) =>
             element(
               "span",
-              { className: "settings-keys-keys" },
-              ...bound.keys.split(" ").map((key) => element("kbd", {}, shownKey(key))),
+              { className: "keys-help-seq" },
+              ...keys.split(" ").map((key) => element("kbd", {}, shownKey(key))),
             ),
-          ),
-          element(
-            "td",
-            {},
-            bound.does,
-            element("code", { className: "settings-keys-action" }, bound.action),
-          ),
-          element(
-            "td",
-            { className: "settings-keys-where" },
-            WHERE[bound.area] ?? bound.area,
-            element("code", { className: "settings-keys-action" }, `[${bound.area}]`),
           ),
         ),
       ),
