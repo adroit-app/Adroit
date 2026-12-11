@@ -37,10 +37,10 @@ listens on its own port.
   in `adroit-app/acp-adapter` as an extension, not in a local vocabulary.
 - **Borrowed parts stay where they live.** The agents are reached through
   `adroit-app/acp-adapter`, and the conversation is drawn by
-  `adroit-app/adroit-chat`. Each is pinned by revision; change it there,
-  never with a local copy here. Terminals are kept and drawn by felis
-  (`felis-terminal/felis`), pinned the same way; felis is not Adroit's, so
-  it is used as it is and never changed.
+  `adroit-app/adroit-chat`. Each is pinned to a version it released, from
+  crates.io and npm; change it there, never with a local copy here.
+  Terminals are kept and drawn by felis (`felis-terminal/felis`), pinned by
+  revision; felis is not Adroit's, so it is used as it is and never changed.
 - **The link's wire is specified.** A change to what Adroit Link puts on the
   wire changes `docs/spec/link.md` and the vectors in the same change. Write
   vectors afresh with

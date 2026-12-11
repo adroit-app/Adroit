@@ -4,8 +4,9 @@ version = 4
 
 [[package]]
 name = "acp-adapter"
-version = "0.0.0"
-source = "git+https://github.com/adroit-app/acp-adapter?rev=6ea5e1979cb14fbabe41feb28c276aa00e9c0f21#6ea5e1979cb14fbabe41feb28c276aa00e9c0f21"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e33bf090c6dc82e9e2f8afe192f802d005973bcf4c6f6afded1c2245b791cac2"
 dependencies = [
  "agent-client-protocol",
  "base64 0.23.1",
