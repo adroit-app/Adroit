@@ -66,7 +66,8 @@ export class EditorSurface {
       this.focus();
     });
     this.#input.addEventListener("keydown", (event) => {
-      if (event.isComposing) return;
+      // A key the page took as one of its bindings is not the text's.
+      if (event.isComposing || event.defaultPrevented) return;
       const keys = keyNotation(event);
       if (keys === undefined) return;
       event.preventDefault();

@@ -1,6 +1,7 @@
 // The page's keys: where they are, and what each action does there.
 
 import { showKeyList } from "./key-list.ts";
+import { pageFirst } from "./key-order.ts";
 import { type Action, type Area, Keys, keyName } from "./keys.ts";
 import type { Shell } from "./shell.ts";
 
@@ -183,19 +184,21 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
     },
     { capture: true, signal: parts.signal },
   );
-  // A terminal encoder consumes ordinary keys, so reserve the app's bindings
-  // before it. Other focused widgets retain their own first refusal.
+  const first = (event: KeyboardEvent) => {
+    const name = keyName(event, mac, keys.prefixed);
+    return name !== undefined && pageFirst(where(), name, keys.pending !== undefined);
+  };
   document.addEventListener(
     "keydown",
     (event) => {
-      if (where() === "terminal") takeKey(event);
+      if (first(event)) takeKey(event);
     },
     { capture: true, signal: parts.signal },
   );
   document.addEventListener(
     "keydown",
     (event) => {
-      if (where() !== "terminal") takeKey(event);
+      if (!first(event)) takeKey(event);
     },
     { signal: parts.signal },
   );
