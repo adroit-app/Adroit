@@ -48,6 +48,7 @@ import { slotEditor } from "./prompt-editor.ts";
 import { relayReview } from "./relay-review.ts";
 import { noteTerminalInput, relayReply } from "./relays.ts";
 import { requestPolicy } from "./requests.ts";
+import { bindRowMenu } from "./row-menu-dom.ts";
 import type { ServerReply } from "./server.ts";
 import { namePrompts } from "./session-names.ts";
 import { readTarget } from "./session-reading.ts";
@@ -882,6 +883,7 @@ async function main(): Promise<void> {
   };
   addEventListener("hashchange", () => void route());
   if (desktop) void listen<EditorNotice>("editor", (event) => editorNotices.told(event.payload));
+  bindRowMenu(frame.sidebar, (action) => runAction(action));
   runAction = bindKeys(frame, {
     picker: () => pick(current()),
     layout(action) {

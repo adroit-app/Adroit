@@ -231,6 +231,7 @@ function drawRow(
     );
     indent(link, row.depth);
     link.dataset.key = `terminal:${row.id}`;
+    link.dataset.kind = "terminal";
     if (shown) link.ariaCurrent = "page";
     return link;
   }
@@ -250,6 +251,7 @@ function drawRow(
     );
     indent(link, row.depth);
     link.dataset.key = `session:${row.id}`;
+    link.dataset.kind = "session";
     if (shown) link.ariaCurrent = "page";
     return link;
   }
@@ -267,6 +269,7 @@ function drawRow(
   });
   drawn.ariaExpanded = String(row.open);
   drawn.dataset.key = row.key;
+  drawn.dataset.kind = row.kind;
   indent(drawn, row.depth);
   const chevron = () => mark(row.open ? "chevron-down" : "chevron-right", 13);
   switch (row.kind) {

@@ -30,3 +30,7 @@ entry binds a sequence of keys to an action; `none` takes the keys away
 there. The keys list names each binding's action and table, and marks those
 the file changed. A file with a mistake is kept as written and reported, and
 the bindings in force stay as they were.
+
+A row of the tree has a context menu offering what its keys and its own
+buttons do there, and copying its name or its folder's path. The menu is
+moved through with the arrow keys and closed with Escape.
