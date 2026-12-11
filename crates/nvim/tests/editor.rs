@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use adroit_extension::editor::Offered;
 use adroit_nvim::editor::{Editor, Told};
 use tokio::process::Command;
 use tokio::sync::mpsc;
@@ -36,7 +37,7 @@ async fn until(told: &mut mpsc::UnboundedReceiver<Told>, wanted: impl Fn(&Told) 
 fn drawn(told: &Told) -> Vec<String> {
     match told {
         Told::Draw(frame) => frame.lines.iter().map(|line| line.text.clone()).collect(),
-        Told::Act(_) => Vec::new(),
+        Told::Act(_) | Told::Complete { .. } => Vec::new(),
     }
 }
 
@@ -137,7 +138,7 @@ async fn a_question_neovim_asks_is_drawn_for_the_user_to_answer() {
             .message
             .as_deref()
             .is_some_and(|m| m.contains("Send?")),
-        Told::Act(_) => false,
+        Told::Act(_) | Told::Complete { .. } => false,
     })
     .await;
 }
@@ -154,7 +155,115 @@ async fn blank_lines_below_the_cursor_are_drawn_as_part_of_the_text() {
 
     until(&mut told, |one| match one {
         Told::Draw(frame) => frame.cursor.is_some_and(|at| at.line == 0) && frame.lines.len() == 4,
-        Told::Act(_) => false,
+        Told::Act(_) | Told::Complete { .. } => false,
     })
     .await;
+}
+
+#[tokio::test]
+async fn a_word_being_written_is_told_and_what_completes_it_is_offered() {
+    let home = tempfile::tempdir().unwrap();
+    let (sent, mut told) = mpsc::unbounded_channel();
+    let editor = Editor::open(nvim(home.path()), "Fix it", 40, 5, sent)
+        .await
+        .unwrap();
+    until(&mut told, |one| drawn(one) == ["Fix it"]).await;
+
+    editor.keys(" /re").await.unwrap();
+    let asked = until(
+        &mut told,
+        |one| matches!(one, Told::Complete { word, .. } if word == "/re"),
+    )
+    .await;
+    assert_eq!(
+        asked,
+        Told::Complete {
+            word: "/re".into(),
+            column: 7
+        }
+    );
+
+    let review = Offered {
+        word: "/review ".into(),
+        abbr: "/review".into(),
+        menu: "Review the change".into(),
+    };
+    editor.offer("/re", 7, &[review]).await.unwrap();
+    until(&mut told, |one| {
+        matches!(one, Told::Draw(frame) if frame.popup.as_ref().is_some_and(|popup| popup.items[0].word == "/review"))
+    })
+    .await;
+    editor.keys("<C-y>").await.unwrap();
+
+    until(&mut told, |one| drawn(one) == ["Fix it /review"]).await;
+    assert_eq!(editor.text().await.unwrap(), "Fix it /review ");
+}
+
+#[tokio::test]
+async fn what_completes_a_word_no_longer_written_is_not_offered() {
+    let home = tempfile::tempdir().unwrap();
+    let (sent, mut told) = mpsc::unbounded_channel();
+    let editor = Editor::open(nvim(home.path()), "", 40, 5, sent)
+        .await
+        .unwrap();
+    editor.keys("/rev").await.unwrap();
+    until(&mut told, |one| drawn(one) == ["/rev"]).await;
+
+    let stale = Offered {
+        word: "/re-run ".into(),
+        abbr: "/re-run".into(),
+        menu: String::new(),
+    };
+    editor.offer("/re", 0, &[stale]).await.unwrap();
+    editor.keys("!").await.unwrap();
+
+    let after = until(&mut told, |one| drawn(one) == ["/rev!"]).await;
+    let Told::Draw(frame) = after else {
+        unreachable!()
+    };
+    assert_eq!(frame.popup, None);
+}
+
+#[tokio::test]
+async fn choosing_in_the_menu_tells_no_word_and_keeps_the_menu() {
+    let home = tempfile::tempdir().unwrap();
+    let (sent, mut told) = mpsc::unbounded_channel();
+    let editor = Editor::open(nvim(home.path()), "", 40, 5, sent)
+        .await
+        .unwrap();
+    editor.keys("@s").await.unwrap();
+    until(
+        &mut told,
+        |one| matches!(one, Told::Complete { word, .. } if word == "@s"),
+    )
+    .await;
+    let folder = |word: &str| Offered {
+        word: word.into(),
+        abbr: word.into(),
+        menu: "directory".into(),
+    };
+    editor
+        .offer("@s", 0, &[folder("@scripts/"), folder("@src/")])
+        .await
+        .unwrap();
+    until(
+        &mut told,
+        |one| matches!(one, Told::Draw(frame) if frame.popup.is_some()),
+    )
+    .await;
+
+    editor.keys("<C-n>").await.unwrap();
+    until(&mut told, |one| drawn(one) == ["@src/"]).await;
+    let quiet = timeout(Duration::from_millis(500), async {
+        loop {
+            if let Some(Told::Complete { word, .. }) = told.recv().await {
+                return word;
+            }
+        }
+    })
+    .await;
+    assert!(quiet.is_err(), "told {quiet:?} while choosing");
+    editor.keys("<C-y>").await.unwrap();
+
+    assert_eq!(editor.text().await.unwrap(), "@src/");
 }

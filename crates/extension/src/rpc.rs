@@ -78,6 +78,13 @@ pub enum ExtensionNotification {
     /// The editor `editor` asks the window for `action`, named as a key
     /// binding names it.
     Act { editor: String, action: String },
+    /// The editor `editor` is writing `word`, starting at `column` of its
+    /// line, which the window may offer completions of.
+    Complete {
+        editor: String,
+        word: String,
+        column: u32,
+    },
 }
 
 /// The answer to `initialize`.

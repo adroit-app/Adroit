@@ -3,28 +3,32 @@
 
 import type { EditorFrame } from "./editor-frame.ts";
 
-/** What an editor tells: a frame to draw, or an action it asks for. */
+/** What an editor tells: a frame to draw, an action it asks for, or a word being written. */
 export interface EditorNotice {
   editor: string;
   draw?: EditorFrame;
   act?: string;
+  complete?: { word: string; column: number };
 }
 
-interface Drawn {
+/** What an editor's notices are told to. */
+export interface EditorListener {
   draw(frame: EditorFrame): void;
+  act(action: string): void;
+  complete?(word: string, column: number): void;
 }
 
 export class EditorNotices {
-  readonly #open = new Map<string, { surface: Drawn; act: (action: string) => void }>();
+  readonly #open = new Map<string, EditorListener>();
   #made = 0;
   // Every window hears of every editor the shell runs.
   readonly #window = crypto.randomUUID();
 
-  /** Names an editor for `surface`, which draws it, and `act`, which does what it asks. */
-  add(surface: Drawn, act: (action: string) => void): string {
+  /** Names an editor whose notices go to `listener`. */
+  add(listener: EditorListener): string {
     this.#made += 1;
     const id = `${this.#window}:${this.#made}`;
-    this.#open.set(id, { surface, act });
+    this.#open.set(id, listener);
     return id;
   }
 
@@ -35,7 +39,8 @@ export class EditorNotices {
   told(notice: EditorNotice): void {
     const open = this.#open.get(notice.editor);
     if (!open) return;
-    if (notice.draw) open.surface.draw(notice.draw);
+    if (notice.draw) open.draw(notice.draw);
     if (notice.act !== undefined) open.act(notice.act);
+    if (notice.complete) open.complete?.(notice.complete.word, notice.complete.column);
   }
 }

@@ -25,3 +25,5 @@ own application name. Ctrl+Enter, or Command+Enter on macOS, sends what it
 holds; Escape in normal mode leaves it for the conversation. Text an input
 method composes is shown at the cursor and typed as it is committed. When
 Neovim cannot be started, the conversation's own prompt is used instead.
+What the conversation's prompt completes, such as the agent's `/` commands,
+Neovim offers in its own completion menu as it is written.

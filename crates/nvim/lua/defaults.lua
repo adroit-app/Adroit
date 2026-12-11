@@ -40,3 +40,22 @@ vim.api.nvim_create_autocmd(
   { "UIEnter", "TextChanged", "TextChangedI", "TextChangedP", "VimResized", "WinResized" },
   { callback = tell_height }
 )
+
+-- A completion is chosen before it is written, as in a text field.
+o.completeopt = "menuone,noinsert"
+
+-- The word before the cursor, when it starts as a completion does (`/`, `@`
+-- and the like), is told to the window with where it starts, for it to
+-- offer what completes it; each once.
+local told_word
+local function tell_word()
+  local before = vim.api.nvim_get_current_line():sub(1, vim.fn.col(".") - 1)
+  local start = before:find("%S*$")
+  local word = before:sub(start)
+  local now = word:match("^%p") and (start .. ":" .. word) or nil
+  if now and now ~= told_word then
+    vim.rpcnotify(channel, "adroit_complete", word, start - 1)
+  end
+  told_word = now
+end
+vim.api.nvim_create_autocmd({ "TextChangedI", "TextChangedP" }, { callback = tell_word })

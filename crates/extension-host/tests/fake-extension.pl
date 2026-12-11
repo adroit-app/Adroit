@@ -16,7 +16,8 @@
 # provider of version control, it keeps the folder `root=PATH` and what is
 # under it, as named or where links lead, and its one remote; with `mute`,
 # it answers nothing. With `drawing`, it draws the editor `e1` and asks for
-# `prompt.send` before it answers what it provides. With `repository=PATH`, on each watch it asks its host
+# `prompt.send`, and tells it the word `/re` is being completed, before it
+# answers what it provides. With `repository=PATH`, on each watch it asks its host
 # for the repository PATH lies in, and writes what it is answered to its log.
 use strict;
 use warnings;
@@ -101,6 +102,7 @@ while (my $line = <STDIN>) {
         if ($mode{drawing}) {
             send_line({method => 'draw', params => {editor => 'e1', lines => [{text => 'hi'}], cursor => {line => 0, column => 2}, mode => 'insert', popup => undef, cmdline => undef}});
             send_line({method => 'act', params => {editor => 'e1', action => 'prompt.send'}});
+            send_line({method => 'complete', params => {editor => 'e1', word => '/re', column => 4}});
         }
         if ($mode{refuse}) {
             send_line({id => $msg->{id}, error => {code => -32000, message => 'not now'}});

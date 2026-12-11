@@ -188,6 +188,23 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         Some(file) => file.prepend(&item)?,
         None => menu.insert(&Submenu::with_items(app, "File", true, &[&item])?, 0)?,
     }
+    // Beside macOS the menu's Undo and Redo take Ctrl+Z and Ctrl+Y from the
+    // page, where Neovim and the text fields undo for themselves.
+    #[cfg(not(target_os = "macos"))]
+    for item in menu.items()? {
+        let MenuItemKind::Submenu(submenu) = item else {
+            continue;
+        };
+        for one in submenu.items()? {
+            if let MenuItemKind::Predefined(predefined) = &one
+                && predefined
+                    .text()
+                    .is_ok_and(|text| text == "Undo" || text == "Redo")
+            {
+                submenu.remove(predefined)?;
+            }
+        }
+    }
     Ok(menu)
 }
 
@@ -206,6 +223,14 @@ fn tell_editors(app: &AppHandle, host: &Host) {
                 }
                 Ok(EditorNotice::Act { editor, action, .. }) => {
                     json!({"editor": editor, "act": action})
+                }
+                Ok(EditorNotice::Complete {
+                    editor,
+                    word,
+                    column,
+                    ..
+                }) => {
+                    json!({"editor": editor, "complete": {"word": word, "column": column}})
                 }
                 // A draw missed is made good by the next one.
                 Err(RecvError::Lagged(_)) => continue,

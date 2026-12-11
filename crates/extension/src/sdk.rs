@@ -255,6 +255,22 @@ impl<W: AsyncWrite + Unpin> Replier<W> {
         write(&self.out, &notification_line(&act)).await
     }
 
+    /// Tells the window the editor `editor` is writing `word`, starting at
+    /// `column` of its line, for it to offer what completes it.
+    pub async fn complete(
+        &self,
+        editor: impl Into<String>,
+        word: impl Into<String>,
+        column: u32,
+    ) -> io::Result<()> {
+        let complete = ExtensionNotification::Complete {
+            editor: editor.into(),
+            word: word.into(),
+            column,
+        };
+        write(&self.out, &notification_line(&complete)).await
+    }
+
     /// Answers the provider's `request`.
     pub async fn provided(
         &self,
@@ -492,6 +508,7 @@ mod tests {
 
         replier.draw("e1", frame).await.unwrap();
         replier.act("e1", "prompt.send").await.unwrap();
+        replier.complete("e1", "/re", 4).await.unwrap();
 
         let draw: Value = serde_json::from_str(&told.next_line().await.unwrap().unwrap()).unwrap();
         assert_eq!(
@@ -504,6 +521,12 @@ mod tests {
         assert_eq!(
             act,
             json!({"jsonrpc": "2.0", "method": "act", "params": {"editor": "e1", "action": "prompt.send"}})
+        );
+        let complete: Value =
+            serde_json::from_str(&told.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            complete,
+            json!({"jsonrpc": "2.0", "method": "complete", "params": {"editor": "e1", "word": "/re", "column": 4}})
         );
     }
 

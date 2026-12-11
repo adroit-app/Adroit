@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use adroit_extension::editor::Frame;
+use adroit_extension::editor::{Frame, Offered};
 use nvim_rs::compat::tokio::Compat;
 use nvim_rs::{Handler, Neovim, UiAttachOptions};
 use rmpv::Value;
@@ -23,6 +23,11 @@ pub enum Told {
     /// The user asked for the window's action, named as a key binding names
     /// it.
     Act(String),
+    /// The user is writing `word`, from `column` bytes into its line.
+    Complete {
+        word: String,
+        column: u32,
+    },
 }
 
 /// The most bytes of keys typed at once, well within what Neovim takes.
@@ -36,6 +41,14 @@ const TEXT: &str = "return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, fal
 const SET: &str = "local lines = vim.split(..., '\\n', { plain = true })
 vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
 vim.api.nvim_win_set_cursor(0, { #lines, #lines[#lines] })";
+
+// Shown only while the word is still the one written before the cursor:
+// the user may have typed on since it was told.
+const OFFER: &str = "local word, column, items = ...
+if vim.fn.mode() ~= 'i' or #items == 0 then return end
+local before = vim.api.nvim_get_current_line():sub(1, vim.fn.col('.') - 1)
+if before:sub(column + 1) ~= word then return end
+vim.fn.complete(column + 1, items)";
 
 #[derive(Clone)]
 struct Listener {
@@ -66,6 +79,16 @@ impl Handler for Listener {
             "adroit_action" => {
                 if let Some(action) = args.first().and_then(Value::as_str) {
                     let _ = self.told.send(Told::Act(action.to_string()));
+                }
+            }
+            "adroit_complete" => {
+                if let [word, column, ..] = args.as_slice()
+                    && let (Some(word), Some(column)) = (word.as_str(), column.as_u64())
+                {
+                    let _ = self.told.send(Told::Complete {
+                        word: word.to_string(),
+                        column: column as u32,
+                    });
                 }
             }
             _ => {}
@@ -156,6 +179,28 @@ impl Editor {
     pub async fn text(&self) -> Result<String, Error> {
         let text = self.nvim.exec_lua(TEXT, vec![]).await?;
         Ok(text.as_str().unwrap_or_default().to_string())
+    }
+
+    /// Offers `items` as what completes `word`, which starts `column` bytes
+    /// into the cursor's line, while that is still the word written.
+    pub async fn offer(&self, word: &str, column: u32, items: &[Offered]) -> Result<(), Error> {
+        let items = items
+            .iter()
+            .map(|item| {
+                Value::Map(vec![
+                    (Value::from("word"), Value::from(item.word.as_str())),
+                    (Value::from("abbr"), Value::from(item.abbr.as_str())),
+                    (Value::from("menu"), Value::from(item.menu.as_str())),
+                ])
+            })
+            .collect();
+        self.nvim
+            .exec_lua(
+                OFFER,
+                vec![Value::from(word), Value::from(column), Value::Array(items)],
+            )
+            .await?;
+        Ok(())
     }
 
     /// Holds `text` in place of what it held.

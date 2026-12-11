@@ -81,6 +81,7 @@ pub async fn serve<W: AsyncWrite + Unpin + Send + 'static>(
                 let sent = match told {
                     Told::Draw(frame) => replier.draw(editor, frame).await,
                     Told::Act(action) => replier.act(editor, action).await,
+                    Told::Complete { word, column } => replier.complete(editor, word, column).await,
                 };
                 if sent.is_err() {
                     return;
@@ -182,6 +183,12 @@ async fn answer(
             return Ok(serde_json::json!(EditorText { text }));
         }
         EditorRequest::Set { text, .. } => editor.set(&text).await.map_err(failed)?,
+        EditorRequest::Offer {
+            word,
+            column,
+            items,
+            ..
+        } => editor.offer(&word, column, &items).await.map_err(failed)?,
         EditorRequest::Open { .. } | EditorRequest::Close { .. } => {}
     }
     Ok(Value::Null)

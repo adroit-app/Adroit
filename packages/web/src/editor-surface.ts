@@ -147,6 +147,7 @@ export class EditorSurface {
     const cell = this.#cell();
     this.#popup.style.left = `${popup.column * cell}px`;
     this.#popup.style.top = `calc(${popup.line + 1} * var(--editor-line))`;
+    this.#popup.style.bottom = "";
     this.#popup.replaceChildren(
       ...popup.items.map((item, at) =>
         element(
@@ -158,6 +159,14 @@ export class EditorSurface {
         ),
       ),
     );
+    // The prompt is written at the foot of its chat, which clips what hangs
+    // below it: the menu opens above its line where there is more room.
+    const room = (this.element.closest("adroit-chat") ?? document.body).getBoundingClientRect();
+    const menu = this.#popup.getBoundingClientRect();
+    if (menu.bottom > room.bottom && menu.top - room.top > room.bottom - menu.top) {
+      this.#popup.style.top = "";
+      this.#popup.style.bottom = `calc(100% - ${popup.line} * var(--editor-line))`;
+    }
   }
 
   /** Puts the input where the cursor is, for an input method to show there. */

@@ -2,13 +2,18 @@
 // composer: it holds the chat's draft, keeps the draft as it is written,
 // and sends what it holds when it asks to.
 
+import type { CompletionItem, CompletionProvider, SendOptions } from "@adroit-app/chat-core";
+import { EditorCompletion } from "./editor-completion.ts";
 import type { EditorNotices } from "./editor-notices.ts";
 import { type AskEditor, EditorSurface } from "./editor-surface.ts";
 
 /** What the editor needs of the chat it writes in. */
 export interface EditedChat extends HTMLElement {
   draft: string;
-  send(text: string): void;
+  send(text: string, options?: SendOptions): void;
+  /** What the chat's completion providers of `trigger` complete `query` with. */
+  complete(trigger: string, query: string, signal?: AbortSignal): Promise<CompletionItem[]>;
+  completionProviders: CompletionProvider[];
 }
 
 export interface PromptEditors {
@@ -75,21 +80,36 @@ export async function slotEditor(
     const text = await on.requests.take();
     if (!text) return;
     known = "";
-    chat.send(text);
+    const resources = completion.resources(text);
+    chat.send(text, resources.length > 0 ? { resources } : undefined);
     write("");
   };
-  const id = editors.notices.add(
-    {
-      draw(frame) {
-        if (!surface) return;
-        surface.draw(frame);
-        keepDraft(surface);
-      },
+  // The agent's `/` commands, and whatever the page's providers complete.
+  const completion = new EditorCompletion(
+    (trigger, query, signal) => chat.complete(trigger, query, signal),
+    () => [
+      "/",
+      // A kind prefix such as `#s:` is told apart by the chat itself.
+      ...chat.completionProviders.flatMap(({ trigger }) =>
+        typeof trigger === "string" ? [trigger] : [],
+      ),
+    ],
+  );
+  const id = editors.notices.add({
+    draw(frame) {
+      if (!surface) return;
+      surface.draw(frame);
+      keepDraft(surface);
     },
-    (action) => {
+    act(action) {
       if (surface) void act(action, surface).catch(() => {});
     },
-  );
+    complete(word, column) {
+      void completion.offer(word, column).then((offer) => {
+        if (offer) void surface?.requests.send({ ...offer });
+      });
+    },
+  });
   surface = new EditorSurface(editors.ask, id);
   // Typing is unsaved from when it is sent, before Neovim draws it.
   surface.ontyped = () => surface && keepDraft(surface);

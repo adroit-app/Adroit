@@ -710,6 +710,15 @@ async fn an_editor_tells_the_window_what_to_draw_and_what_to_do() {
             action: "prompt.send".into(),
         })
     );
+    assert_eq!(
+        next_notice(&mut notices).await,
+        Ok(EditorNotice::Complete {
+            extension: "me.editor".into(),
+            editor: "e1".into(),
+            word: "/re".into(),
+            column: 4,
+        })
+    );
     host.shutdown().await;
 }
 

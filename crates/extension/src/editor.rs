@@ -37,6 +37,25 @@ pub enum EditorRequest {
     Close {
         editor: String,
     },
+    /// What completes `word`, which the editor said starts at `column`; shown
+    /// only while that word is still the one written there.
+    Offer {
+        editor: String,
+        word: String,
+        column: u32,
+        items: Vec<Offered>,
+    },
+}
+
+/// One completion offered: what replaces the word, how it is listed, and a
+/// line about it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Offered {
+    pub word: String,
+    #[serde(default)]
+    pub abbr: String,
+    #[serde(default)]
+    pub menu: String,
 }
 
 impl EditorRequest {
@@ -49,7 +68,8 @@ impl EditorRequest {
             | Self::Resize { editor, .. }
             | Self::Text { editor }
             | Self::Set { editor, .. }
-            | Self::Close { editor } => editor,
+            | Self::Close { editor }
+            | Self::Offer { editor, .. } => editor,
         }
     }
 }
@@ -179,6 +199,29 @@ mod tests {
                 text: "draft".into(),
                 columns: 80,
                 rows: 10,
+            }
+        );
+        assert_eq!(asked.editor(), "e1");
+    }
+
+    #[test]
+    fn a_window_offers_what_completes_the_word_being_written() {
+        let asked: EditorRequest = serde_json::from_value(json!({
+            "op": "offer", "editor": "e1", "word": "/re", "column": 4,
+            "items": [{"word": "/review ", "abbr": "/review", "menu": "Review the change"}]
+        }))
+        .unwrap();
+        assert_eq!(
+            asked,
+            EditorRequest::Offer {
+                editor: "e1".into(),
+                word: "/re".into(),
+                column: 4,
+                items: vec![Offered {
+                    word: "/review ".into(),
+                    abbr: "/review".into(),
+                    menu: "Review the change".into(),
+                }],
             }
         );
         assert_eq!(asked.editor(), "e1");

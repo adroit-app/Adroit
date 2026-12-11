@@ -87,6 +87,13 @@ pub enum EditorNotice {
         editor: String,
         action: String,
     },
+    /// The editor is writing `word`, from `column` of its line.
+    Complete {
+        extension: String,
+        editor: String,
+        word: String,
+        column: u32,
+    },
 }
 
 /// The extensions a host runs, and what they add.

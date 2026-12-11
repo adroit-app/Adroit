@@ -392,6 +392,21 @@ fn heard(
             }
             None
         }
+        Incoming::Notification(ExtensionNotification::Complete {
+            editor,
+            word,
+            column,
+        }) => {
+            if manifest.provides(EDITOR).is_some() {
+                let _ = shared.editors.send(EditorNotice::Complete {
+                    extension: manifest.id.clone(),
+                    editor,
+                    word,
+                    column,
+                });
+            }
+            None
+        }
         Incoming::Request { id, request } => Some((id, Ok(request))),
         Incoming::Refused { id, error } => Some((id, Err(error))),
         Incoming::Response { id, outcome } => {

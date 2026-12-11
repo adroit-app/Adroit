@@ -144,6 +144,7 @@ is kept as its log.
 | `repository` | request | `path` | `{"root": "…", "vcs": "git", "remotes": [{"name": "…", "url": "…"}], "branches": ["…"]}`, or `null` |
 | `draw` | notification | `editor`, and what it shows | |
 | `act` | notification | `editor`, `action` | |
+| `complete` | notification | `editor`, `word`, `column` | |
 
 `update` is everything the extension adds about a subject now, replacing what
 it told before; an empty list takes it all away. What its manifest does not
@@ -152,7 +153,7 @@ anything about a subject no window watches, is dropped. What it adds about one
 subject is kept up to 1 MiB of JSON, in the order told; the rest is dropped. When no window watches
 a subject any more, what was added about it is taken away.
 
-`draw` and `act` are about an editor a window opened, and are dropped from an
+`draw`, `act` and `complete` are about an editor a window opened, and are dropped from an
 extension that provides no editors; see [Editors](#editors).
 
 `repository` asks for the repository an absolute path lies in, as the
@@ -337,6 +338,7 @@ window makes for one input field:
 | `text` | | `{"text": "…"}` |
 | `set` | `text` | `null` |
 | `close` | | `{"text": "…"}` |
+| `offer` | `word`, `column`, `items` | `null` |
 
 - `open` starts an editor holding `text`, `columns` cells wide; it may grow
   to `rows` lines before it scrolls. Opening an editor that is open starts it
@@ -348,6 +350,10 @@ window makes for one input field:
   long.
 - `text` reads what it holds; `set` replaces it, as sending a prompt empties
   it; `close` ends it and answers what it held.
+- `offer` shows `items`, each a `word` that replaces the word being written
+  with an `abbr` it is listed as and a `menu` line about it, as what
+  completes `word`: the word and column a `complete` told. It is shown only
+  while that word is still the one written before the cursor.
 - A request about an editor that is not open is refused.
 
 The extension tells the window with notifications:
@@ -356,6 +362,7 @@ The extension tells the window with notifications:
 | --- | --- |
 | `draw` | `editor`, `lines`, `cursor`, `mode`, `popup`, `cmdline`, `message` |
 | `act` | `editor`, `action` |
+| `complete` | `editor`, `word`, `column` |
 
 `draw` is the whole of what the editor shows now, replacing what it drew
 before:
@@ -391,3 +398,8 @@ before:
 `act` asks the window for one of its actions, named as a key binding names
 it (`prompt.send`, `prompt.leave`, `window.next`); a window does what it
 would do for that key.
+
+`complete` tells the word written before the cursor, when it starts with a
+punctuation mark as a completion's trigger does, and where on its line it
+starts; once for each word. The window answers it with an `offer`, or not at
+all.
