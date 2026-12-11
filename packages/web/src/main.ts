@@ -883,7 +883,20 @@ async function main(): Promise<void> {
   };
   addEventListener("hashchange", () => void route());
   if (desktop) void listen<EditorNotice>("editor", (event) => editorNotices.told(event.payload));
-  bindRowMenu(frame.sidebar, (action) => runAction(action));
+  bindRowMenu(frame.sidebar, {
+    run: (action) => runAction(action),
+    // Only the app sees the folders of the machine it runs on.
+    reveal: (machine) =>
+      desktop && machine === home
+        ? {
+            label: /Mac/.test(navigator.userAgent) ? "Reveal in Finder" : "Show in Folder",
+            show: (path) =>
+              void desktop("reveal", { path }).catch((error) =>
+                console.warn("The folder could not be shown", error),
+              ),
+          }
+        : undefined,
+  });
   runAction = bindKeys(frame, {
     picker: () => pick(current()),
     layout(action) {

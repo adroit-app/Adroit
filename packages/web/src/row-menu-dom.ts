@@ -18,12 +18,16 @@ function isKind(kind: string | undefined): kind is RowShape["kind"] {
   return kind !== undefined && KINDS.includes(kind);
 }
 
-/** Shows the menu of the row a context menu was asked of in `tree`, running actions with `run`. */
-export function bindRowMenu(
-  tree: HTMLElement,
-  run: (action: Action) => void,
-  signal?: AbortSignal,
-): void {
+/** What the row menu does beyond the page's actions. */
+export interface RowMenuParts {
+  /** Runs one of the page's actions on the focused row. */
+  run(action: Action): void;
+  /** Reveals folders of the machine `machine`, where they can be, and what that is called. */
+  reveal?(machine: string | undefined): { label: string; show(path: string): void } | undefined;
+}
+
+/** Shows the menu of the row a context menu was asked of in `tree`. */
+export function bindRowMenu(tree: HTMLElement, parts: RowMenuParts, signal?: AbortSignal): void {
   tree.addEventListener(
     "contextmenu",
     (event) => {
@@ -33,12 +37,14 @@ export function bindRowMenu(
       if (!row || !isKind(kind)) return;
       event.preventDefault();
       const buttons = [...row.querySelectorAll<HTMLElement>(".list-row-start[title]")];
+      const reveal = parts.reveal?.(machineOf(row));
       const shape: RowShape = {
         kind,
         name: row.querySelector(".list-row-name")?.textContent ?? "",
         ...(kind === "workspace" || kind === "worktree" ? { path: row.title } : {}),
         open: row.ariaExpanded === "true",
         buttons: buttons.map((button) => button.title),
+        ...(reveal ? { reveal: reveal.label } : {}),
       };
       row.focus({ preventScroll: true });
       showContextMenu(
@@ -46,7 +52,7 @@ export function bindRowMenu(
         event.clientY,
         rowEntries(shape).map((entry) => ({
           label: entry.label,
-          run: () => choose(tree, where(row), entry, run),
+          run: () => choose(tree, where(row), entry, parts),
         })),
       );
     },
@@ -54,21 +60,26 @@ export function bindRowMenu(
   );
 }
 
+function machineOf(row: HTMLElement): string | undefined {
+  return row.closest<HTMLElement>("[data-machine]")?.dataset.machine;
+}
+
 /** Where a row stands in the tree, to find it again once the tree has redrawn it. */
 function where(row: HTMLElement): string {
   const key = `[data-key="${CSS.escape(row.dataset.key ?? "")}"]`;
-  const machine = row.closest<HTMLElement>("[data-machine]")?.dataset.machine;
+  const machine = machineOf(row);
   return machine === undefined ? key : `[data-machine="${CSS.escape(machine)}"] ${key}`;
 }
 
-function choose(tree: HTMLElement, at: string, entry: Entry, run: (action: Action) => void): void {
+function choose(tree: HTMLElement, at: string, entry: Entry, parts: RowMenuParts): void {
   // The tree draws its rows afresh as it changes; a row gone since is left be.
   const row = tree.querySelector<HTMLElement>(at);
   if (!row) return;
   const buttons = [...row.querySelectorAll<HTMLElement>(".list-row-start[title]")];
   row.focus({ preventScroll: true });
-  if ("action" in entry) run(entry.action);
+  if ("action" in entry) parts.run(entry.action);
   else if ("button" in entry) buttons.find((button) => button.title === entry.button)?.click();
   else if ("copy" in entry) void navigator.clipboard.writeText(entry.copy).catch(() => {});
+  else if ("reveal" in entry) parts.reveal?.(machineOf(row))?.show(entry.reveal);
   else row.click();
 }

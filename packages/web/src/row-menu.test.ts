@@ -48,3 +48,22 @@ describe("what a tree row's menu offers", () => {
     ]);
   });
 });
+
+describe("a folder of the machine the app runs on", () => {
+  it("is revealed in the system's file manager, named as the system names it", () => {
+    expect(
+      rowEntries({
+        kind: "worktree",
+        name: "main",
+        path: "/w/app",
+        open: false,
+        buttons: [],
+        reveal: "Reveal in Finder",
+      }),
+    ).toEqual([
+      { label: "Unfold", fold: true },
+      { label: "Copy path", copy: "/w/app" },
+      { label: "Reveal in Finder", reveal: "/w/app" },
+    ]);
+  });
+});

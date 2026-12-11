@@ -17,6 +17,7 @@ adroit-extension-host.workspace = true
 serde_json.workspace = true
 tauri = "2.13.0"
 tauri-plugin-notification = "2.8.1"
+tauri-plugin-opener = "2.7.3"
 tokio.workspace = true
 
 [build-dependencies]

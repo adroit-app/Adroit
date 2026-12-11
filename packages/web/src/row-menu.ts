@@ -12,13 +12,16 @@ export interface RowShape {
   open?: boolean;
   /** The titles of the row's own buttons. */
   buttons: readonly string[];
+  /** What revealing its folder in the system's file manager is called, where it can be. */
+  reveal?: string;
 }
 
-/** One choice: an action as its key runs it, a button of the row, a copy, or opening or folding the row. */
+/** one choice: an action as its key runs it, a button of the row, a copy, revealing a folder, or opening or folding the row. */
 export type Entry =
   | { label: string; action: Action }
   | { label: string; button: string }
   | { label: string; copy: string }
+  | { label: string; reveal: string }
   | { label: string; open: true }
   | { label: string; fold: true };
 
@@ -39,6 +42,7 @@ export function rowEntries(row: RowShape): Entry[] {
         { label: row.open ? "Fold" : "Unfold", fold: true },
         ...row.buttons.map((title) => ({ label: title, button: title })),
         ...(row.path ? [{ label: "Copy path", copy: row.path }] : []),
+        ...(row.path && row.reveal ? [{ label: row.reveal, reveal: row.path }] : []),
       ];
   }
 }

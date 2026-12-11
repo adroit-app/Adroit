@@ -47,6 +47,13 @@ fn home_name() -> String {
     adroit_desktop::host_name()
 }
 
+/// Shows the folder or file at `path` in the system's file manager.
+#[tauri::command]
+fn reveal(path: PathBuf) -> Result<(), String> {
+    let path = adroit_desktop::revealable(&path)?;
+    tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| e.to_string())
+}
+
 /// Tells what failed in the page, which shows it nowhere else.
 #[tauri::command]
 fn page_error(message: String) {
@@ -237,6 +244,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             page_error,
+            reveal,
             editor_ask,
             home_server,
             home_name,

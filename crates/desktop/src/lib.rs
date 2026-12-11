@@ -58,6 +58,19 @@ pub fn state_folder(
     Some(base.join("adroit-next"))
 }
 
+/// `path`, to reveal in the system's file manager, when it names a whole
+/// path that is there; the page names it, and a relative one would be read
+/// against wherever the app happened to start.
+pub fn revealable(path: &Path) -> Result<std::path::PathBuf, String> {
+    if !path.is_absolute() {
+        return Err(format!("not a whole path: {}", path.display()));
+    }
+    if !path.exists() {
+        return Err(format!("nothing is at {}", path.display()));
+    }
+    Ok(path.to_path_buf())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,5 +90,13 @@ mod tests {
             Some("/home/me/.local/state/adroit-next".into())
         );
         assert_eq!(state_folder(None, None), None);
+    }
+
+    #[test]
+    fn only_a_folder_that_is_there_named_whole_is_revealed() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(revealable(dir.path()), Ok(dir.path().to_path_buf()));
+        assert!(revealable(Path::new("relative/folder")).is_err());
+        assert!(revealable(&dir.path().join("missing")).is_err());
     }
 }

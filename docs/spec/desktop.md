@@ -11,6 +11,8 @@ in the app.
 New Window in the File menu opens another window on the same machine. Each
 window is a page of its own, sharing the conversations' drafts, and a
 conversation that comes to need the user is told of once, not once a window.
+A folder of the machine the app runs on can be shown in Finder, or the
+system's file manager elsewhere, from its row's context menu.
 
 Prompts are written in Neovim: the app runs the `adroit.nvim` editor beside
 it and draws it where a conversation's prompt is written, holding the
