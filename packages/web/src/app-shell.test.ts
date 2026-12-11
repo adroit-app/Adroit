@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inDesktopApp, keptIn } from "./app-shell.ts";
+import { inDesktopApp, keptIn, layoutKept } from "./app-shell.ts";
 
 describe("inDesktopApp", () => {
   it("is the desktop app's window, whose shell holds the links", () => {
@@ -20,5 +20,19 @@ describe("keptIn", () => {
     expect(keptIn("https:")).toBe("browser");
     expect(keptIn("http:")).toBe("browser");
     expect(keptIn("tauri:")).toBe("app");
+  });
+});
+
+describe("layoutKept", () => {
+  it("keeps the first window's layout from one start to the next", () => {
+    expect(layoutKept("main")).toBe("local");
+  });
+
+  it("keeps a browser page's layout from one visit to the next", () => {
+    expect(layoutKept(undefined)).toBe("local");
+  });
+
+  it("keeps another window's layout for as long as that window is open", () => {
+    expect(layoutKept("window-2")).toBe("session");
   });
 });

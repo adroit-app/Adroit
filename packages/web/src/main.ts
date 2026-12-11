@@ -11,7 +11,7 @@ import { addPluginListener, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { RunCommand, ShowView } from "./added-view.ts";
-import { inDesktopApp } from "./app-shell.ts";
+import { inDesktopApp, layoutKept } from "./app-shell.ts";
 import { type ContentView, content } from "./content.ts";
 import { readOver } from "./conversation-reader.ts";
 import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
@@ -378,7 +378,10 @@ async function main(): Promise<void> {
   // Set until the new session's draft is drawn to take the keys to its kept conversations.
   let resuming = false;
   const contents = content(frame, {
-    keep: localStorage,
+    keep:
+      layoutKept(desktop ? getCurrentWindow().label : undefined) === "local"
+        ? localStorage
+        : sessionStorage,
     key: `adroit.layout.${device.server}`,
     label(resource) {
       const place = places.get(resource.machine);
