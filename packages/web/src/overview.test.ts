@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Digest } from "./digest.ts";
-import { conversationFacts, overviewFacts } from "./overview.ts";
+import { conversationFacts, overviewFacts, showsProcesses } from "./overview.ts";
 import type { Session } from "./sessions.ts";
 
 const session = (over: Partial<Session> = {}): Session => ({
@@ -80,5 +80,12 @@ describe("what the overview says of the conversation", () => {
     expect(
       conversationFacts({ ...empty, context: { used: 1500, size: 0, share: 0, cost: null } }),
     ).toEqual([{ key: "Context", value: "1.5k tokens" }]);
+  });
+});
+
+describe("showsProcesses", () => {
+  it("lists the processes of a running session alone: a stopped one has none to read", () => {
+    expect(showsProcesses(session())).toBe(true);
+    expect(showsProcesses(session({ running: false }))).toBe(false);
   });
 });

@@ -4,9 +4,9 @@
 import { tokens } from "@adroit-app/chat-core";
 import type { DetailView } from "./details.ts";
 import type { Digest } from "./digest.ts";
-import { type ProcessSource, processesSection } from "./processes.ts";
-import { arranged, OVERVIEW_PARTS, type Placed, panelArrangement } from "./panel.ts";
 import { element } from "./dom.ts";
+import { arranged, OVERVIEW_PARTS, type Placed, panelArrangement } from "./panel.ts";
+import { type ProcessSource, processesSection } from "./processes.ts";
 import { agentLabel, type Session } from "./sessions.ts";
 import { type SessionState, sessionState } from "./tree-rows.ts";
 
@@ -82,6 +82,11 @@ const SHOWN_IMAGE = /^image\/(png|jpeg|gif|webp)$/;
 
 type ListedPart = Exclude<(typeof OVERVIEW_PARTS)[number], "facts" | "processes">;
 
+/** Whether the overview lists the session's processes: only a running session has them. */
+export function showsProcesses(session: Session): boolean {
+  return session.running;
+}
+
 export function overviewView(
   session: Session,
   digest?: Digest,
@@ -108,6 +113,15 @@ export function overviewView(
   const panel = element("div", { className: "details-overview" }, ...slots.values());
   let shown = session;
   let read = digest;
+  let open = false;
+  // Reads the processes only while they are shown and the session runs.
+  const placeProcesses = () => {
+    if (running === undefined) return;
+    const listed = showsProcesses(shown);
+    running.element.hidden = !listed;
+    if (open && listed) running.show();
+    else running.hide();
+  };
   const draw = () => {
     facts.replaceChildren(
       ...[...overviewFacts(shown), ...(read ? conversationFacts(read) : [])].flatMap((fact) => [
@@ -128,11 +142,13 @@ export function overviewView(
     }
   };
   draw();
+  placeProcesses();
   return {
     element: panel,
     update(now) {
       shown = now;
       draw();
+      placeProcesses();
     },
     conversation(now) {
       read = now;
@@ -140,11 +156,13 @@ export function overviewView(
     },
     show() {
       panel.hidden = false;
-      running?.show();
+      open = true;
+      placeProcesses();
     },
     hide() {
       panel.hidden = true;
-      running?.hide();
+      open = false;
+      placeProcesses();
     },
   };
 }
