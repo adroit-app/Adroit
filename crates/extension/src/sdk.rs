@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
+use crate::editor::Frame;
 use crate::rpc::{
     Commanded, ExtensionNotification, ExtensionRequest, HostNotification, HostRequest, Incoming,
     Initialized, PROTOCOL, RpcError, notification_line, read_line, request_line, response_line,
@@ -232,6 +233,28 @@ impl<W> Clone for Replier<W> {
 }
 
 impl<W: AsyncWrite + Unpin> Replier<W> {
+    /// Tells the window everything the editor `editor` shows now.
+    pub async fn draw(&self, editor: impl Into<String>, frame: Frame) -> io::Result<()> {
+        let draw = ExtensionNotification::Draw {
+            editor: editor.into(),
+            frame,
+        };
+        write(&self.out, &notification_line(&draw)).await
+    }
+
+    /// Asks the window, for the editor `editor`, for `action`.
+    pub async fn act(
+        &self,
+        editor: impl Into<String>,
+        action: impl Into<String>,
+    ) -> io::Result<()> {
+        let act = ExtensionNotification::Act {
+            editor: editor.into(),
+            action: action.into(),
+        };
+        write(&self.out, &notification_line(&act)).await
+    }
+
     /// Answers the provider's `request`.
     pub async fn provided(
         &self,
@@ -453,6 +476,35 @@ mod tests {
         let update: Value =
             serde_json::from_str(&answers.next_line().await.unwrap().unwrap()).unwrap();
         assert_eq!(update["method"], "update");
+    }
+
+    #[tokio::test]
+    async fn an_editor_draws_and_acts_as_the_spec_shows_it() {
+        let (link, _, _host, mut told) = started(json!({})).await;
+        let replier = link.replier();
+        let frame = crate::editor::Frame {
+            lines: vec![crate::editor::FrameLine {
+                text: "hi".into(),
+                runs: vec![],
+            }],
+            ..Default::default()
+        };
+
+        replier.draw("e1", frame).await.unwrap();
+        replier.act("e1", "prompt.send").await.unwrap();
+
+        let draw: Value = serde_json::from_str(&told.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            draw,
+            json!({"jsonrpc": "2.0", "method": "draw", "params": {
+                "editor": "e1", "lines": [{"text": "hi"}], "cursor": null,
+                "mode": "normal", "popup": null, "cmdline": null, "message": null}})
+        );
+        let act: Value = serde_json::from_str(&told.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            act,
+            json!({"jsonrpc": "2.0", "method": "act", "params": {"editor": "e1", "action": "prompt.send"}})
+        );
     }
 
     #[tokio::test]

@@ -20,10 +20,13 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::added::{accepted, cares_about};
-use crate::host::Shared;
+use crate::host::{EditorNotice, Shared};
 
 /// How long an extension has to answer `initialize` or `shutdown`, and to
 /// end after `exit`.
+/// The kind of provider whose editors draw in windows.
+const EDITOR: &str = "editor";
+
 const PATIENCE: Duration = Duration::from_secs(5);
 /// How long what an extension said before it ended is read after it has.
 const LAST_WORDS: Duration = Duration::from_millis(500);
@@ -366,6 +369,26 @@ fn heard(
             if watching.contains(&subject) {
                 let contributions = accepted(manifest, &subject, contributions);
                 shared.update(&manifest.id, &subject, contributions);
+            }
+            None
+        }
+        Incoming::Notification(ExtensionNotification::Draw { editor, frame }) => {
+            if manifest.provides(EDITOR).is_some() {
+                let _ = shared.editors.send(EditorNotice::Draw {
+                    extension: manifest.id.clone(),
+                    editor,
+                    frame,
+                });
+            }
+            None
+        }
+        Incoming::Notification(ExtensionNotification::Act { editor, action }) => {
+            if manifest.provides(EDITOR).is_some() {
+                let _ = shared.editors.send(EditorNotice::Act {
+                    extension: manifest.id.clone(),
+                    editor,
+                    action,
+                });
             }
             None
         }

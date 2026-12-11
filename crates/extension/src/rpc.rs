@@ -5,6 +5,8 @@ use adroit_protocol::extension::{Contribution, StartOffer, Subject, View};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::editor::Frame;
+
 /// The version of the extension protocol this crate speaks.
 pub const PROTOCOL: &str = "0.1.0";
 
@@ -67,6 +69,15 @@ pub enum ExtensionNotification {
         subject: Subject,
         contributions: Vec<Contribution>,
     },
+    /// Everything the editor `editor` shows now, as a provider of editors.
+    Draw {
+        editor: String,
+        #[serde(flatten)]
+        frame: Frame,
+    },
+    /// The editor `editor` asks the window for `action`, named as a key
+    /// binding names it.
+    Act { editor: String, action: String },
 }
 
 /// The answer to `initialize`.

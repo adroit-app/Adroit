@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use adroit_extension::editor::Frame;
 use adroit_extension::{Commanded, HostRequest, Manifest, RpcError};
 use adroit_protocol::extension::{ClientKind, Contribution, Subject};
 use serde_json::{Map, Value};
@@ -73,6 +74,21 @@ async fn ask(peer: &Peer, request: HostRequest) -> Result<Value, AskError> {
     }
 }
 
+/// What an editor an extension provides tells the window it is drawn in.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EditorNotice {
+    Draw {
+        extension: String,
+        editor: String,
+        frame: Frame,
+    },
+    Act {
+        extension: String,
+        editor: String,
+        action: String,
+    },
+}
+
 /// The extensions a host runs, and what they add.
 pub struct Host {
     pub(crate) shared: Arc<Shared>,
@@ -96,6 +112,8 @@ pub(crate) struct Peer {
 pub(crate) struct Shared {
     pub(crate) state: Mutex<State>,
     pub(crate) changes: broadcast::Sender<Added>,
+    /// What editors tell the windows they are drawn in.
+    pub(crate) editors: broadcast::Sender<EditorNotice>,
     /// Every extension the host runs, once all are started.
     pub(crate) peers: OnceLock<Vec<Peer>>,
 }
@@ -230,6 +248,7 @@ impl Host {
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             changes: broadcast::channel(256).0,
+            editors: broadcast::channel(256).0,
             peers: OnceLock::new(),
         });
         let starting: Vec<_> = extensions
@@ -261,6 +280,11 @@ impl Host {
             })
             .collect();
         Self { shared, running }
+    }
+
+    /// What the editors its extensions provide tell, from now on.
+    pub fn editors(&self) -> broadcast::Receiver<EditorNotice> {
+        self.shared.editors.subscribe()
     }
 
     /// One more window looks at `subject`.

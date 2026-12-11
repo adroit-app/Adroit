@@ -15,7 +15,8 @@
 # refused with `refuse`. As a
 # provider of version control, it keeps the folder `root=PATH` and what is
 # under it, as named or where links lead, and its one remote; with `mute`,
-# it answers nothing. With `repository=PATH`, on each watch it asks its host
+# it answers nothing. With `drawing`, it draws the editor `e1` and asks for
+# `prompt.send` before it answers what it provides. With `repository=PATH`, on each watch it asks its host
 # for the repository PATH lies in, and writes what it is answered to its log.
 use strict;
 use warnings;
@@ -97,6 +98,10 @@ while (my $line = <STDIN>) {
         send_line({id => $msg->{id}, result => $found});
     } elsif ($method eq 'provide') {
         exit 1 if $mode{gone};
+        if ($mode{drawing}) {
+            send_line({method => 'draw', params => {editor => 'e1', lines => [{text => 'hi'}], cursor => {line => 0, column => 2}, mode => 'insert', popup => undef, cmdline => undef}});
+            send_line({method => 'act', params => {editor => 'e1', action => 'prompt.send'}});
+        }
         if ($mode{refuse}) {
             send_line({id => $msg->{id}, error => {code => -32000, message => 'not now'}});
         } else {

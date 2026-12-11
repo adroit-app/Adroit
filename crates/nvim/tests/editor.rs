@@ -1,0 +1,160 @@
+use std::time::Duration;
+
+use adroit_nvim::editor::{Editor, Told};
+use tokio::process::Command;
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+
+/// A Neovim that reads none of the user's configuration.
+fn nvim(home: &std::path::Path) -> Command {
+    let mut command = Command::new("nvim");
+    for kind in [
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "XDG_CACHE_HOME",
+    ] {
+        command.env(kind, home.join(kind));
+    }
+    command
+}
+
+/// What the editor tells until one passes `wanted`.
+async fn until(told: &mut mpsc::UnboundedReceiver<Told>, wanted: impl Fn(&Told) -> bool) -> Told {
+    timeout(Duration::from_secs(10), async {
+        loop {
+            let one = told.recv().await.expect("the editor runs");
+            if wanted(&one) {
+                return one;
+            }
+        }
+    })
+    .await
+    .expect("told in time")
+}
+
+fn drawn(told: &Told) -> Vec<String> {
+    match told {
+        Told::Draw(frame) => frame.lines.iter().map(|line| line.text.clone()).collect(),
+        Told::Act(_) => Vec::new(),
+    }
+}
+
+#[tokio::test]
+async fn an_editor_holds_its_draft_and_draws_what_is_typed() {
+    let home = tempfile::tempdir().unwrap();
+    let (sent, mut told) = mpsc::unbounded_channel();
+    let editor = Editor::open(nvim(home.path()), "Fix it", 40, 5, sent)
+        .await
+        .unwrap();
+    until(&mut told, |one| drawn(one) == ["Fix it"]).await;
+
+    editor.keys(" now<CR>please").await.unwrap();
+
+    until(&mut told, |one| drawn(one) == ["Fix it now", "please"]).await;
+    assert_eq!(editor.text().await.unwrap(), "Fix it now\nplease");
+}
+
+#[tokio::test]
+async fn sending_asks_the_window_and_setting_empties_the_editor() {
+    let home = tempfile::tempdir().unwrap();
+    let (sent, mut told) = mpsc::unbounded_channel();
+    let editor = Editor::open(nvim(home.path()), "", 40, 5, sent)
+        .await
+        .unwrap();
+    editor.keys("hello<C-CR>").await.unwrap();
+
+    let asked = until(&mut told, |one| matches!(one, Told::Act(_))).await;
+    assert_eq!(asked, Told::Act("prompt.send".into()));
+
+    editor.set("").await.unwrap();
+    assert_eq!(editor.text().await.unwrap(), "");
+    until(&mut told, |one| drawn(one) == [""]).await;
+}
+
+#[tokio::test]
+async fn the_user_s_configuration_comes_after_the_defaults() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join("XDG_CONFIG_HOME/nvim");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("init.lua"),
+        "vim.keymap.set('i', '<C-CR>', '<Cmd>Adroit window.next<CR>')",
+    )
+    .unwrap();
+    let (sent, mut told) = mpsc::unbounded_channel();
+    let editor = Editor::open(nvim(home.path()), "", 40, 5, sent)
+        .await
+        .unwrap();
+
+    editor.keys("<C-CR>").await.unwrap();
+
+    let asked = until(&mut told, |one| matches!(one, Told::Act(_))).await;
+    assert_eq!(asked, Told::Act("window.next".into()));
+}
+
+#[tokio::test]
+async fn a_long_paste_is_put_in_whole_as_text_not_as_keys() {
+    let home = tempfile::tempdir().unwrap();
+    let (sent, _told) = mpsc::unbounded_channel();
+    let editor = Editor::open(nvim(home.path()), "", 40, 5, sent)
+        .await
+        .unwrap();
+    let long = format!("<Esc>{}", "x".repeat(20_000));
+
+    editor.paste(&long).await.unwrap();
+
+    assert_eq!(editor.text().await.unwrap(), long);
+}
+
+#[tokio::test]
+async fn keys_too_many_to_type_at_once_are_refused_none_of_them_typed() {
+    let home = tempfile::tempdir().unwrap();
+    let (sent, _told) = mpsc::unbounded_channel();
+    let editor = Editor::open(nvim(home.path()), "", 40, 5, sent)
+        .await
+        .unwrap();
+
+    assert!(editor.keys(&"x".repeat(20_000)).await.is_err());
+    assert_eq!(editor.text().await.unwrap(), "");
+}
+
+#[tokio::test]
+async fn a_question_neovim_asks_is_drawn_for_the_user_to_answer() {
+    let home = tempfile::tempdir().unwrap();
+    let (sent, mut told) = mpsc::unbounded_channel();
+    let editor = Editor::open(nvim(home.path()), "", 40, 5, sent)
+        .await
+        .unwrap();
+
+    editor
+        .keys("<Esc>:call confirm('Send?', \"&Yes\\n&No\")<CR>")
+        .await
+        .unwrap();
+
+    until(&mut told, |one| match one {
+        Told::Draw(frame) => frame
+            .message
+            .as_deref()
+            .is_some_and(|m| m.contains("Send?")),
+        Told::Act(_) => false,
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn blank_lines_below_the_cursor_are_drawn_as_part_of_the_text() {
+    let home = tempfile::tempdir().unwrap();
+    let (sent, mut told) = mpsc::unbounded_channel();
+    let editor = Editor::open(nvim(home.path()), "a\n\n\n", 40, 8, sent)
+        .await
+        .unwrap();
+
+    editor.keys("<Esc>gg").await.unwrap();
+
+    until(&mut told, |one| match one {
+        Told::Draw(frame) => frame.cursor.is_some_and(|at| at.line == 0) && frame.lines.len() == 4,
+        Told::Act(_) => false,
+    })
+    .await;
+}

@@ -1491,6 +1491,7 @@ fn run(command: Command) -> Result<(), String> {
                     Bundled::Resources => adroit_resources::run().await,
                     Bundled::Github => adroit_github::run().await,
                     Bundled::UsageLimits => adroit_usage_limits::run().await,
+                    Bundled::Nvim => adroit_nvim::run().await,
                     Bundled::Git => adroit_vcs_provider::run(Vcs::Git).await,
                     Bundled::Jj => adroit_vcs_provider::run(Vcs::Jj).await,
                 }
@@ -1606,6 +1607,8 @@ enum Bundled {
     Github,
     /// adroit.usage-limits: how much of the agents' usage limits is used.
     UsageLimits,
+    /// adroit.nvim: prompts written in an embedded Neovim, beside the desktop app.
+    Nvim,
 }
 
 #[cfg(test)]

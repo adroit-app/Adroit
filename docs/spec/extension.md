@@ -142,6 +142,8 @@ is kept as its log.
 | --- | --- | --- | --- |
 | `update` | notification | `subject`, `contributions` | |
 | `repository` | request | `path` | `{"root": "…", "vcs": "git", "remotes": [{"name": "…", "url": "…"}], "branches": ["…"]}`, or `null` |
+| `draw` | notification | `editor`, and what it shows | |
+| `act` | notification | `editor`, `action` | |
 
 `update` is everything the extension adds about a subject now, replacing what
 it told before; an empty list takes it all away. What its manifest does not
@@ -149,6 +151,9 @@ declare for that kind of subject, a meter whose `level` is outside 0 to 1, and
 anything about a subject no window watches, is dropped. What it adds about one
 subject is kept up to 1 MiB of JSON, in the order told; the rest is dropped. When no window watches
 a subject any more, what was added about it is taken away.
+
+`draw` and `act` are about an editor a window opened, and are dropped from an
+extension that provides no editors; see [Editors](#editors).
 
 `repository` asks for the repository an absolute path lies in, as the
 provider of version control keeping it tells; `null` when none keeps it. It
@@ -312,3 +317,77 @@ name their `call`:
 
 Adroit's own are `adroit.git` and `adroit.jj`; jj ranks above git, as a
 colocated repository is kept by both.
+
+### Editors
+
+A window provider of the kind `editor` writes prompts in the place of the
+conversation's input field. The window gives it what the user types, and the
+extension tells what to draw: the editor's own look, carried as lines rather
+than as a terminal's screen.
+
+The window asks with `provide`, each request naming its `editor`, an id the
+window makes for one input field:
+
+| `op` | Also | Answer |
+| --- | --- | --- |
+| `open` | `text`, `columns`, `rows` | `null` |
+| `keys` | `keys` | `null` |
+| `paste` | `text` | `null` |
+| `resize` | `columns`, `rows` | `null` |
+| `text` | | `{"text": "…"}` |
+| `set` | `text` | `null` |
+| `close` | | `{"text": "…"}` |
+
+- `open` starts an editor holding `text`, `columns` cells wide; it may grow
+  to `rows` lines before it scrolls. Opening an editor that is open starts it
+  afresh.
+- `keys` are typed in it, in Vim's key notation: `<C-w>`, `<Esc>`, `<lt>`
+  for `<`. More than 4 KiB of keys at once are refused, none of them
+  typed.
+- `paste` puts `text` in as pasted: as it is, not read as keys, however
+  long.
+- `text` reads what it holds; `set` replaces it, as sending a prompt empties
+  it; `close` ends it and answers what it held.
+- A request about an editor that is not open is refused.
+
+The extension tells the window with notifications:
+
+| Method | Params |
+| --- | --- |
+| `draw` | `editor`, `lines`, `cursor`, `mode`, `popup`, `cmdline`, `message` |
+| `act` | `editor`, `action` |
+
+`draw` is the whole of what the editor shows now, replacing what it drew
+before:
+
+```json
+{
+  "editor": "e1",
+  "lines": [
+    { "text": "Fix the 日本語 title", "runs": [{ "from": 4, "to": 7, "style": { "fg": "#c0caf5", "bold": true } }] }
+  ],
+  "cursor": { "line": 0, "column": 4 },
+  "mode": "insert",
+  "popup": { "items": [{ "word": "title", "kind": "", "menu": "" }], "selected": 0, "line": 0, "column": 15 },
+  "cmdline": { "text": ":w", "cursor": 2 },
+  "message": null
+}
+```
+
+- `lines` are as many as the editor needs, up to `rows`. Columns count
+  cells: a character drawn two cells wide counts two.
+- A run's `style` names any of `fg`, `bg` and `sp` as `#rrggbb`, and
+  `bold`, `italic`, `underline`, `undercurl`, `strikethrough` and `reverse`
+  as booleans. Text outside every run is drawn in the window's own colours.
+- `mode` is `normal`, `insert`, `visual`, `replace`, `cmdline` or
+  `operator`.
+- `popup` is the completion menu, `null` when none is open; `selected` is
+  `-1` when no item is. `line` and `column` are where its word starts.
+- `cmdline` is the command line being typed, or the answer to a question
+  with its prompt before it; `null` when none is.
+- `message` is what the editor says or asks last, such as a question to be
+  answered with keys; `null` once it is cleared.
+
+`act` asks the window for one of its actions, named as a key binding names
+it (`prompt.send`, `prompt.leave`, `window.next`); a window does what it
+would do for that key.
