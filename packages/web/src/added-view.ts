@@ -80,9 +80,11 @@ export function addedView(
             { className: "contributed-command quiet", type: "button", title, ariaLabel: title },
             icon(drawn, 13),
           );
-    button.addEventListener("click", () =>
-      running(button, () => run(extension, it.id), it.title ?? it.id, extension, note),
-    );
+    button.addEventListener("click", (event) => {
+      // On a section's heading, the button runs; the section stays as it is.
+      if (button.closest("summary")) event.preventDefault();
+      void running(button, () => run(extension, it.id), it.title ?? it.id, extension, note);
+    });
     buttons.set(key, button);
     return button;
   };
@@ -136,7 +138,8 @@ export function addedView(
     const kept = shownSections.get(key);
     if (kept) {
       const summary = kept.element.firstElementChild;
-      if (summary) summary.textContent = it.title;
+      const name = summary?.querySelector(".contributed-title-name");
+      if (name) name.textContent = it.title;
       if (JSON.stringify(kept.view) !== JSON.stringify(it.view)) {
         kept.view = it.view;
         if (kept.element.open && summary)
@@ -148,7 +151,11 @@ export function addedView(
     const shown = element(
       "details",
       { className: "contributed-section" },
-      element("summary", { className: "contributed-title" }, it.title),
+      element(
+        "summary",
+        { className: "contributed-title" },
+        element("span", { className: "contributed-title-name" }, it.title),
+      ),
     );
     const entry = { element: shown, view: it.view };
     shown.addEventListener("toggle", () => {
@@ -171,14 +178,18 @@ export function addedView(
       for (const { extension, contributions } of added) {
         const own: HTMLElement[] = [];
         const quiet: HTMLElement[] = [];
+        const sectioned: HTMLElement[] = [];
         for (const it of contributions)
           if (!kinds.includes(it.kind)) continue;
           else if (it.kind === "status") own.push(meter(extension, it));
           else if (it.kind === "command") {
             const button = command(extension, it);
             (button.classList.contains("quiet") ? quiet : offered).push(button);
-          } else details.push(section(extension, it));
-        const head = own.at(-1)?.querySelector(".meter-head");
+          } else sectioned.push(section(extension, it));
+        details.push(...sectioned);
+        // Beside the extension's last meter, else on its first section's heading.
+        const head =
+          own.at(-1)?.querySelector(".meter-head") ?? sectioned[0]?.querySelector("summary");
         if (head) head.append(...quiet);
         else offered.push(...quiet);
         placed.push(...(head ? quiet : []));

@@ -1566,7 +1566,14 @@ adroit-chat[hidden],
   gap: 4px;
 }
 .contributed-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--text-2);
+}
+.contributed-title-name {
+  flex: 1;
+  min-width: 0;
 }
 .contributed-text {
   margin: 4px 0 0;
