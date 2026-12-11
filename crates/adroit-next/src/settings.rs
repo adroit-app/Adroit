@@ -29,6 +29,14 @@
 //! [link]
 //! max_queued = 8388608
 //!
+//! # The programs shell and Neovim terminals run, and their variables.
+//! [shell]
+//! command = ["fish", "-l"]
+//! env = { LANG = "en_US.UTF-8" }
+//!
+//! [neovim]
+//! command = ["nvim", "--clean"]
+//!
 //! # Adroit's own extensions are on unless turned off.
 //! [extensions."adroit.resources"]
 //! every = 10
@@ -43,6 +51,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use adroit_protocol::extension::Program;
 use adroit_sessions::sessions::{Adapter, AdapterAgent, Agent};
 use serde::Deserialize;
 
@@ -83,6 +92,12 @@ pub struct Settings {
     pub sessions: SessionSettings,
     #[serde(default)]
     pub link: LinkSettings,
+    /// The program a shell terminal runs; an empty command is the login shell.
+    #[serde(default)]
+    pub shell: Program,
+    /// The program a Neovim terminal runs; an empty command is `nvim`.
+    #[serde(default)]
+    pub neovim: Program,
     /// The extensions' tables, by id: whether each is on, its manifest, and
     /// its settings.
     #[serde(default)]
@@ -100,6 +115,8 @@ impl Default for Settings {
             agents: agents(),
             sessions: SessionSettings::default(),
             link: LinkSettings::default(),
+            shell: Program::default(),
+            neovim: Program::default(),
             extensions: BTreeMap::new(),
         }
     }

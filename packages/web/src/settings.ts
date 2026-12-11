@@ -19,11 +19,19 @@ export interface Configured {
   settings: SettingShown[];
 }
 
+/** How a terminal's program is started: its command, empty for Adroit's own choice, and its variables. */
+export interface Program {
+  command: string[];
+  env: Record<string, string>;
+}
+
 /** The machine's own settings, as its settings file holds them. */
 export interface MachineSettings {
   keep_awake: boolean;
   scratch_dir: string;
   picker: { ghq: boolean; roots: string[] };
+  shell: Program;
+  neovim: Program;
 }
 
 /** One change to the machine's own settings. */
@@ -31,7 +39,9 @@ export type MachineChange =
   | { key: "keep_awake"; value: boolean }
   | { key: "scratch_dir"; value: string }
   | { key: "picker_ghq"; value: boolean }
-  | { key: "picker_roots"; value: string[] };
+  | { key: "picker_roots"; value: string[] }
+  | { key: "shell"; value: Program }
+  | { key: "neovim"; value: Program };
 
 export type SettingsRequest =
   | { op: "list" }

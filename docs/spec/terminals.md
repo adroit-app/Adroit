@@ -9,6 +9,15 @@ a terminal by the directory it started in, independently of later directory
 and title reports from its program. A terminal whose starting place is
 unknown remains listed at the machine.
 
+The machine's settings file accepts `[shell]` and `[neovim]` tables, each
+with a `command`, an array of the program and its arguments, and `env`, a
+table of variables set for it. A shell terminal runs the shell's command,
+the user's login shell when it is empty; a terminal asked to run `nvim` runs
+the Neovim command in its place, with the arguments it was given, `nvim`
+when it is empty. Both can be changed on the machine's Programs settings
+page; the change is written into the settings file and terminals started
+after it take it.
+
 Each open view sends its keyboard input, committed composition text, paste
 and size to the same program. Text can be selected and copied from its
 screen. Adroit's pane navigation remains available while input is in the

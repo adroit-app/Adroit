@@ -24,6 +24,7 @@ import {
   settingsTitle,
 } from "./settings-nav.ts";
 import { aboutPage, consolePage, windowPage } from "./settings-pages.ts";
+import { programsPage } from "./settings-programs.ts";
 import type { Shell } from "./shell.ts";
 import type { Terminal } from "./terminals.ts";
 import "./settings.css";
@@ -182,6 +183,7 @@ function page(
   changed: () => void,
 ): HTMLElement[] {
   if (place === "general") return [generalPage(parts.machine, parts.ask)];
+  if (place === "programs") return [programsPage(parts.ask)];
   if (place === "agents" || place.startsWith("agent:"))
     return [
       profilesView({

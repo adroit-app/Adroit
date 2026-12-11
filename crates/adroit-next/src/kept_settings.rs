@@ -94,6 +94,8 @@ impl KeepSettings for SettingsFile {
                 ghq: settings.picker.ghq,
                 roots: settings.picker.roots,
             },
+            shell: settings.shell,
+            neovim: settings.neovim,
         })
     }
 
@@ -109,7 +111,10 @@ impl KeepSettings for SettingsFile {
                     folder(root, "picker.roots")?;
                 }
             }
-            MachineChange::KeepAwake(_) | MachineChange::PickerGhq(_) => {}
+            MachineChange::KeepAwake(_)
+            | MachineChange::PickerGhq(_)
+            | MachineChange::Shell(_)
+            | MachineChange::Neovim(_) => {}
         }
         self.edit(|document| {
             match change {
@@ -124,6 +129,8 @@ impl KeepSettings for SettingsFile {
                     let roots: toml_edit::Array = roots.iter().map(|root| root.trim()).collect();
                     picker_table(document)?["roots"] = toml_edit::value(roots);
                 }
+                MachineChange::Shell(program) => document["shell"] = program_table(program),
+                MachineChange::Neovim(program) => document["neovim"] = program_table(program),
             }
             Ok(())
         })
@@ -272,6 +279,19 @@ impl SettingsFile {
 }
 
 /// The settings file's `[picker]` table, made when it has none.
+/// `program` as a table of the settings file.
+fn program_table(program: &adroit_protocol::extension::Program) -> Item {
+    let mut table = Table::new();
+    let command: toml_edit::Array = program.command.iter().map(String::as_str).collect();
+    table["command"] = toml_edit::value(command);
+    let mut env = toml_edit::InlineTable::new();
+    for (name, value) in &program.env {
+        env.insert(name, value.as_str().into());
+    }
+    table["env"] = toml_edit::value(env);
+    Item::Table(table)
+}
+
 fn picker_table(document: &mut DocumentMut) -> Result<&mut Item, String> {
     let picker = &mut document["picker"];
     if picker.is_none() {
@@ -549,6 +569,34 @@ mod tests {
         assert!(!read.keep_awake && !read.picker.ghq);
         assert_eq!(read.scratch_dir, "~/scratch");
         assert_eq!(read.picker.roots, ["~/src", "/work"]);
+    }
+
+    #[test]
+    fn the_programs_terminals_run_are_written_and_read_back_with_their_variables() {
+        use adroit_protocol::extension::{MachineChange, Program};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path, "# mine
+",
+        )
+        .unwrap();
+        let file = SettingsFile::new(&path);
+        let shell = Program {
+            command: vec!["fish".into(), "-l".into()],
+            env: [("LANG".to_string(), "C.UTF-8".to_string())].into(),
+        };
+
+        assert_eq!(file.machine().unwrap().shell, Program::default());
+        file.keep_machine(&MachineChange::Shell(shell.clone()))
+            .unwrap();
+        file.keep_machine(&MachineChange::Neovim(Program::default()))
+            .unwrap();
+
+        let read = file.machine().unwrap();
+        assert_eq!(read.shell, shell);
+        assert_eq!(read.neovim, Program::default());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("# mine\n"));
     }
 
     #[test]

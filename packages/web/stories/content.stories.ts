@@ -4,9 +4,9 @@ import { element } from "../src/dom.ts";
 import {
   createLayout,
   openResource,
-  serializeLayout,
   parseLayout,
   type Resource,
+  serializeLayout,
 } from "../src/layout.ts";
 import { shell } from "../src/shell.ts";
 

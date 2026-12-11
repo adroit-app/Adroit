@@ -205,8 +205,14 @@ pub async fn serve(config: Config) -> io::Result<()> {
             max_entry: config.max_entry,
             worktrees: Arc::new(crate::worktrees::Provided::new(extensions.clone())),
         },
-        terminals: Terminals::new(terminals_in(&state), config.terminal_host)
-            .with_grouping(scratch),
+        terminals: match &config.keep_settings {
+            Some(settings) => Terminals::new(terminals_in(&state), config.terminal_host)
+                .with_grouping(scratch)
+                .with_settings(settings.clone()),
+            None => {
+                Terminals::new(terminals_in(&state), config.terminal_host).with_grouping(scratch)
+            }
+        },
         clones: crate::cloning::Clones::new(state.join("clones")),
         changes: crate::changes::Changes::open(&state.join("changes.jsonl"))?,
         blobs: Blobs {

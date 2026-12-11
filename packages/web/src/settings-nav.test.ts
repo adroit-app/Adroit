@@ -56,6 +56,7 @@ describe("settingsHref", () => {
       "general",
       "agents",
       "agent:work claude",
+      "programs",
       "keys",
       "about",
       "extension:me.load",
@@ -69,7 +70,7 @@ describe("settingsNav", () => {
     const nav = settingsNav(parts());
 
     expect(labels(nav)).toEqual([
-      ["This machine: studio", ["General", "Agents"]],
+      ["This machine: studio", ["General", "Agents", "Programs"]],
       ["All machines", ["Appearance", "Window", "Console panel", "Details panel", "Keys"]],
     ]);
     expect(nav.foot.label).toBe("About");
@@ -103,7 +104,11 @@ describe("settingsNav", () => {
       { place: "agent:claude", label: "claude", sub: true },
       { place: "agent:work", label: "work", sub: true, isDefault: true },
     ]);
-    expect(elsewhere.groups[0]?.entries.map((entry) => entry.label)).toEqual(["General", "Agents"]);
+    expect(elsewhere.groups[0]?.entries.map((entry) => entry.label)).toEqual([
+      "General",
+      "Agents",
+      "Programs",
+    ]);
   });
 });
 
@@ -122,6 +127,7 @@ describe("keptWhere", () => {
     );
     expect(keptWhere("agent:work", "studio", "app")).toMatch(/settings file on studio/);
     expect(keptWhere("extension:me.load", "studio", "app")).toMatch(/settings file on studio/);
+    expect(keptWhere("programs", "studio", "app")).toMatch(/settings file on studio/);
   });
 
   it("says the app's settings are kept where the page is, for every machine", () => {

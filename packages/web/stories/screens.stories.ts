@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { viewed } from "../src/added-view.ts";
 import { chooseFolder } from "../src/folder-dialog.ts";
+import { keyList } from "../src/key-list.ts";
 import { pairScreen } from "../src/pair-screen.ts";
 import { showView } from "../src/view-dialog.ts";
-import { viewed } from "../src/added-view.ts";
 import { ROOT, SESSIONS } from "./machine.ts";
-import { keyList } from "../src/key-list.ts";
 
 const meta: Meta = { title: "Screens" };
 export default meta;

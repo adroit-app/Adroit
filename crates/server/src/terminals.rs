@@ -17,6 +17,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use adroit_link::Stream;
+use adroit_protocol::extension::MachineSettings;
 use adroit_protocol::terminals::{Row, Terminal, TerminalsReply, TerminalsRequest};
 use adroit_term::{Attached, Host, Start, id_of, name_of};
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,32 @@ const DETACH: Duration = Duration::from_secs(5);
 /// How much of a window's input may wait for its terminal before the window
 /// is cut off.
 const INPUT: usize = 1 << 20;
+
+/// What a terminal asked to run `command` runs, and the variables set for
+/// it: the machine's shell for none, its Neovim for `nvim`, each as
+/// `settings` set it, or what was asked when they set none.
+fn launched(
+    command: Vec<String>,
+    settings: Option<&MachineSettings>,
+) -> (Vec<String>, Vec<(String, String)>) {
+    let Some(settings) = settings else {
+        return (command, Vec::new());
+    };
+    let (program, rest) = match command.split_first() {
+        None => (&settings.shell, &[][..]),
+        Some((first, rest)) if first == "nvim" => (&settings.neovim, rest),
+        Some(_) => return (command, Vec::new()),
+    };
+    let env = program
+        .env
+        .iter()
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    if program.command.is_empty() {
+        return (command, env);
+    }
+    (program.command.iter().chain(rest).cloned().collect(), env)
+}
 
 /// `frame` in messages the link carries: whole when it fits in one, else cut
 /// in pieces the client joins back, as felis's frames carry their length.
@@ -49,6 +76,8 @@ pub struct Terminals {
     /// Held while a host is being started, so two requests at once start one.
     starting: Mutex<()>,
     places: Mutex<HashMap<u128, Option<Origin>>>,
+    /// Where the programs a shell and a Neovim terminal run are set.
+    settings: Option<Arc<dyn crate::settings::KeepSettings>>,
 }
 
 #[derive(Clone)]
@@ -72,7 +101,16 @@ impl Terminals {
             host,
             starting: Mutex::new(()),
             places: Mutex::new(HashMap::new()),
+            settings: None,
         }
+    }
+
+    pub(crate) fn with_settings(
+        mut self,
+        settings: Arc<dyn crate::settings::KeepSettings>,
+    ) -> Self {
+        self.settings = Some(settings);
+        self
     }
 
     pub(crate) fn with_grouping(
@@ -195,11 +233,19 @@ impl Terminals {
         if !path.is_dir() {
             return Err(format!("{cwd} is not a directory on this machine"));
         }
+        // Read at each start, so a change to the settings takes at once.
+        let (command, env) = launched(
+            command,
+            self.settings
+                .as_ref()
+                .and_then(|settings| settings.machine().ok())
+                .as_ref(),
+        );
         let host = self.ensure().await?;
         let started = host
             .start(Start {
                 command,
-                env: Vec::new(),
+                env,
                 tags,
                 cwd: path.to_path_buf(),
                 cols,
@@ -521,12 +567,73 @@ fn terminal(terminal: adroit_term::Terminal, origin: Option<Origin>) -> Terminal
 #[cfg(test)]
 mod tests {
     use super::*;
+    use adroit_protocol::extension::Program;
 
     fn terminals(host: Vec<String>) -> (Terminals, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let terminals = Terminals::new(dir.path().join("terminals"), host);
         std::fs::create_dir(&terminals.dir).unwrap();
         (terminals, dir)
+    }
+
+    fn program(command: &[&str], env: &[(&str, &str)]) -> Program {
+        Program {
+            command: command.iter().map(|part| part.to_string()).collect(),
+            env: env
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_shell_terminal_runs_the_machine_s_shell_and_a_neovim_one_its_neovim() {
+        let settings = MachineSettings {
+            keep_awake: true,
+            scratch_dir: String::new(),
+            picker: adroit_protocol::extension::PickerSettings {
+                ghq: true,
+                roots: Vec::new(),
+            },
+            shell: program(&["fish", "-l"], &[("LANG", "C.UTF-8")]),
+            neovim: program(&["nvim", "--clean"], &[("NVIM_APPNAME", "work")]),
+        };
+
+        assert_eq!(
+            launched(Vec::new(), Some(&settings)),
+            (
+                vec!["fish".to_string(), "-l".to_string()],
+                vec![("LANG".to_string(), "C.UTF-8".to_string())]
+            )
+        );
+        assert_eq!(
+            launched(vec!["nvim".into(), "notes.md".into()], Some(&settings)).0,
+            ["nvim", "--clean", "notes.md"]
+        );
+        assert_eq!(
+            launched(vec!["htop".into()], Some(&settings)),
+            (vec!["htop".to_string()], Vec::new())
+        );
+    }
+
+    #[test]
+    fn without_programs_set_a_terminal_runs_what_it_was_asked_to() {
+        let unset = MachineSettings {
+            keep_awake: true,
+            scratch_dir: String::new(),
+            picker: adroit_protocol::extension::PickerSettings {
+                ghq: true,
+                roots: Vec::new(),
+            },
+            shell: Program::default(),
+            neovim: Program::default(),
+        };
+
+        assert_eq!(launched(Vec::new(), Some(&unset)), (Vec::new(), Vec::new()));
+        assert_eq!(
+            launched(vec!["nvim".into()], None),
+            (vec!["nvim".to_string()], Vec::new())
+        );
     }
 
     #[test]

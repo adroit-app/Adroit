@@ -35,14 +35,14 @@ export function generalPage(machine: string, ask: AskSettings): HTMLElement {
   return body;
 }
 
-function rows(machine: string, now: MachineSettings, ask: AskSettings): HTMLElement[] {
-  /** Keeps `change`, saying how it went, and puts `back` what was there when it is refused. */
-  const keep = async (
+/** Keeps a change to the machine's settings, saying how it went, and puts `back` what was there when it is refused. */
+export function keeper(ask: AskSettings) {
+  return async (
     change: MachineChange,
     control: HTMLInputElement | HTMLTextAreaElement,
     said: HTMLElement,
     back: () => void,
-  ) => {
+  ): Promise<boolean> => {
     control.disabled = true;
     said.classList.remove("wrong");
     said.textContent = "Keeping…";
@@ -57,6 +57,10 @@ function rows(machine: string, now: MachineSettings, ask: AskSettings): HTMLElem
     back();
     return false;
   };
+}
+
+function rows(machine: string, now: MachineSettings, ask: AskSettings): HTMLElement[] {
+  const keep = keeper(ask);
 
   const awakeSaid = saidLine();
   const awake = toggle(now.keep_awake, (on) => {
@@ -146,7 +150,10 @@ function rows(machine: string, now: MachineSettings, ask: AskSettings): HTMLElem
   ];
 }
 
-function asked(ask: AskSettings, request: Parameters<AskSettings>[0]): Promise<SettingsReply> {
+export function asked(
+  ask: AskSettings,
+  request: Parameters<AskSettings>[0],
+): Promise<SettingsReply> {
   return Promise.resolve()
     .then(() => ask(request))
     .catch(
@@ -157,7 +164,7 @@ function asked(ask: AskSettings, request: Parameters<AskSettings>[0]): Promise<S
     );
 }
 
-function problem(reply: SettingsReply): HTMLElement {
+export function problem(reply: SettingsReply): HTMLElement {
   return element(
     "p",
     { className: "settings-error", role: "alert" },

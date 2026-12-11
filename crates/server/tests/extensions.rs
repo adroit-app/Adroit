@@ -84,6 +84,8 @@ impl KeepSettings for Kept {
                 ghq: true,
                 roots: Vec::new(),
             },
+            shell: Default::default(),
+            neovim: Default::default(),
         })
     }
 

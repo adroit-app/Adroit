@@ -7,6 +7,7 @@ import type { IconName } from "./icons.ts";
 export type SettingsPlace =
   | "general"
   | "agents"
+  | "programs"
   | `agent:${string}`
   | "appearance"
   | "window"
@@ -19,6 +20,7 @@ export type SettingsPlace =
 const PAGES = [
   "general",
   "agents",
+  "programs",
   "appearance",
   "window",
   "console",
@@ -84,6 +86,7 @@ export interface SettingsNav {
 export const TITLES: Readonly<Record<(typeof PAGES)[number], string>> = {
   general: "General",
   agents: "Agents",
+  programs: "Programs",
   appearance: "Appearance",
   window: "Window",
   console: "Console panel",
@@ -95,6 +98,7 @@ export const TITLES: Readonly<Record<(typeof PAGES)[number], string>> = {
 const ICONS: Readonly<Record<(typeof PAGES)[number], IconName>> = {
   general: "adjustments-horizontal",
   agents: "message",
+  programs: "terminal",
   appearance: "sun-moon",
   window: "adjustments-horizontal",
   console: "console",
@@ -131,6 +135,7 @@ export function settingsNav(parts: NavParts): SettingsNav {
           page("general"),
           page("agents"),
           ...agents,
+          page("programs"),
           ...parts.extensions.map(
             ({ id }): NavEntry => ({
               place: `extension:${id}`,
@@ -186,6 +191,7 @@ export function keptWhere(
   const ofMachine =
     place === "general" ||
     place === "agents" ||
+    place === "programs" ||
     place.startsWith("agent:") ||
     place.startsWith("extension:");
   return ofMachine

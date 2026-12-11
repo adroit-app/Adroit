@@ -508,6 +508,8 @@ const ASK_SETTINGS: AskSettings = async (request) =>
           keep_awake: true,
           scratch_dir: "",
           picker: { ghq: true, roots: ["~/src", "~/work"] },
+          shell: { command: [], env: {} },
+          neovim: { command: [], env: {} },
         },
       }
     : request.op === "set_machine" && request.change.key === "scratch_dir"

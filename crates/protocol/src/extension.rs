@@ -1,6 +1,8 @@
 //! What extensions add to a window, as a window is told it: each addition is
 //! data the window draws, about a subject the window looks at.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::sessions::Fetched;
@@ -276,6 +278,22 @@ pub struct MachineSettings {
     /// Where scratch sessions run, as written; empty for Adroit's own.
     pub scratch_dir: String,
     pub picker: PickerSettings,
+    /// The program a shell terminal runs.
+    #[serde(default)]
+    pub shell: Program,
+    /// The program a Neovim terminal runs.
+    #[serde(default)]
+    pub neovim: Program,
+}
+
+/// How a terminal's program is started: its command, empty for Adroit's own
+/// choice, and the variables set for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Program {
+    #[serde(default)]
+    pub command: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
 }
 
 /// What the picker offers besides the folders worked in before.
@@ -295,6 +313,8 @@ pub enum MachineChange {
     ScratchDir(String),
     PickerGhq(bool),
     PickerRoots(Vec<String>),
+    Shell(Program),
+    Neovim(Program),
 }
 
 /// An extension the machine runs, and its settings.
@@ -693,12 +713,19 @@ mod tests {
                         ghq: false,
                         roots: vec!["~/src".into()],
                     },
+                    shell: Program {
+                        command: vec!["fish".into(), "-l".into()],
+                        env: BTreeMap::from([("LANG".into(), "C.UTF-8".into())]),
+                    },
+                    neovim: Program::default(),
                 },
             },
             json!({"op": "machine", "settings": {
                 "keep_awake": true,
                 "scratch_dir": "~/scratch",
                 "picker": {"ghq": false, "roots": ["~/src"]},
+                "shell": {"command": ["fish", "-l"], "env": {"LANG": "C.UTF-8"}},
+                "neovim": {"command": [], "env": {}},
             }}),
         );
         round_trip(
@@ -718,6 +745,13 @@ mod tests {
         round_trip(
             MachineChange::PickerRoots(vec!["~/a".into(), "/b".into()]),
             json!({"key": "picker_roots", "value": ["~/a", "/b"]}),
+        );
+        round_trip(
+            MachineChange::Neovim(Program {
+                command: vec!["nvim".into(), "--clean".into()],
+                env: BTreeMap::new(),
+            }),
+            json!({"key": "neovim", "value": {"command": ["nvim", "--clean"], "env": {}}}),
         );
     }
 
