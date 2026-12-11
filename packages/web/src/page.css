@@ -3760,3 +3760,17 @@ adroit-chat[hidden] {
   background: var(--select);
   outline: none;
 }
+
+/* The banner's one thing to do about what it says. */
+.banner-action {
+  margin-left: 6px;
+  padding: 2px 10px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.banner-failed {
+  color: var(--fail);
+}

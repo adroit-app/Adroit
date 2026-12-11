@@ -25,11 +25,17 @@ pub async fn link_home(state: &Path) -> Result<Connection, String> {
         .map_err(|e| e.to_string())
 }
 
-/// The fingerprint of the server whose state folder is `state`.
-pub fn home_server(state: &Path) -> Result<String, String> {
-    local::server_in(state)
-        .map(|server| server.to_string())
-        .map_err(|e| format!("no server has run in {}: {e}", state.display()))
+/// The fingerprint of the server whose state folder is `state`, while it
+/// runs: the record a server leaves outlives it, so a socket that listens is
+/// what tells it still runs.
+pub async fn home_server(state: &Path) -> Result<String, String> {
+    let server = local::server_in(state)
+        .map_err(|e| format!("no server has run in {}: {e}", state.display()))?;
+    let socket = state.join(local::SOCKET_FILE);
+    UnixStream::connect(&socket)
+        .await
+        .map_err(|e| format!("the server is not running: {e}"))?;
+    Ok(server.to_string())
 }
 
 /// What this machine calls itself, its host name before any domain.
@@ -56,6 +62,26 @@ pub fn state_folder(
         .filter(|path| path.is_absolute())
         .or_else(|| home.map(|home| std::path::PathBuf::from(home).join(".local/state")))?;
     Some(base.join("adroit-next"))
+}
+
+/// Starts this machine's server as the user's service with `program`, the
+/// `adroit-next` program, and says why when it did not start.
+pub async fn start_server(mut program: tokio::process::Command) -> Result<(), String> {
+    let ran = program
+        .args(["service", "enable"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await
+        .map_err(|e| format!("adroit-next could not be run: {e}"))?;
+    if ran.status.success() {
+        return Ok(());
+    }
+    let why = String::from_utf8_lossy(&ran.stderr);
+    Err(format!(
+        "the server did not start ({}): {}",
+        ran.status,
+        why.trim()
+    ))
 }
 
 /// `path`, to reveal in the system's file manager, when it names a whole

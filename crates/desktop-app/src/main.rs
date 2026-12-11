@@ -38,13 +38,19 @@ async fn link_home(
 }
 
 #[tauri::command]
-fn home_server(home: State<'_, Home>) -> Result<String, String> {
-    adroit_desktop::home_server(&home.0)
+async fn home_server(home: State<'_, Home>) -> Result<String, String> {
+    adroit_desktop::home_server(&home.0).await
 }
 
 #[tauri::command]
 fn home_name() -> String {
     adroit_desktop::host_name()
+}
+
+/// Starts this machine's server as the user's service, at the user's asking.
+#[tauri::command]
+async fn server_start() -> Result<(), String> {
+    adroit_desktop::start_server(tokio::process::Command::new(editors::program())).await
 }
 
 /// Shows the folder or file at `path` in the system's file manager.
@@ -245,6 +251,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             page_error,
             reveal,
+            server_start,
             editor_ask,
             home_server,
             home_name,

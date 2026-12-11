@@ -1115,17 +1115,36 @@ const banner = element("p", { className: "banner", role: "status" });
 
 /** The server of the desktop app's machine, once one has run there. */
 async function desktopHome(shell: Invoke): Promise<string> {
+  // Drawn once, so a start under way is not drawn over as the page retries.
+  const said = element("span", {});
+  const failed = element("span", { className: "banner-failed" });
+  const start = element(
+    "button",
+    { type: "button", className: "banner-action" },
+    "Start the server",
+  );
+  start.addEventListener("click", () => {
+    start.disabled = true;
+    start.textContent = "Starting…";
+    shell("server_start").then(
+      () => {
+        start.textContent = "Started";
+        failed.textContent = "";
+      },
+      (error) => {
+        start.disabled = false;
+        start.textContent = "Start the server";
+        failed.textContent = `It did not start: ${String(error)}`;
+      },
+    );
+  });
+  const banner = element("p", { className: "banner" }, said, " ", start, " ", failed);
   for (;;) {
     try {
       return await shell<string>("home_server");
     } catch (error) {
-      app.replaceChildren(
-        element(
-          "p",
-          { className: "banner" },
-          `Waiting for adroit-next serve on this machine: ${String(error)}`,
-        ),
-      );
+      said.textContent = `Waiting for this machine's server: ${String(error)}`;
+      if (banner.parentElement !== app) app.replaceChildren(banner);
       await new Promise((resolve) => setTimeout(resolve, 2000));
     }
   }

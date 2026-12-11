@@ -14,6 +14,10 @@ conversation that comes to need the user is told of once, not once a window.
 A folder of the machine the app runs on can be shown in Finder, or the
 system's file manager elsewhere, from its row's context menu.
 
+While this machine's server is not running, the app says so and offers to
+start it as the user's service, as `adroit-next service enable` does; it
+links as soon as the server runs.
+
 Prompts are written in Neovim: the app runs the `adroit.nvim` editor beside
 it and draws it where a conversation's prompt is written, holding the
 conversation's draft. The user's own Neovim configuration applies, under its
