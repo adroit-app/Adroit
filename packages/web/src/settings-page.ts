@@ -12,6 +12,7 @@ import type { AskProfiles } from "./profiles.ts";
 import { profilesView } from "./profiles-view.ts";
 import type { AskServer } from "./server.ts";
 import type { Configured, SettingsReply } from "./settings.ts";
+import { appearancePage } from "./settings-appearance.ts";
 import { type AskSettings, extensionFields } from "./settings-fields.ts";
 import { generalPage } from "./settings-general.ts";
 import {
@@ -25,8 +26,6 @@ import {
 import { aboutPage, consolePage, windowPage } from "./settings-pages.ts";
 import type { Shell } from "./shell.ts";
 import type { Terminal } from "./terminals.ts";
-import { keepNamedTheme, keepTheme, keptTheme, keptThemes, type ThemeChoice } from "./theme.ts";
-import { THEMES, type ThemeKind } from "./themes.ts";
 import "./settings.css";
 
 export { type SettingsPlace, settingsPlace } from "./settings-nav.ts";
@@ -200,7 +199,7 @@ function page(
         changed,
       }),
     ];
-  if (place === "appearance") return [appearance()];
+  if (place === "appearance") return appearancePage();
   if (place === "window") return windowPage(HERE === "app");
   if (place === "console") return consolePage();
   if (place === "details")
@@ -232,49 +231,4 @@ function refused(error: unknown): SettingsReply {
 
 function note(text: string): HTMLElement {
   return element("p", { className: "settings-note" }, text);
-}
-
-function appearance(): HTMLElement {
-  return element("div", { className: "settings-sections" }, themeChoices(), namedThemeChoices());
-}
-
-function namedThemeChoices(): HTMLElement {
-  const kept = keptThemes();
-  const choice = (kind: ThemeKind, label: string) => {
-    const select = element("select", { className: "settings-select", name: `theme-${kind}` });
-    for (const theme of THEMES.filter((one) => one.kind === kind)) {
-      const option = element("option", { value: theme.name }, theme.name);
-      option.selected = theme.name === kept[kind];
-      select.append(option);
-    }
-    select.addEventListener("change", () => keepNamedTheme(kind, select.value));
-    return element("label", { className: "settings-choice settings-named-theme" }, label, select);
-  };
-  return element(
-    "fieldset",
-    { className: "settings-fields" },
-    element("legend", { className: "settings-legend" }, "Named themes"),
-    choice("light", "Light"),
-    choice("dark", "Dark"),
-  );
-}
-
-function themeChoices(): HTMLElement {
-  const kept = keptTheme();
-  const choices: [ThemeChoice, string][] = [
-    ["system", "As the system is set"],
-    ["light", "Light"],
-    ["dark", "Dark"],
-  ];
-  return element(
-    "fieldset",
-    { className: "settings-fields" },
-    element("legend", { className: "settings-legend" }, `Theme of this ${HERE}`),
-    ...choices.map(([choice, label]) => {
-      const radio = element("input", { type: "radio", name: "theme", value: choice });
-      radio.checked = choice === kept;
-      radio.addEventListener("change", () => keepTheme(choice));
-      return element("label", { className: "settings-choice" }, radio, label);
-    }),
-  );
 }
