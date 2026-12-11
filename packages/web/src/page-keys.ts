@@ -184,7 +184,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
   document.addEventListener(
     "keydown",
     (event) => {
-      if (!keys.repeating) return;
+      if (!keys.repeating || recorded(event)) return;
       const name = keyName(event, mac, false);
       if (name === undefined || keys.continues(name, where())) return;
       keys.reset();
@@ -192,6 +192,9 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
     },
     { capture: true, signal: parts.signal },
   );
+  // A key being recorded is the recording's, whatever it is bound to.
+  const recorded = (event: KeyboardEvent) =>
+    event.target instanceof Element && event.target.closest(".recording") !== null;
   const first = (event: KeyboardEvent) => {
     const name = keyName(event, mac, keys.prefixed);
     return name !== undefined && pageFirst(where(), name, keys.pending !== undefined);
@@ -199,14 +202,14 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
   document.addEventListener(
     "keydown",
     (event) => {
-      if (first(event)) takeKey(event);
+      if (!recorded(event) && first(event)) takeKey(event);
     },
     { capture: true, signal: parts.signal },
   );
   document.addEventListener(
     "keydown",
     (event) => {
-      if (!first(event)) takeKey(event);
+      if (!recorded(event) && !first(event)) takeKey(event);
     },
     { signal: parts.signal },
   );

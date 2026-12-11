@@ -4,6 +4,7 @@
 
 import type { Invoke } from "@next-adroit/link/shell";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { RECORDING } from "./key-field.ts";
 import "./settings-window.css";
 
 const LABEL = "settings";
@@ -33,6 +34,16 @@ export function openSettingsWindow(shell: Invoke, place: string, machine: string
  */
 export function beSettingsWindow(shell: Invoke, frame: HTMLElement): void {
   frame.classList.add("settings-window");
+  // The menu's keys come before the page's: a key being recorded is taken from them.
+  const recording = (on: boolean) =>
+    void shell("menu_recording", { recording: on }).catch((error: unknown) =>
+      console.warn("The menu kept its keys while one was recorded", error),
+    );
+  frame.addEventListener(RECORDING, (event) => {
+    if (event instanceof CustomEvent) recording(event.detail === true);
+  });
+  // A page left while recording takes its field away with the recording.
+  addEventListener("hashchange", () => recording(false));
   const go = (place: string) => {
     if (place !== "" && location.hash !== place) location.hash = place;
   };

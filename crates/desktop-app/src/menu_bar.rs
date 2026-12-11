@@ -303,17 +303,39 @@ pub fn key_of(item: &Item, page_keys: &HashMap<String, String>) -> Option<String
     }
 }
 
-/// The keys the page last said it binds, by action.
+/// The keys the page last said it binds, by action, and whether a key is
+/// being recorded, when the menu takes none.
 #[derive(Default)]
-pub struct PageKeys(Mutex<HashMap<String, String>>);
+pub struct PageKeys(Mutex<(HashMap<String, String>, bool)>);
+
+/// Whether `item` is in the menu, with the key it shows: while keys are
+/// recorded the menu leaves out the platform's items, whose keys it cannot
+/// take away, and shows its own without theirs.
+fn shown(
+    item: &Item,
+    page_keys: &HashMap<String, String>,
+    recording: bool,
+) -> Option<Option<String>> {
+    match item {
+        Item::Native(_) if recording => None,
+        _ if recording => Some(None),
+        _ => Some(key_of(item, page_keys)),
+    }
+}
 
 /// Builds the menu bar, the page's items showing `page_keys`.
-pub fn build(app: &AppHandle, page_keys: &HashMap<String, String>) -> tauri::Result<Menu<Wry>> {
+pub fn build(
+    app: &AppHandle,
+    page_keys: &HashMap<String, String>,
+    recording: bool,
+) -> tauri::Result<Menu<Wry>> {
     let menu = Menu::new(app)?;
     for spec in menus(cfg!(target_os = "macos")) {
         let submenu = Submenu::new(app, spec.title, true)?;
         for item in &spec.items {
-            submenu.append(made(app, item, page_keys)?.as_ref())?;
+            if let Some(key) = shown(item, page_keys, recording) {
+                submenu.append(made(app, item, key)?.as_ref())?;
+            }
         }
         menu.append(&submenu)?;
         match spec.role {
@@ -330,9 +352,8 @@ pub fn build(app: &AppHandle, page_keys: &HashMap<String, String>) -> tauri::Res
 fn made(
     app: &AppHandle,
     item: &Item,
-    page_keys: &HashMap<String, String>,
+    key: Option<String>,
 ) -> tauri::Result<Box<dyn IsMenuItem<Wry>>> {
-    let key = key_of(item, page_keys);
     Ok(match *item {
         Item::Page { action, label, .. } => {
             Box::new(MenuItem::with_id(app, action, label, true, key.as_deref())?)
@@ -378,12 +399,29 @@ pub fn menu_keys(
     kept: State<'_, PageKeys>,
     keys: HashMap<String, String>,
 ) -> Result<(), String> {
-    let mut page_keys = kept.0.lock().map_err(|e| e.to_string())?;
-    if *page_keys == keys {
+    let mut kept = kept.0.lock().map_err(|e| e.to_string())?;
+    if kept.0 == keys {
         return Ok(());
     }
-    *page_keys = keys;
-    let menu = build(&app, &page_keys).map_err(|e| e.to_string())?;
+    kept.0 = keys;
+    let menu = build(&app, &kept.0, kept.1).map_err(|e| e.to_string())?;
+    app.set_menu(menu).map(drop).map_err(|e| e.to_string())
+}
+
+/// Takes the keys from the menu while the page records one, so the keys
+/// pressed reach the recording, and gives them back after.
+#[tauri::command]
+pub fn menu_recording(
+    app: AppHandle,
+    kept: State<'_, PageKeys>,
+    recording: bool,
+) -> Result<(), String> {
+    let mut kept = kept.0.lock().map_err(|e| e.to_string())?;
+    if kept.1 == recording {
+        return Ok(());
+    }
+    kept.1 = recording;
+    let menu = build(&app, &kept.0, kept.1).map_err(|e| e.to_string())?;
     app.set_menu(menu).map(drop).map_err(|e| e.to_string())
 }
 
@@ -534,6 +572,25 @@ mod tests {
             Some("Cmd+W")
         );
         assert_eq!(key_of(&find(true, "filter"), &page_keys), None);
+    }
+
+    #[test]
+    fn while_keys_are_recorded_no_item_takes_a_key() {
+        let page_keys = keys(&[("settings.open", "Cmd+,"), ("tab.close", "Cmd+W")]);
+        for mac in [true, false] {
+            for spec in menus(mac) {
+                for item in &spec.items {
+                    assert!(
+                        matches!(shown(item, &page_keys, true), None | Some(None)),
+                        "{item:?} takes a key while keys are recorded"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            shown(&find(true, "tab.close"), &page_keys, false),
+            Some(Some("Cmd+W".to_string()))
+        );
     }
 
     #[test]

@@ -219,7 +219,7 @@ fn main() {
                 host,
                 open: OpenEditors::default(),
             });
-            app.set_menu(menu_bar::build(app.handle(), &Default::default())?)?;
+            app.set_menu(menu_bar::build(app.handle(), &Default::default(), false)?)?;
             Ok(())
         })
         .on_menu_event(|app, event| {
@@ -259,6 +259,7 @@ fn main() {
             settings_window::settings_place,
             settings_window::settings_show,
             menu_bar::menu_keys,
+            menu_bar::menu_recording,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {
