@@ -89,6 +89,8 @@ export function content(frame: Shell, parts: ContentParts) {
   const previousPanes = new Map<string, string>();
   const nodes = new Map<string, HTMLElement>();
   const tabButtons = new Map<string, HTMLButtonElement>();
+  // The open tab last brought into view; scrolling the row by hand stays put until another opens.
+  let scrolledTo: string | null = null;
   const tabs = element("div", {
     className: "content-tabs",
     role: "tablist",
@@ -484,10 +486,13 @@ export function content(frame: Shell, parts: ContentParts) {
       const before = tabs.children[index] ?? null;
       if (before !== button) place(tabs, button, before);
     });
-    // The row scrolls without a scrollbar, so the open tab brings itself into view.
-    tabs
-      .querySelector<HTMLElement>('[aria-selected="true"]')
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // The row scrolls without a scrollbar, so a tab brings itself into view as it opens.
+    if (layout.active !== scrolledTo) {
+      scrolledTo = layout.active;
+      tabs
+        .querySelector<HTMLElement>('[aria-selected="true"]')
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
     const used = new Set<string>();
     if (active) drawNode(active.root, tree, used);
     for (const [id, el] of nodes)
