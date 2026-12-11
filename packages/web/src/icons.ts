@@ -41,6 +41,7 @@ import gitPullRequestDraft from "@tabler/icons/outline/git-pull-request-draft.sv
 import gpu from "@tabler/icons/outline/gpu.svg?raw";
 import history from "@tabler/icons/outline/history.svg?raw";
 import inbox from "@tabler/icons/outline/inbox.svg?raw";
+import infoCircle from "@tabler/icons/outline/info-circle.svg?raw";
 import keyboard from "@tabler/icons/outline/keyboard.svg?raw";
 import layoutDashboard from "@tabler/icons/outline/layout-dashboard.svg?raw";
 import layoutSidebar from "@tabler/icons/outline/layout-sidebar.svg?raw";
@@ -68,6 +69,8 @@ import server from "@tabler/icons/outline/server.svg?raw";
 import settings from "@tabler/icons/outline/settings.svg?raw";
 import star from "@tabler/icons/outline/star.svg?raw";
 import subtask from "@tabler/icons/outline/subtask.svg?raw";
+import sunMoon from "@tabler/icons/outline/sun-moon.svg?raw";
+import consoleTerminal from "@tabler/icons/outline/terminal.svg?raw";
 import terminal from "@tabler/icons/outline/terminal-2.svg?raw";
 import timelineEvent from "@tabler/icons/outline/timeline-event.svg?raw";
 import users from "@tabler/icons/outline/users.svg?raw";
@@ -75,6 +78,9 @@ import usersGroup from "@tabler/icons/outline/users-group.svg?raw";
 import x from "@tabler/icons/outline/x.svg?raw";
 
 const SVGS = {
+  console: consoleTerminal,
+  "info-circle": infoCircle,
+  "sun-moon": sunMoon,
   "list-check": listCheck,
   "alert-triangle": alertTriangle,
   "arrow-left": arrowLeft,

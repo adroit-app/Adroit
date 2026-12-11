@@ -4,8 +4,8 @@ import {
   type AskProfiles,
   type MachineProfile,
   type ProfileCatalog,
-  type ProfileFields,
   type ProfileEdit,
+  type ProfileFields,
   profileDefinition,
   profileFields,
   signInLabel,
@@ -17,12 +17,18 @@ export interface ProfilesParts {
   key?: string;
   ask: AskProfiles;
   openTerminal?: (terminal: Terminal) => void;
+  /** The profile shown first, rather than the one shown last. */
+  profile?: string;
+  /** Told once a change to the profiles is kept. */
+  changed?: () => void;
+  /** Told of the profile chosen in the view. */
+  chose?: (id: string) => void;
 }
 
 export function profilesView(parts: ProfilesParts): HTMLElement {
   const root = element("div", { className: "profiles-view" });
   let catalog: ProfileCatalog | undefined;
-  let selected: string | null = null;
+  let selected: string | null = parts.profile ?? null;
   let saved: MachineProfile | undefined;
   let fields = profileFields();
   let initial = JSON.stringify(fields);
@@ -358,6 +364,7 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
         );
       busy = false;
       accept(reply.catalog, id);
+      parts.changed?.();
     } catch (reason) {
       if (active(epoch)) {
         busy = false;
@@ -448,7 +455,10 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
       }
     }
   }
-  chooser.onchange = () => choose(chooser.value);
+  chooser.onchange = () => {
+    choose(chooser.value);
+    parts.chose?.(chooser.value);
+  };
   defaults.onchange = () =>
     void edit({ kind: "default", profile: defaults.value || null }, selected);
   drawForm();

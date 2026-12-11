@@ -1,4 +1,5 @@
 import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vite";
+import { expect, waitFor } from "storybook/test";
 import type { ImportedRecord } from "../src/correspondence.ts";
 import { ConversationWatch } from "../src/digest.ts";
 import { draftScreen } from "../src/draft.ts";
@@ -500,26 +501,40 @@ export const NarrowTree: StoryObj = {
 
 /** The machine answering for its extensions' settings. */
 const ASK_SETTINGS: AskSettings = async (request) =>
-  request.op === "list"
+  request.op === "machine"
     ? {
-        op: "listed",
-        extensions: [
-          {
-            id: "adroit.resources",
-            settings: [
-              { key: "every", title: "Seconds between readings", type: "number", value: 5 },
-              { key: "unit", title: "Unit", type: "choice", of: ["GB", "GiB"], value: "GB" },
-            ],
-          },
-          {
-            id: "example.disk",
-            settings: [
-              { key: "hidden", title: "Count hidden folders", type: "boolean", value: true },
-            ],
-          },
-        ],
+        op: "machine",
+        settings: {
+          keep_awake: true,
+          scratch_dir: "",
+          picker: { ghq: true, roots: ["~/src", "~/work"] },
+        },
       }
-    : { op: "set" };
+    : request.op === "set_machine" && request.change.key === "scratch_dir"
+      ? {
+          op: "refused",
+          reason: `scratch_dir: ${request.change.value} is not an absolute path or a path under ~/`,
+        }
+      : request.op === "list"
+        ? {
+            op: "listed",
+            extensions: [
+              {
+                id: "adroit.resources",
+                settings: [
+                  { key: "every", title: "Seconds between readings", type: "number", value: 5 },
+                  { key: "unit", title: "Unit", type: "choice", of: ["GB", "GiB"], value: "GB" },
+                ],
+              },
+              {
+                id: "example.disk",
+                settings: [
+                  { key: "hidden", title: "Count hidden folders", type: "boolean", value: true },
+                ],
+              },
+            ],
+          }
+        : { op: "set" };
 
 function settings(place: SettingsPlace) {
   const frame = framed(undefined);
@@ -527,11 +542,10 @@ function settings(place: SettingsPlace) {
   return frame.element;
 }
 
-export const SettingsAppearance: StoryObj = { render: () => settings("appearance") };
 export const SettingsDetailsPanel: StoryObj = {
   render: () => {
     forgetPanel();
-    return settings("details-panel");
+    return settings("details");
   },
   play: async ({ canvasElement }) => {
     const find = <T extends HTMLElement>(key: string) => {
@@ -589,7 +603,7 @@ export const SettingsDetailsPanel: StoryObj = {
 export const SettingsTerminalFont: StoryObj = {
   render: () => {
     localStorage.removeItem("adroit.font");
-    return settings("appearance");
+    return settings("console");
   },
   play: async ({ canvasElement }) => {
     const field = (name: string) => {
@@ -654,6 +668,29 @@ export const SessionWithArrangedDetails: StoryObj = {
     if (!links?.classList.contains("folded")) throw new Error("the links do not start folded");
   },
 };
+export const SettingsGeneral: StoryObj = {
+  render: () => settings("general"),
+  play: async ({ canvasElement }) => {
+    const scratch = await waitFor(() => {
+      const field = canvasElement.querySelector<HTMLInputElement>(
+        'input[aria-label="Scratch folder"]',
+      );
+      if (!field) throw new Error("the settings are not read yet");
+      return field;
+    });
+    scratch.value = "scratch";
+    scratch.dispatchEvent(new Event("change"));
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".settings-said.wrong")?.textContent).toContain(
+        "absolute",
+      ),
+    );
+    expect(scratch.value).toBe("");
+  },
+};
+export const SettingsAppearance: StoryObj = { render: () => settings("appearance") };
+export const SettingsWindow: StoryObj = { render: () => settings("window") };
+export const SettingsAbout: StoryObj = { render: () => settings("about") };
 /** Settings' keys over a keys.toml, forgotten again when the story is left. */
 function keysWith(text: string): StoryObj {
   return {
@@ -844,7 +881,7 @@ function profileSettings(
     }
     return { op: "listed", catalog };
   };
-  settingsScreen(frame, "profiles", {
+  settingsScreen(frame, "agents", {
     machine: "mac-studio",
     ask: ASK_SETTINGS,
     profileAsk: ask,

@@ -68,7 +68,12 @@ import {
   watchSessions,
 } from "./sessions.ts";
 import { askSettings } from "./settings.ts";
-import { refreshSettings, settingsPlace, settingsScreen } from "./settings-page.ts";
+import {
+  refreshSettings,
+  type SettingsPlace,
+  settingsPlace,
+  settingsScreen,
+} from "./settings-page.ts";
 import { beSettingsWindow, isSettingsWindow, openSettingsWindow } from "./settings-window.ts";
 import { type Shell, shell } from "./shell.ts";
 import { newSessionHref, type Sidebar, sidebar } from "./sidebar.ts";
@@ -87,6 +92,7 @@ import { UnsettledPrompts } from "./unsettled.ts";
 import { showView } from "./view-dialog.ts";
 import { WaitingNotices } from "./waiting-notices.ts";
 import { WindowReadings } from "./window-readings.ts";
+import { followKeptZoom, keptNotify } from "./window-settings.ts";
 import { addedAbout, runCommand, type StartOffer, type WorkWatch, watchWork } from "./work.ts";
 
 const app = document.getElementById("app") as HTMLElement;
@@ -221,7 +227,7 @@ function tellWaiting(place: Place): void {
   const notices = waitingNotices.get(place) ?? new WaitingNotices();
   waitingNotices.set(place, notices);
   const told = notices.seen(place.sessions);
-  if (told.length === 0 || document.hasFocus() || !elected.mayTell) return;
+  if (told.length === 0 || document.hasFocus() || !elected.mayTell || !keptNotify()) return;
   if (!("Notification" in globalThis) || Notification.permission !== "granted") return;
   for (const one of told) {
     let shown: Notification;
@@ -292,6 +298,7 @@ async function main(): Promise<void> {
   useKeys();
   const frame = shell(localStorage, narrow);
   if (desktop && settingsWindow) beSettingsWindow(desktop, frame.element);
+  else if (desktop) followKeptZoom();
   // The app's settings are a window of their own, not a page of this one.
   if (desktop)
     frame.settings.addEventListener("click", (event) => {
@@ -865,6 +872,7 @@ async function main(): Promise<void> {
   app.replaceChildren(frame.element);
   // The machine whose settings the center shows, so a view of another's is not reused.
   let settingsOf: string | undefined;
+  let settingsShown: SettingsPlace | undefined;
   // `relinked` when a machine linked again rather than the user moving.
   const route = async (relinked = false) => {
     // Each move leaves what was shown before, and only the latest move
@@ -908,15 +916,18 @@ async function main(): Promise<void> {
           );
           return;
         }
+        // Linked again, the page shown keeps what it holds unsaved; only its list is read again.
         if (
-          settings === "profiles" &&
+          relinked &&
           settingsOf === place.server &&
-          frame.center.querySelector(".profiles-view")
+          settingsShown === settings &&
+          frame.center.querySelector(".settings-page")
         ) {
           refreshSettings(frame);
           return;
         }
         settingsOf = place.server;
+        settingsShown = settings;
         settingsScreen(frame, settings, {
           machine: place.name,
           ask: (request) =>
@@ -928,6 +939,10 @@ async function main(): Promise<void> {
               ? askProfiles(place.link.open("profiles"), request)
               : Promise.resolve({ op: "refused", reason: `${place.name} is not linked` }),
           profileKey: place.server,
+          askServer: (request) =>
+            place.link
+              ? place.link.ask<ServerReply>("server", request)
+              : Promise.resolve({ op: "refused", reason: `${place.name} is not linked` }),
           openTerminal: (terminal) => {
             location.hash = on(place, `#/terminal/${encodeURIComponent(terminal.id)}`);
           },
@@ -1161,7 +1176,7 @@ async function main(): Promise<void> {
     place.work.watch((work) => place.details.update(addedAbout(work, { kind: "machine" })));
     void watch.ended.then((reason) => {
       if (reason === null || place.watch !== watch) return;
-      if (current() === place && settingsPlace(here().hash) !== "profiles") failed(frame, reason);
+      if (current() === place && settingsPlace(here().hash) === undefined) failed(frame, reason);
       else place.tree.error(reason);
     });
     contents.remount(place.server);

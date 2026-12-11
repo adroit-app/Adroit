@@ -1,0 +1,166 @@
+// The machine's General settings: what keeps it awake, where scratch sessions
+// run, and what the picker offers. Each change is kept in the machine's
+// settings file as soon as it is made.
+
+import { element } from "./dom.ts";
+import type { MachineChange, MachineSettings, SettingsReply } from "./settings.ts";
+import type { AskSettings } from "./settings-fields.ts";
+import {
+  said as saidLine,
+  settingGroup,
+  settingRow,
+  settingsNote,
+  textArea,
+  textField,
+  toggle,
+} from "./settings-form.ts";
+
+/** The folders a field holding one a line names. */
+export function folderLines(text: string): string[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+}
+
+export function generalPage(machine: string, ask: AskSettings): HTMLElement {
+  const body = element("div", { className: "settings-general" }, settingsNote("Reading…"));
+  void asked(ask, { op: "machine" }).then((reply) => {
+    if (reply.op !== "machine") {
+      body.replaceChildren(problem(reply));
+      return;
+    }
+    body.replaceChildren(...rows(machine, reply.settings, ask));
+  });
+  return body;
+}
+
+function rows(machine: string, now: MachineSettings, ask: AskSettings): HTMLElement[] {
+  /** Keeps `change`, saying how it went, and puts `back` what was there when it is refused. */
+  const keep = async (
+    change: MachineChange,
+    control: HTMLInputElement | HTMLTextAreaElement,
+    said: HTMLElement,
+    back: () => void,
+  ) => {
+    control.disabled = true;
+    said.classList.remove("wrong");
+    said.textContent = "Keeping…";
+    const reply = await asked(ask, { op: "set_machine", change });
+    control.disabled = false;
+    if (reply.op === "set") {
+      said.textContent = "";
+      return true;
+    }
+    said.classList.add("wrong");
+    said.textContent = reply.op === "refused" ? reply.reason : "It was not kept";
+    back();
+    return false;
+  };
+
+  const awakeSaid = saidLine();
+  const awake = toggle(now.keep_awake, (on) => {
+    void keep({ key: "keep_awake", value: on }, awake, awakeSaid, () => {
+      awake.checked = !on;
+    });
+  });
+
+  const scratchSaid = saidLine();
+  let scratchKept = now.scratch_dir;
+  const scratch = textField({
+    value: now.scratch_dir,
+    placeholder: "~/.local/share/adroit-next/scratch",
+    mono: true,
+    changed: (value) => {
+      const dir = value.trim();
+      void keep({ key: "scratch_dir", value: dir }, scratch, scratchSaid, () => {
+        scratch.value = scratchKept;
+      }).then((kept) => {
+        if (kept) scratchKept = dir;
+      });
+    },
+  });
+
+  const ghqSaid = saidLine();
+  const ghq = toggle(now.picker.ghq, (on) => {
+    void keep({ key: "picker_ghq", value: on }, ghq, ghqSaid, () => {
+      ghq.checked = !on;
+    });
+  });
+
+  const rootsSaid = saidLine();
+  let rootsKept = now.picker.roots;
+  const roots = textArea({
+    value: now.picker.roots.join("\n"),
+    placeholder: "~/src",
+    mono: true,
+    changed: (value) => {
+      const folders = folderLines(value);
+      void keep({ key: "picker_roots", value: folders }, roots, rootsSaid, () => {
+        roots.value = rootsKept.join("\n");
+      }).then((kept) => {
+        if (kept) rootsKept = folders;
+      });
+    },
+  });
+
+  return [
+    settingGroup(
+      undefined,
+      settingRow(
+        {
+          label: `Keep ${machine} awake`,
+          hint: "While a session runs on it, even with no window open; the display still sleeps. Sessions started once its server starts again take the change.",
+          said: awakeSaid,
+        },
+        awake,
+      ),
+    ),
+    settingGroup(
+      "Starting sessions",
+      settingRow(
+        {
+          label: "Scratch folder",
+          hint: "Where scratch sessions run, each in a folder of its own; empty for Adroit's own.",
+          said: scratchSaid,
+        },
+        scratch,
+      ),
+      settingRow(
+        {
+          label: "Offer ghq's repositories",
+          hint: "The picker lists the repositories ghq keeps.",
+          said: ghqSaid,
+        },
+        ghq,
+      ),
+      settingRow(
+        {
+          label: "Folders to offer",
+          hint: "One a line: the picker lists the folders in each.",
+          said: rootsSaid,
+        },
+        roots,
+      ),
+    ),
+  ];
+}
+
+function asked(ask: AskSettings, request: Parameters<AskSettings>[0]): Promise<SettingsReply> {
+  return Promise.resolve()
+    .then(() => ask(request))
+    .catch(
+      (error: unknown): SettingsReply => ({
+        op: "refused",
+        reason: error instanceof Error ? error.message : String(error),
+      }),
+    );
+}
+
+function problem(reply: SettingsReply): HTMLElement {
+  return element(
+    "p",
+    { className: "settings-error", role: "alert" },
+    reply.op === "refused" ? reply.reason : "The settings cannot be read",
+  );
+}

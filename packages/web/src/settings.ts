@@ -1,4 +1,4 @@
-// The settings of the extensions a machine runs, on the `settings` stream
+// The settings of a machine and of the extensions it runs, on the `settings` stream
 // (crates/protocol/src/extension.rs).
 
 import type { JsonChannel } from "./sessions.ts";
@@ -19,12 +19,29 @@ export interface Configured {
   settings: SettingShown[];
 }
 
+/** The machine's own settings, as its settings file holds them. */
+export interface MachineSettings {
+  keep_awake: boolean;
+  scratch_dir: string;
+  picker: { ghq: boolean; roots: string[] };
+}
+
+/** One change to the machine's own settings. */
+export type MachineChange =
+  | { key: "keep_awake"; value: boolean }
+  | { key: "scratch_dir"; value: string }
+  | { key: "picker_ghq"; value: boolean }
+  | { key: "picker_roots"; value: string[] };
+
 export type SettingsRequest =
   | { op: "list" }
-  | { op: "set"; extension: string; key: string; value: unknown };
+  | { op: "set"; extension: string; key: string; value: unknown }
+  | { op: "machine" }
+  | { op: "set_machine"; change: MachineChange };
 
 export type SettingsReply =
   | { op: "listed"; extensions: Configured[] }
+  | { op: "machine"; settings: MachineSettings }
   | { op: "set" }
   | { op: "refused"; reason: string };
 

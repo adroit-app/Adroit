@@ -1,23 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { boundKeys } from "./keys.ts";
-import { settingsPlace } from "./settings-page.ts";
 import { fontFamily, namedThemes, terminalFont, themeChoice } from "./theme.ts";
 import { DEFAULT_THEMES } from "./themes.ts";
-
-describe("settingsPlace", () => {
-  it("is the page of the settings an address names, the appearance by default", () => {
-    expect(settingsPlace("#/settings")).toBe("appearance");
-    expect(settingsPlace("#/settings/details-panel")).toBe("details-panel");
-    expect(settingsPlace("#/settings/keys")).toBe("keys");
-    expect(settingsPlace("#/settings/profiles")).toBe("profiles");
-    expect(settingsPlace("#/settings/extension/adroit.github")).toBe("extension:adroit.github");
-  });
-
-  it("is nothing for an address that names no page of the settings", () => {
-    expect(settingsPlace("#/settings/nowhere")).toBeUndefined();
-    expect(settingsPlace("#/new")).toBeUndefined();
-  });
-});
 
 describe("themeChoice", () => {
   it("keeps light or dark as chosen, and follows the system otherwise", () => {

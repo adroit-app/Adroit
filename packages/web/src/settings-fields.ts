@@ -9,17 +9,23 @@ import {
   type SettingsRequest,
   settingValue,
 } from "./settings.ts";
+import { said as saidLine, settingGroup, settingRow } from "./settings-form.ts";
 
 /** Asks the machine about its extensions' settings. */
 export type AskSettings = (request: SettingsRequest) => Promise<SettingsReply>;
 
-/** The fields of `configured`'s settings. */
+/** The fields of `configured`'s settings, a row each. */
 export function extensionFields(configured: Configured, ask: AskSettings): HTMLElement[] {
-  return configured.settings.map((setting) => row(configured.id, setting, ask));
+  return [
+    settingGroup(
+      undefined,
+      ...configured.settings.map((setting) => row(configured.id, setting, ask)),
+    ),
+  ];
 }
 
 function row(extension: string, setting: SettingShown, ask: AskSettings): HTMLElement {
-  const said = element("span", { className: "settings-said", role: "status" });
+  const said = saidLine();
   const field = input(setting);
   // What the machine keeps, put back when a change is refused.
   let kept = setting.value;
@@ -33,11 +39,13 @@ function row(extension: string, setting: SettingShown, ask: AskSettings): HTMLEl
   field.addEventListener("change", async () => {
     const read = settingValue(setting, typed());
     if ("problem" in read) {
+      said.classList.add("wrong");
       said.textContent = read.problem;
       show(kept);
       return;
     }
     field.disabled = true;
+    said.classList.remove("wrong");
     said.textContent = "Keeping…";
     const reply = await ask({ op: "set", extension, key: setting.key, value: read.value }).catch(
       (error: unknown): SettingsReply => ({
@@ -48,34 +56,29 @@ function row(extension: string, setting: SettingShown, ask: AskSettings): HTMLEl
     field.disabled = false;
     if (reply.op === "set") {
       kept = read.value;
-      said.textContent = "Kept";
+      said.textContent = "";
     } else {
+      said.classList.add("wrong");
       said.textContent = reply.op === "refused" ? reply.reason : "It was not kept";
       show(kept);
     }
   });
   show(kept);
-  return element(
-    "label",
-    { className: "settings-row" },
-    element("span", { className: "settings-title" }, setting.title),
-    field,
-    said,
-  );
+  return settingRow({ label: setting.title, said }, field);
 }
 
 function input(setting: SettingShown): HTMLInputElement | HTMLSelectElement {
   switch (setting.type) {
     case "boolean":
-      return element("input", { type: "checkbox" });
+      return element("input", { type: "checkbox", className: "switch", role: "switch" });
     case "number":
-      return element("input", { type: "number", step: "any" });
+      return element("input", { type: "number", step: "any", className: "settings-number" });
     case "string":
-      return element("input", { type: "text", spellcheck: false });
+      return element("input", { type: "text", spellcheck: false, className: "settings-text" });
     case "choice":
       return element(
         "select",
-        {},
+        { className: "settings-select" },
         ...setting.of.map((choice) => element("option", { value: choice }, choice)),
       );
   }

@@ -1,53 +1,35 @@
 // The settings on a page of their own, as Adroit's Settings window lays them
-// out: what belongs to this browser, and what belongs to the machine, each
-// page listed beside the one shown.
+// out: the machine's pages under its name, the app's for every machine below
+// them, About apart at the foot, and the page chosen beside them.
 
 import { keptIn } from "./app-shell.ts";
 import { detailsPanelPage } from "./details-panel-page.ts";
 import { element } from "./dom.ts";
-import { type IconName, icon } from "./icons.ts";
+import { icon } from "./icons.ts";
 import { keysEditor } from "./keys-editor.ts";
 import { forgetPanel, keepPanel, keptPanel } from "./panel.ts";
 import type { AskProfiles } from "./profiles.ts";
 import { profilesView } from "./profiles-view.ts";
-import type { SettingsReply } from "./settings.ts";
+import type { AskServer } from "./server.ts";
+import type { Configured, SettingsReply } from "./settings.ts";
 import { type AskSettings, extensionFields } from "./settings-fields.ts";
+import { generalPage } from "./settings-general.ts";
+import {
+  keptWhere,
+  type NavEntry,
+  type SettingsPlace,
+  settingsHref,
+  settingsNav,
+  settingsTitle,
+} from "./settings-nav.ts";
+import { aboutPage, consolePage, windowPage } from "./settings-pages.ts";
 import type { Shell } from "./shell.ts";
 import type { Terminal } from "./terminals.ts";
-import {
-  keepFont,
-  keepNamedTheme,
-  keepTheme,
-  keptFont,
-  keptTheme,
-  keptThemes,
-  type ThemeChoice,
-  terminalFont,
-} from "./theme.ts";
+import { keepNamedTheme, keepTheme, keptTheme, keptThemes, type ThemeChoice } from "./theme.ts";
 import { THEMES, type ThemeKind } from "./themes.ts";
+import "./settings.css";
 
-export type SettingsPlace =
-  | "appearance"
-  | "details-panel"
-  | "keys"
-  | "profiles"
-  | `extension:${string}`;
-
-/** The page of the settings an address names; the appearance when it names none. */
-export function settingsPlace(hash: string): SettingsPlace | undefined {
-  if (hash === "#/settings") return "appearance";
-  const page = /^#\/settings\/(.+)$/.exec(hash)?.[1];
-  if (page === "appearance" || page === "details-panel" || page === "keys" || page === "profiles")
-    return page;
-  const extension = page === undefined ? undefined : /^extension\/(.+)$/.exec(page)?.[1];
-  return extension === undefined ? undefined : `extension:${decodeURIComponent(extension)}`;
-}
-
-function href(place: SettingsPlace): string {
-  return place.startsWith("extension:")
-    ? `#/settings/extension/${encodeURIComponent(place.slice("extension:".length))}`
-    : `#/settings/${place}`;
-}
+export { type SettingsPlace, settingsPlace } from "./settings-nav.ts";
 
 export interface SettingsParts {
   machine: string;
@@ -55,6 +37,8 @@ export interface SettingsParts {
   profileAsk?: AskProfiles;
   profileKey?: string;
   openTerminal?: (terminal: Terminal) => void;
+  /** Asks the machine's server about itself. */
+  askServer?: AskServer;
   /** A settings place as a place on the machine they are of. */
   at?: (hash: string) => string;
 }
@@ -64,37 +48,15 @@ const HERE = keptIn(typeof location === "undefined" ? "https:" : location.protoc
 
 const refreshers = new WeakMap<Shell, () => void>();
 
-/** Refresh machine navigation while a profile form keeps its unsaved values. */
+/** Reads the machine's pages again, keeping what the page shown holds unsaved. */
 export function refreshSettings(frame: Shell): void {
   refreshers.get(frame)?.();
 }
 
 export function settingsScreen(frame: Shell, place: SettingsPlace, parts: SettingsParts): void {
-  const item = (to: SettingsPlace, name: IconName, label: string) => {
-    const link = element(
-      "a",
-      {
-        className: `settings-nav-item${to === place ? " on" : ""}`,
-        href: parts.at?.(href(to)) ?? href(to),
-      },
-      icon(name, 14),
-      element("span", { className: "settings-nav-label" }, label),
-    );
-    if (to === place) link.ariaCurrent = "page";
-    return link;
-  };
-  const machineItems = element("div", { className: "settings-nav-group" }, note("Reading…"));
-  const nav = element(
-    "nav",
-    { className: "settings-nav", ariaLabel: "Settings" },
-    element("p", { className: "settings-nav-heading" }, `This ${HERE}`),
-    item("appearance", "palette", "Appearance"),
-    item("details-panel", "layout-sidebar-right", "Details panel"),
-    item("keys", "keyboard", "Keys"),
-    element("p", { className: "settings-nav-heading" }, `This machine: ${parts.machine}`),
-    item("profiles", "code", "Profiles"),
-    machineItems,
-  );
+  let shown = place;
+  const address = (to: SettingsPlace) => parts.at?.(settingsHref(to)) ?? settingsHref(to);
+  const nav = element("nav", { className: "settings-nav", ariaLabel: "Settings" });
   const pane = element("main", { className: "settings-pane" });
   frame.center.replaceChildren(element("div", { className: "settings-page" }, nav, pane));
   frame.describes(false);
@@ -103,48 +65,126 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
     { icon: "settings", text: "Settings" },
   ]);
 
-  let navigationEpoch = 0;
+  let extensions: Configured[] = [];
+  let profiles: { ids: string[]; default: string | null } | undefined;
+  let unread: string | undefined;
+  const item = (entry: NavEntry) => {
+    const on = entry.place === shown;
+    const link = element(
+      "a",
+      {
+        className: `settings-nav-item${entry.sub ? " sub" : ""}${on ? " on" : ""}`,
+        href: address(entry.place),
+        title: entry.isDefault ? `${entry.label}, used for new sessions` : entry.label,
+      },
+      ...(entry.icon ? [icon(entry.icon, 16)] : []),
+      element("span", { className: "settings-nav-label" }, entry.label),
+      ...(entry.isDefault
+        ? [
+            element(
+              "span",
+              { className: "settings-nav-mark", ariaLabel: "Used for new sessions" },
+              icon("check", 12),
+            ),
+          ]
+        : []),
+    );
+    if (on) link.ariaCurrent = "page";
+    return link;
+  };
+  const drawNav = () => {
+    const model = settingsNav({
+      machine: parts.machine,
+      shown,
+      profiles,
+      extensions,
+      details: true,
+    });
+    nav.replaceChildren(
+      ...model.groups.flatMap((group, at) => [
+        element("p", { className: "settings-nav-heading" }, group.heading),
+        ...group.entries.map(item),
+        ...(at === 0 && unread !== undefined
+          ? [element("p", { className: "settings-nav-note" }, unread)]
+          : []),
+      ]),
+      element("div", { className: "settings-nav-spacer" }),
+      item(model.foot),
+    );
+  };
+
+  let epoch = 0;
   const read = () => {
-    const epoch = ++navigationEpoch;
+    const now = ++epoch;
+    const current = () => now === epoch && frame.center.contains(nav);
     const listed = Promise.resolve()
       .then(() => parts.ask({ op: "list" }))
-      .catch(
-        (error: unknown): SettingsReply => ({
-          op: "refused",
-          reason: error instanceof Error ? error.message : String(error),
-        }),
-      );
+      .catch((error: unknown): SettingsReply => refused(error));
     void listed.then((reply) => {
-      if (epoch !== navigationEpoch || frame.center.querySelector(".settings-nav") !== nav) return;
-      if (reply.op !== "listed") {
-        machineItems.replaceChildren(
-          note(reply.op === "refused" ? reply.reason : "The settings cannot be read"),
-        );
-        return;
-      }
-      machineItems.replaceChildren(
-        ...(reply.extensions.length === 0
-          ? [note("No extension running here has settings")]
-          : reply.extensions.map((one) => item(`extension:${one.id}`, "puzzle", one.id))),
-      );
+      if (!current()) return;
+      extensions = reply.op === "listed" ? reply.extensions : [];
+      unread =
+        reply.op === "listed"
+          ? undefined
+          : reply.op === "refused"
+            ? reply.reason
+            : "The extensions' settings cannot be read";
+      drawNav();
     });
+    const agents = shown === "agents" || shown.startsWith("agent:");
+    if (agents && parts.profileAsk)
+      void Promise.resolve()
+        .then(() => parts.profileAsk?.({ op: "list" }))
+        .then((reply) => {
+          if (!current() || reply?.op !== "listed") return;
+          profiles = {
+            ids: reply.catalog.profiles.map((one) => one.id),
+            default: reply.catalog.default_profile,
+          };
+          drawNav();
+        })
+        .catch((error: unknown) => console.debug("The profiles could not be listed", error));
     return listed;
   };
-  refreshers.set(frame, () => {
-    void read();
-  });
+  refreshers.set(frame, () => void read());
+  drawNav();
   const listed = read();
 
-  if (place === "appearance") pane.replaceChildren(head("Appearance"), appearance());
-  else if (place === "details-panel")
-    pane.replaceChildren(
-      head("Details panel"),
-      detailsPanelPage({ read: keptPanel, keep: keepPanel, forget: forgetPanel }),
-    );
-  else if (place === "keys") pane.replaceChildren(head("Keys"), keysEditor());
-  else if (place === "profiles")
-    pane.replaceChildren(
-      head("Profiles"),
+  const measure = element("div", { className: "settings-measure" });
+  const title = element("h1", {}, settingsTitle(shown, extensions));
+  pane.replaceChildren(element("header", { className: "settings-pane-head" }, title), measure);
+  const kept = keptWhere(shown, parts.machine, HERE);
+  const body = page(
+    shown,
+    parts,
+    listed,
+    (to) => {
+      shown = to;
+      title.textContent = settingsTitle(shown, extensions);
+      history.replaceState(null, "", address(to));
+      drawNav();
+    },
+    () => void read(),
+  );
+  measure.replaceChildren(
+    ...(kept === undefined ? [] : [element("p", { className: "settings-kept" }, kept)]),
+    ...body,
+  );
+  void listed.then(() => {
+    if (frame.center.contains(title)) title.textContent = settingsTitle(shown, extensions);
+  });
+}
+
+function page(
+  place: SettingsPlace,
+  parts: SettingsParts,
+  listed: Promise<SettingsReply>,
+  chose: (to: SettingsPlace) => void,
+  changed: () => void,
+): HTMLElement[] {
+  if (place === "general") return [generalPage(parts.machine, parts.ask)];
+  if (place === "agents" || place.startsWith("agent:"))
+    return [
       profilesView({
         machine: parts.machine,
         key: parts.profileKey,
@@ -155,31 +195,39 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
             reason: "This machine has no profile settings connection",
           })),
         openTerminal: parts.openTerminal,
+        ...(place.startsWith("agent:") ? { profile: place.slice("agent:".length) } : {}),
+        chose: (id) => chose(`agent:${id}`),
+        changed,
       }),
-    );
-  else {
-    const id = place.slice("extension:".length);
-    const body = element("div", { className: "settings-fields" }, note("Reading the settings…"));
-    pane.replaceChildren(head(id), body);
-    void listed.then((reply) => {
-      if (reply.op !== "listed") {
-        body.replaceChildren(
-          note(reply.op === "refused" ? reply.reason : "The settings cannot be read"),
-        );
-        return;
-      }
-      const configured = reply.extensions.find((one) => one.id === id);
+    ];
+  if (place === "appearance") return [appearance()];
+  if (place === "window") return windowPage(HERE === "app");
+  if (place === "console") return consolePage();
+  if (place === "details")
+    return [detailsPanelPage({ read: keptPanel, keep: keepPanel, forget: forgetPanel })];
+  if (place === "keys") return [keysEditor()];
+  if (place === "about") return aboutPage(parts.machine, parts.askServer);
+  const id = place.slice("extension:".length);
+  const body = element("div", { className: "settings-extension" }, note("Reading the settings…"));
+  void listed.then((reply) => {
+    if (reply.op !== "listed") {
       body.replaceChildren(
-        ...(configured === undefined
-          ? [note("No extension running here has settings by that name")]
-          : extensionFields(configured, parts.ask)),
+        note(reply.op === "refused" ? reply.reason : "The settings cannot be read"),
       );
-    });
-  }
+      return;
+    }
+    const configured = reply.extensions.find((one) => one.id === id);
+    body.replaceChildren(
+      ...(configured === undefined
+        ? [note("No extension running here has settings by that name")]
+        : extensionFields(configured, parts.ask)),
+    );
+  });
+  return [body];
 }
 
-function head(title: string): HTMLElement {
-  return element("header", { className: "settings-pane-head" }, element("h1", {}, title));
+function refused(error: unknown): SettingsReply {
+  return { op: "refused", reason: error instanceof Error ? error.message : String(error) };
 }
 
 function note(text: string): HTMLElement {
@@ -187,53 +235,7 @@ function note(text: string): HTMLElement {
 }
 
 function appearance(): HTMLElement {
-  return element(
-    "div",
-    { className: "settings-sections" },
-    themeChoices(),
-    namedThemeChoices(),
-    fontChoices(),
-  );
-}
-
-function fontChoices(): HTMLElement {
-  const kept = keptFont();
-  const family = element("input", {
-    type: "text",
-    className: "settings-select",
-    name: "terminal-font",
-    placeholder: "Adroit's own",
-    spellcheck: false,
-    autocomplete: "off",
-  });
-  family.value = kept.family ?? "";
-  const size = element("input", {
-    type: "number",
-    className: "settings-select",
-    name: "terminal-font-size",
-    min: "10",
-    max: "24",
-    step: "1",
-  });
-  size.value = String(kept.size);
-  const keep = () => {
-    const font = terminalFont(JSON.stringify({ family: family.value, size: Number(size.value) }));
-    keepFont(font);
-    family.value = font.family ?? "";
-    size.value = String(font.size);
-  };
-  family.addEventListener("change", keep);
-  size.addEventListener("change", keep);
-  return element(
-    "fieldset",
-    { className: "settings-fields" },
-    element("legend", { className: "settings-legend" }, "Font of the terminals"),
-    element("label", { className: "settings-choice settings-named-theme" }, "Family", family),
-    element("label", { className: "settings-choice settings-named-theme" }, "Size", size),
-    note(
-      "Installed families are named as the system knows them; terminals opened from now on take it.",
-    ),
-  );
+  return element("div", { className: "settings-sections" }, themeChoices(), namedThemeChoices());
 }
 
 function namedThemeChoices(): HTMLElement {
