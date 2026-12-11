@@ -734,7 +734,9 @@ async fn the_repositories_ghq_keeps_are_answered_on_the_file_stream() {
 #[tokio::test]
 async fn scratch_lookup_is_lazy_until_a_client_uses_the_folder() {
     let dir = tempfile::tempdir().unwrap();
-    let state = dir.path().join("state");
+    // The server names the scratch folder by its real path, which a
+    // temporary folder reached through a link, as on macOS, is not.
+    let state = dir.path().canonicalize().unwrap().join("state");
     let scratch = state.join("scratch");
     tokio::spawn(serve(config(&state)));
     let connection = link(&state).await;
