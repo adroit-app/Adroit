@@ -789,9 +789,9 @@ async function main(): Promise<void> {
   /** The machine whose row the tree's cursor is on, which the details then describe. */
   let selected: Place | undefined;
   const showDetails = () => {
-    const shown = selected ?? current();
-    frame.settings.href = on(shown, "#/settings");
-    for (const place of places.values()) place.details.shown(place === shown);
+    const described = selected ?? current();
+    frame.settings.href = on(current(), "#/settings");
+    for (const place of places.values()) place.details.shown(place === described);
   };
   const trees = element("div", { className: "sidebar-machines" });
   const select = (row: Element | null) => {
@@ -803,11 +803,12 @@ async function main(): Promise<void> {
     frame.selects(next !== undefined);
     showDetails();
   };
-  trees.addEventListener("focusin", (event) =>
-    select(event.target instanceof Element ? event.target : null),
-  );
-  trees.addEventListener("focusout", (event) => {
-    if (!(event.relatedTarget instanceof Node && trees.contains(event.relatedTarget))) select(null);
+  // Focus going into the details keeps the machine they describe, so its
+  // buttons can be used; focus anywhere else lets it go.
+  document.addEventListener("focusin", (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target && trees.contains(target)) select(target);
+    else if (!(target && frame.details.parentElement?.contains(target))) select(null);
   });
   const adding = addMachinePrompt({
     secret: device.secret,
