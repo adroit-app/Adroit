@@ -208,3 +208,16 @@ A window shows the version of the program the machine's server runs. When
 the server runs as the service, the window can restart it too, as
 `restart` does; a server started in a terminal is not restarted from a
 window, since nothing would start it again.
+
+## Coming from the old Adroit
+
+```console
+$ adroit-next import-settings [--from <old settings>] [--settings <path>]
+```
+
+`import-settings` writes the old Adroit's settings as this program's: what
+both keep, and each profile as an agent of the same name, pointing at the
+same account folder. It reads the old settings without changing them, and
+writes only where no settings are yet, so settings already written are
+never replaced. It names each old setting it could not carry, so nothing is
+lost without a word.
