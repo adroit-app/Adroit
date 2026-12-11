@@ -72,6 +72,7 @@ pub const NEW_WINDOW: &str = "window.new";
 pub const CLOSE_WINDOW: &str = "window.close";
 pub const MINIMIZE: &str = "window.minimize";
 pub const MAXIMIZE: &str = "window.maximize";
+pub const QUIT: &str = "app.quit";
 
 const fn page(action: &'static str, label: &'static str) -> Item {
     Item::Page {
@@ -103,7 +104,12 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
             N(Native::About),
             page("settings.open", "Settings…"),
             Sep,
-            N(Native::Quit),
+            // GTK draws the platform's own Quit disabled, as it does Minimize.
+            Item::Own {
+                id: QUIT,
+                label: "Quit",
+                key: None,
+            },
         ]
     };
     let edit = if mac {
@@ -408,6 +414,10 @@ pub fn chosen(app: &AppHandle, id: &str) -> tauri::Result<()> {
         NEW_WINDOW => crate::new_window(app),
         CLOSE_WINDOW => front.map_or(Ok(()), |window| window.close()),
         MINIMIZE => front.map_or(Ok(()), |window| window.minimize()),
+        QUIT => {
+            app.exit(0);
+            Ok(())
+        }
         MAXIMIZE => match front {
             Some(window) if window.is_maximized()? => window.unmaximize(),
             Some(window) => window.maximize(),
@@ -553,6 +563,8 @@ mod tests {
             .collect();
         assert!(all.contains(&find(false, MINIMIZE)));
         assert!(all.contains(&find(false, MAXIMIZE)));
+        assert!(all.contains(&find(false, QUIT)));
+        assert!(!all.contains(&Item::Native(Native::Quit)));
         assert!(!all.contains(&Item::Native(Native::Undo)));
         assert!(!all.contains(&Item::Native(Native::Services)));
         assert_eq!(key_of(&find(false, "zoom.in"), &HashMap::new()), None);
