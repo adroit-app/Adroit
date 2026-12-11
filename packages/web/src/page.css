@@ -2008,6 +2008,11 @@ dialog.view-dialog h2 {
   overflow: auto;
   font-size: 13px;
 }
+/* A dialog's one question, its field under it at the dialog's width. */
+.dialog-field {
+  display: grid;
+  gap: 8px;
+}
 .view-buttons {
   display: flex;
   justify-content: flex-end;

@@ -38,7 +38,7 @@ function dialog(title: string, ...body: Array<Node | string>): HTMLDialogElement
 function addDialog(adding: MachineAdding): void {
   const address = element("input", {
     type: "text",
-    className: "settings-input",
+    className: "field-input",
     placeholder: "https://machine.tailnet.ts.net",
     autofocus: true,
     spellcheck: false,
@@ -51,7 +51,7 @@ function addDialog(adding: MachineAdding): void {
     { method: "dialog" },
     element(
       "label",
-      { className: "view-body" },
+      { className: "view-body dialog-field" },
       "The address of the machine's page, which it serves over HTTPS:",
       address,
     ),
@@ -115,7 +115,7 @@ function addDialog(adding: MachineAdding): void {
 export function renameDialog(name: string, renamed: (name: string) => void): void {
   const field = element("input", {
     type: "text",
-    className: "settings-input",
+    className: "field-input",
     value: name,
     autofocus: true,
   });
@@ -124,7 +124,7 @@ export function renameDialog(name: string, renamed: (name: string) => void): voi
   const form = element(
     "form",
     { method: "dialog" },
-    element("label", { className: "view-body" }, "What this window calls it:", field),
+    element("label", { className: "view-body dialog-field" }, "What this window calls it:", field),
     element("div", { className: "view-buttons" }, go, cancel),
   );
   const shown = dialog(`Rename ${name}`, form);
