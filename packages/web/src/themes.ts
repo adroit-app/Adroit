@@ -62,7 +62,7 @@ export function namedTheme(name: string): Theme | undefined {
 
 /** The page's colour properties, as `theme` draws them. */
 export function pageColours(theme: Theme): Record<string, string> {
-  const [, red, green, yellow, blue, magenta] = theme.palette as [string, ...string[]];
+  const [, red, green, yellow, blue, magenta, cyan] = theme.palette as [string, ...string[]];
   const at = (colour: string | undefined) => colour ?? theme.foreground;
   const dark = theme.kind === "dark";
   const { background: ground, foreground: text } = theme;
@@ -102,6 +102,11 @@ export function pageColours(theme: Theme): Record<string, string> {
     "--tint-coord": tinted(magenta),
     "--scrim": dark ? "rgba(8, 9, 11, 0.6)" : "rgba(8, 9, 11, 0.3)",
     "--shadow": dark ? "rgba(0, 0, 0, 0.45)" : "rgba(0, 0, 0, 0.08)",
+    "--usage-cpu": at(cyan),
+    "--usage-context": at(cyan),
+    "--usage-gpu": at(magenta),
+    "--usage-memory": at(green),
+    "--usage-storage": mix(at(yellow), at(red), 0.25),
   };
 }
 

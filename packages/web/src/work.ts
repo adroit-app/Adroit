@@ -32,7 +32,28 @@ export type View =
   | { as: "markdown"; markdown: string }
   | { as: "tree"; items: TreeItem[] }
   | { as: "diff"; patch: string }
-  | { as: "sections"; sections: Section[] };
+  | { as: "sections"; sections: Section[] }
+  | GaugesView;
+
+/** Allowances, each a gauge of how much of it is used, and a page that shows more of them. */
+export interface GaugesView {
+  as: "gauges";
+  gauges: Gauge[];
+  link?: string;
+}
+
+/** How much of an allowance is used (crates/protocol/src/extension.rs). */
+export interface Gauge {
+  /** What a window may pick it out by. */
+  id?: string;
+  label: string;
+  /** Whole percent used; past 100 once it is passed. */
+  percent: number;
+  tone?: Tone;
+  note?: string;
+  /** When it starts again, in milliseconds since the Unix epoch. */
+  resets_at?: number;
+}
 
 /** One of the views of a `sections` view, under a title of its own. */
 export interface Section {

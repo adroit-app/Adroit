@@ -1,6 +1,6 @@
 // A session as the page shows it: its tab, and a file opened beside it, in
 // the content; an overview of it, its files, its changes and what extensions add about its
-// worktree in the details.
+// worktree in the details, over how full its context is and its account's limits.
 
 import type { ShowView } from "./added-view.ts";
 import { changesView } from "./changes-view.ts";
@@ -22,6 +22,7 @@ import type { RelayPage } from "./relays.ts";
 import { relaysView } from "./relays-view.ts";
 import type { Policy, PolicyAction } from "./requests.ts";
 import { requestsView } from "./requests-view.ts";
+import { sessionUsage } from "./session-usage.ts";
 import type { Session } from "./sessions.ts";
 import { glyph, type Shell } from "./shell.ts";
 import type { Tree as TimelineTree } from "./timeline.ts";
@@ -267,6 +268,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   let correspondenceWasVisible = false;
   let active = true;
   const arrangement = keptPanel();
+  const usage = sessionUsage(session.agent, parts.work, parts.conversation);
   frame.details.replaceChildren(
     details(
       arranged(
@@ -363,6 +365,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         arrangement.tabs,
       ),
     ).element,
+    usage.element,
   );
   frame.describes(true);
   return {
@@ -403,6 +406,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       requests?.close();
       correspondence?.close();
       timeline?.close();
+      usage.close();
       work?.close();
       treeWork?.close();
       view?.file.close();

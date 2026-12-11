@@ -35,6 +35,11 @@
   --tint-coord: #31324e;
   --scrim: rgba(8, 9, 11, 0.6);
   --shadow: rgba(0, 0, 0, 0.45);
+  --usage-cpu: #63cdcf;
+  --usage-context: #63cdcf;
+  --usage-gpu: #9d79d6;
+  --usage-memory: #81b29a;
+  --usage-storage: #d7a472;
   --on-run: #fff;
   --mono: "SF Mono", Menlo, ui-monospace, "Hiragino Kaku Gothic ProN", monospace;
   --sans:
@@ -74,6 +79,11 @@
     --tint-coord: #eedbed;
     --scrim: rgba(8, 9, 11, 0.3);
     --shadow: rgba(0, 0, 0, 0.08);
+    --usage-cpu: #179299;
+    --usage-context: #179299;
+    --usage-gpu: #ea76cb;
+    --usage-memory: #40a02b;
+    --usage-storage: #dc6e24;
   }
 }
 :root[data-theme="light"] {
@@ -109,6 +119,11 @@
   --tint-coord: #eedbed;
   --scrim: rgba(8, 9, 11, 0.3);
   --shadow: rgba(0, 0, 0, 0.08);
+  --usage-cpu: #179299;
+  --usage-context: #179299;
+  --usage-gpu: #ea76cb;
+  --usage-memory: #40a02b;
+  --usage-storage: #dc6e24;
 }
 
 * {
@@ -1639,16 +1654,16 @@ adroit-chat[hidden],
   min-width: 0;
 }
 .meter.processor {
-  --meter: #63cdcf;
+  --meter: var(--usage-cpu);
 }
 .meter.memory {
-  --meter: #81b29a;
+  --meter: var(--usage-memory);
 }
 .meter.graphics {
-  --meter: #b69ad9;
+  --meter: var(--usage-gpu);
 }
 .meter.storage {
-  --meter: #c49963;
+  --meter: var(--usage-storage);
 }
 .meter.warn {
   --meter: var(--wait);
@@ -2277,9 +2292,6 @@ kbd {
   padding: 0 5px;
   line-height: 16px;
   display: inline-block;
-}
-.details-foot .meter.usage {
-  grid-column: 1 / -1;
 }
 .draft-send {
   display: grid;

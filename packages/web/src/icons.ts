@@ -28,12 +28,15 @@ import gitCommit from "@tabler/icons/outline/git-commit.svg?raw";
 import gitMerge from "@tabler/icons/outline/git-merge.svg?raw";
 import gitPullRequest from "@tabler/icons/outline/git-pull-request.svg?raw";
 import gitPullRequestDraft from "@tabler/icons/outline/git-pull-request-draft.svg?raw";
+import gpu from "@tabler/icons/outline/gpu.svg?raw";
 import keyboard from "@tabler/icons/outline/keyboard.svg?raw";
 import layoutDashboard from "@tabler/icons/outline/layout-dashboard.svg?raw";
 import layoutSidebar from "@tabler/icons/outline/layout-sidebar.svg?raw";
 import layoutSidebarRight from "@tabler/icons/outline/layout-sidebar-right.svg?raw";
+import link from "@tabler/icons/outline/link.svg?raw";
 import listCheck from "@tabler/icons/outline/list-check.svg?raw";
 import loader from "@tabler/icons/outline/loader-2.svg?raw";
+import memory from "@tabler/icons/outline/memory.svg?raw";
 import message from "@tabler/icons/outline/message.svg?raw";
 import messagePlus from "@tabler/icons/outline/message-plus.svg?raw";
 import moon from "@tabler/icons/outline/moon.svg?raw";
@@ -82,9 +85,12 @@ const SVGS = {
   "git-merge": gitMerge,
   "git-pull-request": gitPullRequest,
   "git-pull-request-draft": gitPullRequestDraft,
+  gpu,
   "layout-sidebar": layoutSidebar,
   "layout-sidebar-right": layoutSidebarRight,
+  link,
   loader,
+  memory,
   message,
   "message-plus": messagePlus,
   "player-skip-forward": playerSkipForward,

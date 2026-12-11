@@ -40,6 +40,13 @@ describe("webLink", () => {
 });
 
 describe("viewIcon", () => {
+  it("draws the machine's resources by Adroit's icons for them", () => {
+    expect(viewIcon("processor")).toBe("cpu");
+    expect(viewIcon("graphics")).toBe("gpu");
+    expect(viewIcon("memory")).toBe("memory");
+    expect(viewIcon("storage")).toBe("database");
+  });
+
   it("draws each name the spec gives, and leaves out one it does not know", () => {
     for (const name of [
       "pull-request",

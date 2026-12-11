@@ -72,4 +72,15 @@ describe("pageColours", () => {
     expect(colours["color-scheme"]).toBe("dark");
     expect(colours["--wait-tint"]).toBe("rgba(219, 192, 116, 0.16)");
   });
+
+  it("colours each of the machine's resources and the context from the theme's palette", () => {
+    const theme = parseTheme("Nightfox", NIGHTFOX);
+    if (theme === undefined) throw new Error("Nightfox is not read");
+    const colours = pageColours(theme);
+    expect(colours["--usage-cpu"]).toBe("#63cdcf");
+    expect(colours["--usage-context"]).toBe("#63cdcf");
+    expect(colours["--usage-gpu"]).toBe("#9d79d6");
+    expect(colours["--usage-memory"]).toBe("#81b29a");
+    expect(colours["--usage-storage"]).toBe("#d7a472");
+  });
 });

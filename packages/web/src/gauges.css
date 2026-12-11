@@ -1,0 +1,135 @@
+/* An account's limits and the context, as Adroit's details draw them. */
+.details-usage {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line);
+  cursor: default;
+}
+.details-usage[hidden] {
+  display: none;
+}
+/* Inside a section of the details, the section gives the room around it. */
+.contributed .details-usage {
+  padding: 4px 0 8px;
+  border-top: 0;
+}
+.usage-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.usage-header.web-only {
+  justify-content: flex-end;
+  margin-bottom: -4px;
+}
+.usage-web {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 11px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.usage-web:hover,
+.usage-web:focus-visible {
+  color: var(--text);
+  background: var(--raised);
+  border-radius: 3px;
+}
+/* As many columns as the line has gauges beside each other. */
+.usage-gauge-line {
+  display: grid;
+  grid-template-columns: repeat(var(--beside, 1), minmax(0, 1fr));
+  gap: 8px 16px;
+}
+.usage-gauge {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.usage-gauge-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.usage-gauge-label {
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.usage-gauge-left {
+  flex: none;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.usage-gauge-track {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--raised);
+  overflow: hidden;
+}
+.usage-gauge-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--run);
+}
+.usage-gauge-fill.warning {
+  background: var(--wait);
+}
+.usage-gauge-fill.critical {
+  background: var(--fail);
+}
+.usage-gauge-fill.context {
+  background: var(--usage-context);
+}
+.usage-gauge-note {
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A heading over the machine's meters, said only while the details describe
+   nothing else: beside a session, its processor and memory say enough. */
+.details-section {
+  flex: none;
+  padding: 12px 16px 0;
+  border-top: 1px solid var(--line);
+}
+.details-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.details-foot .contributed {
+  max-height: none;
+  gap: 10px;
+  padding: 12px 16px;
+}
+.details-foot .details-section + .contributed {
+  border-top: 0;
+  padding-top: 8px;
+}
+.details-own:not([hidden]) ~ .details-foot .details-section,
+.details-own:not([hidden]) ~ .details-foot .meter.graphics,
+.details-own:not([hidden]) ~ .details-foot .meter.storage {
+  display: none;
+}
+.details-own:not([hidden]) ~ .details-foot .details-section + .contributed {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}

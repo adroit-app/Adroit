@@ -1,6 +1,6 @@
 // What extensions add about the machine, drawn in the details as Adroit
-// draws it: the meters at the foot, whatever is described, and the sections
-// above them while nothing is; and the program the machine runs, with its
+// draws it: the meters at the foot, whatever is described, and the commands
+// and sections above them while nothing is; and the program the machine runs, with its
 // restart when its service starts it again.
 
 import { addedView, type RunCommand, type ShowView } from "./added-view.ts";
@@ -22,8 +22,8 @@ export function machineView(
   shown(on: boolean): void;
   rename(name: string): void;
 } {
-  const meters = addedView(machine, run, show, false, ["status", "command"]);
-  const sections = addedView(machine, run, show, true, ["details"]);
+  const meters = addedView(machine, run, show, false, ["status"]);
+  const sections = addedView(machine, run, show, true, ["command", "details"]);
   const program = element("span", { className: "machine-program" });
   const restart = element(
     "button",
@@ -67,8 +67,13 @@ export function machineView(
     server,
     sections.element,
   );
+  const heading = element(
+    "div",
+    { className: "details-section", hidden: true },
+    element("span", { className: "details-label" }, "Machine"),
+  );
   // Its own box: the meters hide and show themselves as they fill and empty.
-  const foot = element("div", { className: "machine-meters" }, meters.element);
+  const foot = element("div", { className: "machine-meters" }, heading, meters.element);
   frame.detailsFoot.append(foot);
   frame.detailsIdle.append(idle);
   return {
@@ -81,6 +86,7 @@ export function machineView(
     },
     update(added) {
       meters.update(added);
+      heading.hidden = meters.element.hidden;
       sections.update(added);
     },
     linked(next) {

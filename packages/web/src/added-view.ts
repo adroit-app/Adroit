@@ -2,8 +2,9 @@
 // its meters, the commands it offers, and the sections of its details.
 
 import { element } from "./dom.ts";
-import { keepLinksInView, readable } from "./markdown.ts";
+import { gaugesView } from "./gauges-view.ts";
 import { type IconName, icon } from "./icons.ts";
+import { keepLinksInView, readable } from "./markdown.ts";
 import { drawnMarkdown } from "./markdown-view.ts";
 import { badgeColor, diffLineKind, viewIcon, webLink } from "./view-parts.ts";
 import type { Added, CommandReply, Contribution, StartOffer, TreeItem, View } from "./work.ts";
@@ -240,6 +241,8 @@ export function viewed(view: View, extension?: string, choose?: Choose): HTMLEle
         pre.append(element("span", { className: diffLineKind(line) }, `${line}\n`));
       return pre;
     }
+    case "gauges":
+      return gaugesView(view);
     case "sections":
       return element(
         "div",
@@ -365,7 +368,7 @@ function meter(extension: string, status: Of<"status">): HTMLElement {
 }
 
 function meterIcon(name: IconName): HTMLElement {
-  const drawn = icon(name, 13);
+  const drawn = icon(name, 14);
   drawn.classList.add("meter-icon");
   return drawn;
 }

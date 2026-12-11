@@ -9,6 +9,7 @@ import type {
   Commit,
   DiffLine,
   Folder,
+  GaugesView,
   Repository,
   Sight,
   Work,
@@ -19,6 +20,41 @@ import type {
 export const NOW = new Date(2026, 11, 7, 15, 0).getTime();
 
 const HOUR = 3_600_000;
+
+// Reset times are read against the clock the gauges are drawn by, so that
+// they read as times ahead rather than as passed.
+
+/** What adroit.usage-limits says of Claude Code's account. */
+export const CLAUDE_LIMITS: GaugesView = {
+  as: "gauges",
+  gauges: [
+    {
+      id: "session",
+      label: "Session",
+      percent: 12,
+      tone: "ok",
+      resets_at: Date.now() + 2 * HOUR + 40 * 60_000,
+    },
+    { id: "week", label: "Week", percent: 75, tone: "warn", resets_at: Date.now() + 76 * HOUR },
+    {
+      id: "week-opus",
+      label: "Week · Opus",
+      percent: 31,
+      tone: "ok",
+      resets_at: Date.now() + 76 * HOUR,
+    },
+  ],
+  link: "https://claude.ai/settings/usage",
+};
+
+const CODEX_LIMITS: GaugesView = {
+  as: "gauges",
+  gauges: [
+    { id: "session", label: "Session", percent: 4, tone: "ok", resets_at: Date.now() + 3 * HOUR },
+    { id: "week", label: "Week", percent: 13, tone: "ok", resets_at: Date.now() + 66 * HOUR },
+  ],
+  link: "https://chatgpt.com/settings/usage",
+};
 /** What adroit.resources, adroit.usage-limits and an extension of someone else's add about the machine. */
 export const ADDED: Added[] = [
   {
@@ -28,20 +64,31 @@ export const ADDED: Added[] = [
       {
         kind: "status",
         id: "cpu",
-        title: "Processor",
+        title: "CPU",
         text: "42%",
+        note: "Apple M4 Max · 16 threads",
         level: 0.42,
         tone: "ok",
         icon: "processor",
       },
       {
         kind: "status",
+        id: "gpu",
+        title: "GPU",
+        text: "32%",
+        note: "Apple M4 Max",
+        icon: "graphics",
+        level: 0.32,
+        tone: "ok",
+      },
+      {
+        kind: "status",
         id: "memory",
         title: "Memory",
-        text: "82%",
-        note: "26.1 GB of 32.0 GB",
+        text: "92%",
+        note: "58.9 / 64.0 GiB",
         icon: "memory",
-        level: 0.82,
+        level: 0.92,
         tone: "warn",
       },
       {
@@ -49,19 +96,9 @@ export const ADDED: Added[] = [
         id: "storage",
         title: "Storage",
         text: "60%",
-        note: "600.0 GB of 1000.0 GB",
+        note: "558.8 / 931.5 GiB",
         icon: "storage",
         level: 0.6,
-        tone: "ok",
-      },
-      {
-        kind: "status",
-        id: "gpu",
-        title: "Graphics",
-        text: "32%",
-        note: "Apple M4 Max",
-        icon: "graphics",
-        level: 0.32,
         tone: "ok",
       },
     ],
@@ -71,43 +108,18 @@ export const ADDED: Added[] = [
     subject: { kind: "machine" },
     contributions: [
       {
-        kind: "status",
-        id: "usage",
-        title: "Usage limits",
-        text: "25% left",
-        note: "Claude Code's Weekly · 75% used · resets in 3d 4h",
-        icon: "usage",
-        level: 0.75,
-        tone: "warn",
-      },
-      { kind: "command", id: "refresh", title: "Read the limits again", icon: "refresh" },
-      {
         kind: "details",
         id: "limits",
         title: "Usage limits",
         view: {
-          as: "tree",
-          items: [
-            {
-              label: "Claude Code",
-              text: "/Users/me/.claude",
-              items: [
-                {
-                  label: "Weekly",
-                  text: "75% · resets in 3d 0h",
-                  mark: { icon: "warning", tone: "warn", title: "near its limit" },
-                },
-                { label: "5h", text: "12% · resets in 2h 40m" },
-              ],
-            },
-            {
-              label: "Codex",
-              text: "/Users/me/.codex",
-              items: [{ label: "Weekly", text: "13% · resets in 2d 18h" }],
-            },
+          as: "sections",
+          sections: [
+            { title: "Claude Code", text: "/Users/me/.claude", view: CLAUDE_LIMITS },
+            { title: "Codex", text: "/Users/me/.codex", view: CODEX_LIMITS },
           ],
         },
       },
+      { kind: "command", id: "refresh", title: "Read the limits again", icon: "refresh" },
     ],
   },
   {
@@ -347,6 +359,20 @@ export function fakeWork(): WorkWatch {
       work.added = new Map(
         WORKTREE_ADDED.map((added) => [added.extension, { ...added, subject: worktree }]),
       );
+    const account = sight.subjects?.find((subject) => subject.kind === "account");
+    if (account !== undefined)
+      work.added = new Map([
+        [
+          "adroit.usage-limits",
+          {
+            extension: "adroit.usage-limits",
+            subject: account,
+            contributions: [
+              { kind: "details", id: "limits", title: "Usage limits", view: CLAUDE_LIMITS },
+            ],
+          },
+        ],
+      ]);
     for (const seen of watchers) seen(work);
   };
   return {
