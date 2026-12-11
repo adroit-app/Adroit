@@ -205,10 +205,62 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             }
         }
     }
+    // GTK cannot run the platform's own Minimize, Maximize and Close Window,
+    // and draws them disabled; the app runs its own in their places.
+    #[cfg(target_os = "linux")]
+    for item in menu.items()? {
+        let MenuItemKind::Submenu(submenu) = item else {
+            continue;
+        };
+        for (at, one) in submenu.items()?.into_iter().enumerate() {
+            let MenuItemKind::Predefined(predefined) = &one else {
+                continue;
+            };
+            let Some(id) = predefined.text().ok().and_then(|text| window_action(&text)) else {
+                continue;
+            };
+            let own = MenuItem::with_id(app, id, predefined.text()?, true, None::<&str>)?;
+            submenu.remove(predefined)?;
+            submenu.insert(&own, at)?;
+        }
+    }
     Ok(menu)
 }
 
 const NEW_WINDOW: &str = "window.new";
+const MINIMIZE: &str = "window.minimize";
+const MAXIMIZE: &str = "window.maximize";
+const CLOSE_WINDOW: &str = "window.close";
+
+/// The app's own item for the platform's window item labelled `text`, its
+/// mnemonic marks aside.
+#[cfg(target_os = "linux")]
+fn window_action(text: &str) -> Option<&'static str> {
+    match text.replace('&', "").as_str() {
+        "Minimize" => Some(MINIMIZE),
+        "Maximize" => Some(MAXIMIZE),
+        "Close Window" => Some(CLOSE_WINDOW),
+        _ => None,
+    }
+}
+
+/// Runs a window item of the app's own on the focused window.
+fn window_item(app: &AppHandle, id: &str) -> tauri::Result<()> {
+    let Some(window) = app
+        .webview_windows()
+        .into_values()
+        .find(|window| window.is_focused().unwrap_or(false))
+    else {
+        return Ok(());
+    };
+    match id {
+        MINIMIZE => window.minimize(),
+        MAXIMIZE if window.is_maximized()? => window.unmaximize(),
+        MAXIMIZE => window.maximize(),
+        CLOSE_WINDOW => window.close(),
+        _ => Ok(()),
+    }
+}
 
 /// Tells the page, as the event `editor`, what each editor draws and asks
 /// for.
@@ -262,10 +314,14 @@ fn main() {
             Ok(())
         })
         .on_menu_event(|app, event| {
-            if event.id() == NEW_WINDOW
-                && let Err(e) = new_window(app)
-            {
-                eprintln!("adroit-next-desktop: no new window: {e}");
+            let id = event.id().as_ref();
+            let done = if id == NEW_WINDOW {
+                new_window(app)
+            } else {
+                window_item(app, id)
+            };
+            if let Err(e) = done {
+                eprintln!("adroit-next-desktop: menu item {id} failed: {e}");
             }
         })
         .on_window_event(|window, event| {
@@ -295,4 +351,17 @@ fn main() {
             eprintln!("adroit-next-desktop: {e}");
             std::process::exit(1);
         });
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_platform_window_items_are_known_by_their_labels_with_mnemonics() {
+        assert_eq!(window_action("&Minimize"), Some(MINIMIZE));
+        assert_eq!(window_action("Ma&ximize"), Some(MAXIMIZE));
+        assert_eq!(window_action("C&lose Window"), Some(CLOSE_WINDOW));
+        assert_eq!(window_action("&Quit"), None);
+    }
 }
