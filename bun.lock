@@ -20,7 +20,7 @@
     "packages/chat": {
       "name": "@next-adroit/chat",
       "dependencies": {
-        "@adroit-app/chat-core": "0.5.1",
+        "@adroit-app/chat-core": "0.6.0",
       },
     },
     "packages/link": {
@@ -32,8 +32,8 @@
     "packages/web": {
       "name": "@next-adroit/web",
       "dependencies": {
-        "@adroit-app/chat-core": "0.5.1",
-        "@adroit-app/chat-ui": "0.5.1",
+        "@adroit-app/chat-core": "0.6.0",
+        "@adroit-app/chat-ui": "0.6.0",
         "@arto-app/markdown": "0.50.1",
         "@next-adroit/chat": "workspace:*",
         "@next-adroit/link": "workspace:*",
@@ -45,9 +45,9 @@
     },
   },
   "packages": {
-    "@adroit-app/chat-core": ["@adroit-app/chat-core@0.5.1", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.12.1" } }, "sha512-tSki98tDCLk5dVpPYfQtIQvxzUrnhgHjUCfEzY0aHYg4ML32x5zJeNPuv2JJzwIUji0cO0l2feHDgKCu/f93vQ=="],
+    "@adroit-app/chat-core": ["@adroit-app/chat-core@0.6.0", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.12.1" } }, "sha512-ZJEncWgqJSgXWVZYGSV1/+5im391GXOo1xrZgqNSokFeQleig8Dv16hgKX9n40W69Icw/2s+Eye6hSL4paZvcA=="],
 
-    "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.5.1", "", { "dependencies": { "@adroit-app/chat-core": "0.5.1", "@agentclientprotocol/sdk": "^2.12.1", "@arto-app/markdown": "^0.50.1", "@tabler/icons": "^3.55.0", "lit": "^3.3.3" } }, "sha512-u5+Dx2QZVnfffyTc2TK4pRkzm8sRg8ZjX0plSHPctAP6O2rCMfMT8i8YwL2knu3cuxluzR5mDe2n+4kG+FAHdQ=="],
+    "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.6.0", "", { "dependencies": { "@adroit-app/chat-core": "0.6.0", "@agentclientprotocol/sdk": "^2.12.1", "@arto-app/markdown": "^0.50.1", "@tabler/icons": "^3.55.0", "lit": "^3.3.3" } }, "sha512-V+m+2DgwjAw7IhS3b1EZDgJT5X6exhI+voz1gTeDayriquNjFGOrNZuTmDB0cqJrT9y7y6QvCrHKvqxGFShF3Q=="],
 
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.12.1", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-STHv/LxeTJaJyZkEsz0HxMxNY3Vmqflh4IZiJcmn/1XdzVRtV8Mte5AKbyNycK4eNav8/B20ThkzVxi2E8jmEg=="],
 
