@@ -23,6 +23,10 @@ describe("the key list", () => {
       does: "Show the key list",
     });
   });
+
+  it("says what each binding does as a sentence, not by the action's name", () => {
+    for (const bound of boundKeys()) expect(bound.does, bound.action).toMatch(/^[A-Z]/);
+  });
 });
 
 describe("file creation keys", () => {

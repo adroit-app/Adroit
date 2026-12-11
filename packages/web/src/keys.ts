@@ -522,7 +522,7 @@ const DOES: Readonly<Record<Action, string>> = {
   "waiting.next": "Show the next session waiting on you",
   "waiting.prev": "Show the previous session waiting on you",
   "session.new": "Draft a new session",
-  "session.rename": "rename",
+  "session.rename": "Rename the session",
   "cursor.down": "Move to the next row",
   "cursor.up": "Move to the previous row",
   "cursor.first": "Move to the first row",

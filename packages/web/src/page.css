@@ -1916,6 +1916,7 @@ adroit-chat[hidden],
 }
 .settings-keys-where {
   color: var(--text-2);
+  white-space: nowrap;
 }
 /* Too narrow for three columns: each binding is its keys beside what they do,
    and where they do it beneath. */
@@ -1937,6 +1938,9 @@ adroit-chat[hidden],
   .settings-keys td:first-child {
     width: auto;
     grid-row: span 2;
+  }
+  .settings-keys-where {
+    white-space: normal;
   }
   .settings-keys-where > .settings-keys-action {
     display: inline;
