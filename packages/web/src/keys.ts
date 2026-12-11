@@ -564,6 +564,11 @@ export function boundKeys(): Bound[] {
   return [...listed("global"), ...AREA_NAMES.flatMap(listed)];
 }
 
+/** The keys that run `action` wherever the focus is, when any do. */
+export function keysOf(action: Action): string | undefined {
+  return boundKeys().find((bound) => bound.area === "global" && bound.action === action)?.keys;
+}
+
 const ACTIONS = Object.keys(DOES).filter((one): one is Action => one in DOES);
 
 /** Whether `name` is an action the page has, as something else names one. */

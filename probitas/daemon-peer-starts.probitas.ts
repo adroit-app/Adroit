@@ -157,8 +157,14 @@ export default scenario("peer-starts-open-only-for-the-visible-parent-and-never-
       };
       await d.capture("daemon-peer-starts-background-parent-kept");
       const wideViewport = b.page.viewportSize() as { width: number; height: number };
-      const sessionsToggle = b.page.getByTitle("Show or hide the sessions", { exact: true });
-      const detailsToggle = b.page.getByTitle("Show or hide the details", { exact: true });
+      const sessionsToggle = b.page.getByRole("button", {
+        name: "Show or hide the tree",
+        exact: true,
+      });
+      const detailsToggle = b.page.getByRole("button", {
+        name: "Show or hide the details",
+        exact: true,
+      });
       const originalSides = {
         sessions: await sessionsToggle.getAttribute("aria-pressed"),
         details: await detailsToggle.getAttribute("aria-pressed"),

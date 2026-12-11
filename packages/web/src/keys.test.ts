@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { boundKeys, hints, isAction, Keys, keyFile, keyName, sendKey, useKeyFile } from "./keys.ts";
+import {
+  boundKeys,
+  hints,
+  isAction,
+  Keys,
+  keyFile,
+  keyName,
+  keysOf,
+  sendKey,
+  useKeyFile,
+} from "./keys.ts";
 
 const press = (
   key: string,
@@ -213,6 +223,25 @@ it("reserves pane rearrangement and vertical navigation even while typing in a t
     keys.press("Ctrl+q", "terminal");
     expect(keys.press(key as string, "terminal")).toEqual({ run: action });
   }
+});
+
+describe("keysOf", () => {
+  afterEach(() => useKeyFile(undefined));
+
+  it("names the keys an action is bound to everywhere", () => {
+    expect(keysOf("tree.toggle")).toBe("Mod+b");
+  });
+
+  it("follows the keys a keys.toml binds instead", () => {
+    const file = keyFile(`[global]\n"Mod+b" = "none"\n"Ctrl+q e" = "tree.toggle"\n`);
+    if (typeof file === "string") throw new Error(file);
+    useKeyFile(file);
+    expect(keysOf("tree.toggle")).toBe("Ctrl+q e");
+  });
+
+  it("names nothing for an action bound only in an area", () => {
+    expect(keysOf("cursor.down")).toBeUndefined();
+  });
 });
 
 describe("keys.toml", () => {

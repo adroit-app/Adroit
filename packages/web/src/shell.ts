@@ -4,7 +4,7 @@
 
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
-import { type Area, hints, sendKey } from "./keys.ts";
+import { type Action, type Area, hints, keysOf, sendKey } from "./keys.ts";
 import { onNarrow, type Side, toggled } from "./sides.ts";
 import type { SessionState } from "./tree-rows.ts";
 
@@ -59,14 +59,15 @@ export function shell(keep?: Keep, narrow?: Narrow): Shell {
   const crumbs = element("div", { className: "header-crumbs" });
   const chips = element("div", { className: "header-chips" });
   const toggles = {
-    sidebar: paneToggle("layout-sidebar", "Show or hide the sessions"),
-    details: paneToggle("layout-sidebar-right", "Show or hide the details"),
+    sidebar: paneToggle("layout-sidebar", "Show or hide the tree", "tree.toggle"),
+    details: paneToggle("layout-sidebar-right", "Show or hide the details", "details.toggle"),
   };
   const settings = element(
     "a",
     { className: "pane-toggle", href: "#/settings", title: "Settings", ariaLabel: "Settings" },
     icon("settings", 16),
   );
+  keyed(settings, "Settings", "settings.open");
   const header = element(
     "header",
     { className: "header" },
@@ -255,8 +256,26 @@ export function shell(keep?: Keep, narrow?: Narrow): Shell {
   return made;
 }
 
-function paneToggle(name: IconName, title: string): HTMLButtonElement {
-  return element("button", { type: "button", className: "pane-toggle", title }, icon(name, 16));
+function paneToggle(name: IconName, title: string, action: Action): HTMLButtonElement {
+  const button = element(
+    "button",
+    { type: "button", className: "pane-toggle", title, ariaLabel: title },
+    icon(name, 16),
+  );
+  keyed(button, title, action);
+  return button;
+}
+
+/** Names in `button`'s tooltip the keys that do what it does, as they are bound when it is pointed at. */
+function keyed(button: HTMLElement, title: string, action: Action): void {
+  const name = () => {
+    const keys = keysOf(action);
+    button.title =
+      keys === undefined ? title : `${title} (${keys.split(" ").map(shownKey).join(" ")})`;
+  };
+  button.addEventListener("pointerenter", name);
+  button.addEventListener("focus", name);
+  name();
 }
 
 /** How a session stands, drawn as Adroit marks it. */
