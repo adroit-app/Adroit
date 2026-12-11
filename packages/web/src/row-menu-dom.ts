@@ -52,6 +52,7 @@ export function bindRowMenu(tree: HTMLElement, parts: RowMenuParts, signal?: Abo
         event.clientY,
         rowEntries(shape).map((entry) => ({
           label: entry.label,
+          apart: entry.apart === true,
           run: () => choose(tree, where(row), entry, parts),
         })),
       );

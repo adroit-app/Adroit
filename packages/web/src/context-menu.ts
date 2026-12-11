@@ -7,6 +7,8 @@ import { element } from "./dom.ts";
 export interface Choice {
   label: string;
   run(): void;
+  /** Whether the choice begins a group drawn apart from the one before. */
+  apart?: boolean;
 }
 
 let shown: (() => void) | undefined;
@@ -19,7 +21,11 @@ export function showContextMenu(x: number, y: number, choices: readonly Choice[]
   const items = choices.map((choice) =>
     element(
       "button",
-      { className: "context-item", type: "button", role: "menuitem" },
+      {
+        className: choice.apart ? "context-item apart" : "context-item",
+        type: "button",
+        role: "menuitem",
+      },
       choice.label,
     ),
   );

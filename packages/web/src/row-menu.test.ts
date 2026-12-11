@@ -2,19 +2,25 @@ import { describe, expect, it } from "vitest";
 import { rowEntries } from "./row-menu.ts";
 
 describe("what a tree row's menu offers", () => {
-  it("opens, renames, copies and stops a session", () => {
+  it("opens, names, starts beside and stops a session, in groups drawn apart", () => {
     expect(rowEntries({ kind: "session", name: "Fix the bug", buttons: [] })).toEqual([
       { label: "Open", open: true },
-      { label: "Rename", action: "session.rename" },
+      { label: "Rename", action: "session.rename", apart: true },
       { label: "Copy name", copy: "Fix the bug" },
-      { label: "Stop", action: "session.stop" },
+      { label: "New session here", action: "session.new", apart: true },
+      { label: "Shell here", action: "shell.open" },
+      { label: "Neovim here", action: "neovim.open" },
+      { label: "Stop", action: "session.stop", apart: true },
     ]);
   });
 
-  it("opens and copies a terminal", () => {
+  it("opens and copies a terminal, and starts beside it", () => {
     expect(rowEntries({ kind: "terminal", name: "zsh", buttons: [] })).toEqual([
       { label: "Open", open: true },
-      { label: "Copy name", copy: "zsh" },
+      { label: "Copy name", copy: "zsh", apart: true },
+      { label: "New session here", action: "session.new", apart: true },
+      { label: "Shell here", action: "shell.open" },
+      { label: "Neovim here", action: "neovim.open" },
     ]);
   });
 
