@@ -69,6 +69,7 @@ import {
 } from "./sessions.ts";
 import { askSettings } from "./settings.ts";
 import { refreshSettings, settingsPlace, settingsScreen } from "./settings-page.ts";
+import { beSettingsWindow, isSettingsWindow, openSettingsWindow } from "./settings-window.ts";
 import { type Shell, shell } from "./shell.ts";
 import { newSessionHref, type Sidebar, sidebar } from "./sidebar.ts";
 import {
@@ -94,6 +95,8 @@ const app = document.getElementById("app") as HTMLElement;
 // In the desktop app, its shell: the shell holds the links and the page asks
 // it for them, with no key or pairing of the page's own.
 const desktop: Invoke | undefined = inDesktopApp(globalThis) ? (invoke as Invoke) : undefined;
+/** Whether the page is the desktop app's settings window, which shows the settings alone. */
+const settingsWindow = desktop !== undefined && isSettingsWindow(getCurrentWindow().label);
 // The desktop app's notifications have no listeners of their own; what is chosen is told here.
 if (desktop)
   void addPluginListener("notification", "actionPerformed", (performed: unknown) => {
@@ -211,6 +214,7 @@ function notifierOf(place: Place): Notifier {
 
 /** Tells the user, while the window is elsewhere, of sessions that came to need them. */
 function tellWaiting(place: Place): void {
+  if (settingsWindow) return;
   // What stands before the machine first lists its sessions is nothing new.
   if (!place.listed) return;
   const elected = notifierOf(place);
@@ -287,6 +291,13 @@ async function main(): Promise<void> {
   applyFont();
   useKeys();
   const frame = shell(localStorage, narrow);
+  if (desktop && settingsWindow) beSettingsWindow(desktop, frame.element);
+  // The app's settings are a window of their own, not a page of this one.
+  if (desktop)
+    frame.settings.addEventListener("click", (event) => {
+      event.preventDefault();
+      runAction("settings.open");
+    });
   addEventListener("focus", () => focus.focused());
   addEventListener("blur", () => focus.blurred());
   addEventListener("pagehide", () => focus.blurred());
@@ -875,6 +886,10 @@ async function main(): Promise<void> {
     }
     try {
       const settings = settingsPlace(hash);
+      if (settingsWindow && settings === undefined) {
+        location.replace(on(place, "#/settings"));
+        return;
+      }
       if (terminal !== undefined || id) {
         contents.open({
           kind: terminal !== undefined ? "terminal" : "session",
@@ -961,6 +976,10 @@ async function main(): Promise<void> {
           }).catch((error) => console.warn("The conversation could not be read", error))
       : undefined,
     layout(action) {
+      if (settingsWindow) {
+        if (action === "tab.close") void getCurrentWindow().close();
+        return;
+      }
       // Closing is for the tab in sight; the rest bring the tabs back into it.
       if (action === "tab.close" && !frame.center.querySelector(".content-layout")) return;
       if (action.startsWith("tab.")) {
@@ -1009,7 +1028,10 @@ async function main(): Promise<void> {
     draft: () => scratchDraft(current()),
     resume: (machine) => resumeDraft((machine && places.get(machine)) || current()),
     settings: () => {
-      location.hash = on(current(), "#/settings");
+      const place = current();
+      if (settingsWindow) return;
+      if (desktop) openSettingsWindow(desktop, on(place, "#/settings"), place.name);
+      else location.hash = on(place, "#/settings");
     },
     rename(id, machine) {
       const place = (machine && places.get(machine)) || current();

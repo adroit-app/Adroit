@@ -1,12 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the page may ask of the app's core: its events, to hear what the editors draw, notifications, to tell of sessions that wait, and focus, to come forward when one is chosen",
-  "windows": ["main", "window-*"],
+  "description": "What the page may ask of the app's core: its events, to hear what the editors draw, notifications, to tell of sessions that wait, focus, to come forward when one is chosen, and closing, for the settings window to close itself",
+  "windows": ["main", "window-*", "settings"],
   "permissions": [
     "core:default",
     "core:window:allow-set-focus",
     "core:window:allow-unminimize",
+    "core:window:allow-close",
     "notification:default"
   ]
 }

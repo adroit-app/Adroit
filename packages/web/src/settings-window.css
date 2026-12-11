@@ -1,0 +1,16 @@
+/* The settings window: the settings alone, edge to edge, as the old Settings window was. */
+.app.settings-window > .header,
+.app.settings-window > .footer,
+.app.settings-window .sidebar,
+.app.settings-window .details,
+.app.settings-window .panel-splitter {
+  display: none;
+}
+.app.settings-window > .app-body {
+  padding: 0;
+}
+.app.settings-window .center-panel {
+  border: 0;
+  border-radius: 0;
+  background: var(--ground);
+}

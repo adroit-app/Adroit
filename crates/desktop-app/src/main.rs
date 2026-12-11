@@ -17,6 +17,8 @@ use tauri::{
 };
 use tokio::sync::broadcast::error::RecvError;
 
+mod settings_window;
+
 /// The state folder of this machine's server.
 struct Home(PathBuf);
 
@@ -302,6 +304,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .manage(Carrier::default())
         .manage(home)
+        .manage(settings_window::Place::default())
         .setup(|app| {
             let host =
                 tauri::async_runtime::block_on(async { editors::start(&editors::program()) })?;
@@ -327,6 +330,9 @@ fn main() {
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
                 window_gone(window.app_handle(), window.label());
+                if window.label() != settings_window::LABEL {
+                    settings_window::close_when_alone(window.app_handle(), window.label());
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -345,6 +351,8 @@ fn main() {
             stream_finish,
             stream_reset,
             stream_free,
+            settings_window::settings_open,
+            settings_window::settings_place,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {

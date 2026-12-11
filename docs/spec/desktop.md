@@ -13,6 +13,13 @@ window is a page of its own, sharing the conversations' drafts, and a
 conversation that comes to need the user is told of once, not once a window.
 A new window opens with no panes; only the first window's panes are there
 again when the app starts again.
+
+The settings open in a window of their own, from the key that opens them or
+the header's settings button; when it is open it is brought forward instead.
+It shows the settings of the machine the window it was opened from is on,
+without the tree and the details, and closes with the last of the other
+windows. In a browser the settings are a page of the window instead.
+
 A folder of the machine the app runs on can be shown in Finder, or the
 system's file manager elsewhere, from its row's context menu.
 
