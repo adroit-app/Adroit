@@ -2,6 +2,7 @@
 // out: what belongs to this browser, and what belongs to the machine, each
 // page listed beside the one shown.
 
+import { keptIn } from "./app-shell.ts";
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
 import { keepKeys, keptKeys } from "./kept-keys.ts";
@@ -54,6 +55,9 @@ export interface SettingsParts {
   at?: (hash: string) => string;
 }
 
+/** What keeps this page's own settings: this browser, or the app. */
+const HERE = keptIn(typeof location === "undefined" ? "https:" : location.protocol);
+
 const refreshers = new WeakMap<Shell, () => void>();
 
 /** Refresh machine navigation while a profile form keeps its unsaved values. */
@@ -79,7 +83,7 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
   const nav = element(
     "nav",
     { className: "settings-nav", ariaLabel: "Settings" },
-    element("p", { className: "settings-nav-heading" }, "This browser"),
+    element("p", { className: "settings-nav-heading" }, `This ${HERE}`),
     item("appearance", "palette", "Appearance"),
     item("keys", "keyboard", "Keys"),
     element("p", { className: "settings-nav-heading" }, `This machine: ${parts.machine}`),
@@ -292,7 +296,7 @@ function themeChoices(): HTMLElement {
   return element(
     "fieldset",
     { className: "settings-fields" },
-    element("legend", { className: "settings-legend" }, "Theme of this browser"),
+    element("legend", { className: "settings-legend" }, `Theme of this ${HERE}`),
     ...choices.map(([choice, label]) => {
       const radio = element("input", { type: "radio", name: "theme", value: choice });
       radio.checked = choice === kept;
