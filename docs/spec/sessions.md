@@ -158,3 +158,10 @@ to a window already showing that conversation, not a command to change its
 selection. It belongs to the current server's lifetime; it is not restored
 with the conversation. Windows keep their selected tabs when reconnecting
 or reloading instead of replaying old invitations.
+
+A prompt a window sent as its link failed is neither lost nor sent twice.
+Once the window links again, a prompt the session took stays in its
+conversation, and one it never took goes back into that window's prompt,
+ahead of what was being written there, or is sent again as it was sent when
+it holds more than text. A prompt the session's log no longer reaches back
+to is not given back, since whether it was taken cannot be told.

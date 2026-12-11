@@ -73,8 +73,23 @@ export interface SessionChat extends ChatConnection {
   readonly nativeTui: boolean;
   /** Resolves after entries through this sequence have reached the chat client. */
   displayed(through: number): Promise<void>;
+  /**
+   * Resolves, once the log has been told up to now, whether the host took a
+   * prompt sent under `idempotencyKey`; rejects when the stream ends first.
+   */
+  took(idempotencyKey: string): Promise<boolean>;
   /** Gives the stream up; the chat is told nothing more. */
   close(): void;
+}
+
+/**
+ * Whether a request failed with no answer from the session: the stream ended
+ * or could not carry it, so the request may or may not have been taken.
+ */
+export function unanswered(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("code" in error)) return true;
+  const data = (error as { data?: { unanswered?: unknown } }).data;
+  return data?.unanswered === true;
 }
 
 /**
@@ -97,6 +112,8 @@ class Session {
   #readOnly = false;
   /** Every entry so far, so a chat that connects later is told all of it. */
   readonly #log: Message[] = [];
+  /** The host let the start of the log go before telling it. */
+  #cut = false;
   /** The agent's questions no one has answered, by id. */
   readonly #open = new Map<string | number, Message>();
   /** Those already put to the connected chat, each withdrawn from it by its controller. */
@@ -151,6 +168,21 @@ class Session {
           await new Promise<void>((resolve) => this.#progress.add(resolve));
         }
         await this.#telling;
+      },
+      took: async (key) => {
+        while (!this.#caughtUp) {
+          if (this.#ended !== undefined)
+            throw new Error("the session ended before its log was told");
+          await new Promise<void>((resolve) => this.#progress.add(resolve));
+        }
+        const took = this.#log.some(
+          (message) =>
+            message.method === "session/prompt" &&
+            (message.params as { idempotencyKey?: unknown } | undefined)?.idempotencyKey === key,
+        );
+        if (!took && this.#cut)
+          throw new Error("the log no longer holds its start, where the prompt may be");
+        return took;
       },
       abilities: { steer: extensions },
       promptCapabilities: { image: capabilities?.prompt?.image != null },
@@ -235,8 +267,13 @@ class Session {
         for (const ready of this.#progress) ready();
         this.#progress.clear();
         return;
+      case "truncated":
+        this.#cut = true;
+        return;
       case "caught_up":
         this.#caughtUp = true;
+        for (const ready of this.#progress) ready();
+        this.#progress.clear();
         this.#askOpen();
         this.#finishReplay();
         return;
@@ -409,7 +446,11 @@ class Session {
     for (const [, resolve] of this.#waiting) {
       resolve({
         jsonrpc: "2.0",
-        error: { code: -32603, message: error ?? "the session ended" },
+        error: {
+          code: -32603,
+          message: error ?? "the session ended",
+          data: { unanswered: true },
+        },
       });
     }
     this.#waiting.clear();

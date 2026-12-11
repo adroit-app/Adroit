@@ -67,6 +67,7 @@ import {
 import { applyFont, applyTheme, chatTheme, keptTheme } from "./theme.ts";
 import { readTimeline } from "./timeline.ts";
 import { machineName, standing } from "./tree-rows.ts";
+import { UnsettledPrompts } from "./unsettled.ts";
 import { showView } from "./view-dialog.ts";
 import { WindowReadings } from "./window-readings.ts";
 import { addedAbout, runCommand, type StartOffer, type WorkWatch, watchWork } from "./work.ts";
@@ -76,6 +77,8 @@ const app = document.getElementById("app") as HTMLElement;
 /** What the header calls the machine that served the page: its host. */
 const homeName = machineName(location.hostname);
 const promptDrafts = new PromptDrafts(localStorage);
+// Per window: another window's prompt on its way is not this one's to give back.
+const unsettled = new UnsettledPrompts(sessionStorage);
 
 /** Where this page's machine links browsers: the origin that served it. */
 const homeUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
@@ -1228,14 +1231,19 @@ async function showSession(
   };
   chat.connection = {
     ...watched.tee(connection),
-    prompt: namePrompts(connection.prompt, renameSession, (error) => {
-      if (current())
-        showOn(place)("Could not save the session name", element("p", {}, String(error)));
-    }),
+    prompt: unsettled.keep(
+      place.drafts,
+      id,
+      namePrompts(connection.prompt, renameSession, (error) => {
+        if (current())
+          showOn(place)("Could not save the session name", element("p", {}, String(error)));
+      }),
+    ),
   };
   const theme = chatTheme();
   if (theme !== undefined) chat.theme = theme;
   const draft = bindPromptDraft(chat, promptDrafts, place.drafts, id);
+  void unsettled.restore(place.drafts, id, connection, chat, promptDrafts);
   const cwd = session.cwd;
   let screen: SessionScreen | undefined;
   let wasNative = false;
@@ -1270,12 +1278,17 @@ async function showSession(
       session = next;
       chat.connection = {
         ...watched.tee(connection),
-        prompt: namePrompts(connection.prompt, renameSession, (error) => {
-          if (current())
-            showOn(place)("Could not save the session name", element("p", {}, String(error)));
-        }),
+        prompt: unsettled.keep(
+          place.drafts,
+          next.id,
+          namePrompts(connection.prompt, renameSession, (error) => {
+            if (current())
+              showOn(place)("Could not save the session name", element("p", {}, String(error)));
+          }),
+        ),
       };
       draft.retarget(next.id, true);
+      void unsettled.restore(place.drafts, next.id, connection, chat, promptDrafts);
       place.sessions = [next, ...place.sessions.filter((one) => one.id !== next.id)];
       native.update(next, connection.nativeTui);
       screen?.update(next);

@@ -6,7 +6,7 @@ import type {
 } from "@adroit-app/chat-core";
 import { ChatController } from "@adroit-app/chat-core";
 import { assert, describe, expect, it } from "vitest";
-import { type Blobs, type Channel, sessionChat } from "./session.ts";
+import { type Blobs, type Channel, sessionChat, unanswered } from "./session.ts";
 
 /** A session stream whose host's side the test plays. */
 class FakeStream implements Channel {
@@ -432,6 +432,61 @@ describe("sessionChat", () => {
       idempotencyKey: "k1",
     });
     await expect(prompt).resolves.toEqual({ messageId: "m1" });
+  });
+
+  it("tells a prompt left unanswered when the stream ended from one the agent refused", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+
+    const refused = chat.prompt({ prompt: [], idempotencyKey: "k1" });
+    await settle();
+    const request = stream.acp().find((m) => m.method === "session/prompt");
+    stream.reply({
+      op: "acp",
+      acp: { jsonrpc: "2.0", id: request?.id, error: { code: -32603, message: "agent broke" } },
+    });
+    const lost = chat.prompt({ prompt: [], idempotencyKey: "k2" });
+    await settle();
+    stream.raw(undefined);
+
+    const refusal = await refused.catch((error: unknown) => error);
+    const loss = await lost.catch((error: unknown) => error);
+    expect(unanswered(refusal)).toBe(false);
+    expect(unanswered(loss)).toBe(true);
+    expect(unanswered(new Error("the link failed"))).toBe(true);
+  });
+
+  it("tells, once caught up, whether the host took a prompt sent under a key", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+    const taken = (seq: number, key: string) => ({
+      op: "entry",
+      seq,
+      at: 0,
+      acp: {
+        jsonrpc: "2.0",
+        id: seq,
+        method: "session/prompt",
+        params: { sessionId: "s1", idempotencyKey: key, prompt: [] },
+      },
+    });
+
+    const asked = chat.took("k1");
+    const other = chat.took("k2");
+    stream.reply(taken(1, "k1"), { op: "caught_up", last: 1 });
+
+    await expect(asked).resolves.toBe(true);
+    await expect(other).resolves.toBe(false);
+  });
+
+  it("cannot tell a prompt was never taken once the log has let its start go", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+
+    const asked = chat.took("k1");
+    stream.reply({ op: "truncated", first: 40 }, { op: "caught_up", last: 41 });
+
+    await expect(asked).rejects.toThrow();
   });
 
   it("rejects a prompt the agent refused with its error", async () => {
