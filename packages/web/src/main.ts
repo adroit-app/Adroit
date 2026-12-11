@@ -76,7 +76,13 @@ import {
   settingsPlace,
   settingsScreen,
 } from "./settings-page.ts";
-import { beSettingsWindow, isSettingsWindow, openSettingsWindow } from "./settings-window.ts";
+import {
+  beSettingsWindow,
+  isSettingsWindow,
+  openSettingsWindow,
+  showInWork,
+  takeShownPlaces,
+} from "./settings-window.ts";
 import { type Shell, shell } from "./shell.ts";
 import { newSessionHref, type Sidebar, sidebar } from "./sidebar.ts";
 import {
@@ -302,7 +308,10 @@ async function main(): Promise<void> {
   followKept(() => keysChanged?.());
   const frame = shell(localStorage, narrow);
   if (desktop && settingsWindow) beSettingsWindow(desktop, frame.element);
-  else if (desktop) followKeptZoom();
+  else if (desktop) {
+    followKeptZoom();
+    takeShownPlaces();
+  }
   // The app's settings are a window of their own, not a page of this one.
   if (desktop)
     frame.settings.addEventListener("click", (event) => {
@@ -948,7 +957,10 @@ async function main(): Promise<void> {
               ? place.link.ask<ServerReply>("server", request)
               : Promise.resolve({ op: "refused", reason: `${place.name} is not linked` }),
           openTerminal: (terminal) => {
-            location.hash = on(place, `#/terminal/${encodeURIComponent(terminal.id)}`);
+            const shown = on(place, `#/terminal/${encodeURIComponent(terminal.id)}`);
+            // The settings window shows only settings; the terminal is worked in beside the work.
+            if (desktop && settingsWindow) showInWork(desktop, shown);
+            else location.hash = shown;
           },
           at: (hash) => on(place, hash),
         });

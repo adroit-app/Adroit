@@ -18,7 +18,8 @@ The settings open in a window of their own, from the key that opens them or
 the header's settings button; when it is open it is brought forward instead.
 It shows the settings of the machine the window it was opened from is on,
 without the tree and the details, and closes with the last of the other
-windows. In a browser the settings are a page of the window instead.
+windows. A terminal it starts, to sign in to an agent, is shown in the window
+of the work last in front. In a browser the settings are a page of the window instead.
 
 The menu bar holds the page's actions under menus as the old Adroit's did:
 Session, Edit, View, Go, Layout, Window and Help, with Settings… in the app

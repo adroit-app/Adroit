@@ -440,19 +440,24 @@ pub fn chosen(app: &AppHandle, id: &str) -> tauri::Result<()> {
 /// window is, the settings window for what it does itself and the window
 /// on the work last in front for the rest.
 fn acting(app: &AppHandle, front: Option<WebviewWindow>, action: &str) -> Option<WebviewWindow> {
+    match front {
+        Some(window) if window.label() != settings_window::LABEL => Some(window),
+        Some(window) if settings_acts(action) => Some(window),
+        _ => work_window(app),
+    }
+}
+
+/// The window on the machine's work last in front, else any such window.
+pub fn work_window(app: &AppHandle) -> Option<WebviewWindow> {
     let last = || {
         let label = app.state::<LastFront>().0.lock().ok()?.clone()?;
         app.get_webview_window(&label)
     };
-    match front {
-        Some(window) if window.label() != settings_window::LABEL => Some(window),
-        Some(window) if settings_acts(action) => Some(window),
-        _ => last().or_else(|| {
-            app.webview_windows()
-                .into_values()
-                .find(|window| window.label() != settings_window::LABEL)
-        }),
-    }
+    last().or_else(|| {
+        app.webview_windows()
+            .into_values()
+            .find(|window| window.label() != settings_window::LABEL)
+    })
 }
 
 /// Whether the settings window does `action` itself rather than pass it on.

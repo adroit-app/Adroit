@@ -43,3 +43,19 @@ export function beSettingsWindow(shell: Invoke, frame: HTMLElement): void {
     .then(go)
     .catch((error: unknown) => console.warn("The settings window has no place", error));
 }
+
+/** Shows `place` in the window on the machine's work last in front, and brings it forward. */
+export function showInWork(shell: Invoke, place: string): void {
+  void shell("settings_show", { place }).catch((error: unknown) =>
+    console.warn("The window of the work could not show it", error),
+  );
+}
+
+/** Moves this window of the work to each place the settings window hands it. */
+export function takeShownPlaces(): void {
+  void getCurrentWebviewWindow()
+    .listen<string>("show-place", (event) => {
+      location.hash = event.payload;
+    })
+    .catch((error: unknown) => console.warn("The settings cannot show things here", error));
+}

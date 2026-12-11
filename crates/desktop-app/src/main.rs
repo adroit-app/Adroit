@@ -257,6 +257,7 @@ fn main() {
             stream_free,
             settings_window::settings_open,
             settings_window::settings_place,
+            settings_window::settings_show,
             menu_bar::menu_keys,
         ])
         .run(tauri::generate_context!())

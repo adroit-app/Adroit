@@ -40,6 +40,22 @@ pub fn settings_open(
         .map_err(|e| e.to_string())
 }
 
+/// Shows `place` in the window on the machine's work last in front, and
+/// brings it forward: what Settings starts there, a terminal to sign in
+/// with, is worked in there rather than in the settings.
+#[tauri::command]
+pub fn settings_show(app: AppHandle, place: String) -> Result<(), String> {
+    let window = crate::menu_bar::work_window(&app).ok_or("no window shows the work")?;
+    app.emit_to(
+        EventTarget::webview_window(window.label()),
+        "show-place",
+        place,
+    )
+    .map_err(|e| e.to_string())?;
+    let _ = window.unminimize();
+    window.set_focus().map_err(|e| e.to_string())
+}
+
 /// The place the settings window was opened at, which it shows first.
 #[tauri::command]
 pub fn settings_place(kept: State<'_, Place>) -> Result<String, String> {
