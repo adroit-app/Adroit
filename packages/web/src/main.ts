@@ -7,13 +7,15 @@ import "./page.css";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Invoke, linkHome } from "@next-adroit/link/shell";
-import { invoke } from "@tauri-apps/api/core";
+import { addPluginListener, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { RunCommand, ShowView } from "./added-view.ts";
 import { inDesktopApp } from "./app-shell.ts";
 import { type ContentView, content } from "./content.ts";
 import { readOver } from "./conversation-reader.ts";
 import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
+import { noticeExtra, tappedNotice } from "./desktop-notice.ts";
 import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { ConversationWatch } from "./digest.ts";
 import { element } from "./dom.ts";
@@ -91,6 +93,15 @@ const app = document.getElementById("app") as HTMLElement;
 // In the desktop app, its shell: the shell holds the links and the page asks
 // it for them, with no key or pairing of the page's own.
 const desktop: Invoke | undefined = inDesktopApp(globalThis) ? (invoke as Invoke) : undefined;
+// The desktop app's notifications have no listeners of their own; what is chosen is told here.
+if (desktop)
+  void addPluginListener("notification", "actionPerformed", (performed: unknown) => {
+    const told = tappedNotice(performed, getCurrentWindow().label);
+    const place = told && places.get(told.machine);
+    if (!told || !place) return;
+    void getCurrentWindow().setFocus();
+    location.hash = on(place, `#/session/${encodeURIComponent(told.session)}`);
+  }).catch((error: unknown) => console.debug("No notification can be chosen", error));
 let homeName = machineName(location.hostname);
 // What the desktop app's editors draw and ask for, told to the editor each is about.
 const editorNotices = new EditorNotices();
@@ -208,7 +219,20 @@ function tellWaiting(place: Place): void {
   for (const one of told) {
     let shown: Notification;
     try {
-      shown = new Notification(one.title, { body: one.body, tag: `session:${one.session}` });
+      const options: NotificationOptions & { extra?: object } = {
+        body: one.body,
+        tag: `session:${one.session}`,
+        // The desktop app tells what is chosen through its own listener, by this.
+        ...(desktop
+          ? {
+              extra: noticeExtra(
+                { machine: place.server, session: one.session },
+                getCurrentWindow().label,
+              ),
+            }
+          : {}),
+      };
+      shown = new Notification(one.title, options);
     } catch (error) {
       // Mobile browsers notify only through a service worker.
       console.debug("No notification could be shown", error);
