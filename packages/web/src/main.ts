@@ -75,6 +75,7 @@ import { readTimeline } from "./timeline.ts";
 import { machineName, standing } from "./tree-rows.ts";
 import { UnsettledPrompts } from "./unsettled.ts";
 import { showView } from "./view-dialog.ts";
+import { WaitingNotices } from "./waiting-notices.ts";
 import { WindowReadings } from "./window-readings.ts";
 import { addedAbout, runCommand, type StartOffer, type WorkWatch, watchWork } from "./work.ts";
 
@@ -170,6 +171,34 @@ function everySession(): Session[] {
   return [...places.values()].flatMap((place) => place.sessions);
 }
 
+const waitingNotices = new WeakMap<Place, WaitingNotices>();
+
+/** Tells the user, while the window is elsewhere, of sessions that came to need them. */
+function tellWaiting(place: Place): void {
+  // What stands before the machine first lists its sessions is nothing new.
+  if (!place.listed) return;
+  const notices = waitingNotices.get(place) ?? new WaitingNotices();
+  waitingNotices.set(place, notices);
+  const told = notices.seen(place.sessions);
+  if (told.length === 0 || document.hasFocus()) return;
+  if (!("Notification" in globalThis) || Notification.permission !== "granted") return;
+  for (const one of told) {
+    let shown: Notification;
+    try {
+      shown = new Notification(one.title, { body: one.body, tag: `session:${one.session}` });
+    } catch (error) {
+      // Mobile browsers notify only through a service worker.
+      console.debug("No notification could be shown", error);
+      return;
+    }
+    // The desktop app's notifications are plain objects without listeners.
+    shown.onclick = () => {
+      window.focus();
+      location.hash = on(place, `#/session/${encodeURIComponent(one.session)}`);
+    };
+  }
+}
+
 /** Shows what a command answered, the session it offered starting on `place`'s start screen. */
 function showOn(place: Place): ShowView {
   return (title, drawn, start) =>
@@ -204,9 +233,14 @@ async function main(): Promise<void> {
   applyFont();
   useKeys();
   const frame = shell(localStorage);
+  // Notifications are asked for at the first press, as browsers want.
+  if ("Notification" in globalThis && Notification.permission === "default")
+    addEventListener("pointerdown", () => void Notification.requestPermission(), { once: true });
   const drawTrees = () => {
-    for (const place of places.values())
+    for (const place of places.values()) {
       place.tree.update(place.sessions, shownId(place), place.terminals, shownTerminal(place));
+      tellWaiting(place);
+    }
     frame.standing(standing(everySession()));
   };
   const sendInitial = (place: Place, listed: Session[]) => {

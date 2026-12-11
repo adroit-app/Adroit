@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import type { Session } from "./sessions.ts";
+import { WaitingNotices } from "./waiting-notices.ts";
+
+const session = (id: string, more: Partial<Session> = {}): Session => ({
+  id,
+  cwd: `/w/${id}`,
+  workspace: `/w/${id}`,
+  worktree: `/w/${id}`,
+  agent: "claude",
+  started: 0,
+  running: true,
+  waiting: false,
+  state: "working",
+  ...more,
+});
+
+describe("what the user is told of sessions", () => {
+  it("tells nothing of the sessions first seen, however they stand", () => {
+    const notices = new WaitingNotices();
+    expect(notices.seen([session("a", { state: "waiting", waiting: true })])).toEqual([]);
+  });
+
+  it("tells of a session that came to wait on the user, by its title", () => {
+    const notices = new WaitingNotices();
+    notices.seen([session("a", { title: "Fix the bug" })]);
+    expect(notices.seen([session("a", { title: "Fix the bug", state: "waiting" })])).toEqual([
+      { session: "a", title: "Fix the bug", body: "Waiting for you" },
+    ]);
+  });
+
+  it("tells of a session whose turn finished unread", () => {
+    const notices = new WaitingNotices();
+    notices.seen([session("a", { code: "zvpw" })]);
+    expect(notices.seen([session("a", { code: "zvpw", state: "idle", unread: true })])).toEqual([
+      { session: "a", title: "zvpw", body: "Finished" },
+    ]);
+  });
+
+  it("tells once, until the session moves on and comes back", () => {
+    const notices = new WaitingNotices();
+    notices.seen([session("a")]);
+    notices.seen([session("a", { state: "waiting" })]);
+    expect(notices.seen([session("a", { state: "waiting" })])).toEqual([]);
+    notices.seen([session("a")]);
+    expect(notices.seen([session("a", { state: "waiting" })])).toHaveLength(1);
+  });
+
+  it("tells of a session that appears already waiting, once others were seen", () => {
+    const notices = new WaitingNotices();
+    notices.seen([]);
+    expect(notices.seen([session("b", { state: "waiting" })])).toHaveLength(1);
+  });
+
+  it("names a session by its folder when it has neither title nor code", () => {
+    const notices = new WaitingNotices();
+    notices.seen([session("a")]);
+    expect(notices.seen([session("a", { state: "waiting" })])[0]?.title).toBe("a");
+  });
+});

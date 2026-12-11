@@ -142,6 +142,7 @@ fn main() {
         std::process::exit(1);
     };
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .manage(Carrier::default())
         .manage(home)
         .setup(|app| {

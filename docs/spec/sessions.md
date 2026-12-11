@@ -58,6 +58,12 @@ its conversation in the foreground. Opening another window or leaving a
 window in the background does not mark its results read. A late read
 acknowledgment cannot clear a later turn's unread result.
 
+While a window is not focused, it tells the user in a system notification
+when a conversation comes to wait for them or finishes a turn unread, once
+each time. Conversations already standing so when the window opens are not
+told of. In a browser, choosing the notification shows that conversation,
+and the page asks for leave to notify at the first press in it.
+
 Running sessions prevent idle system sleep on macOS, and ask logind and the
 GNOME session to prevent it on Linux where they are available. The display
 and screen lock keep their normal policy. macOS and logind inhibit idle
