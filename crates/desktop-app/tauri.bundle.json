@@ -2,7 +2,20 @@
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg", "deb", "rpm"],
-    "externalBin": ["binaries/adroit-next"]
+    "targets": [
+      "app",
+      "dmg",
+      "deb",
+      "rpm"
+    ],
+    "externalBin": [
+      "binaries/adroit-next"
+    ]
+  },
+  "build": {
+    "beforeBundleCommand": {
+      "script": "perl scripts/unnix.pl target/release/adroit-next-desktop crates/desktop-app/binaries",
+      "cwd": "../.."
+    }
   }
 }
