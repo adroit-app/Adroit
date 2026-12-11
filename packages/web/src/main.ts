@@ -786,12 +786,29 @@ async function main(): Promise<void> {
   };
   /** The machine the page is on, or the page's own when it is on none it knows. */
   const current = (): Place => here().place ?? (places.get(home) as Place);
+  /** The machine whose row the tree's cursor is on, which the details then describe. */
+  let selected: Place | undefined;
   const showDetails = () => {
-    const shown = current();
+    const shown = selected ?? current();
     frame.settings.href = on(shown, "#/settings");
     for (const place of places.values()) place.details.shown(place === shown);
   };
   const trees = element("div", { className: "sidebar-machines" });
+  const select = (row: Element | null) => {
+    const machine = row?.closest(".list-row.environment")?.closest<HTMLElement>("[data-machine]")
+      ?.dataset.machine;
+    const next = machine === undefined ? undefined : places.get(machine);
+    if (next === selected) return;
+    selected = next;
+    frame.selects(next !== undefined);
+    showDetails();
+  };
+  trees.addEventListener("focusin", (event) =>
+    select(event.target instanceof Element ? event.target : null),
+  );
+  trees.addEventListener("focusout", (event) => {
+    if (!(event.relatedTarget instanceof Node && trees.contains(event.relatedTarget))) select(null);
+  });
   const adding = addMachinePrompt({
     secret: device.secret,
     added(machine) {

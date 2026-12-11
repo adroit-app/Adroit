@@ -11,7 +11,8 @@ same axis, including those made by repeated splits.
 
 Closing a pane or tab gives up its view, without stopping the session or
 terminal. Stopping a program is a separate action. The header and details
-follow the focused pane. A terminal shown more than once uses the focused
+follow the focused pane. While the tree's cursor is on a machine, the details
+describe that machine instead. A terminal shown more than once uses the focused
 pane's size.
 
 Tabs, focused panes and split sizes are restored in the same browser for

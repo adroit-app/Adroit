@@ -42,6 +42,8 @@ export interface Shell {
   toggle(side: Side, shown?: boolean, remember?: boolean): void;
   /** Whether the content describes something, which the details then show. */
   describes(on: boolean): void;
+  /** Whether the details describe the machine the tree is on, over what the content describes. */
+  selects(on: boolean): void;
   /** The content is visible without a side panel or modal over it. */
   contentVisible(): boolean;
   /** Says at the foot where the keys are and what they do there, and the keys typed so far. */
@@ -125,6 +127,7 @@ export function shell(keep?: Keep, narrow?: Narrow): Shell {
   details.tabIndex = -1;
   const app = element("div", { className: "app" }, header, body, footer);
   let describing = false;
+  let selecting = false;
   let shown = {
     sidebar: keep?.getItem("adroit.sidebar") !== "hidden",
     details: keep?.getItem("adroit.details") !== "hidden",
@@ -140,8 +143,8 @@ export function shell(keep?: Keep, narrow?: Narrow): Shell {
       toggles[side].classList.toggle("on", shown[side]);
       toggles[side].setAttribute("aria-pressed", String(shown[side]));
     }
-    own.hidden = !describing;
-    idle.hidden = describing;
+    own.hidden = !describing || selecting;
+    idle.hidden = describing && !selecting;
     app.dispatchEvent(new Event("contentvisibilitychange"));
   };
   for (const side of ["sidebar", "details"] as const) {
@@ -251,6 +254,10 @@ export function shell(keep?: Keep, narrow?: Narrow): Shell {
     },
     describes(on) {
       describing = on;
+      draw();
+    },
+    selects(on) {
+      selecting = on;
       draw();
     },
     keysAt(area, pending) {
