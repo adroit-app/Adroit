@@ -2,32 +2,32 @@
 // the content; an overview of it, its files, its changes and what extensions add about its
 // worktree in the details.
 
-import { requestsView } from "./requests-view.ts";
-import { relaysView } from "./relays-view.ts";
-import type { RelayPage } from "./relays.ts";
-import type { Policy, PolicyAction } from "./requests.ts";
 import type { ShowView } from "./added-view.ts";
-import { correspondenceView } from "./correspondence-view.ts";
-import type { ImportedPage, Page } from "./correspondence.ts";
 import { changesView } from "./changes-view.ts";
+import type { ImportedPage, Page } from "./correspondence.ts";
+import { correspondenceView } from "./correspondence-view.ts";
 import { details } from "./details.ts";
+import type { Digest } from "./digest.ts";
 import { element } from "./dom.ts";
-import { fileTree } from "./file-tree.ts";
 import type { CreateEntry } from "./file-creation.ts";
 import type { EntryOperations } from "./file-operations.ts";
+import { fileTree } from "./file-tree.ts";
 import type { FileView } from "./file-view.ts";
 import type { FileReply } from "./folders.ts";
 import { icon } from "./icons.ts";
-import type { Digest } from "./digest.ts";
 import { type OverviewView, overviewView } from "./overview.ts";
-import type { ProcessSource } from "./processes.ts";
 import { arranged, keptPanel } from "./panel.ts";
+import type { ProcessSource } from "./processes.ts";
+import type { RelayPage } from "./relays.ts";
+import { relaysView } from "./relays-view.ts";
+import type { Policy, PolicyAction } from "./requests.ts";
+import { requestsView } from "./requests-view.ts";
 import type { Session } from "./sessions.ts";
 import { glyph, type Shell } from "./shell.ts";
+import type { Tree as TimelineTree } from "./timeline.ts";
+import { timelineView } from "./timeline-view.ts";
 import { baseName, sessionCrumbs, sessionName, sessionState } from "./tree-rows.ts";
 import type { CommandReply, Subject, WorkWatch } from "./work.ts";
-import { timelineView } from "./timeline-view.ts";
-import type { Tree as TimelineTree } from "./timeline.ts";
 import { worktreeAdded } from "./worktree-added.ts";
 
 /** What a session's screen is made of, given by the page or by a story. */
@@ -99,7 +99,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
 
   const sessionTab = element("button", { type: "button", className: "tab session-tab" });
   const action = element("button", { type: "button", className: "tab", title: "Session actions" });
-  const problem = element("span", { className: "problem", role: "status" });
+  const problem = element("p", { className: "problem session-problem", role: "status" });
   let acting = false;
   action.addEventListener("click", () => {
     const run = session.running || session.state === "sleeping" ? parts.stop : parts.resume;
@@ -156,7 +156,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     });
     sessionTab.focus();
   });
-  const tabsRow = element("div", { className: "tabs-row" }, sessionTab, editor, action, problem);
+  const tabsRow = element("div", { className: "tabs-row" }, sessionTab, editor, action);
   if (parts.native) tabsRow.append(parts.native.controls);
   const content = element("div", { className: "center-content" }, parts.chat);
   if (parts.native) content.append(parts.native.element);
@@ -248,6 +248,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   choose(false);
   frame.center.replaceChildren(
     element("div", { className: "tabs" }, element("div", { className: "tabs-scroll" }, tabsRow)),
+    problem,
     content,
   );
   let overview: OverviewView | undefined;

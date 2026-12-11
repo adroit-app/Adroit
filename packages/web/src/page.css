@@ -824,6 +824,17 @@ adroit-chat {
   margin: 0;
   color: var(--fail);
 }
+/* Why the session's action failed, whole, under its bar. */
+.session-problem {
+  flex: none;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.session-problem:empty {
+  display: none;
+}
 .banner {
   position: fixed;
   top: 8px;
