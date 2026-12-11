@@ -3,5 +3,10 @@
   "identifier": "default",
   "description": "What the page may ask of the app's core: its events, to hear what the editors draw, notifications, to tell of sessions that wait, and focus, to come forward when one is chosen",
   "windows": ["main", "window-*"],
-  "permissions": ["core:default", "core:window:allow-set-focus", "notification:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-focus",
+    "core:window:allow-unminimize",
+    "notification:default"
+  ]
 }

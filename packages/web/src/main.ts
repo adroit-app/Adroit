@@ -99,7 +99,9 @@ if (desktop)
     const told = tappedNotice(performed, getCurrentWindow().label);
     const place = told && places.get(told.machine);
     if (!told || !place) return;
-    void getCurrentWindow().setFocus();
+    const window = getCurrentWindow();
+    // A minimized window ignores being focused until it is restored.
+    void window.unminimize().then(() => window.setFocus());
     location.hash = on(place, `#/session/${encodeURIComponent(told.session)}`);
   }).catch((error: unknown) => console.debug("No notification can be chosen", error));
 let homeName = machineName(location.hostname);
