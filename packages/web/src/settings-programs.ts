@@ -47,21 +47,39 @@ function programGroup(
   keep: ReturnType<typeof keeper>,
   words: { command: string; placeholder: string },
 ): HTMLElement {
-  // What was last kept, and what the page means now: a change sent while
-  // another is answered carries that one too.
+  // What was last kept and what the page means now. One save is out at a
+  // time; a change made meanwhile goes after it, with it, and a save refused
+  // puts the whole program back as kept.
   let kept = now;
   let wanted = now;
+  let saving = false;
+  let waiting: { control: HTMLInputElement | HTMLTextAreaElement; said: HTMLElement } | undefined;
   const commandSaid = saidLine();
   const envSaid = saidLine();
-  const save = (
-    next: Program,
-    control: HTMLInputElement | HTMLTextAreaElement,
-    said: HTMLElement,
-    back: () => void,
-  ) =>
-    void keep({ key, value: next }, control, said, back).then((done) => {
-      if (done) kept = next;
+  const save = (control: HTMLInputElement | HTMLTextAreaElement, said: HTMLElement) => {
+    if (saving) {
+      waiting = { control, said };
+      return;
+    }
+    saving = true;
+    const sent = wanted;
+    void keep({ key, value: sent }, control, said, () => {
+      wanted = kept;
+      waiting = undefined;
+      command.value = commandLine(kept.command);
+      env.value = envText(kept.env);
+    }).then((done) => {
+      saving = false;
+      if (done) kept = sent;
+      const next = waiting;
+      waiting = undefined;
+      if (next) save(next.control, next.said);
     });
+  };
+  // Text that does not read takes back the change its field had waiting.
+  const unwanted = (control: HTMLInputElement | HTMLTextAreaElement) => {
+    if (waiting?.control === control) waiting = undefined;
+  };
   const wrong = (said: HTMLElement, text: string) => {
     said.classList.add("wrong");
     said.textContent = text;
@@ -72,12 +90,13 @@ function programGroup(
     mono: true,
     changed: (value) => {
       const parsed = commandWords(value);
-      if (parsed === undefined) return wrong(commandSaid, "A quote or a backslash is left open");
-      wanted = { ...wanted, command: parsed };
-      save(wanted, command, commandSaid, () => {
+      if (parsed === undefined) {
+        unwanted(command);
         wanted = { ...wanted, command: kept.command };
-        command.value = commandLine(kept.command);
-      });
+        return wrong(commandSaid, "A quote or a backslash is left open");
+      }
+      wanted = { ...wanted, command: parsed };
+      save(command, commandSaid);
     },
   });
   const env = textArea({
@@ -86,12 +105,13 @@ function programGroup(
     mono: true,
     changed: (value) => {
       const parsed = envLines(value);
-      if (parsed === undefined) return wrong(envSaid, "Each line is NAME=value");
-      wanted = { ...wanted, env: parsed };
-      save(wanted, env, envSaid, () => {
+      if (parsed === undefined) {
+        unwanted(env);
         wanted = { ...wanted, env: kept.env };
-        env.value = envText(kept.env);
-      });
+        return wrong(envSaid, "Each line is NAME=value");
+      }
+      wanted = { ...wanted, env: parsed };
+      save(env, envSaid);
     },
   });
   return settingGroup(

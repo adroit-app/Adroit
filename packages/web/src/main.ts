@@ -795,15 +795,16 @@ async function main(): Promise<void> {
     for (const place of places.values()) place.details.shown(place === described);
   };
   const trees = element("div", { className: "sidebar-machines" });
+  /** Lists, in place, each machine the browser's list holds that the window does not. */
+  const joinListed = () => {
+    if (settingsWindow) return;
+    for (const machine of loadMachines(localStorage))
+      if (!places.has(machine.server)) join(machine);
+  };
   // A machine restored, or paired with, in another window of this browser is listed here too.
-  if (!settingsWindow)
-    addEventListener("storage", (event) => {
-      if (
-        event.key === MACHINES &&
-        loadMachines(localStorage).some((machine) => !places.has(machine.server))
-      )
-        location.reload();
-    });
+  addEventListener("storage", (event) => {
+    if (event.key === MACHINES) joinListed();
+  });
   const select = (row: Element | null) => {
     const machine = row?.closest(".list-row.environment")?.closest<HTMLElement>("[data-machine]")
       ?.dataset.machine;
@@ -981,10 +982,7 @@ async function main(): Promise<void> {
               ? askProfiles(place.link.open("profiles"), request)
               : Promise.resolve({ op: "refused", reason: `${place.name} is not linked` }),
           profileKey: place.server,
-          // The settings window lists no machines; the windows that do read the list again.
-          restored: () => {
-            if (!settingsWindow) location.reload();
-          },
+          restored: joinListed,
           askServer: (request) =>
             place.link
               ? place.link.ask<ServerReply>("server", request)
