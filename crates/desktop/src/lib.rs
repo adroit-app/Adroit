@@ -3,6 +3,7 @@
 //! carrying the messages of the streams the page opens on them.
 
 pub mod carry;
+pub mod editors;
 
 use std::path::Path;
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { boundKeys, hints, Keys, keyFile, keyName, useKeyFile } from "./keys.ts";
+import { boundKeys, hints, isAction, Keys, keyFile, keyName, useKeyFile } from "./keys.ts";
 
 const press = (
   key: string,
@@ -397,5 +397,14 @@ describe("filtering and resuming", () => {
     }
     expect(new Keys().press("/", "tree")).toEqual({ run: "filter" });
     expect(new Keys().press("O", "tree")).toEqual({ run: "session.resume" });
+  });
+});
+
+describe("an action named from elsewhere", () => {
+  it("is one when the page has it, and not otherwise", () => {
+    expect(isAction("prompt.leave")).toBe(true);
+    expect(isAction("window.next")).toBe(true);
+    expect(isAction("prompt.dance")).toBe(false);
+    expect(isAction("toString")).toBe(false);
   });
 });

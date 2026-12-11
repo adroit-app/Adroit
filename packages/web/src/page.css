@@ -3621,3 +3621,114 @@ adroit-chat[hidden] {
   flex: none;
   padding: 6px 8px;
 }
+
+/* The desktop app's editor in a conversation's composer slot: Neovim's
+   lines in the page's own look, with the cursor, the completion menu and
+   the command line it tells. */
+.editor-surface {
+  --editor-line: 1.5em;
+  position: relative;
+  margin: 0 12px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: var(--editor-line);
+  cursor: text;
+  outline: none;
+}
+.editor-surface:focus-within {
+  border-color: var(--run);
+}
+.editor-line {
+  min-height: var(--editor-line);
+  white-space: pre;
+  overflow: hidden;
+}
+.editor-cursor {
+  display: inline-block;
+  background: var(--text);
+  color: var(--raised);
+}
+.editor-surface[data-mode="insert"] .editor-cursor,
+.editor-surface[data-mode="replace"] .editor-cursor {
+  background: none;
+  color: inherit;
+  box-shadow: inset 2px 0 0 var(--text);
+}
+.editor-surface:not(:focus-within) .editor-cursor {
+  background: none;
+  color: inherit;
+  box-shadow: inset 0 0 0 1px var(--text-2);
+}
+.editor-below {
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+  padding-top: 4px;
+  color: var(--text-2);
+  white-space: pre-wrap;
+}
+.editor-below[hidden],
+.editor-popup[hidden] {
+  display: none;
+}
+.editor-popup {
+  position: absolute;
+  z-index: 2;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  min-width: 12em;
+  max-height: calc(8 * var(--editor-line));
+  overflow: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: 0 4px 12px var(--shadow);
+}
+.editor-choice {
+  display: flex;
+  gap: 1em;
+  padding: 0 10px;
+  white-space: pre;
+}
+.editor-choice.selected {
+  background: var(--select);
+}
+.editor-choice .kind,
+.editor-choice .menu {
+  color: var(--text-2);
+}
+/* Takes the keys where the cursor is, and shows nothing over it but what an
+   input method composes there. */
+.editor-input {
+  appearance: none;
+  position: absolute;
+  width: 1px;
+  height: var(--editor-line);
+  padding: 0;
+  border: 0;
+  margin: 0;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  caret-color: transparent;
+  outline: none;
+  opacity: 0;
+}
+.editor-input.composing {
+  opacity: 1;
+  width: auto;
+  min-width: 1px;
+  background: var(--raised);
+}
+.editor-probe {
+  position: absolute;
+  visibility: hidden;
+  white-space: pre;
+}

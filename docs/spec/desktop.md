@@ -7,3 +7,11 @@ The app links to that machine's server as its own user, with no pairing, as
 soon as the server runs, and links again whenever the link is lost. It keeps
 no key of its own, and adding another machine is offered in a browser, not
 in the app.
+
+Prompts are written in Neovim: the app runs the `adroit.nvim` editor beside
+it and draws it where a conversation's prompt is written, holding the
+conversation's draft. The user's own Neovim configuration applies, under its
+own application name. Ctrl+Enter, or Command+Enter on macOS, sends what it
+holds; Escape in normal mode leaves it for the conversation. Text an input
+method composes is shown at the cursor and typed as it is committed. When
+Neovim cannot be started, the conversation's own prompt is used instead.

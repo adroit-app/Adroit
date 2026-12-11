@@ -557,3 +557,8 @@ export function boundKeys(): Bound[] {
 }
 
 const ACTIONS = Object.keys(DOES).filter((one): one is Action => one in DOES);
+
+/** Whether `name` is an action the page has, as something else names one. */
+export function isAction(name: string): name is Action {
+  return Object.hasOwn(DOES, name);
+}

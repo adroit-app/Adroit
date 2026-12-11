@@ -35,7 +35,8 @@ export interface KeyParts {
   signal?: AbortSignal;
 }
 
-export function bindKeys(frame: Shell, parts: KeyParts): void {
+/** Binds the page's keys, and gives what runs an action as its key would. */
+export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => void {
   const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
   const keys = new Keys();
   const where = () => areaOf(frame, deepActive());
@@ -214,6 +215,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): void {
     signal: parts.signal,
   });
   frame.keysAt(where());
+  return (action) => run(action, where());
 }
 
 /** The element with the focus, looked for inside the shadow roots it opens. */

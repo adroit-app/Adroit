@@ -8,6 +8,7 @@ import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Invoke, linkHome } from "@next-adroit/link/shell";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { RunCommand, ShowView } from "./added-view.ts";
 import { type ContentView, content } from "./content.ts";
 import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
@@ -15,12 +16,14 @@ import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { ConversationWatch } from "./digest.ts";
 import { element } from "./dom.ts";
 import { draftPlace, draftScreen } from "./draft.ts";
+import { type EditorNotice, EditorNotices } from "./editor-notices.ts";
 import type { ClipHolder } from "./file-operations.ts";
 import { fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FilePlaces, FileReply } from "./folders.ts";
 import { InitialPrompts } from "./initial-prompts.ts";
 import { useKeys } from "./kept-keys.ts";
+import { type Action, isAction } from "./keys.ts";
 import { keepLinked } from "./linked.ts";
 import { addMachinePrompt, removeDialog, renameDialog } from "./machine-add.ts";
 import { machineView } from "./machine-view.ts";
@@ -40,6 +43,7 @@ import { PeerStarts } from "./peer-starts.ts";
 import { showPicker } from "./picker-dialog.ts";
 import { askProfiles } from "./profiles.ts";
 import { bindPromptDraft, PromptDrafts } from "./prompt-drafts.ts";
+import { slotEditor } from "./prompt-editor.ts";
 import { relayReview } from "./relay-review.ts";
 import { noteTerminalInput, relayReply } from "./relays.ts";
 import { requestPolicy } from "./requests.ts";
@@ -82,6 +86,10 @@ const app = document.getElementById("app") as HTMLElement;
 const desktop: Invoke | undefined =
   "__TAURI_INTERNALS__" in globalThis ? (invoke as Invoke) : undefined;
 let homeName = machineName(location.hostname);
+// What the desktop app's editors draw and ask for, told to the editor each is about.
+const editorNotices = new EditorNotices();
+// Runs one of the page's actions as its key would, once the keys are bound.
+let runAction: (action: Action) => void = () => {};
 const promptDrafts = new PromptDrafts(localStorage);
 // Per window: another window's prompt on its way is not this one's to give back.
 const unsettled = new UnsettledPrompts(sessionStorage);
@@ -822,7 +830,8 @@ async function main(): Promise<void> {
     }
   };
   addEventListener("hashchange", () => void route());
-  bindKeys(frame, {
+  if (desktop) void listen<EditorNotice>("editor", (event) => editorNotices.told(event.payload));
+  runAction = bindKeys(frame, {
     picker: () => pick(current()),
     layout(action) {
       // Closing is for the tab in sight; the rest bring the tabs back into it.
@@ -1274,6 +1283,16 @@ async function showSession(
   const theme = chatTheme();
   if (theme !== undefined) chat.theme = theme;
   const draft = bindPromptDraft(chat, promptDrafts, place.drafts, id);
+  // On the desktop, prompts are written in its editor when one opens.
+  const unslot = desktop
+    ? await slotEditor(chat, {
+        ask: (request) => desktop("editor_ask", { request }),
+        notices: editorNotices,
+        run: (action) => {
+          if (isAction(action)) runAction(action);
+        },
+      })
+    : undefined;
   void unsettled.restore(place.drafts, id, connection, chat, promptDrafts);
   const cwd = session.cwd;
   let screen: SessionScreen | undefined;
@@ -1404,7 +1423,8 @@ async function showSession(
     },
     close() {
       native.close();
-      draft.close();
+      // The draft is kept until the editor's last text is in it.
+      void (unslot?.() ?? Promise.resolve()).finally(() => draft.close());
       connection.close();
       screen?.close();
     },

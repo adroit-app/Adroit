@@ -5,8 +5,13 @@
 use std::path::PathBuf;
 
 use adroit_desktop::carry::Carrier;
+use adroit_desktop::editors::{self, NVIM};
+use adroit_extension_host::{EditorNotice, Host};
+use serde_json::{Value, json};
 use tauri::State;
 use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::broadcast::error::RecvError;
 
 /// The state folder of this machine's server.
 struct Home(PathBuf);
@@ -95,6 +100,42 @@ fn stream_free(carrier: State<'_, Carrier>, stream: u64) {
     carrier.free_stream(stream);
 }
 
+/// The editors prompts are written in, beside the app.
+struct Editors(Host);
+
+/// Asks the app's editor `request`, in the terms of an editor provider.
+#[tauri::command]
+async fn editor_ask(editors: State<'_, Editors>, request: Value) -> Result<Value, String> {
+    editors
+        .0
+        .provide(NVIM, "editor", request)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Tells the page, as the event `editor`, what each editor draws and asks
+/// for.
+fn tell_editors(app: &AppHandle, host: &Host) {
+    let mut notices = host.editors();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let told = match notices.recv().await {
+                Ok(EditorNotice::Draw { editor, frame, .. }) => {
+                    json!({"editor": editor, "draw": frame})
+                }
+                Ok(EditorNotice::Act { editor, action, .. }) => {
+                    json!({"editor": editor, "act": action})
+                }
+                // A draw missed is made good by the next one.
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => return,
+            };
+            let _ = app.emit("editor", told);
+        }
+    });
+}
+
 fn main() {
     let Some(home) = Home::find() else {
         eprintln!("adroit-next-desktop: no state folder: set HOME");
@@ -103,8 +144,16 @@ fn main() {
     tauri::Builder::default()
         .manage(Carrier::default())
         .manage(home)
+        .setup(|app| {
+            let host =
+                tauri::async_runtime::block_on(async { editors::start(&editors::program()) })?;
+            tell_editors(app.handle(), &host);
+            app.manage(Editors(host));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             page_error,
+            editor_ask,
             home_server,
             home_name,
             link_home,

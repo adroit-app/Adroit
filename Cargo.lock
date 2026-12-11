@@ -55,8 +55,11 @@ name = "adroit-desktop-app"
 version = "0.0.0"
 dependencies = [
  "adroit-desktop",
+ "adroit-extension-host",
+ "serde_json",
  "tauri",
  "tauri-build",
+ "tokio",
 ]
 
 [[package]]
