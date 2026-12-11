@@ -14,6 +14,7 @@ export type SettingsPlace =
   | "console"
   | "details"
   | "keys"
+  | "removed"
   | "about"
   | `extension:${string}`;
 
@@ -26,6 +27,7 @@ const PAGES = [
   "console",
   "details",
   "keys",
+  "removed",
   "about",
 ] as const;
 
@@ -92,6 +94,7 @@ export const TITLES: Readonly<Record<(typeof PAGES)[number], string>> = {
   console: "Console panel",
   details: "Details panel",
   keys: "Keys",
+  removed: "Removed machines",
   about: "About",
 };
 
@@ -104,6 +107,7 @@ const ICONS: Readonly<Record<(typeof PAGES)[number], IconName>> = {
   console: "console",
   details: "layout-sidebar-right",
   keys: "keyboard",
+  removed: "restore",
   about: "info-circle",
 };
 
@@ -153,6 +157,7 @@ export function settingsNav(parts: NavParts): SettingsNav {
           page("console"),
           ...(parts.details ? [page("details")] : []),
           page("keys"),
+          page("removed"),
         ],
       },
     ],

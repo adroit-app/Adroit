@@ -4,8 +4,10 @@ import {
   at,
   linkAddress,
   loadMachines,
+  loadRemoved,
   removeMachine,
   renameMachine,
+  restoreMachine,
   routed,
 } from "./machines.ts";
 
@@ -63,4 +65,26 @@ it("routes the page's own machine as before, and another under its fingerprint",
     hash: "#/new/%2Fwork",
   });
   expect(routed(`#/on/${other}`, home)).toEqual({ machine: other, hash: "#/" });
+});
+
+it("keeps a machine removed apart, to list it again as it was", () => {
+  const storage = memory();
+  const b = { server: "b".repeat(64), address: "wss://b.example", name: "build box" };
+  addMachine(storage, b);
+  removeMachine(storage, b.server);
+  removeMachine(storage, b.server);
+  expect(loadRemoved(storage)).toEqual([b]);
+
+  restoreMachine(storage, b.server);
+  expect(loadMachines(storage)).toEqual([b]);
+  expect(loadRemoved(storage)).toEqual([]);
+});
+
+it("forgets a machine removed once it is paired with again", () => {
+  const storage = memory();
+  const b = { server: "b".repeat(64), address: "wss://b.example", name: "b" };
+  addMachine(storage, b);
+  removeMachine(storage, b.server);
+  addMachine(storage, { ...b, address: "wss://new.example" });
+  expect(loadRemoved(storage)).toEqual([]);
 });

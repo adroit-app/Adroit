@@ -71,7 +71,10 @@ describe("settingsNav", () => {
 
     expect(labels(nav)).toEqual([
       ["This machine: studio", ["General", "Agents", "Programs"]],
-      ["All machines", ["Appearance", "Window", "Console panel", "Details panel", "Keys"]],
+      [
+        "All machines",
+        ["Appearance", "Window", "Console panel", "Details panel", "Keys", "Removed machines"],
+      ],
     ]);
     expect(nav.foot.label).toBe("About");
   });

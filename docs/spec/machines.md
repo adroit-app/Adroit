@@ -31,7 +31,9 @@ the other machines stay usable.
 
 A machine the window added can be renamed and removed from its heading. The
 name is the window's own. Removing it only stops the window listing it: its
-sessions and terminals go on there, and it is listed again once paired again.
+sessions and terminals go on there, and it is listed again once paired again,
+or restored from the browser's Removed machines settings, which keep it as it
+was when removed.
 The machine that served the page is always listed.
 
 ## Places in the window

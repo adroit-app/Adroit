@@ -25,6 +25,7 @@ import {
 } from "./settings-nav.ts";
 import { aboutPage, consolePage, windowPage } from "./settings-pages.ts";
 import { programsPage } from "./settings-programs.ts";
+import { removedPage } from "./settings-removed.ts";
 import type { Shell } from "./shell.ts";
 import type { Terminal } from "./terminals.ts";
 import "./settings.css";
@@ -39,6 +40,8 @@ export interface SettingsParts {
   openTerminal?: (terminal: Terminal) => void;
   /** Asks the machine's server about itself. */
   askServer?: AskServer;
+  /** A removed machine was listed again. */
+  restored?: () => void;
   /** A settings place as a place on the machine they are of. */
   at?: (hash: string) => string;
 }
@@ -184,6 +187,7 @@ function page(
 ): HTMLElement[] {
   if (place === "general") return [generalPage(parts.machine, parts.ask)];
   if (place === "programs") return [programsPage(parts.ask)];
+  if (place === "removed") return [removedPage(localStorage, parts.restored ?? (() => {}))];
   if (place === "agents" || place.startsWith("agent:"))
     return [
       profilesView({

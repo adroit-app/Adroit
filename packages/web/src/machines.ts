@@ -3,7 +3,8 @@
 
 import type { DeviceStorage } from "./device.ts";
 
-const KEY = "adroit-next.machines";
+export const MACHINES = "adroit-next.machines";
+const REMOVED = "adroit-next.machines.removed";
 
 /** A machine besides the one that served the page. */
 export interface Machine {
@@ -16,8 +17,17 @@ export interface Machine {
 }
 
 export function loadMachines(storage: DeviceStorage): Machine[] {
+  return read(storage, MACHINES);
+}
+
+/** The machines removed from the list, which still admit this browser. */
+export function loadRemoved(storage: DeviceStorage): Machine[] {
+  return read(storage, REMOVED);
+}
+
+function read(storage: DeviceStorage, key: string): Machine[] {
   try {
-    const kept: unknown = JSON.parse(storage.getItem(KEY) ?? "[]");
+    const kept: unknown = JSON.parse(storage.getItem(key) ?? "[]");
     if (!Array.isArray(kept)) return [];
     return kept.filter(
       (one): one is Machine =>
@@ -31,7 +41,7 @@ export function loadMachines(storage: DeviceStorage): Machine[] {
 }
 
 function save(storage: DeviceStorage, machines: readonly Machine[]): void {
-  storage.setItem(KEY, JSON.stringify(machines));
+  storage.setItem(MACHINES, JSON.stringify(machines));
 }
 
 /** Keeps `machine`; one kept already keeps its name and takes the new address. */
@@ -41,6 +51,7 @@ export function addMachine(storage: DeviceStorage, machine: Machine): void {
   if (kept) kept.address = machine.address;
   else machines.push(machine);
   save(storage, machines);
+  forgetRemoved(storage, machine.server);
 }
 
 export function renameMachine(storage: DeviceStorage, server: string, name: string): void {
@@ -51,10 +62,27 @@ export function renameMachine(storage: DeviceStorage, server: string, name: stri
 }
 
 export function removeMachine(storage: DeviceStorage, server: string): void {
+  const gone = loadMachines(storage).find((one) => one.server === server);
+  if (gone) {
+    forgetRemoved(storage, server);
+    storage.setItem(REMOVED, JSON.stringify([...loadRemoved(storage), gone]));
+  }
   save(
     storage,
     loadMachines(storage).filter((one) => one.server !== server),
   );
+}
+
+/** Lists a removed machine again, as it was when removed. */
+export function restoreMachine(storage: DeviceStorage, server: string): void {
+  const back = loadRemoved(storage).find((one) => one.server === server);
+  if (back) addMachine(storage, back);
+}
+
+function forgetRemoved(storage: DeviceStorage, server: string): void {
+  const removed = loadRemoved(storage);
+  if (removed.some((one) => one.server === server))
+    storage.setItem(REMOVED, JSON.stringify(removed.filter((one) => one.server !== server)));
 }
 
 /**

@@ -38,6 +38,7 @@ import {
   at,
   linkAddress,
   loadMachines,
+  MACHINES,
   type Machine,
   removeMachine,
   renameMachine,
@@ -794,6 +795,15 @@ async function main(): Promise<void> {
     for (const place of places.values()) place.details.shown(place === described);
   };
   const trees = element("div", { className: "sidebar-machines" });
+  // A machine restored, or paired with, in another window of this browser is listed here too.
+  if (!settingsWindow)
+    addEventListener("storage", (event) => {
+      if (
+        event.key === MACHINES &&
+        loadMachines(localStorage).some((machine) => !places.has(machine.server))
+      )
+        location.reload();
+    });
   const select = (row: Element | null) => {
     const machine = row?.closest(".list-row.environment")?.closest<HTMLElement>("[data-machine]")
       ?.dataset.machine;
@@ -971,6 +981,10 @@ async function main(): Promise<void> {
               ? askProfiles(place.link.open("profiles"), request)
               : Promise.resolve({ op: "refused", reason: `${place.name} is not linked` }),
           profileKey: place.server,
+          // The settings window lists no machines; the windows that do read the list again.
+          restored: () => {
+            if (!settingsWindow) location.reload();
+          },
           askServer: (request) =>
             place.link
               ? place.link.ask<ServerReply>("server", request)
