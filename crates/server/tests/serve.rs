@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use adroit_chat::Agent;
 use adroit_link::{Connection, Error, Identity, byte_stream, connect, local};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::file::{Entry, FileReply, FileRequest};
@@ -13,7 +14,6 @@ use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
 use adroit_protocol::work::{Folder, Sight, WorkChange, WorkMessage};
 use adroit_server::serve::{Config, serve};
 use adroit_session_host::run::{Config as HostConfig, run};
-use adroit_sessions::sessions::Agent;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
@@ -216,9 +216,12 @@ async fn a_client_starts_a_session_then_finds_it_in_the_list() {
     .collect();
     let agents = [(
         "claude".to_string(),
-        Agent::Command {
-            command: vec!["claude-acp".into()],
-            acp_sdk: "5.6.1".into(),
+        Agent {
+            id: "claude".into(),
+            kind: adroit_chat::Kind::Acp {
+                command: vec!["claude-acp".into()],
+            },
+            ..Agent::by_itself("goose").unwrap()
         },
     )]
     .into();
@@ -292,9 +295,12 @@ async fn a_watching_client_is_sent_the_list_then_each_change_to_it() {
     .collect();
     let agents = [(
         "claude".to_string(),
-        Agent::Command {
-            command: vec!["claude-acp".into()],
-            acp_sdk: "5.6.1".into(),
+        Agent {
+            id: "claude".into(),
+            kind: adroit_chat::Kind::Acp {
+                command: vec!["claude-acp".into()],
+            },
+            ..Agent::by_itself("goose").unwrap()
         },
     )]
     .into();
@@ -391,9 +397,12 @@ async fn a_host_that_does_not_start_in_time_is_stopped_with_what_it_started() {
     let script = format!("sleep 300 & echo $! > {}; exec sleep 300", child.display());
     let agents = [(
         "claude".to_string(),
-        Agent::Command {
-            command: vec!["claude-acp".into()],
-            acp_sdk: "5.6.1".into(),
+        Agent {
+            id: "claude".into(),
+            kind: adroit_chat::Kind::Acp {
+                command: vec!["claude-acp".into()],
+            },
+            ..Agent::by_itself("goose").unwrap()
         },
     )]
     .into();

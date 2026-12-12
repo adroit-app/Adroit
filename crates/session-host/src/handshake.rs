@@ -2,6 +2,7 @@
 //! initializes the agent and opens the one session it hosts. Clients then
 //! share that session rather than each opening their own.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
@@ -26,6 +27,9 @@ pub struct Startup<'a> {
     pub checkpoint: Option<&'a str>,
     pub options: &'a [Value],
     pub meta: Option<&'a Value>,
+    /// The values the agent is set up to give the session's options, by
+    /// option id, as adroit-chat describes them.
+    pub defaults: Option<&'a BTreeMap<String, String>>,
 }
 
 /// Open using the same opaque metadata for a new or resumed conversation.
@@ -82,7 +86,7 @@ pub async fn open_with_options(
         Startup {
             checkpoint: None,
             options,
-            meta: None,
+            ..Startup::default()
         },
     )
     .await
@@ -106,8 +110,7 @@ pub async fn restore(
         mcp,
         Startup {
             checkpoint: Some(checkpoint),
-            options: &[],
-            meta: None,
+            ..Startup::default()
         },
     )
     .await
@@ -125,6 +128,7 @@ async fn open_inner(
         checkpoint,
         options,
         meta,
+        defaults,
     } = setup;
     let mut early = Vec::new();
     let initialized = initialize(to, from, &mut early).await?;
@@ -199,6 +203,46 @@ async fn open_inner(
         early.push(json!({"jsonrpc":"2.0", "method":"session/update", "params":{
             "sessionId":session, "update":{"sessionUpdate":"config_option_update", "configOptions":final_options}
         }}));
+    }
+    if let (Some(defaults), None) = (defaults, checkpoint) {
+        let given: Vec<&str> = options
+            .iter()
+            .filter_map(|option| option["configId"].as_str().or(option["id"].as_str()))
+            .collect();
+        let mut current = configured["configOptions"].clone();
+        let mut changed = false;
+        let v2 = initialized["protocolVersion"] == 2;
+        for (config_id, value) in adroit_chat::bridge::default_changes(&current, defaults) {
+            if given.contains(&config_id.as_str()) {
+                continue;
+            }
+            let change = adroit_chat::bridge::config_change(&session, &config_id, value, v2);
+            let id = format!("adroit-host-default-{config_id}");
+            match ask(
+                to,
+                from,
+                &mut early,
+                &id,
+                "session/set_config_option",
+                change,
+            )
+            .await
+            {
+                Ok(answer) if answer["configOptions"].is_array() => {
+                    current = answer["configOptions"].clone();
+                    changed = true;
+                }
+                // A default is the agent's to refuse, as adroit-chat leaves it;
+                // the session opens with the value the agent kept.
+                _ => {}
+            }
+        }
+        if changed {
+            early.push(json!({"jsonrpc":"2.0","method":"session/update","params":{
+                "sessionId":session,
+                "update":{"sessionUpdate":"config_option_update","configOptions":current}
+            }}));
+        }
     }
     if let Some(checkpoint) = checkpoint {
         let restored = ask(
@@ -882,6 +926,103 @@ mod tests {
                 .unwrap();
         }
     }
+    #[tokio::test]
+    async fn the_values_an_agent_is_set_up_with_are_set_unless_chosen_or_refused() {
+        let (host, agent) = duplex(1 << 16);
+        let (host_read, mut host_write) = tokio::io::split(host);
+        let (agent_read, mut agent_write) = tokio::io::split(agent);
+        let select = |id: &str, current: &str| {
+            json!({"configId": id, "type": "select", "currentValue": current,
+                "options": [{"value": "low"}, {"value": "high"}]})
+        };
+        let opened_with = json!([
+            select("effort", "low"),
+            select("mode", "low"),
+            select("refused", "low"),
+            select("chosen", "low"),
+        ]);
+        let task = tokio::spawn(async move {
+            let mut asked = Vec::new();
+            let mut requests = BufReader::new(agent_read).lines();
+            while let Ok(Some(line)) = requests.next_line().await {
+                let request: Value = serde_json::from_str(&line).unwrap();
+                let reply = match request["method"].as_str().unwrap() {
+                    "initialize" => result(
+                        &request,
+                        json!({"protocolVersion":2,"capabilities":{"session":{"options":{}}}}),
+                    ),
+                    "session/new" => result(
+                        &request,
+                        json!({"sessionId":"s", "configOptions": opened_with}),
+                    ),
+                    "session/set_config_option" => {
+                        let params = &request["params"];
+                        asked.push(params.clone());
+                        if params["configId"] == "refused" {
+                            json!({"jsonrpc":"2.0","id":request["id"],"error":{"code":-32602,"message":"no"}})
+                        } else {
+                            result(
+                                &request,
+                                json!({"configOptions":[select("effort", "high")]}),
+                            )
+                        }
+                    }
+                    method => panic!("unexpected {method}"),
+                };
+                agent_write
+                    .write_all(&adroit_protocol::session::line(&reply).unwrap())
+                    .await
+                    .unwrap();
+            }
+            asked
+        });
+        let defaults: BTreeMap<String, String> = [
+            ("effort", "high"),
+            ("mode", "low"),
+            ("refused", "high"),
+            ("chosen", "high"),
+            ("unknown", "high"),
+        ]
+        .into_iter()
+        .map(|(id, value)| (id.into(), value.into()))
+        .collect();
+        let chosen = [json!({"configId":"chosen", "type":"id", "value":"low"})];
+        let mut lines = Lines::new(BufReader::new(host_read), 4096);
+
+        let opened = open_with_startup(
+            &mut host_write,
+            &mut lines,
+            Path::new("/work"),
+            None,
+            &[],
+            Startup {
+                options: &chosen,
+                defaults: Some(&defaults),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        drop(lines);
+        drop(host_write);
+        let asked = tokio::time::timeout(std::time::Duration::from_secs(2), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            asked,
+            [
+                json!({"sessionId":"s","configId":"effort","value":"high","type":"id"}),
+                json!({"sessionId":"s","configId":"refused","value":"high","type":"id"}),
+            ]
+        );
+        assert_eq!(
+            opened.early.last().unwrap()["params"]["update"]["configOptions"],
+            json!([select("effort", "high")])
+        );
+    }
+
     #[tokio::test]
     async fn selected_initial_values_cannot_be_silently_sent_to_an_unsupported_agent() {
         let (host, agent) = duplex(1 << 16);

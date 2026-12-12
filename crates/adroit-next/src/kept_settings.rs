@@ -344,13 +344,13 @@ mod tests {
         let path = dir.path().join("settings.toml");
         std::fs::write(
             &path,
-            "default_profile='work'\n[agents.work]\nadapter='claude'\nhome='/accounts/work'\n",
+            "default_profile='work'\n[[agents]]\nid='work'\nkind='claude'\nconfigDir='/accounts/work'\n",
         )
         .unwrap();
         let source = SettingsFile::new(&path);
         let first = Source::read(&source).unwrap();
         assert_eq!(first.default_profile.as_deref(), Some("work"));
-        std::fs::write(&path,"default_profile='personal'\n[agents.personal]\nadapter='codex'\nhome='/accounts/personal'\n").unwrap();
+        std::fs::write(&path,"default_profile='personal'\n[[agents]]\nid='personal'\nkind='codex'\nhome='/accounts/personal'\n").unwrap();
         let changed = Source::read(&source).unwrap();
         assert_eq!(changed.default_profile.as_deref(), Some("personal"));
         assert!(!changed.agents.contains_key("work"));
@@ -373,7 +373,7 @@ mod tests {
         use adroit_server::requests::{Key, Preferences};
         let state = tempfile::tempdir().unwrap();
         let path = state.path().join("settings.toml");
-        std::fs::write(&path, "[agents.fixture]\ncommand=['perl','/tmp/fake-agent.pl']\nacp_sdk='5.6.1'\n[picker]\nroots=[]\nghq=false\n").unwrap();
+        std::fs::write(&path, "[[agents]]\nid='fixture'\nkind='acp'\ncommand=['perl','/tmp/fake-agent.pl']\n[picker]\nroots=[]\nghq=false\n").unwrap();
         let source = SettingsFile::new(&path);
         Preferences::activate(&source, state.path()).unwrap();
         Preferences::set(&source, Key::Requests, false).unwrap();

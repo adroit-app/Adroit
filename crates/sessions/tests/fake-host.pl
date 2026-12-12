@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 # A stand-in for `adroit-next session-host` in the server's tests: it leaves
-# the arguments it was given beside its socket, then listens there.
+# the arguments it was given beside its socket, and the startup it was told
+# on its standard input, then listens there.
 use strict;
 use warnings;
 use IO::Socket::UNIX;
@@ -13,6 +14,13 @@ my ($socket) = map { $ARGV[$_ + 1] } grep { $ARGV[$_] eq '--socket' } 0 .. $#ARG
 open my $out, '>', "$socket.args" or die "$socket.args: $!";
 print $out encode_json([@ARGV]);
 close $out;
+if (grep { $_ eq q(--startup-stdin) } @ARGV) {
+    local $/;
+    my $startup = <STDIN>;
+    open my $told, q(>), "$socket.startup" or die "$socket.startup: $!";
+    print $told $startup;
+    close $told;
+}
 (my $id = $socket) =~ s{.*/}{};
 $id =~ s/\.sock$//;
 my ($resume) = map { $ARGV[$_ + 1] } grep { $ARGV[$_] eq '--resume' } 0 .. $#ARGV;

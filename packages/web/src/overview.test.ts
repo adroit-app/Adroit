@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { Digest } from "./digest.ts";
 import { conversationFacts, overviewFacts, showsProcesses } from "./overview.ts";
-import type { Session } from "./sessions.ts";
+import { rememberAgentLabels, type Session } from "./sessions.ts";
+
+// The machine names its agents; the page calls each by the name it gives.
+rememberAgentLabels({
+  op: "agents",
+  agents: ["claude", "codex"],
+  labels: { claude: "Claude Code", codex: "Codex" },
+});
 
 const session = (over: Partial<Session> = {}): Session => ({
   id: "s1",

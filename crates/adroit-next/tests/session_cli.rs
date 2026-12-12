@@ -53,7 +53,7 @@ fn serve(dir: &Path) -> (PathBuf, Running) {
     std::fs::write(
         &settings,
         format!(
-            "[agents.fake]\ncommand = [\"perl\", {:?}]\nacp_sdk = \"test\"\n",
+            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}]\n",
             agent.display().to_string()
         ),
     )

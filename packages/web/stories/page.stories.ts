@@ -958,26 +958,40 @@ function profileSettings(
         : [
             {
               id: "work",
+              label:
+                state === "command"
+                  ? "work"
+                  : state === "unsupported"
+                    ? "future-provider"
+                    : state === "pi"
+                      ? "Pi"
+                      : state === "opencode"
+                        ? "OpenCode"
+                        : "Claude Code",
               revision: "work-account",
               definition:
                 state === "command"
-                  ? { command: ["my-acp-v2-agent", "--profile", "work account"], acp_sdk: "5.6.1" }
+                  ? {
+                      id: "work",
+                      kind: "acp",
+                      command: ["my-acp-v2-agent", "--profile", "work account"],
+                    }
                   : state === "unsupported"
-                    ? { adapter: "future-provider", policy: { scope: "work" } }
+                    ? { id: "work", kind: "future-provider", policy: { scope: "work" } }
                     : state === "pi" || state === "opencode"
                       ? {
-                          adapter: state,
+                          id: "work",
+                          kind: state,
                           program: `/opt/homebrew/bin/${state}`,
-                          args: [],
-                          model: state === "pi" ? "provider/model" : null,
+                          ...(state === "pi" ? { model: "provider/model" } : {}),
                         }
                       : {
-                          adapter: "claude",
-                          home: "~/accounts/work-claude",
+                          id: "work",
+                          kind: "claude",
+                          configDir: "/Users/me/accounts/work-claude",
                           program: "/opt/homebrew/bin/claude",
                           args: ["--verbose"],
-                          model: null,
-                          permission_mode: "plan",
+                          defaults: { mode: "plan" },
                         },
             },
           ],
@@ -1011,7 +1025,12 @@ function profileSettings(
           revision,
           profiles: [
             ...catalog.profiles.filter((one) => one.id !== change.id),
-            { id: change.id, definition: change.definition, revision },
+            {
+              id: change.id,
+              label: String(change.definition.name ?? change.id),
+              definition: { ...change.definition, id: change.id },
+              revision,
+            },
           ],
         };
       else if (change.kind === "remove")

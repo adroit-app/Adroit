@@ -5,9 +5,12 @@ use serde_json::Value;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Profile {
     pub id: String,
-    /// The machine's profile definition, before resolving account paths.
+    /// How the agent is named: its name, or its kind's, as adroit-chat names
+    /// it.
+    pub label: String,
+    /// The agent as adroit-chat describes it.
     pub definition: Value,
-    /// The resolved launch context used for account operations.
+    /// What account operations echo, so a changed profile is refused.
     pub revision: String,
 }
 

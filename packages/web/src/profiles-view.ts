@@ -5,6 +5,8 @@ import {
   type MachineProfile,
   type ProfileCatalog,
   type ProfileEdit,
+  AGENT_KINDS,
+  kindShape,
   type ProfileFields,
   profileDefinition,
   profileFields,
@@ -129,16 +131,15 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
       HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
     >("input, select, textarea"))
       control.disabled =
-        busy || (control.ariaLabel === "Agent type" && fields.kind === "unsupported");
+        busy || (control.ariaLabel === "Agent kind" && fields.kind === "unsupported");
     chooser.disabled = busy || edited || !catalog?.profiles.length;
     fresh.disabled = busy || edited;
     reload.disabled = busy;
     defaults.disabled = busy || edited || !saved;
     save.disabled =
-      busy || fields.kind === "unsupported" || !fields.name.trim() || (!!saved && !edited);
+      busy || fields.kind === "unsupported" || !fields.id.trim() || (!!saved && !edited);
     remove.disabled = busy || edited || !saved;
-    const unavailable =
-      busy || checking || edited || !saved || (fields.kind !== "claude" && fields.kind !== "codex");
+    const unavailable = busy || checking || edited || !saved || !kindShape(fields.kind)?.signIn;
     check.disabled = unavailable;
     login.disabled = unavailable || !parts.openTerminal;
     changes.textContent = busy
@@ -149,12 +150,12 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
           ? "Saved settings"
           : "Create a named profile";
     nativeNote.textContent =
-      fields.kind === "command"
+      fields.kind === "acp"
         ? "Custom ACP commands manage their own sign-in."
         : fields.kind === "unsupported"
           ? "A newer client is needed to edit this profile."
-          : fields.kind === "pi" || fields.kind === "opencode"
-            ? "Account checks and sign-in are not yet available here for this adapter. It uses its native environment."
+          : !kindShape(fields.kind)?.signIn
+            ? "Account checks and sign-in are not available here for this agent. It uses its native environment."
             : "These actions use the saved profile on this machine.";
     if (edited || !saved) {
       accountState.textContent = edited ? "Unsaved changes" : "Not checked";
@@ -163,23 +164,24 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
       accountState.textContent = "Not checked";
   }
   function drawForm() {
-    const name = input("Profile name", "name");
-    name.readOnly = !!saved;
+    const id = input("Profile id", "id");
+    id.readOnly = !!saved;
     const type = element(
       "select",
-      { ariaLabel: "Agent type", className: "launch-input profiles-input" },
-      element("option", { value: "claude" }, "Claude Code"),
-      element("option", { value: "codex" }, "Codex"),
-      element("option", { value: "pi" }, "Pi"),
-      element("option", { value: "opencode" }, "OpenCode"),
-      element("option", { value: "command" }, "Custom ACP command"),
+      { ariaLabel: "Agent kind", className: "launch-input profiles-input" },
+      ...AGENT_KINDS.map((one) => element("option", { value: one.kind }, one.label)),
     );
     if (fields.kind === "unsupported")
-      type.append(element("option", { value: "unsupported" }, "Unsupported profile type"));
+      type.append(element("option", { value: "unsupported" }, "Unsupported profile kind"));
     type.value = fields.kind;
     type.disabled = fields.kind === "unsupported";
     type.onchange = () => {
-      fields = { ...profileFields(), name: fields.name, kind: type.value as ProfileFields["kind"] };
+      fields = {
+        ...profileFields(),
+        id: fields.id,
+        name: fields.name,
+        kind: kindShape(type.value)?.kind ?? "unsupported",
+      };
       generation++;
       checking = false;
       say();
@@ -190,11 +192,12 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
       element(
         "div",
         { className: "profiles-two-fields" },
-        label("Profile name", name),
-        label("Agent type", type),
+        label("Profile id", id),
+        label("Agent kind", type),
       ),
     );
-    if (fields.kind === "unsupported") {
+    const shape = kindShape(fields.kind);
+    if (!shape) {
       form.append(
         element(
           "pre",
@@ -204,64 +207,64 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
       );
       return;
     }
-    if (fields.kind === "command") {
+    form.append(
+      label(
+        "Display name",
+        input("Display name", "name"),
+        `Optional. Empty names the agent ${shape.label}.`,
+      ),
+    );
+    if (shape.command)
       form.append(
         label(
           "ACP command",
           area("ACP command", "command"),
           "A JSON array: the program first, then one string per argument. No shell expansion is applied.",
         ),
-        label(
-          "ACP SDK revision",
-          input("ACP SDK revision", "sdk"),
-          "The SDK revision used by this command. It must speak ACP v2 on standard input and output.",
-        ),
       );
-    } else {
+    else
       form.append(
         label(
-          "Native program",
-          input("Native program", "program"),
+          "Program",
+          input("Program", "program"),
           "Optional. A program name on PATH or its path, entered literally without shell quoting.",
         ),
-        ...(fields.kind === "claude" || fields.kind === "codex"
-          ? [
-              label(
-                "Account directory",
-                input("Account directory", "home"),
-                "Optional. An absolute path or ~/ path on this machine. Empty uses the provider's normal account.",
-              ),
-            ]
-          : []),
         label(
           "Additional arguments",
           area("Additional arguments", "args"),
           'A JSON array of strings, for example ["--settings", "one value with spaces"]. Each string is one argument; no shell expansion is applied.',
         ),
       );
-      const launch = element(
-        "div",
-        { className: fields.kind === "claude" ? "profiles-two-fields" : "" },
-        ...(fields.kind !== "opencode"
-          ? [
-              label(
-                "Initial model",
-                input("Initial model", "model"),
-                "Optional. The provider's model name; empty uses its default.",
-              ),
-            ]
-          : []),
+    if (shape.folder)
+      form.append(
+        label(
+          "Account folder",
+          input("Account folder", "folder"),
+          "Optional. An absolute path on this machine. Empty uses the agent's normal account.",
+        ),
       );
-      if (fields.kind === "claude")
-        launch.append(
-          label(
-            "Permission mode",
-            input("Permission mode", "permissionMode"),
-            "Optional. Claude Code's native mode; empty uses its default.",
-          ),
-        );
-      form.append(launch);
-    }
+    if (shape.model)
+      form.append(
+        label(
+          "Model",
+          input("Model", "model"),
+          shape.model === "required"
+            ? "The model as the agent names it."
+            : "Optional. The model as the agent names it; empty uses its default.",
+        ),
+      );
+    form.append(
+      label(
+        "Environment",
+        area("Environment", "env"),
+        'A JSON object of strings, for example {"ACCOUNT": "work"}, set over the machine\'s.',
+      ),
+      label(
+        "Session defaults",
+        area("Session defaults", "defaults"),
+        'A JSON object of strings: the value each session option starts with, by its id, for example {"mode": "plan"}.',
+      ),
+    );
   }
   function input(name: string, key: keyof ProfileFields): HTMLInputElement {
     const control = element("input", {
@@ -276,7 +279,7 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
     control.oninput = () => changed(key, control.value);
     return control;
   }
-  function area(name: string, key: "args" | "command"): HTMLTextAreaElement {
+  function area(name: string, key: "args" | "command" | "env" | "defaults"): HTMLTextAreaElement {
     const control = element("textarea", {
       ariaLabel: name,
       className: "launch-input profiles-input profiles-argv",
@@ -304,7 +307,7 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
     chooser.value = selected ?? "";
     if (saved) remember(saved.id);
     say();
-    accountState.textContent = fields.kind === "command" ? "Not available" : "Not checked";
+    accountState.textContent = kindShape(fields.kind)?.signIn ? "Not checked" : "Not available";
     accountState.dataset.state = "";
     drawForm();
     actions();
@@ -312,7 +315,9 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
   function accept(next: ProfileCatalog, id: string | null) {
     catalog = next;
     chooser.replaceChildren(
-      ...next.profiles.map((one) => element("option", { value: one.id }, one.id)),
+      ...next.profiles.map((one) =>
+        element("option", { value: one.id }, `${one.id} · ${one.label}`),
+      ),
     );
     defaults.replaceChildren(
       element("option", { value: "" }, "Automatic"),
@@ -375,8 +380,8 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
     }
   }
   async function keep() {
-    if (!saved && catalog?.profiles.some((profile) => profile.id === fields.name)) {
-      say("A profile with that name already exists. Choose it to edit, or use another name.");
+    if (!saved && catalog?.profiles.some((profile) => profile.id === fields.id)) {
+      say("A profile with that id already exists. Choose it to edit, or use another id.");
       return;
     }
     const parsed = profileDefinition(fields, saved?.definition);
@@ -384,13 +389,13 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
       say(parsed.problem);
       return;
     }
-    await edit({ kind: "save", id: fields.name, definition: parsed.definition }, fields.name);
+    await edit({ kind: "save", id: fields.id, definition: parsed.definition }, fields.id);
   }
   async function discard() {
     if (saved) await edit({ kind: "remove", id: saved.id }, null);
   }
   async function status() {
-    if (!saved || dirty() || (fields.kind !== "claude" && fields.kind !== "codex")) return;
+    if (!saved || dirty() || !kindShape(fields.kind)?.signIn) return;
     const profile = saved;
     const epoch = ++generation;
     checking = true;

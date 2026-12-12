@@ -1,6 +1,6 @@
 //! Resolve configured launch identities without borrowing the caller's account.
 
-use adroit_sessions::sessions::Agent;
+use adroit_chat::Agent;
 use std::collections::BTreeMap;
 
 pub trait Store: Send + Sync {
@@ -52,7 +52,8 @@ pub(crate) async fn answer(
 }
 
 fn matches(id: &str, profile: &Agent, agent: &str) -> bool {
-    id == agent || matches!(profile, Agent::Adapter(config) if config.adapter.name() == agent)
+    id == agent
+        || (!matches!(profile.kind, adroit_chat::Kind::Acp { .. }) && profile.kind.name() == agent)
 }
 
 pub(crate) fn select<'a>(
@@ -103,21 +104,25 @@ pub(crate) fn select<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use adroit_sessions::sessions::{Adapter, AdapterAgent};
+
+    fn of_kind(id: &str, kind: &str) -> Agent {
+        Agent {
+            id: id.into(),
+            ..Agent::by_itself(kind).unwrap()
+        }
+    }
+
     #[test]
     fn an_explicit_configured_agent_id_cannot_be_redirected_to_another_account() {
         let profiles = BTreeMap::from([
             (
                 "claude".into(),
-                Agent::Command {
-                    command: vec!["private-account".into()],
-                    acp_sdk: "test".into(),
-                },
+                serde_json::from_value(serde_json::json!({
+                    "id": "claude", "kind": "acp", "command": ["private-account"]
+                }))
+                .unwrap(),
             ),
-            (
-                "work".into(),
-                Agent::Adapter(AdapterAgent::new(Adapter::Claude)),
-            ),
+            ("work".into(), of_kind("x", "claude")),
         ]);
         assert_eq!(
             select(&profiles, Some("work"), None, Some("claude")).unwrap(),
@@ -127,22 +132,10 @@ mod tests {
     #[test]
     fn explicit_profiles_and_provider_defaults_never_choose_a_callers_identity() {
         let mut profiles = BTreeMap::from([
-            (
-                "claude".into(),
-                Agent::Adapter(AdapterAgent::new(Adapter::Claude)),
-            ),
-            (
-                "private".into(),
-                Agent::Adapter(AdapterAgent::new(Adapter::Claude)),
-            ),
-            (
-                "work".into(),
-                Agent::Adapter(AdapterAgent::new(Adapter::Claude)),
-            ),
-            (
-                "codex-work".into(),
-                Agent::Adapter(AdapterAgent::new(Adapter::Codex)),
-            ),
+            ("claude".into(), of_kind("x", "claude")),
+            ("private".into(), of_kind("x", "claude")),
+            ("work".into(), of_kind("x", "claude")),
+            ("codex-work".into(), of_kind("x", "codex")),
         ]);
         assert_eq!(select(&profiles, Some("work"), None, None).unwrap(), "work");
         assert_eq!(

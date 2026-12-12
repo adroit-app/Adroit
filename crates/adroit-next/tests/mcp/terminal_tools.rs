@@ -79,7 +79,7 @@ async fn terminal_tools_use_felis_capture_keys_and_native_command_completion() {
     let settings = dir.path().join("settings.toml");
     std::fs::write(
         &settings,
-        "[agents.fake]\ncommand = [\"never-run\"]\nacp_sdk = \"test\"\n",
+        "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"never-run\"]\n",
     )
     .unwrap();
     let _server = Running(

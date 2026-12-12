@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentLabel,
   firstLineName,
   keptChoices,
   openingChanged,
   type Session,
+  type SessionsReply,
   sessionTree,
   startAgents,
   watchSessions,
@@ -104,12 +106,23 @@ describe("watching the sessions", () => {
 });
 
 describe("the agents offered to start", () => {
-  it("name the agents acp-adapter serves as their makers do, and any other by its name", () => {
-    expect(startAgents(["claude", "codex", "gemini"])).toEqual([
-      { id: "claude", label: "Claude Code" },
-      { id: "codex", label: "Codex" },
-      { id: "gemini", label: "gemini" },
+  it("are named as their machine names them, and by their id when it names none", () => {
+    const offered = startAgents({
+      op: "agents",
+      agents: ["work", "personal", "tool"],
+      labels: { work: "Claude Code", personal: "My Codex" },
+    });
+
+    expect(offered).toEqual([
+      { id: "work", label: "Claude Code" },
+      { id: "personal", label: "My Codex" },
+      { id: "tool", label: "tool" },
     ]);
+    expect(agentLabel("personal")).toBe("My Codex");
+  });
+
+  it("are none when the machine answers otherwise", () => {
+    expect(startAgents({ op: "refused", reason: "no" } satisfies SessionsReply)).toEqual([]);
   });
 });
 

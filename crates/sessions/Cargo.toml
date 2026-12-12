@@ -8,6 +8,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+adroit-chat.workspace = true
 acp-adapter.workspace = true
 adroit-files.workspace = true
 adroit-link = { workspace = true, features = ["native"] }
@@ -23,5 +24,4 @@ tokio.workspace = true
 uuid = { version = "1.29.3", features = ["v7"] }
 
 [dev-dependencies]
-adroit-chat.workspace = true
 adroit-session-host.workspace = true

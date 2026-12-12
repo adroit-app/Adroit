@@ -1,5 +1,5 @@
 //! The configured profiles a new operation takes one snapshot of.
-use crate::sessions::Agent;
+use adroit_chat::Agent;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]

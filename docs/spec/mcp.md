@@ -108,16 +108,16 @@ exposing its launch settings. An unknown profile or invalid folder refuses
 discovery. Subagents may read these choices.
 
 `start_session.profile` selects a configured agent profile by id. When `agent`
-is also supplied, that profile must run the named adapter provider or have that
-id. An agent without a profile first selects an exactly matching configured
-profile id. Otherwise it selects the machine default when it runs that adapter
-provider, otherwise the first configured profile for that provider.
+is also supplied, that profile must be of the named kind or have that id. An
+agent without a profile first selects an exactly matching configured profile
+id. Otherwise it selects the machine default when it is of that kind,
+otherwise the first configured profile of that kind.
 Without either selector, the machine uses the
 top-level `default_profile` setting. When unset, `claude` is preferred when
 configured, otherwise the first profile by id. The calling session's profile
 is never inherited. Unknown or inconsistent selectors refuse the launch before
 creating a worktree or starting a host. `default_profile`, when set, must name
-a configured entry in the settings file's `agents` table.
+a configured entry in the settings file's `agents`.
 
 `start_session.model` names an exact value offered by the profile's native
 model option in the intended folder. An unknown model refuses the launch.

@@ -8,6 +8,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+adroit-chat.workspace = true
 adroit-delegation.workspace = true
 adroit-mcp.workspace = true
 adroit-extension.workspace = true
@@ -25,7 +26,6 @@ tokio.workspace = true
 tokio-tungstenite.workspace = true
 
 [dev-dependencies]
-adroit-chat.workspace = true
 adroit-extension.workspace = true
 adroit-session-host.workspace = true
 tempfile.workspace = true

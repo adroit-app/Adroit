@@ -1,8 +1,48 @@
 //! Read the native model category without defining an ACP conversation type.
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// The private one-shot setup payload is bounded before starting a host.
 pub const MAX_META_BYTES: usize = 64 << 10;
+
+/// The most bytes a host's private startup may hold: its metadata, and the
+/// agent it runs with that agent's environment.
+pub const MAX_STARTUP_BYTES: usize = 4 * MAX_META_BYTES;
+
+/// What a session host is told privately, on its standard input, as it
+/// starts: the agent it runs and the launch's opaque ACP metadata.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HostStartup {
+    pub agent: adroit_chat::Agent,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<Value>,
+}
+
+impl HostStartup {
+    pub fn bytes(&self) -> Result<Vec<u8>, String> {
+        if let Some(meta) = &self.meta {
+            metadata_bytes(meta)?;
+        }
+        let bytes =
+            serde_json::to_vec(self).map_err(|_| "the host startup could not be encoded")?;
+        if bytes.len() > MAX_STARTUP_BYTES {
+            return Err("the host startup is too large".into());
+        }
+        Ok(bytes)
+    }
+
+    pub fn read(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() > MAX_STARTUP_BYTES {
+            return Err("the host startup is too large".into());
+        }
+        let startup: Self =
+            serde_json::from_slice(bytes).map_err(|e| format!("invalid host startup: {e}"))?;
+        if let Some(meta) = &startup.meta {
+            metadata_bytes(meta)?;
+        }
+        Ok(startup)
+    }
+}
 
 pub(crate) fn metadata_bytes(meta: &Value) -> Result<Vec<u8>, String> {
     if !meta.is_object() {
@@ -114,6 +154,45 @@ mod tests {
             snapshot["configOptions"][1][field] = Value::Null;
             assert!(model(&snapshot, "large").is_err(), "{field}");
         }
+    }
+
+    fn work() -> adroit_chat::Agent {
+        serde_json::from_value(json!({
+            "id": "work", "kind": "claude", "configDir": "~/.claude-work",
+            "env": { "ANTHROPIC_API_KEY": "secret" }, "defaults": { "model": "opus" }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_host_reads_back_the_agent_and_metadata_it_was_started_with() {
+        let sent = HostStartup {
+            agent: work(),
+            meta: Some(json!({"acpAdapter": {"permissions": "ask"}})),
+        };
+        assert_eq!(HostStartup::read(&sent.bytes().unwrap()).unwrap(), sent);
+        let bare = HostStartup {
+            agent: work(),
+            meta: None,
+        };
+        assert_eq!(HostStartup::read(&bare.bytes().unwrap()).unwrap(), bare);
+    }
+
+    #[test]
+    fn a_startup_whose_metadata_is_not_an_object_or_is_too_large_is_refused() {
+        let not_object = HostStartup {
+            agent: work(),
+            meta: Some(json!("text")),
+        };
+        assert!(not_object.bytes().is_err());
+        assert!(HostStartup::read(br#"{"agent":{"id":"a","kind":"goose"},"meta":[]}"#).is_err());
+        let large = HostStartup {
+            agent: work(),
+            meta: Some(json!({ "pad": "x".repeat(MAX_META_BYTES) })),
+        };
+        assert!(large.bytes().is_err());
+        assert!(HostStartup::read(&vec![b' '; MAX_STARTUP_BYTES + 1]).is_err());
+        assert!(HostStartup::read(b"{}").is_err());
     }
 
     fn update(options: Value) -> Value {

@@ -7,22 +7,77 @@ use std::process::{Command, Stdio};
 
 const EXE: &str = env!("CARGO_BIN_EXE_adroit-next");
 
-fn configured(dir: &Path, provider: &str, operation: &str) -> Command {
+/// The agent of `provider` set up under the id `work` with its own program,
+/// account folder and arguments.
+fn set_up(dir: &Path, provider: &str) -> serde_json::Value {
     let program = dir.join("native-account");
     std::fs::write(&program, include_bytes!("account-agent.pl")).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let mut command = Command::new(EXE);
-    command.args(["session-host", operation, "--adapter", provider]);
-    command.arg(format!("--program={}", program.display()));
-    command.arg(format!(
-        "--agent-home={}",
-        dir.join("selected account").display()
-    ));
-    command.args(["--agent-arg=--provider-setting", "--agent-arg=one value"]);
+    let folder = if provider == "claude" {
+        "configDir"
+    } else {
+        "home"
+    };
+    let mut agent = serde_json::json!({
+        "id": "work",
+        "kind": provider,
+        "program": program,
+        "args": ["--provider-setting", "one value"],
+    });
+    agent[folder] = serde_json::json!(dir.join("selected account"));
+    agent
+}
+
+fn ambient(command: &mut Command, dir: &Path) {
     command.env("ACCOUNT_FIXTURE_LOG", dir.join("events.jsonl"));
     command.env("HOME", dir.join("machine-user"));
     command.env("CLAUDE_CONFIG_DIR", dir.join("ambient-claude"));
     command.env("CODEX_HOME", dir.join("ambient-codex"));
+}
+
+/// Asks a session host whether `agent` is signed in, telling it the agent
+/// on its standard input as the server does.
+fn account_status(dir: &Path, agent: serde_json::Value) -> std::process::Output {
+    let mut command = Command::new(EXE);
+    command
+        .args(["session-host", "--account-status", "--startup-stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    ambient(&mut command, dir);
+    let mut child = command.spawn().unwrap();
+    let startup = adroit_sessions::startup::HostStartup {
+        agent: serde_json::from_value(agent).unwrap(),
+        meta: None,
+    };
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&startup.bytes().unwrap())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+/// The sign-in adroit-chat starts from a terminal for the agent set up as
+/// `work`, in the settings a server of the state folder `state` runs with.
+fn sign_in(dir: &Path, provider: &str) -> Command {
+    let state = dir.join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    let settings = dir.join("settings.toml");
+    let agents = serde_json::json!({ "agents": [set_up(dir, provider)] });
+    std::fs::write(&settings, toml::to_string(&agents).unwrap()).unwrap();
+    std::fs::write(
+        state.join("request-settings.json"),
+        serde_json::to_vec(&settings).unwrap(),
+    )
+    .unwrap();
+    let mut command = Command::new(EXE);
+    command
+        .arg(format!("--acp-{provider}-login"))
+        .args(["--agent=work", "--login"])
+        .env("ADROIT_STATE", &state);
+    ambient(&mut command, dir);
     command
 }
 
@@ -40,17 +95,13 @@ fn selected(dir: &Path, provider: &str, event: &serde_json::Value) {
         dir.join("selected account").to_str().unwrap()
     );
     assert_eq!(event["home"], dir.join("machine-user").to_str().unwrap());
-    assert_eq!(event["args"][0], "--provider-setting");
-    assert_eq!(event["args"][1], "one value");
 }
 
 #[test]
 fn native_account_status_uses_the_selected_home_and_arguments_without_a_conversation() {
     for provider in ["claude", "codex"] {
         let dir = tempfile::tempdir().unwrap();
-        let output = configured(dir.path(), provider, "--account-status")
-            .output()
-            .unwrap();
+        let output = account_status(dir.path(), set_up(dir.path(), provider));
         assert!(
             output.status.success(),
             "{}",
@@ -85,7 +136,7 @@ fn native_account_status_uses_the_selected_home_and_arguments_without_a_conversa
 fn native_login_retains_the_account_terminal_input_and_native_exit_status() {
     for provider in ["claude", "codex"] {
         let dir = tempfile::tempdir().unwrap();
-        let mut child = configured(dir.path(), provider, "--account-login")
+        let mut child = sign_in(dir.path(), provider)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -112,15 +163,11 @@ fn native_login_retains_the_account_terminal_input_and_native_exit_status() {
         assert_eq!(events.len(), 2);
         assert_eq!(events[1]["loginInputReceived"], true);
         selected(dir.path(), provider, &events[0]);
-        let mut expected = vec!["--provider-setting", "one value"];
-        if provider == "claude" {
-            expected.push("auth");
-        }
-        expected.push("login");
-        if provider == "claude" {
-            expected.push("--claudeai");
-        }
-        assert_eq!(events[0]["args"], serde_json::json!(expected));
+        let expected = match provider {
+            "claude" => serde_json::json!(["auth", "login", "--claudeai"]),
+            _ => serde_json::json!(["login"]),
+        };
+        assert_eq!(events[0]["args"], expected);
     }
 }
 
@@ -129,11 +176,9 @@ fn an_unavailable_configured_program_is_unknown_without_falling_back_to_another_
     let dir = tempfile::tempdir().unwrap();
     for provider in ["claude", "codex"] {
         let missing: PathBuf = dir.path().join("missing-native-program");
-        let output = Command::new(EXE)
-            .args(["session-host", "--account-status", "--adapter", provider])
-            .arg(format!("--program={}", missing.display()))
-            .output()
-            .unwrap();
+        let mut agent = set_up(dir.path(), provider);
+        agent["program"] = serde_json::json!(missing);
+        let output = account_status(dir.path(), agent);
         assert!(output.status.success());
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
@@ -191,7 +236,7 @@ async fn native_login_keeps_a_real_felis_terminal_for_the_user() {
         })
         .await
         .unwrap();
-        let configured = configured(dir.path(), provider, "--account-login");
+        let configured = sign_in(dir.path(), provider);
         let command = std::iter::once(configured.get_program())
             .chain(configured.get_args())
             .map(|arg| arg.to_str().unwrap().to_string())
@@ -271,7 +316,7 @@ async fn profile_edits_and_account_operations_share_the_live_machine_snapshot() 
     std::fs::write(&program, include_bytes!("account-agent.pl")).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     let settings = dir.path().join("settings.toml");
-    std::fs::write(&settings, format!("keep_awake=false\ndefault_profile='work'\n[agents.work]\nadapter='claude'\nprogram={:?}\nhome={:?}\nargs=['--provider-setting', 'one value']\n", program.to_str().unwrap(), dir.path().join("account-A").to_str().unwrap())).unwrap();
+    std::fs::write(&settings, format!("keep_awake=false\ndefault_profile='work'\n[[agents]]\nid='work'\nkind='claude'\nprogram={:?}\nconfigDir={:?}\nargs=['--provider-setting', 'one value']\n", program.to_str().unwrap(), dir.path().join("account-A").to_str().unwrap())).unwrap();
     let host = adroit_term::Host::new(state.join("terminals/host.sock"));
     let mut server = Command::new(EXE);
     server
@@ -319,7 +364,7 @@ async fn profile_edits_and_account_operations_share_the_live_machine_snapshot() 
         matches!(ask_profile(&connection, ProfilesRequest::Status {profile: "work".into(), revision: profile.revision.clone()}).await, ProfilesReply::Status {status, ..} if status == "signed_out")
     );
     let mut definition = profile.definition.clone();
-    definition["home"] = serde_json::json!(dir.path().join("account-B"));
+    definition["configDir"] = serde_json::json!(dir.path().join("account-B"));
     let ProfilesReply::Listed { catalog: after } = ask_profile(
         &connection,
         ProfilesRequest::Edit {

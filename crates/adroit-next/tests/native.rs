@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use adroit_protocol::sessions::{Fetched, SessionsReply, SessionsRequest};
-use adroit_sessions::sessions::{Agent, Sessions};
+use adroit_sessions::sessions::Sessions;
 use adroit_sessions::worktrees::{Boxed, Worktrees};
 use adroit_term::{Host, Start};
 use felis_protocol::codec::{self, WireCodec};
@@ -183,15 +183,12 @@ fn sessions_in(dir: &Path) -> Sessions {
         host: vec![EXE.into(), "session-host".into()],
         agents: [(
             "test".into(),
-            Agent::Command {
-                command: vec![
-                    "perl".into(),
-                    script.display().to_string(),
-                    "acp".into(),
-                    dir.display().to_string(),
-                ],
-                acp_sdk: "5.6.1".into(),
-            },
+            serde_json::from_value(serde_json::json!({
+                "id": "test",
+                "kind": "acp",
+                "command": ["perl", script, "acp", dir],
+            }))
+            .unwrap(),
         )]
         .into(),
         max_entry: 1 << 20,

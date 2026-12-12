@@ -242,11 +242,9 @@ impl Adroit for Machine {
                     break;
                 };
                 let id = id.clone();
-                let provider = match agent {
-                    adroit_sessions::sessions::Agent::Adapter(config) => {
-                        config.adapter.name().to_string()
-                    }
-                    adroit_sessions::sessions::Agent::Command { .. } => id.clone(),
+                let provider = match agent.kind {
+                    adroit_chat::Kind::Acp { .. } => id.clone(),
+                    ref kind => kind.name().to_string(),
                 };
                 let sessions = sessions.clone();
                 let cwd = cwd.clone();

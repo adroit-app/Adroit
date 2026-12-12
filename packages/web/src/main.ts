@@ -71,6 +71,7 @@ import {
   type Session,
   type SessionsReply,
   type SessionsWatch,
+  rememberAgentLabels,
   startAgents,
   watchSessions,
 } from "./sessions.ts";
@@ -1171,6 +1172,7 @@ async function main(): Promise<void> {
     place.relayNotices = relayReview((request) => relayReply(made.open("relays"), request));
     frame.element.insertBefore(place.relayNotices.element, frame.element.children[1] ?? null);
     if (place.server === home) banner.remove();
+    void made.ask<SessionsReply>("sessions", { op: "agents" }).then(rememberAgentLabels, () => {});
     place.watch?.close();
     const peerStarts = new PeerStarts();
     const watch = watchSessions(
@@ -1408,7 +1410,7 @@ async function showDraft(
   return draftScreen(frame, {
     focus: focused(),
     machine: place.name,
-    agents: startAgents(agents.op === "agents" ? agents.agents : []),
+    agents: startAgents(agents),
     cwd: offer?.cwd ?? draftPlace(hash) ?? "",
     worktree: offer?.worktree ?? "",
     from: offer?.from,

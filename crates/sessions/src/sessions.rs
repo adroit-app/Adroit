@@ -23,11 +23,14 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::process::Command;
 
+use adroit_chat::Agent;
+
 use crate::worktrees::Worktrees;
 
 mod native;
 mod processes;
 mod profiles;
+pub use profiles::*;
 mod sleeping;
 pub use native::{NativeHandoff, run_native_tui};
 
@@ -44,113 +47,6 @@ const STATUS: Duration = Duration::from_secs(1);
 /// How long an agent has to list the sessions it kept, which may mean
 /// reading through many of them.
 const LIST: Duration = Duration::from_secs(30);
-
-/// An agent the machine's settings name.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-pub enum Agent {
-    /// One acp-adapter serves, run inside the session host.
-    Adapter(AdapterAgent),
-    /// A program that speaks ACP on its standard input and output.
-    Command {
-        /// The program and its arguments.
-        command: Vec<String>,
-        /// The ACP SDK release it is built with, named to every client.
-        acp_sdk: String,
-    },
-}
-
-impl Agent {
-    /// The arguments that name it to `adroit-next session-host`, last on its
-    /// command line.
-    fn host_args(&self) -> Vec<String> {
-        match self {
-            Self::Adapter(agent) => agent.host_args(),
-            Self::Command { command, acp_sdk } => {
-                let mut args = vec!["--acp-sdk".into(), acp_sdk.clone(), "--".into()];
-                args.extend(command.iter().cloned());
-                args
-            }
-        }
-    }
-}
-
-/// An agent acp-adapter serves, and how it is run.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AdapterAgent {
-    pub adapter: Adapter,
-    /// The native account's own configuration and history directory.
-    #[serde(default)]
-    pub home: Option<String>,
-    /// The agent's program; the one on `PATH` without one.
-    #[serde(default)]
-    pub program: Option<String>,
-    /// The model the agent starts with; its own settings decide without one.
-    #[serde(default)]
-    pub model: Option<String>,
-    /// Claude Code's permission mode, such as `plan`; its own settings decide
-    /// without one.
-    #[serde(default)]
-    pub permission_mode: Option<String>,
-    /// More arguments for the agent's program.
-    #[serde(default)]
-    pub args: Vec<String>,
-}
-
-impl AdapterAgent {
-    /// `adapter`'s agent, run as its own settings say.
-    pub fn new(adapter: Adapter) -> Self {
-        Self {
-            adapter,
-            home: None,
-            program: None,
-            model: None,
-            permission_mode: None,
-            args: Vec::new(),
-        }
-    }
-
-    fn host_args(&self) -> Vec<String> {
-        // Each value is joined to its flag, so one that starts with a dash is
-        // not read as one of the host's own flags.
-        let mut args = vec!["--adapter".to_string(), self.adapter.name().into()];
-        for (flag, value) in [
-            ("--agent-home", &self.home),
-            ("--program", &self.program),
-            ("--model", &self.model),
-            ("--permission-mode", &self.permission_mode),
-        ] {
-            if let Some(value) = value {
-                args.push(format!("{flag}={value}"));
-            }
-        }
-        args.extend(self.args.iter().map(|arg| format!("--agent-arg={arg}")));
-        args
-    }
-}
-
-/// The agents acp-adapter serves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Adapter {
-    Claude,
-    Codex,
-    Pi,
-    Opencode,
-}
-
-impl Adapter {
-    /// Its name, as `adroit-next session-host --adapter` takes it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Claude => "claude",
-            Self::Codex => "codex",
-            Self::Pi => "pi",
-            Self::Opencode => "opencode",
-        }
-    }
-}
 
 #[derive(Clone)]
 pub struct Sessions {
@@ -196,7 +92,12 @@ struct Record {
     id: String,
     cwd: String,
     agent: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Unset when what is kept is not an agent as adroit-chat describes one.
+    #[serde(
+        default,
+        deserialize_with = "agent_or_none",
+        skip_serializing_if = "Option::is_none"
+    )]
     launch: Option<Agent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     startup_meta: Option<serde_json::Value>,
@@ -397,6 +298,11 @@ impl Sessions {
             SessionsRequest::Agents => match self.configured() {
                 Ok(configured) => SessionsReply::Agents {
                     agents: configured.agents.keys().cloned().collect(),
+                    labels: configured
+                        .agents
+                        .iter()
+                        .map(|(id, agent)| (id.clone(), agent.label()))
+                        .collect(),
                 },
                 Err(reason) => SessionsReply::Refused { reason },
             },
@@ -1146,8 +1052,7 @@ impl Sessions {
                 .arg("--config-options")
                 .arg(serde_json::to_string(options).map_err(|error| error.to_string())?);
         }
-        let startup = startup_pipe(&mut command, record.startup_meta.as_ref())?;
-        command.args(agent.host_args());
+        let startup = startup_pipe(&mut command, agent, record.startup_meta.as_ref())?;
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command.spawn().map_err(failed)?;
@@ -1165,7 +1070,10 @@ impl Sessions {
             let _ = child.kill().await;
             return Err(failed(e));
         }
-        if let Err(error) = write_startup(&mut child, startup).await {
+        // A host that ended before reading its startup says why below.
+        if let Err(error) = write_startup(&mut child, startup).await
+            && error.kind() != io::ErrorKind::BrokenPipe
+        {
             if let Some(pid) = record.pid {
                 end_group(pid);
             }
@@ -1308,15 +1216,18 @@ impl Sessions {
             .arg("--list")
             .arg("--cwd")
             .arg(cwd)
-            .args(found.host_args())
-            .stdin(Stdio::null())
             .kill_on_drop(true);
+        let startup = startup_pipe(&mut command, found, None)?;
         #[cfg(unix)]
         command.process_group(0);
-        let listed = tokio::time::timeout(LIST, command.output())
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let failed = |e: io::Error| format!("the agent's sessions could not be listed: {e}");
+        let mut child = command.spawn().map_err(failed)?;
+        write_startup(&mut child, startup).await.map_err(failed)?;
+        let listed = tokio::time::timeout(LIST, child.wait_with_output())
             .await
             .map_err(|_| "the agent did not list its sessions in time".to_string())?
-            .map_err(|e| format!("the agent's sessions could not be listed: {e}"))?;
+            .map_err(failed)?;
         if !listed.status.success() {
             let said = String::from_utf8_lossy(&listed.stderr);
             return Err(format!(
@@ -1400,9 +1311,8 @@ impl Sessions {
         if let Some(resume) = retained.0 {
             command.arg("--resume").arg(resume);
         }
-        command.stdin(Stdio::null()).kill_on_drop(true);
-        let startup = startup_pipe(&mut command, meta)?;
-        command.args(found.host_args());
+        command.kill_on_drop(true);
+        let startup = startup_pipe(&mut command, found, meta)?;
         #[cfg(unix)]
         command.process_group(0);
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -1802,34 +1712,40 @@ async fn stop(socket: &Path) -> Result<String, String> {
     Ok(session)
 }
 
+/// Names `agent`, and the launch's private metadata, to the host `command`
+/// starts on its standard input, kept off its command line and environment.
 fn startup_pipe(
     command: &mut Command,
+    agent: &Agent,
     meta: Option<&serde_json::Value>,
-) -> Result<Option<Vec<u8>>, String> {
-    match meta {
-        Some(meta) => {
-            let bytes = crate::startup::metadata_bytes(meta)?;
-            command.arg("--startup-meta-stdin").stdin(Stdio::piped());
-            Ok(Some(bytes))
-        }
-        None => Ok(None),
+) -> Result<Vec<u8>, String> {
+    let bytes = crate::startup::HostStartup {
+        agent: agent.clone(),
+        meta: meta.cloned(),
     }
+    .bytes()?;
+    command.arg("--startup-stdin").stdin(Stdio::piped());
+    Ok(bytes)
 }
 
-async fn write_startup(
-    child: &mut tokio::process::Child,
-    bytes: Option<Vec<u8>>,
-) -> io::Result<()> {
-    if let Some(bytes) = bytes {
-        let mut input = child
-            .stdin
-            .take()
-            .ok_or_else(|| io::Error::other("the host has no private startup pipe"))?;
-        tokio::time::timeout(START, input.write_all(&bytes))
-            .await
-            .map_err(|_| io::Error::other("the host did not read its startup context in time"))??;
-    }
+async fn write_startup(child: &mut tokio::process::Child, bytes: Vec<u8>) -> io::Result<()> {
+    let mut input = child
+        .stdin
+        .take()
+        .ok_or_else(|| io::Error::other("the host has no private startup pipe"))?;
+    tokio::time::timeout(START, input.write_all(&bytes))
+        .await
+        .map_err(|_| io::Error::other("the host did not read its startup context in time"))??;
     Ok(())
+}
+
+/// A kept launch's agent, or none for one kept in a shape adroit-chat does
+/// not describe, which then runs as the machine now sets its agent up.
+fn agent_or_none<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Agent>, D::Error> {
+    let kept = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(kept.and_then(|kept| serde_json::from_value(kept).ok()))
 }
 
 /// Resolve a conversation even after its launch cache has been swept.
@@ -1995,10 +1911,7 @@ mod tests {
             Catalog {
                 agents: BTreeMap::from([(
                     id.into(),
-                    Agent::Adapter(AdapterAgent {
-                        home: Some(home.into()),
-                        ..AdapterAgent::new(Adapter::Claude)
-                    }),
+                    agent(serde_json::json!({ "id": id, "kind": "codex", "home": home })),
                 )]),
                 default_profile: Some(id.into()),
             }
@@ -2039,14 +1952,24 @@ mod tests {
         vec!["perl".into(), script.display().to_string()]
     }
 
+    /// The agent adroit-chat describes as `agent`.
+    fn agent(agent: serde_json::Value) -> Agent {
+        serde_json::from_value(agent).unwrap()
+    }
+
+    /// What the host of `socket` was told on its standard input.
+    fn told(socket: &Path) -> crate::startup::HostStartup {
+        let bytes = std::fs::read(format!("{}.startup", socket.display())).unwrap();
+        crate::startup::HostStartup::read(&bytes).unwrap()
+    }
+
     pub(super) fn sessions(host: Vec<String>) -> (Sessions, TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let agents = [(
             "claude".to_string(),
-            Agent::Command {
-                command: vec!["claude-acp".into(), "--flag".into()],
-                acp_sdk: "5.6.1".into(),
-            },
+            agent(serde_json::json!({
+                "id": "claude", "kind": "acp", "command": ["claude-acp", "--flag"]
+            })),
         )]
         .into();
         let sessions = Sessions {
@@ -2066,33 +1989,28 @@ mod tests {
 
     #[test]
     fn account_login_commands_keep_the_selected_snapshot_and_refuse_stale_contexts() {
-        let (mut sessions, _dir) = sessions(vec!["host with spaces".into(), "session-host".into()]);
-        let mut native = AdapterAgent::new(Adapter::Claude);
-        native.home = Some("/accounts/selected home".into());
-        native.args = vec!["--setting".into(), "one argument".into()];
-        sessions
-            .agents
-            .insert("work".into(), Agent::Adapter(native));
+        let (mut sessions, dir) = sessions(vec!["host with spaces".into(), "session-host".into()]);
+        let work = agent(serde_json::json!({
+            "id": "work", "kind": "claude", "configDir": "/accounts/selected home",
+            "args": ["--setting", "one argument"], "env": { "SECRET": "private" }
+        }));
+        sessions.agents.insert("work".into(), work);
         let revision = crate::profiles::revision("work", &sessions.agents["work"]);
         let command = sessions.account_login_command("work", &revision).unwrap();
-        assert_eq!(
-            &command[..3],
-            ["host with spaces", "session-host", "--account-login"]
-        );
-        assert!(command.contains(&"--agent-home=/accounts/selected home".into()));
-        assert!(command.contains(&"--agent-arg=one argument".into()));
-        let Agent::Adapter(profile) = sessions.agents.get_mut("work").unwrap() else {
-            unreachable!();
-        };
-        profile.home = Some("/accounts/changed".into());
+        let state = format!("ADROIT_STATE={}", dir.path().display());
+        assert_eq!(&command[..4], ["/usr/bin/env", &state, "/bin/sh", "-c"]);
+        assert!(command[4].contains("--agent=work"), "{}", command[4]);
+        for private in ["/accounts/selected home", "one argument", "private"] {
+            assert!(!command.join(" ").contains(private), "{command:?}");
+        }
+        if let adroit_chat::Kind::Claude { config_dir } =
+            &mut sessions.agents.get_mut("work").unwrap().kind
+        {
+            *config_dir = Some("/accounts/changed".into());
+        }
         assert!(sessions.account_login_command("work", &revision).is_err());
         let current = crate::profiles::revision("work", &sessions.agents["work"]);
-        assert!(
-            sessions
-                .account_login_command("work", &current)
-                .unwrap()
-                .contains(&"--agent-home=/accounts/changed".into())
-        );
+        assert!(sessions.account_login_command("work", &current).is_ok());
         let custom = crate::profiles::revision("claude", &sessions.agents["claude"]);
         assert!(sessions.account_login_command("claude", &custom).is_err());
     }
@@ -2156,6 +2074,16 @@ mod tests {
     }
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+    #[test]
+    fn a_launch_kept_in_a_shape_adroit_chat_does_not_describe_is_not_kept() {
+        let kept = serde_json::json!({
+            "id": "session", "cwd": "/work", "agent": "work", "started": 0,
+            "launch": { "adapter": "claude", "home": "/accounts/work" }
+        });
+        let record: Record = serde_json::from_value(kept).unwrap();
+        assert_eq!(record.launch, None);
+    }
 
     #[test]
     fn retained_launch_metadata_is_opaque_and_legacy_records_do_not_gain_a_profile() {
@@ -2299,46 +2227,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_session_of_an_agent_acp_adapter_serves_has_its_host_run_the_adapter() {
+    async fn a_host_is_told_its_agent_on_its_standard_input_and_not_on_its_command_line() {
         let (mut sessions, dir) = sessions(fake_host());
-        sessions.agents.insert(
-            "codex".into(),
-            Agent::Adapter(AdapterAgent::new(Adapter::Codex)),
-        );
+        let codex = agent(serde_json::json!({
+            "id": "codex", "kind": "codex", "home": "/accounts/Work account",
+            "program": "/opt/codex", "args": ["--verbose"], "env": { "OPENAI_API_KEY": "private" },
+            "defaults": { "model": "gpt-5" }
+        }));
+        sessions.agents.insert("codex".into(), codex.clone());
         let cwd = workspace(&dir);
 
         let session = sessions.start(&cwd, "codex", None).await.unwrap();
 
         let socket = sessions.dir.join(format!("{}.sock", session.id));
-        let args: Vec<String> =
-            serde_json::from_slice(&std::fs::read(format!("{}.args", socket.display())).unwrap())
-                .unwrap();
-        assert_eq!(args[args.len() - 2..], ["--adapter", "codex"]);
-    }
-
-    #[test]
-    fn an_agent_acp_adapter_serves_names_its_program_model_mode_and_arguments_to_the_host() {
-        let agent = Agent::Adapter(AdapterAgent {
-            home: Some("/accounts/Work account".into()),
-            program: Some("/opt/claude".into()),
-            model: Some("opus".into()),
-            permission_mode: Some("plan".into()),
-            args: vec!["--verbose".into()],
-            ..AdapterAgent::new(Adapter::Claude)
-        });
-
-        assert_eq!(
-            agent.host_args(),
-            [
-                "--adapter",
-                "claude",
-                "--agent-home=/accounts/Work account",
-                "--program=/opt/claude",
-                "--model=opus",
-                "--permission-mode=plan",
-                "--agent-arg=--verbose",
-            ]
-        );
+        assert_eq!(told(&socket).agent, codex);
+        let args = std::fs::read_to_string(format!("{}.args", socket.display())).unwrap();
+        for private in [
+            "/accounts/Work account",
+            "/opt/codex",
+            "--verbose",
+            "private",
+        ] {
+            assert!(!args.contains(private), "{args}");
+        }
     }
 
     #[tokio::test]
@@ -2369,13 +2280,10 @@ mod tests {
                 &cwd,
                 "--max-entry",
                 "4096",
-                "--acp-sdk",
-                "5.6.1",
-                "--",
-                "claude-acp",
-                "--flag",
+                "--startup-stdin",
             ]
         );
+        assert_eq!(told(&socket).agent, sessions.agents["claude"]);
     }
 
     #[tokio::test]
@@ -2873,9 +2781,13 @@ mod tests {
         )
         .unwrap();
         sessions.end(&continued.id, false).await.unwrap();
+        assert!(args.iter().any(|arg| arg == "--resume"));
+        let socket = sessions.dir.join(format!("{}.sock", continued.id));
         assert_eq!(
-            &args[args.len() - 4..],
-            ["5.6.1", "--", "claude-acp", "--flag"]
+            told(&socket).agent.kind,
+            adroit_chat::Kind::Acp {
+                command: vec!["claude-acp".into(), "--flag".into()]
+            }
         );
         assert_eq!(continued.agent, "claude");
     }
@@ -2891,20 +2803,15 @@ mod tests {
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         record.as_object_mut().unwrap().remove("launch");
         std::fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
-        sessions.agents.insert(
-            "claude".into(),
-            Agent::Command {
-                command: vec!["replacement-acp".into()],
-                acp_sdk: "5.6.1".into(),
-            },
-        );
+        let replacement = agent(serde_json::json!({
+            "id": "claude", "kind": "acp", "command": ["replacement-acp"]
+        }));
+        sessions.agents.insert("claude".into(), replacement.clone());
         let continued = sessions.resume(&old.id, &[]).await.unwrap();
-        let args: Vec<String> = serde_json::from_slice(
-            &std::fs::read(sessions.dir.join(format!("{}.sock.args", continued.id))).unwrap(),
-        )
-        .unwrap();
+        let socket = sessions.dir.join(format!("{}.sock", continued.id));
+        let startup = told(&socket);
         sessions.end(&continued.id, false).await.unwrap();
-        assert_eq!(args.last().unwrap(), "replacement-acp");
+        assert_eq!(startup.agent, replacement);
     }
 
     #[tokio::test]
@@ -2912,13 +2819,18 @@ mod tests {
         let (mut sessions, _dir) = sessions(fake_host());
         sessions.agents.insert(
             "codex".into(),
-            Agent::Adapter(AdapterAgent::new(Adapter::Codex)),
+            adroit_chat::Agent::by_itself("codex").unwrap(),
         );
 
         assert_eq!(
             sessions.answer(SessionsRequest::Agents).await,
             SessionsReply::Agents {
-                agents: vec!["claude".into(), "codex".into()]
+                agents: vec!["claude".into(), "codex".into()],
+                labels: [
+                    ("claude".to_string(), "ACP agent".to_string()),
+                    ("codex".to_string(), "Codex".to_string()),
+                ]
+                .into(),
             }
         );
     }

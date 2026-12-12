@@ -65,18 +65,29 @@ async fn a_client_reaches_a_session_host_through_the_server() {
     ]);
     wait_for(&state.join(local::SOCKET_FILE)).await;
     let socket = sessions.join("s1.sock");
-    let _host = adroit_next(&[
-        "session-host",
-        "--socket",
-        socket.to_str().unwrap(),
-        "--log",
-        sessions.join("s1.jsonl").to_str().unwrap(),
-        "--acp-sdk",
-        "test",
-        "--",
-        "perl",
-        agent.to_str().unwrap(),
-    ]);
+    let mut host = Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        .args(["session-host", "--startup-stdin", "--socket"])
+        .arg(&socket)
+        .arg("--log")
+        .arg(sessions.join("s1.jsonl"))
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        let startup = adroit_sessions::startup::HostStartup {
+            agent: serde_json::from_value(serde_json::json!({
+                "id": "fake",
+                "kind": "acp",
+                "command": ["perl", agent],
+            }))
+            .unwrap(),
+            meta: None,
+        };
+        let mut stdin = host.stdin.take().unwrap();
+        stdin.write_all(&startup.bytes().unwrap()).unwrap();
+    }
+    let _host = Running(host);
     wait_for(&socket).await;
 
     let stream = UnixStream::connect(state.join(local::SOCKET_FILE))
@@ -94,7 +105,7 @@ async fn a_client_reaches_a_session_host_through_the_server() {
     let SessionReply::Hello { acp, .. } = serde_json::from_slice(&message).unwrap() else {
         panic!("expected hello");
     };
-    assert_eq!((acp.protocol, acp.sdk.as_str()), (2, "test"));
+    assert_eq!((acp.protocol, acp.sdk.as_str()), (2, "5.6.1"));
 }
 
 async fn link(state: &Path) -> adroit_link::Connection {
@@ -176,7 +187,7 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
     std::fs::write(
         &settings,
         format!(
-            "[agents.fake]\ncommand = [\"perl\", {:?}]\nacp_sdk = \"test\"\n",
+            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}]\n",
             agent.display().to_string()
         ),
     )
@@ -601,7 +612,7 @@ async fn a_stopped_session_is_listed_as_not_running() {
     std::fs::write(
         &settings,
         format!(
-            "[agents.fake]\ncommand = [\"perl\", {:?}]\nacp_sdk = \"test\"\n",
+            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}]\n",
             agent.display().to_string()
         ),
     )
@@ -680,7 +691,7 @@ async fn a_session_whose_agent_asks_for_permission_is_listed_as_waiting_until_an
     std::fs::write(
         &settings,
         format!(
-            "[agents.fake]\ncommand = [\"perl\", {:?}]\nacp_sdk = \"test\"\n",
+            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}]\n",
             agent.display().to_string()
         ),
     )
@@ -767,7 +778,7 @@ async fn a_session_host_runs_from_a_copy_that_outlives_a_restart_while_stale_cop
     std::fs::write(
         &settings,
         format!(
-            "[agents.fake]\ncommand = [\"perl\", {:?}]\nacp_sdk = \"test\"\n",
+            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}]\n",
             agent.display().to_string()
         ),
     )
@@ -854,7 +865,7 @@ async fn the_sessions_command_lists_each_session_with_its_state() {
     std::fs::write(
         &settings,
         format!(
-            "[agents.fake]\ncommand = [\"perl\", {:?}]\nacp_sdk = \"test\"\n",
+            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}]\n",
             agent.display().to_string()
         ),
     )
@@ -927,7 +938,7 @@ async fn the_release_command_stops_a_session_and_names_it_to_continue_elsewhere(
     std::fs::write(
         &settings,
         format!(
-            "[agents.fake]\ncommand = [\"perl\", {:?}]\nacp_sdk = \"test\"\n",
+            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}]\n",
             agent.display().to_string()
         ),
     )
@@ -1012,7 +1023,7 @@ async fn a_client_continues_a_session_the_agent_kept_in_the_folder() {
     std::fs::write(
         &settings,
         format!(
-            "[agents.fake]\ncommand = [\"perl\", {:?}]\nacp_sdk = \"test\"\n",
+            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}]\n",
             agent.display().to_string()
         ),
     )
@@ -1128,7 +1139,7 @@ async fn sleep_and_wake(reopen: bool, stop: bool) {
     .iter()
     .collect();
     let settings = dir.path().join("settings.toml");
-    std::fs::write(&settings, format!("keep_awake = false\n[agents.fake]\ncommand = [\"perl\", {:?}, \"checkpoint\", \"idle\"]\nacp_sdk = \"test\"\n[sessions]\nidle_seconds = 1\n", agent.display().to_string())).unwrap();
+    std::fs::write(&settings, format!("keep_awake = false\n[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, \"checkpoint\", \"idle\"]\n[sessions]\nidle_seconds = 1\n", agent.display().to_string())).unwrap();
     let _server = adroit_next(&[
         "serve",
         "--no-listen",

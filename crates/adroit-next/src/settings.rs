@@ -2,25 +2,19 @@
 //! `~/.config/adroit-next/settings.toml`.
 //!
 //! ```toml
-//! # Claude Code and Codex through acp-adapter, as when no agent is named.
-//! [agents.claude]
-//! adapter = "claude"
+//! # The agents sessions start with, as adroit-chat describes them; without
+//! # any, each kind that runs by itself and whose program is found.
+//! [[agents]]
+//! id = "claude-work"
+//! name = "Claude (work)"
+//! kind = "claude"
+//! configDir = "~/.claude-work"
+//! defaults = { model = "opus", mode = "plan" }
 //!
-//! [agents.codex]
-//! adapter = "codex"
-//!
-//! # Claude Code planning with Opus, from a program of its own.
-//! [agents.planner]
-//! adapter = "claude"
-//! program = "/opt/claude/bin/claude"
-//! model = "opus"
-//! permission_mode = "plan"
-//! args = ["--verbose"]
-//!
-//! # A program speaking ACP on its standard input and output.
-//! [agents.gemini]
-//! command = ["gemini", "--experimental-acp"]
-//! acp_sdk = "5.6.1"
+//! [[agents]]
+//! id = "zed"
+//! kind = "acp"
+//! command = ["zed-agent", "--acp"]
 //!
 //! [sessions]
 //! max_entry = 33554432
@@ -51,9 +45,9 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use adroit_chat::Agent;
 use adroit_protocol::extension::Program;
-use adroit_sessions::sessions::{Adapter, AdapterAgent, Agent};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 pub fn request_source(state: &Path) -> PathBuf {
     state.join("request-settings.json")
@@ -85,8 +79,8 @@ pub struct Settings {
     /// Inhibit idle system sleep while new session hosts run.
     #[serde(default = "keep_awake")]
     pub keep_awake: bool,
-    /// The agents sessions can be started with, by name.
-    #[serde(default = "agents")]
+    /// The agents sessions can be started with, by id.
+    #[serde(default = "agents", deserialize_with = "by_id")]
     pub agents: BTreeMap<String, Agent>,
     #[serde(default)]
     pub sessions: SessionSettings,
@@ -206,23 +200,58 @@ fn keep_awake() -> bool {
     true
 }
 
-/// The agents a machine whose settings name none has: those acp-adapter
-/// serves, under the names of their programs.
-fn agents() -> BTreeMap<String, Agent> {
-    [
-        Adapter::Claude,
-        Adapter::Codex,
-        Adapter::Pi,
-        Adapter::Opencode,
-    ]
-    .into_iter()
-    .map(|adapter| {
-        (
-            adapter.name().to_string(),
-            Agent::Adapter(AdapterAgent::new(adapter)),
-        )
-    })
-    .collect()
+/// The agents a machine whose settings name none has: each kind that runs
+/// by itself, as adroit-chat runs it, whose program is on the `PATH`.
+pub(crate) fn agents() -> BTreeMap<String, Agent> {
+    by_themselves(std::env::var_os("PATH").as_deref())
+}
+
+/// Each kind that runs by itself whose program is found in `path`.
+fn by_themselves(path: Option<&std::ffi::OsStr>) -> BTreeMap<String, Agent> {
+    let folders: Vec<PathBuf> = path
+        .map(|path| std::env::split_paths(path).collect())
+        .unwrap_or_default();
+    adroit_chat::agent::BY_THEMSELVES
+        .iter()
+        .filter(|(_, program, _)| folders.iter().any(|folder| folder.join(program).is_file()))
+        .filter_map(|(kind, ..)| Agent::by_itself(kind))
+        .map(|agent| (agent.id.clone(), agent))
+        .collect()
+}
+
+/// The `agents` list, by each one's id.
+fn by_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<String, Agent>, D::Error> {
+    let mut agents = BTreeMap::new();
+    for agent in Vec::<Agent>::deserialize(deserializer)? {
+        let id = agent.id.clone();
+        if agents.insert(id.clone(), agent).is_some() {
+            return Err(serde::de::Error::custom(format!(
+                "agents: {id} is set up twice"
+            )));
+        }
+    }
+    Ok(agents)
+}
+
+/// Whether `agent` is set up as adroit-chat's agents file asks of one.
+pub(crate) fn check_agent(agent: &Agent) -> Result<(), String> {
+    let id = &agent.id;
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(format!(
+            "agents: {id:?} is not an id of letters, digits, - and _"
+        ));
+    }
+    if agent
+        .program()
+        .is_none_or(|program| program.as_os_str().is_empty())
+    {
+        return Err(format!("agents.{id}: no program to run"));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]
@@ -304,7 +333,7 @@ fn read_settings(path: &Path, missing_defaults: bool) -> Result<Settings, String
 }
 
 pub(crate) fn parse(text: &str, path: &Path) -> Result<Settings, String> {
-    let mut settings: Settings =
+    let settings: Settings =
         toml::from_str(text).map_err(|e| format!("{}: {e}", path.display()))?;
     if let Some(profile) = &settings.default_profile
         && !settings.agents.contains_key(profile)
@@ -314,49 +343,10 @@ pub(crate) fn parse(text: &str, path: &Path) -> Result<Settings, String> {
             path.display()
         ));
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    for (name, agent) in &mut settings.agents {
-        if let Agent::Adapter(agent) = agent {
-            if matches!(agent.adapter, Adapter::Pi | Adapter::Opencode) && agent.home.is_some() {
-                return Err(format!(
-                    "{}: agents.{name}: home is unavailable for this adapter",
-                    path.display()
-                ));
-            }
-            if agent.adapter == Adapter::Opencode && agent.model.is_some() {
-                return Err(format!(
-                    "{}: agents.{name}: choose OpenCode's model through its ACP startup options",
-                    path.display()
-                ));
-            }
-        }
-        if let Agent::Adapter(agent) = agent
-            && let Some(value) = &agent.home
-        {
-            agent.home = Some(
-                account_home(value, home.as_deref())
-                    .map_err(|error| format!("{}: agents.{name}.home: {error}", path.display()))?,
-            );
-        }
-        if let Agent::Adapter(agent) = agent
-            && agent.adapter != Adapter::Claude
-            && agent.permission_mode.is_some()
-        {
-            return Err(format!(
-                "{}: agents.{name}: permission_mode is Claude Code's alone",
-                path.display()
-            ));
-        }
+    for agent in settings.agents.values() {
+        check_agent(agent).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(settings)
-}
-
-fn account_home(value: &str, home: Option<&Path>) -> Result<String, String> {
-    absolute_directory(value, "home", home)?
-        .ok_or_else(|| "home must name an absolute directory or a path under ~/".to_string())?
-        .into_os_string()
-        .into_string()
-        .map_err(|_| "home is not UTF-8".into())
 }
 
 /// The settings file when none is given.
@@ -378,69 +368,111 @@ pub fn base(xdg: Option<OsString>, home: Option<OsString>, fallback: &str) -> Op
 
 #[cfg(test)]
 mod tests {
-    #[cfg(unix)]
-    #[test]
-    fn account_home_parent_components_follow_the_selected_symlink() {
-        let dir = tempfile::tempdir().unwrap();
-        let accounts = dir.path().join("accounts");
-        let actual = dir.path().join("actual");
-        for path in [
-            accounts.join("personal"),
-            actual.join("native"),
-            actual.join("personal"),
-        ] {
-            std::fs::create_dir_all(path).unwrap();
-        }
-        std::os::unix::fs::symlink(actual.join("native"), accounts.join("current")).unwrap();
-        let selected = accounts.join("current/../personal");
-        let resolved = account_home(selected.to_str().unwrap(), None).unwrap();
-        assert_eq!(
-            std::fs::canonicalize(resolved).unwrap(),
-            std::fs::canonicalize(actual.join("personal")).unwrap()
-        );
-    }
-    #[test]
-    fn account_homes_expand_only_the_named_users_home_and_never_fall_back() {
-        assert_eq!(
-            account_home("~/accounts/work", Some(Path::new("/people/me"))).unwrap(),
-            "/people/me/accounts/work"
-        );
-        for value in [
-            "",
-            "   ",
-            "relative",
-            "~other/work",
-            "$HOME/work",
-            "/accounts/\0work",
-        ] {
-            assert!(
-                account_home(value, Some(Path::new("/people/me"))).is_err(),
-                "{value:?}"
-            );
-        }
-        assert!(account_home("~/work", None).is_err());
-    }
-    #[test]
-    fn profiles_keep_their_own_native_account_homes_in_retained_launches() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml");
-        std::fs::write(&path,"[agents.work]\nadapter = \"claude\"\nhome = \"/accounts/work\"\n[agents.personal]\nadapter = \"codex\"\nhome = \"/accounts/personal\"\n").unwrap();
-        let settings = super::load(&path).unwrap();
-        for (profile, expected) in [
-            ("work", "/accounts/work"),
-            ("personal", "/accounts/personal"),
-        ] {
-            let agent = &settings.agents[profile];
-            let record = serde_json::to_value(agent).unwrap();
-            assert_eq!(record["home"], expected);
-            assert_eq!(serde_json::from_value::<Agent>(record).unwrap(), *agent);
-        }
-    }
     use std::path::PathBuf;
 
-    use adroit_sessions::sessions::{Adapter, AdapterAgent, Agent};
-
     use super::*;
+
+    /// The settings `text` holds, as a settings file.
+    fn read(text: &str) -> Result<Settings, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, text).unwrap();
+        load(&path)
+    }
+
+    fn agent(agent: serde_json::Value) -> Agent {
+        serde_json::from_value(agent).unwrap()
+    }
+
+    #[test]
+    fn agents_are_set_up_as_adroit_chat_describes_them_by_their_id() {
+        let settings = read(concat!(
+            "[[agents]]\nid = \"claude-work\"\nname = \"Claude (work)\"\nkind = \"claude\"\n",
+            "configDir = \"~/.claude-work\"\ndefaults = { model = \"opus\", mode = \"plan\" }\n",
+            "env = { ACCOUNT = \"work\" }\n\n",
+            "[[agents]]\nid = \"pi-gpt\"\nkind = \"pi\"\nmodel = \"openai/gpt-5.5\"\n\n",
+            "[[agents]]\nid = \"zed\"\nkind = \"acp\"\ncommand = [\"zed-agent\", \"--acp\"]\n",
+        ))
+        .unwrap();
+
+        assert_eq!(
+            settings.agents,
+            BTreeMap::from([
+                (
+                    "claude-work".into(),
+                    agent(serde_json::json!({
+                        "id": "claude-work", "name": "Claude (work)", "kind": "claude",
+                        "configDir": "~/.claude-work", "defaults": { "model": "opus", "mode": "plan" },
+                        "env": { "ACCOUNT": "work" }
+                    }))
+                ),
+                (
+                    "pi-gpt".into(),
+                    agent(
+                        serde_json::json!({ "id": "pi-gpt", "kind": "pi", "model": "openai/gpt-5.5" })
+                    )
+                ),
+                (
+                    "zed".into(),
+                    agent(
+                        serde_json::json!({ "id": "zed", "kind": "acp", "command": ["zed-agent", "--acp"] })
+                    )
+                ),
+            ])
+        );
+    }
+
+    #[test]
+    fn an_agent_is_refused_unless_it_runs_as_set_up_under_an_id_of_its_own() {
+        for text in [
+            "[[agents]]\nid = \"a\"\nkind = \"goose\"\n[[agents]]\nid = \"a\"\nkind = \"codex\"\n",
+            "[[agents]]\nid = \"has space\"\nkind = \"goose\"\n",
+            "[[agents]]\nid = \"\"\nkind = \"goose\"\n",
+            "[[agents]]\nid = \"p\"\nkind = \"pi\"\n",
+            "[[agents]]\nid = \"z\"\nkind = \"acp\"\ncommand = []\n",
+            "[[agents]]\nid = \"x\"\nkind = \"aider\"\n",
+        ] {
+            assert!(read(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn keys_adroit_chat_does_not_know_are_passed_over() {
+        let settings = read("[[agents]]\nid = \"g\"\nkind = \"goose\"\nfuture = true\n").unwrap();
+        assert_eq!(
+            settings.agents["g"],
+            Agent::by_itself("goose")
+                .map(|goose| Agent {
+                    id: "g".into(),
+                    ..goose
+                })
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn with_no_agent_set_up_each_kind_that_runs_by_itself_and_is_found_is_offered() {
+        let dir = tempfile::tempdir().unwrap();
+        for program in ["claude", "goose"] {
+            std::fs::write(dir.path().join(program), "").unwrap();
+        }
+
+        let found = by_themselves(Some(dir.path().as_os_str()));
+
+        assert_eq!(
+            found.into_iter().collect::<Vec<_>>(),
+            [
+                ("claude".to_string(), Agent::by_itself("claude").unwrap()),
+                ("goose".to_string(), Agent::by_itself("goose").unwrap()),
+            ]
+        );
+        assert!(by_themselves(None).is_empty());
+    }
+
+    #[test]
+    fn an_empty_list_of_agents_offers_none() {
+        assert!(read("agents = []\n").unwrap().agents.is_empty());
+    }
 
     #[test]
     fn delegation_defaults_on_but_wrongly_typed_policy_is_refused() {
@@ -529,178 +561,16 @@ mod tests {
     }
 
     #[test]
-    fn each_agent_names_its_command_and_the_acp_sdk_it_is_built_with() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml");
-        std::fs::write(
-            &path,
-            "[agents.claude]\ncommand = [\"claude-acp\", \"--flag\"]\nacp_sdk = \"5.6.1\"\n",
-        )
-        .unwrap();
-
-        let settings = load(&path).unwrap();
-
-        assert_eq!(
-            settings.agents,
-            [(
-                "claude".to_string(),
-                Agent::Command {
-                    command: vec!["claude-acp".into(), "--flag".into()],
-                    acp_sdk: "5.6.1".into(),
-                }
-            )]
-            .into()
-        );
-    }
-
-    fn through_acp_adapter() -> BTreeMap<String, Agent> {
-        [
-            (
-                "claude".to_string(),
-                Agent::Adapter(AdapterAgent::new(Adapter::Claude)),
-            ),
-            (
-                "codex".to_string(),
-                Agent::Adapter(AdapterAgent::new(Adapter::Codex)),
-            ),
-            (
-                "pi".to_string(),
-                Agent::Adapter(AdapterAgent::new(Adapter::Pi)),
-            ),
-            (
-                "opencode".to_string(),
-                Agent::Adapter(AdapterAgent::new(Adapter::Opencode)),
-            ),
-        ]
-        .into()
-    }
-
-    #[test]
-    fn an_agent_acp_adapter_serves_is_named_by_its_adapter() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml");
-        std::fs::write(&path, "[agents.work]\nadapter = \"codex\"\n").unwrap();
-
-        let settings = load(&path).unwrap();
-
-        assert_eq!(
-            settings.agents,
-            [(
-                "work".to_string(),
-                Agent::Adapter(AdapterAgent::new(Adapter::Codex))
-            )]
-            .into()
-        );
-    }
-
-    #[test]
-    fn an_agent_acp_adapter_serves_may_name_its_program_model_mode_and_arguments() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml");
-        std::fs::write(
-            &path,
-            "[agents.planner]\nadapter = \"claude\"\nprogram = \"/opt/claude\"\nmodel = \"opus\"\npermission_mode = \"plan\"\nargs = [\"--verbose\"]\n",
-        )
-        .unwrap();
-
-        let settings = load(&path).unwrap();
-
-        assert_eq!(
-            settings.agents["planner"],
-            Agent::Adapter(AdapterAgent {
-                program: Some("/opt/claude".into()),
-                model: Some("opus".into()),
-                permission_mode: Some("plan".into()),
-                args: vec!["--verbose".into()],
-                ..AdapterAgent::new(Adapter::Claude)
-            })
-        );
-    }
-
-    #[test]
     fn an_unknown_default_profile_is_refused_instead_of_falling_back() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");
         std::fs::write(
             &path,
-            "default_profile = \"missing\"\n[agents.work]\nadapter = \"claude\"\n",
+            "default_profile = \"missing\"\n[[agents]]\nid = \"work\"\nkind = \"claude\"\n",
         )
         .unwrap();
         let error = load(&path).unwrap_err();
         assert!(error.contains("default_profile"), "{error}");
-    }
-
-    #[test]
-    fn a_permission_mode_is_refused_for_an_agent_that_has_none() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml");
-        std::fs::write(
-            &path,
-            "[agents.work]\nadapter = \"codex\"\npermission_mode = \"plan\"\n",
-        )
-        .unwrap();
-
-        let error = load(&path).unwrap_err();
-
-        assert!(error.contains("work"), "{error}");
-        assert!(error.contains("permission_mode"), "{error}");
-    }
-
-    #[test]
-    fn unsupported_pi_and_opencode_settings_are_refused_before_launch() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml");
-        for (provider, field, value) in [
-            ("pi", "home", "/private/account"),
-            ("opencode", "home", "/private/account"),
-            ("opencode", "model", "provider/model"),
-        ] {
-            std::fs::write(
-                &path,
-                format!("[agents.work]\nadapter='{provider}'\n{field}='{value}'\n"),
-            )
-            .unwrap();
-            let error = load(&path).unwrap_err();
-            assert!(error.contains(field), "{error}");
-        }
-    }
-
-    #[test]
-    fn pi_and_opencode_are_available_without_a_custom_acp_command() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml");
-        let settings = load(&path).unwrap();
-        assert_eq!(
-            settings
-                .agents
-                .keys()
-                .map(String::as_str)
-                .collect::<Vec<_>>(),
-            ["claude", "codex", "opencode", "pi"]
-        );
-        for provider in ["pi", "opencode"] {
-            std::fs::write(&path, format!("[agents.work]\nadapter='{provider}'\nprogram='/native program'\nargs=['one value', '$HOME; literal']\n")).unwrap();
-            let settings = load(&path).unwrap();
-            let Agent::Adapter(agent) = &settings.agents["work"] else {
-                panic!("expected a managed adapter");
-            };
-            assert_eq!(agent.adapter.name(), provider);
-            assert_eq!(agent.program.as_deref(), Some("/native program"));
-            assert_eq!(agent.args, ["one value", "$HOME; literal"]);
-        }
-    }
-
-    #[test]
-    fn with_no_settings_file_the_four_builtin_agents_run_through_acp_adapter() {
-        let dir = tempfile::tempdir().unwrap();
-
-        let settings = load(&dir.path().join("settings.toml")).unwrap();
-
-        assert_eq!(settings.agents, through_acp_adapter());
-        assert_eq!(
-            settings.sessions.max_entry,
-            adroit_session_host::run::MAX_ENTRY
-        );
     }
 
     #[test]
@@ -712,7 +582,6 @@ mod tests {
         let settings = load(&path).unwrap();
 
         assert_eq!(settings.sessions.max_entry, 1 << 20);
-        assert_eq!(settings.agents, through_acp_adapter());
     }
 
     #[test]
@@ -742,7 +611,11 @@ mod tests {
     fn a_settings_file_that_does_not_read_is_an_error_naming_it() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");
-        std::fs::write(&path, "[agents.claude]\ncommand = \"not a list\"\n").unwrap();
+        std::fs::write(
+            &path,
+            "[[agents]]\nid = \"z\"\nkind = \"acp\"\ncommand = \"not a list\"\n",
+        )
+        .unwrap();
 
         let error = load(&path).unwrap_err();
 

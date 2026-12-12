@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Session } from "./sessions.ts";
+import { rememberAgentLabels, type Session } from "./sessions.ts";
 import {
   machineName,
   sessionCrumbs,
@@ -11,6 +11,13 @@ import {
   when,
   windowName,
 } from "./tree-rows.ts";
+
+// The machine names its agents; the page calls each by the name it gives.
+rememberAgentLabels({
+  op: "agents",
+  agents: ["claude", "codex"],
+  labels: { claude: "Claude Code", codex: "Codex" },
+});
 
 function session(overrides: Partial<Session>): Session {
   return {

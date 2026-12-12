@@ -26,8 +26,8 @@ Opaque native launch metadata is retained privately with the session and
 sent again when its host is reopened or recovered. Permission profiles
 survive continuation and sleep; a live or sleeping conversation refuses a
 different requested launch context. Older records without metadata retain
-their existing defaults. Setup metadata travels privately to the host and
-never appears in its command line or environment.
+their existing defaults. The agent and its setup metadata travel privately to
+the host and never appear in its command line or environment.
 
 Continuing an agent record that is already running opens that running session;
 it never starts another agent on the same record.

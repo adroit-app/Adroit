@@ -1,91 +1,124 @@
 # Profiles
 
-Claude Code, Codex, Pi and OpenCode are available as built-in profiles, through
-acp-adapter over ACP v2. Each can override its native program and pass additional
-literal arguments. Pi can also choose its initial model. OpenCode's model is
-chosen through the startup options it advertises over ACP.
+A profile is an agent set up on a machine under an id of its own, as the
+adroit-chat crate describes agents. Sessions start with a profile, and the
+page names each by the label the machine gives it: the profile's name, or
+its kind's.
 
-Pi and OpenCode currently use their native environments. Their account status,
-sign-in terminal and separate account directories are not available in Settings;
-a separate `home` is refused rather than silently ignored. An OpenCode profile's
-static `model` is likewise refused in favour of its ACP startup options.
+## The settings
 
-An admitted window can list, create, edit and remove the machine's named
-profiles and choose the default used by peer launches. Edits preserve unrelated
-settings and comments. Creating the first explicit profile keeps the implicit
-built-in profiles; removing the selected default clears that selection.
-
-Settings has a Profiles page for the connected machine. Saving is explicit;
-invalid definitions and refused stale saves keep the user's form values. Reload
-reads the saved definitions again. Account checks and sign-in use saved native
-profiles, so unsaved changes must be saved or reloaded before those actions.
-Displaying or saving a definition does not execute its configured program.
-Checking sign-in and opening its terminal are explicit actions. A Link
-reconnection preserves the current form without reloading its saved values.
-
-Command and argument fields are JSON arrays of literal strings, without shell
-expansion. A custom ACP command supplies its SDK revision and manages its own
-sign-in. A profile shape the client cannot edit is shown read-only; fields from
-a newer server are preserved when editing the same supported profile type.
-
-The `profiles` stream returns a catalog with its revision and each profile's
-id, raw definition and resolved launch revision. An `edit` request echoes the
-catalog revision and carries a `save`, `remove` or `default` change. Stale edits
-are refused rather than overwriting a newer profile choice. Invalid definitions
-and missing settings files are refused without changing or creating the file.
-
-Account `status` and `login` requests name a profile and echo its resolved
-revision. A changed profile is refused before contacting the provider or
-starting a terminal. A login request returns a terminal at the requested
-dimensions, using the selected snapshot and the serving user's home folder.
-
-A built-in Claude Code or Codex profile can name its own native account
-directory with `home` in `[agents.<profile>]`:
+Profiles live in the machine's settings file as an array of `agents`
+tables, each an agent as adroit-chat describes it:
 
 ```toml
-[agents.work]
-adapter = "claude"
-home = "~/accounts/work-claude"
+[[agents]]
+id = "work"
+name = "Work"
+kind = "claude"
+configDir = "/Users/me/accounts/work-claude"
+defaults = { mode = "plan" }
 
-[agents.personal]
-adapter = "codex"
-home = "~/accounts/personal-codex"
+[[agents]]
+id = "personal"
+kind = "codex"
+home = "/Users/me/accounts/personal-codex"
+
+[[agents]]
+id = "pi-gpt"
+kind = "pi"
+model = "openai/gpt-5"
+
+[[agents]]
+id = "tool"
+kind = "acp"
+command = ["my-acp-agent", "--acp"]
+env = { TOOL_ACCOUNT = "work" }
 ```
 
-The directory holds that provider's login, configuration and native history;
-it does not change the working folder or the machine user's home. It must
-be an absolute path or a path under `~/`, expanded on the machine serving
-the profile. Empty and relative values are refused. Omitting `home` keeps
-the provider's normal account selection.
+- `id` names the profile: letters, digits, `-` and `_`, unique in the file.
+- `kind` is one of adroit-chat's kinds: `claude`, `codex`, `gemini`, `qwen`,
+  `opencode`, `goose`, `antigravity`, `pi`, or `acp` for any program that
+  speaks ACP on its standard input and output.
+- `name`, optional, is how the profile is called instead of its kind's
+  name.
+- `program` and `args`, optional, run another program for the kind and add
+  literal arguments to it, without shell expansion.
+- `env`, optional, sets environment variables over the machine's.
+- `defaults`, optional, gives the value each session option starts with, by
+  the option's id. A session started with a value of its own for an option
+  keeps that value; an option the agent does not offer, or a value it
+  refuses, is passed over.
+- A kind's own values: `configDir` for Claude Code and `home` for Codex,
+  the folder holding the account's sign-in; `model` for Gemini CLI and Qwen
+  Code, and, required, for Pi; `command` for `acp`, the program first.
 
-Startup-option discovery and new sessions use the selected profile's home.
+Keys adroit-chat does not describe are passed over. A profile adroit-chat
+cannot describe, or whose program cannot be named, refuses the whole file.
+Without an `agents` key, each kind that runs by itself and whose program is
+on the machine's `PATH` is offered under its kind's name; `agents = []`
+offers none.
+
+A profile's account folder is not the session's working folder nor the
+machine user's home, and setting one copies no credentials and signs no
+account in.
+
+## Editing
+
+An admitted window can list, create, edit and remove the machine's
+profiles and choose the default used by peer launches. Edits preserve
+unrelated settings and comments. Creating the first profile writes the
+profiles offered until then into the file; removing the selected default
+clears that selection.
+
+Settings has a Profiles page for the connected machine. Saving is explicit;
+invalid definitions and refused stale saves keep the user's form values.
+Reload reads the saved definitions again. Displaying or saving a definition
+does not execute its program. A profile the client cannot edit is shown
+read-only; keys from a newer server are kept when editing a profile of the
+same kind.
+
+The `profiles` stream returns a catalog with its revision and each
+profile's id, label, definition as adroit-chat describes it, and revision.
+An `edit` request echoes the catalog revision and carries a `save`,
+`remove` or `default` change. Stale edits are refused rather than
+overwriting a newer profile. Invalid definitions and missing settings files
+are refused without changing or creating the file.
+
+## Launching
+
 A running server reads profile changes for future discovery and launches
-without restarting. A launch's model discovery and setup use one configured
-catalog; changing the file while that operation runs cannot switch its account.
-An unreadable settings file refuses new profile operations rather than choosing
-a default account. Existing conversations remain readable and stoppable.
-Native history selections carry an opaque `profile_revision`. Clients echo it
-in `options` and `start` requests that name a native `resume` id. If the profile
-definition changed since discovery, the operation is refused before contacting
-the agent; the user must select the conversation again. This binds the configured
-profile, not changes made inside the provider's account directory.
-Conversation identities are scoped to the saved profile definition. Existing
-cached launches preserve their codes. A legacy native-history mapping whose
-launch cache was already removed has no verifiable account context; continuing
-it gets a new code while its old code and correspondence remain unchanged.
-A retained launch keeps its resolved home across continuation, sleep and
-native terminal handoff, even after the named profile is changed. Specifying
-a home does not copy credentials or sign the account in.
+without restarting. A launch's model discovery and setup use one catalog;
+changing the file while that operation runs cannot switch its account. An
+unreadable settings file refuses new profile operations rather than
+choosing a default account. Existing conversations remain readable and
+stoppable.
 
-The session host can inspect a built-in profile with `--account-status` or sign
-in with `--account-login`, together with its usual `--adapter` and native profile
-arguments. Both use the provider's configured program, account directory and
-additional arguments. Status prints the adapter's sign-in state as JSON without
-opening a conversation. It describes configured credentials; an unavailable
-program or unreadable state is unknown rather than signed out.
+Native history selections carry an opaque `profile_revision`. Clients echo
+it in `options` and `start` requests that name a native `resume` id. If the
+profile changed since discovery, the operation is refused before contacting
+the agent. A retained launch keeps the agent it started with across
+continuation, sleep and native terminal handoff, even after the profile is
+changed.
 
-Login replaces the helper with the provider's login command, keeping its terminal
-input, output and exit status. The user completes the provider's interaction in
-that terminal. Account operations do not accept session files, startup metadata
-on standard input, native resume ids or saved checkpoints. Session idle and
-sleep preferences do not apply to these account operations.
+The session host is told its agent privately, never on its command line or
+in its environment.
+
+## Accounts
+
+Checking sign-in and opening a sign-in terminal are explicit actions on a
+saved profile, so unsaved changes must be saved or reloaded first. Account
+`status` and `login` requests name a profile and echo its revision; a
+changed profile is refused before contacting the agent or starting a
+terminal.
+
+Status says whether the profile's account is signed in, without opening a
+conversation. An unavailable program or unreadable state is unknown rather
+than signed out. It is offered for the kinds adroit-chat reads a sign-in
+state of.
+
+Login returns a terminal at the requested dimensions, in the serving user's
+home folder, running the sign-in adroit-chat starts for the profile's kind.
+The terminal's command names the profile by its id alone; the sign-in reads
+the profile from the settings the machine's server runs with, and keeps its
+terminal input, output and exit status. Session idle and sleep preferences
+do not apply to these account operations.

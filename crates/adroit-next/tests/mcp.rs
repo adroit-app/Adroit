@@ -141,7 +141,7 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     std::fs::write(
         &settings,
         format!(
-            "[agents.fake]\ncommand = [\"perl\", {:?}, \"idle-query\"]\nacp_sdk = \"test\"\n[agents.catalog]\ncommand = [\"perl\", {:?}, {:?}, \"ok\"]\nacp_sdk = \"test\"\n[agents.unavailable]\ncommand = [\"perl\", {:?}, {:?}, \"fail\"]\nacp_sdk = \"test\"\n[agents.unsupported]\ncommand = [\"perl\", {:?}, {:?}, \"unsupported\"]\nacp_sdk = \"test\"\n",
+            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, \"idle-query\"]\n[[agents]]\nid = \"catalog\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"ok\"]\n[[agents]]\nid = \"unavailable\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"fail\"]\n[[agents]]\nid = \"unsupported\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"unsupported\"]\n",
             agent.display().to_string(), catalog_agent.display().to_string(), catalog_log.display().to_string(), catalog_agent.display().to_string(), catalog_log.display().to_string(), catalog_agent.display().to_string(), catalog_log.display().to_string()
         ),
     )
@@ -413,7 +413,7 @@ async fn explicit_models_are_native_choices_and_fallbacks_receive_no_first_promp
     let fallback_log = dir.path().join("fallback.jsonl");
     let context_log = dir.path().join("context.jsonl");
     let settings = dir.path().join("settings.toml");
-    std::fs::write(&settings,format!("[agents.choose]\ncommand = [\"perl\", {:?}, {:?}, \"accept\"]\nacp_sdk = \"test\"\n[agents.fallback]\ncommand = [\"perl\", {:?}, {:?}, \"fallback\"]\nacp_sdk = \"test\"\n[agents.context]\ncommand = [\"perl\", {:?}, {:?}, \"context\"]\nacp_sdk = \"test\"\n",agent.display().to_string(),accepted_log.display().to_string(),agent.display().to_string(),fallback_log.display().to_string(),agent.display().to_string(),context_log.display().to_string())).unwrap();
+    std::fs::write(&settings,format!("[[agents]]\nid = \"choose\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"accept\"]\n[[agents]]\nid = \"fallback\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"fallback\"]\n[[agents]]\nid = \"context\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"context\"]\n",agent.display().to_string(),accepted_log.display().to_string(),agent.display().to_string(),fallback_log.display().to_string(),agent.display().to_string(),context_log.display().to_string())).unwrap();
     let _server = Running(
         Command::new(env!("CARGO_BIN_EXE_adroit-next"))
             .args([
@@ -656,7 +656,7 @@ async fn peer_profiles_use_the_machine_default_and_refuse_mismatches_before_laun
     let state = common::seeded(dir.path());
     let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/profile-agent.pl");
     let settings = dir.path().join("settings.toml");
-    std::fs::write(&settings,format!("default_profile = \"work\"\n[agents.private]\ncommand = [\"must-not-launch-the-callers-account\"]\nacp_sdk = \"test\"\n[agents.work]\ncommand = [\"perl\", {:?}, \"idle-query\"]\nacp_sdk = \"test\"\n",agent.display().to_string())).unwrap();
+    std::fs::write(&settings,format!("default_profile = \"work\"\n[[agents]]\nid = \"private\"\nkind = \"acp\"\ncommand = [\"must-not-launch-the-callers-account\"]\n[[agents]]\nid = \"work\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, \"idle-query\"]\n",agent.display().to_string())).unwrap();
     let _server = Running(
         Command::new(env!("CARGO_BIN_EXE_adroit-next"))
             .args([
@@ -783,7 +783,7 @@ async fn peer_profiles_use_the_machine_default_and_refuse_mismatches_before_laun
         let first: Value = serde_json::from_slice(&first.recv().await.unwrap().unwrap()).unwrap();
         assert_eq!(first["op"], "started", "{first}");
         let first_id = first["session"]["id"].as_str().unwrap();
-        std::fs::write(&settings,format!("default_profile = \"work\"\n[agents.private]\ncommand = [\"must-not-launch-the-callers-account\"]\nacp_sdk = \"test\"\n[agents.work]\ncommand = [\"perl\", {:?}, \"changed-account\"]\nacp_sdk = \"test\"\n",agent.display().to_string())).unwrap();
+        std::fs::write(&settings,format!("default_profile = \"work\"\n[[agents]]\nid = \"private\"\nkind = \"acp\"\ncommand = [\"must-not-launch-the-callers-account\"]\n[[agents]]\nid = \"work\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, \"changed-account\"]\n",agent.display().to_string())).unwrap();
         let mut start = connection.open("sessions").unwrap();
         start.send(serde_json::to_vec(&json!({"op":"start","agent":"work","cwd":dir.path(),"resume":"kept-shared","profile_revision":revision})).unwrap()).await.unwrap();
         let reply: adroit_protocol::sessions::SessionsReply =
@@ -896,7 +896,7 @@ async fn peer_profiles_use_the_machine_default_and_refuse_mismatches_before_laun
             "a saved Adroit resume reused another account's writer: {resume_second}"
         );
     }
-    std::fs::write(&settings,format!("default_profile = \"personal\"\n[agents.private]\ncommand = [\"must-not-launch-the-callers-account\"]\nacp_sdk = \"test\"\n[agents.personal]\ncommand = [\"perl\", {:?}, \"idle-query\"]\nacp_sdk = \"test\"\n",agent.display().to_string())).unwrap();
+    std::fs::write(&settings,format!("default_profile = \"personal\"\n[[agents]]\nid = \"private\"\nkind = \"acp\"\ncommand = [\"must-not-launch-the-callers-account\"]\n[[agents]]\nid = \"personal\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, \"idle-query\"]\n",agent.display().to_string())).unwrap();
     let (reply, failed) = mcp
         .call("models", json!({"profile":"personal","cwd":dir.path()}))
         .await;
@@ -980,7 +980,7 @@ async fn an_agent_reads_a_conversation_larger_than_one_link_message() {
     std::fs::write(
         &settings,
         format!(
-            "[agents.fake]\ncommand = [\"perl\", {:?}, \"words=18\", \"idle-query\"]\nacp_sdk = \"test\"\n",
+            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, \"words=18\", \"idle-query\"]\n",
             agent.display().to_string()
         ),
     )

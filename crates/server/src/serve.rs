@@ -29,6 +29,7 @@ use tokio::net::{TcpListener, UnixListener};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::terminals::Terminals;
+use adroit_chat::Agent;
 use adroit_files::{Files, Part, Tickets};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::extension::{CommandReply, CommandRequest};
@@ -38,7 +39,7 @@ use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
 use adroit_protocol::terminals::TerminalsRequest;
 use adroit_sessions::blobs::{Blobs, Stored};
 use adroit_sessions::relay::{relay_with_sessions, socket_for};
-use adroit_sessions::sessions::{Agent, Sessions};
+use adroit_sessions::sessions::Sessions;
 
 /// How long a browser has to finish its WebSocket upgrade.
 const UPGRADE: std::time::Duration = std::time::Duration::from_secs(10);

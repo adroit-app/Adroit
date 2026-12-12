@@ -320,6 +320,7 @@ pub async fn run(config: Config) -> io::Result<End> {
     // that listens.
     let _unlink = Unlink(config.socket.clone());
 
+    let defaults = config.agent.agent.defaults.clone();
     let (mut agent_in, agent_out, running) = start(config.agent, config.cwd.as_deref())?;
     let max_entry = usize::try_from(config.max_entry).unwrap_or(usize::MAX);
     let mut agent_out = crate::line::Lines::new(BufReader::new(agent_out), max_entry);
@@ -340,6 +341,7 @@ pub async fn run(config: Config) -> io::Result<End> {
             checkpoint: checkpoint.as_ref().map(|checkpoint| checkpoint.token()),
             options: &config.config_options,
             meta: config.startup_meta.as_ref(),
+            defaults: Some(&defaults),
         },
     )
     .await?;

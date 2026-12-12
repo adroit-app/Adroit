@@ -181,9 +181,12 @@ pub enum SessionsReply {
         next: u64,
         missed: bool,
     },
-    /// The agents the machine's settings name, in the order of their names.
+    /// The agents the machine's settings name, by their ids in order, and
+    /// how each is named.
     Agents {
         agents: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        labels: std::collections::BTreeMap<String, String>,
     },
     /// The sessions the agent kept, as it listed them.
     Kept {
@@ -614,9 +617,15 @@ mod tests {
     fn the_agents_are_named() {
         round_trip_reply(
             SessionsReply::Agents {
-                agents: vec!["claude".into(), "codex".into()],
+                agents: vec!["claude".into(), "work".into()],
+                labels: [
+                    ("claude".to_string(), "Claude Code".to_string()),
+                    ("work".to_string(), "Codex (work)".to_string()),
+                ]
+                .into(),
             },
-            json!({"op": "agents", "agents": ["claude", "codex"]}),
+            json!({"op": "agents", "agents": ["claude", "work"],
+                   "labels": {"claude": "Claude Code", "work": "Codex (work)"}}),
         );
     }
 

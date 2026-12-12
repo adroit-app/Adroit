@@ -52,7 +52,7 @@ export type SessionsReply =
   | { op: "stopped"; id: string }
   | { op: "renamed"; session: Session }
   | { op: "seen"; id: string }
-  | { op: "agents"; agents: string[] }
+  | { op: "agents"; agents: string[]; labels?: Record<string, string> }
   | { op: "kept"; sessions: KeptSession[] }
   | { op: "processes"; id: string; processes: SessionProcess[] }
   | { op: "process_stopped"; id: string; pid: number }
@@ -110,24 +110,27 @@ export function watchSessions(
   };
 }
 
-const LABELS: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  pi: "Pi",
-  opencode: "OpenCode",
-};
+const labels = new Map<string, string>();
 
-/** The name the page calls `agent` by. */
+/** Keeps the names a machine's answer to `agents` gives its agents. */
+export function rememberAgentLabels(reply: SessionsReply): void {
+  if (reply.op !== "agents") return;
+  for (const [id, label] of Object.entries(reply.labels ?? {})) labels.set(id, label);
+}
+
+/** The name the page calls `agent` by: the one its machine gives it, else its id. */
 export function agentLabel(agent: string): string {
-  return LABELS[agent] ?? agent;
+  return labels.get(agent) ?? agent;
 }
 
 /**
  * The agents the machine names, as the start form offers them. Each may
  * continue a session it kept; one that keeps none offers none to continue.
  */
-export function startAgents(names: readonly string[]): DraftAgent[] {
-  return names.map((id) => ({ id, label: agentLabel(id) }));
+export function startAgents(reply: SessionsReply): DraftAgent[] {
+  if (reply.op !== "agents") return [];
+  rememberAgentLabels(reply);
+  return reply.agents.map((id) => ({ id, label: agentLabel(id) }));
 }
 
 /** The sessions to offer to continue, from the machine's answer to `kept`. */
