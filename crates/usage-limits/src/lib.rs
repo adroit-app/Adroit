@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use acp_adapter::usage::{self, Account, AccountUsage, Severity, UsageError, UsageLimit};
 use adroit_extension::{Commanded, Event, Link, RpcError};
-use adroit_protocol::extension::{Contribution, Gauge, Section, Subject, Tone, View};
+use adroit_protocol::extension::{
+    Contribution, Gauge, Mark, Section, Subject, Tone, TreeItem, View,
+};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -210,8 +212,23 @@ fn account(agent: &str, read: &Result<AccountUsage, UsageError>) -> View {
             gauges: usage.limits.iter().map(gauge).collect(),
             link: usage_page(agent).map(String::from),
         },
-        Err(error) => View::Text {
-            text: error.to_string(),
+        // Said in words; the agent's own reason is kept for who looks closer.
+        Err(error) => View::Tree {
+            items: vec![TreeItem {
+                label: "Could not read its limits".into(),
+                text: None,
+                command: None,
+                items: Vec::new(),
+                icon: None,
+                badges: Vec::new(),
+                mark: Some(Mark {
+                    icon: "warning".into(),
+                    tone: Some(Tone::Warn),
+                    title: Some(error.to_string()),
+                }),
+                muted: true,
+                link: None,
+            }],
         },
     }
 }
@@ -418,8 +435,22 @@ mod tests {
 
         assert_eq!(
             limits_view(&shown),
-            &View::Text {
-                text: "codex is not signed in".into()
+            &View::Tree {
+                items: vec![TreeItem {
+                    label: "Could not read its limits".into(),
+                    text: None,
+                    command: None,
+                    items: Vec::new(),
+                    icon: None,
+                    badges: Vec::new(),
+                    mark: Some(Mark {
+                        icon: "warning".into(),
+                        tone: Some(Tone::Warn),
+                        title: Some("codex is not signed in".into()),
+                    }),
+                    muted: true,
+                    link: None,
+                }]
             }
         );
     }
