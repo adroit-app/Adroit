@@ -155,8 +155,13 @@
   min-height: 44px;
   box-sizing: border-box;
 }
-.settings-row + .settings-row {
+.settings-row + .settings-row,
+.settings-requests > .settings-row {
   border-top: 1px solid var(--line);
+}
+/* Rows that come and go inside a group, ruled as the group's own. */
+.settings-requests {
+  display: contents;
 }
 /* A wide control wraps below the label instead of squeezing it into a column a few letters wide. */
 .settings-row-label {
@@ -183,6 +188,8 @@
 .settings-row-control {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
   align-items: center;
   margin-left: auto;
@@ -232,6 +239,9 @@
 }
 .settings-row-control .settings-mono {
   font-size: 12px;
+}
+.settings-text.settings-code {
+  width: 96px;
 }
 /* A setting that is on or off, drawn as the switch macOS draws. */
 input.switch {

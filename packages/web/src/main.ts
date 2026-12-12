@@ -77,6 +77,7 @@ import {
   settingsPlace,
   settingsScreen,
 } from "./settings-page.ts";
+import type { PairingReply } from "./settings-pairing.ts";
 import {
   beSettingsWindow,
   isSettingsWindow,
@@ -986,6 +987,10 @@ async function main(): Promise<void> {
           askServer: (request) =>
             place.link
               ? place.link.ask<ServerReply>("server", request)
+              : Promise.resolve({ op: "refused", reason: `${place.name} is not linked` }),
+          askPairing: (request) =>
+            place.link
+              ? place.link.ask<PairingReply>("pairing", request)
               : Promise.resolve({ op: "refused", reason: `${place.name} is not linked` }),
           openTerminal: (terminal) => {
             const shown = on(place, `#/terminal/${encodeURIComponent(terminal.id)}`);

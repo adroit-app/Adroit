@@ -11,9 +11,15 @@ and answering them, its settings and its details.
 Adding a machine asks for the address of that machine's page, which it serves
 over HTTPS (`tailscale serve` in front of its server); the page's own machine
 may be given as a `localhost` address. The window then shows a code to type
-on that machine with `adroit-next pair`, and lists the machine once it has
-paired. Pairing again with a machine already listed keeps it, at the address
-given.
+on that machine, with `adroit-next pair` or in the Accept connections
+settings of the app there, and lists the machine once it has paired. Pairing
+again with a machine already listed keeps it, at the address given.
+
+The Accept connections settings allow pairing for a while, show each device
+that asks, pair one when the code it shows is typed or refuse it, and list
+the devices paired, each of which can be forgotten so that it must pair again
+to link. Only the machine's own user can do this, so elsewhere the page says
+where it can be done.
 
 A page no machine served, as an app carries it, first asks in the same way
 for the machine it is to pair with, and keeps that machine as its own. While

@@ -57,6 +57,7 @@ describe("settingsHref", () => {
       "agents",
       "agent:work claude",
       "programs",
+      "connections",
       "keys",
       "about",
       "extension:me.load",
@@ -70,7 +71,7 @@ describe("settingsNav", () => {
     const nav = settingsNav(parts());
 
     expect(labels(nav)).toEqual([
-      ["This machine: studio", ["General", "Agents", "Programs"]],
+      ["This machine: studio", ["General", "Agents", "Programs", "Accept connections"]],
       [
         "All machines",
         ["Appearance", "Window", "Console panel", "Details panel", "Keys", "Removed machines"],
@@ -111,6 +112,7 @@ describe("settingsNav", () => {
       "General",
       "Agents",
       "Programs",
+      "Accept connections",
     ]);
   });
 });
@@ -142,7 +144,8 @@ describe("keptWhere", () => {
     );
   });
 
-  it("says nothing on About, which keeps nothing", () => {
+  it("says nothing on About and Accept connections, which keep no settings", () => {
     expect(keptWhere("about", "studio", "app")).toBeUndefined();
+    expect(keptWhere("connections", "studio", "app")).toBeUndefined();
   });
 });

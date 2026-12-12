@@ -17,6 +17,7 @@ import { sessionScreen } from "../src/session-screen.ts";
 import type { Session } from "../src/sessions.ts";
 import type { AskSettings } from "../src/settings-fields.ts";
 import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
+import type { AskPairing, Peer } from "../src/settings-pairing.ts";
 import { type Shell, shell } from "../src/shell.ts";
 import { sidebar } from "../src/sidebar.ts";
 import { applyTheme, themeChoice } from "../src/theme.ts";
@@ -693,6 +694,113 @@ export const SettingsGeneral: StoryObj = {
 export const SettingsAppearance: StoryObj = { render: () => settings("appearance") };
 export const SettingsWindow: StoryObj = { render: () => settings("window") };
 export const SettingsAbout: StoryObj = { render: () => settings("about") };
+
+/** A machine that pairs the device asking only when given the code it shows. */
+function askPairing(): AskPairing {
+  let peers: Peer[] = [{ client: "b7e1c94d0a2f6e3b5c8d", name: "MacBook Air" }];
+  let waiting = [{ id: 3, name: "iPhone", client: "4f0a91e2c3d4b5a6e7f8" }];
+  return async (request) => {
+    switch (request.op) {
+      case "peers":
+        return { op: "peers", peers };
+      case "waiting":
+        return { op: "waiting", requests: waiting };
+      case "approve": {
+        if (request.code.replace(/[\s-]/g, "") !== "123456")
+          return { op: "refused", reason: "the codes did not match" };
+        const asked = waiting.find((one) => one.id === request.id);
+        waiting = [];
+        if (asked) peers = [...peers, { client: asked.client, name: asked.name }];
+        return { op: "paired", client: asked?.client ?? "" };
+      }
+      case "reject":
+        waiting = waiting.filter((one) => one.id !== request.id);
+        return { op: "done" };
+      case "forget":
+        peers = peers.filter((one) => one.client !== request.client);
+        return { op: "done" };
+      default:
+        return { op: "done" };
+    }
+  };
+}
+
+function connections(ask: AskPairing) {
+  const frame = framed(undefined);
+  settingsScreen(frame, "connections", {
+    machine: "mac-studio",
+    ask: ASK_SETTINGS,
+    askPairing: ask,
+  });
+  return frame.element;
+}
+
+const labelled = (root: HTMLElement, label: string) =>
+  waitFor(() => {
+    const found = [...root.querySelectorAll("button")].find((one) => one.textContent === label);
+    if (!found) throw new Error(`no ${label} button yet`);
+    return found;
+  });
+
+/** Pairing allowed and one device asking, its wrong code refused. */
+export const SettingsConnections: StoryObj = {
+  render: () => connections(askPairing()),
+  play: async ({ canvasElement }) => {
+    (await labelled(canvasElement, "Allow pairing")).click();
+    const code = await waitFor(() => {
+      const field = canvasElement.querySelector<HTMLInputElement>(
+        'input[aria-label="Code shown on iPhone"]',
+      );
+      if (!field) throw new Error("no request yet");
+      return field;
+    });
+    code.value = "000 000";
+    (await labelled(canvasElement, "Pair")).click();
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".settings-said.wrong")?.textContent).toBe(
+        "Not paired with iPhone: the codes did not match. If it still asks, it shows a new code.",
+      ),
+    );
+  },
+};
+
+/** The device asking paired with the code it shows, and listed with the others. */
+export const SettingsConnectionsPaired: StoryObj = {
+  render: () => connections(askPairing()),
+  play: async ({ canvasElement }) => {
+    (await labelled(canvasElement, "Allow pairing")).click();
+    const code = await waitFor(() => {
+      const field = canvasElement.querySelector<HTMLInputElement>(
+        'input[aria-label="Code shown on iPhone"]',
+      );
+      if (!field) throw new Error("no request yet");
+      return field;
+    });
+    code.value = "123-456";
+    (await labelled(canvasElement, "Pair")).click();
+    await waitFor(() => expect(canvasElement.textContent).toContain("Paired iPhone."));
+    await waitFor(() =>
+      expect(
+        [...canvasElement.querySelectorAll(".settings-row-name")].map((one) => one.textContent),
+      ).toEqual(["Allow pairing", "MacBook Air", "iPhone"]),
+    );
+  },
+};
+
+/** Opened where the machine does not take pairing from, as a browser elsewhere is. */
+export const SettingsConnectionsElsewhere: StoryObj = {
+  render: () =>
+    connections(async () => {
+      throw new Error("the pairing stream was reset");
+    }),
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".settings-page-note")?.textContent).toContain(
+        "open these settings in the app on mac-studio",
+      ),
+    );
+  },
+};
 /** Settings' keys over a keys.toml, forgotten again when the story is left. */
 function keysWith(text: string): StoryObj {
   return {

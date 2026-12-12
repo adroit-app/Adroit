@@ -8,6 +8,7 @@ export type SettingsPlace =
   | "general"
   | "agents"
   | "programs"
+  | "connections"
   | `agent:${string}`
   | "appearance"
   | "window"
@@ -22,6 +23,7 @@ const PAGES = [
   "general",
   "agents",
   "programs",
+  "connections",
   "appearance",
   "window",
   "console",
@@ -89,6 +91,7 @@ export const TITLES: Readonly<Record<(typeof PAGES)[number], string>> = {
   general: "General",
   agents: "Agents",
   programs: "Programs",
+  connections: "Accept connections",
   appearance: "Appearance",
   window: "Window",
   console: "Console panel",
@@ -102,6 +105,7 @@ const ICONS: Readonly<Record<(typeof PAGES)[number], IconName>> = {
   general: "adjustments-horizontal",
   agents: "message",
   programs: "terminal",
+  connections: "users-group",
   appearance: "sun-moon",
   window: "adjustments-horizontal",
   console: "console",
@@ -140,6 +144,7 @@ export function settingsNav(parts: NavParts): SettingsNav {
           page("agents"),
           ...agents,
           page("programs"),
+          page("connections"),
           ...parts.extensions.map(
             ({ id }): NavEntry => ({
               place: `extension:${id}`,
@@ -192,7 +197,7 @@ export function keptWhere(
   machine: string,
   here: "browser" | "app",
 ): string | undefined {
-  if (place === "about") return undefined;
+  if (place === "about" || place === "connections") return undefined;
   const ofMachine =
     place === "general" ||
     place === "agents" ||

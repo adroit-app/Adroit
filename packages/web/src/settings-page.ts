@@ -24,6 +24,7 @@ import {
   settingsTitle,
 } from "./settings-nav.ts";
 import { aboutPage, consolePage, windowPage } from "./settings-pages.ts";
+import { type AskPairing, pairingPage } from "./settings-pairing.ts";
 import { programsPage } from "./settings-programs.ts";
 import { removedPage } from "./settings-removed.ts";
 import type { Shell } from "./shell.ts";
@@ -40,6 +41,8 @@ export interface SettingsParts {
   openTerminal?: (terminal: Terminal) => void;
   /** Asks the machine's server about itself. */
   askServer?: AskServer;
+  /** Asks the machine to pair devices, and forget them. */
+  askPairing?: AskPairing;
   /** A removed machine was listed again. */
   restored?: () => void;
   /** A settings place as a place on the machine they are of. */
@@ -187,6 +190,14 @@ function page(
 ): HTMLElement[] {
   if (place === "general") return [generalPage(parts.machine, parts.ask)];
   if (place === "programs") return [programsPage(parts.ask)];
+  if (place === "connections")
+    return [
+      pairingPage(
+        parts.machine,
+        parts.askPairing ??
+          (async () => ({ op: "refused", reason: "This machine has no pairing connection" })),
+      ),
+    ];
   if (place === "removed") return [removedPage(localStorage, parts.restored ?? (() => {}))];
   if (place === "agents" || place.startsWith("agent:"))
     return [
