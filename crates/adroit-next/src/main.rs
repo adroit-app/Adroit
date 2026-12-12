@@ -220,10 +220,10 @@ enum Command {
         #[arg(long, requires = "checkpoint_after_seconds")]
         hibernate: bool,
         /// Where clients connect.
-        #[arg(long, required_unless_present_any = ["list", "options", "account_status"])]
+        #[arg(long, required_unless_present_any = ["list", "options"])]
         socket: Option<PathBuf>,
         /// The session's log.
-        #[arg(long, required_unless_present_any = ["list", "options", "account_status"])]
+        #[arg(long, required_unless_present_any = ["list", "options"])]
         log: Option<PathBuf>,
         /// About how many bytes the log keeps.
         #[arg(long, default_value_t = 64 << 20)]
@@ -248,9 +248,6 @@ enum Command {
         /// Print the agent's opaque startup options, without opening a session.
         #[arg(long, conflicts_with_all = ["list", "socket", "log", "checkpoint", "config_options"])]
         options: bool,
-        /// Print the agent's native account sign-in state without a session.
-        #[arg(long, conflicts_with_all = ["list", "options", "socket", "log", "cwd", "resume", "checkpoint", "config_options"])]
-        account_status: bool,
         /// Initial ACP option entries as a JSON array.
         #[arg(long, conflicts_with_all = ["list", "options", "checkpoint"])]
         config_options: Option<String>,
@@ -1248,7 +1245,6 @@ fn run(command: Command) -> Result<(), String> {
             resume,
             list,
             options,
-            account_status,
             config_options,
             startup_stdin: _,
         } => {
@@ -1263,24 +1259,10 @@ fn run(command: Command) -> Result<(), String> {
                 adroit_sessions::startup::HostStartup::read(&bytes)?
             };
             let startup_meta = startup.meta;
-            if hibernate
-                && !list
-                && !account_status
-                && !adroit_sessions::sessions::owns_host_group()
-            {
+            if hibernate && !list && !adroit_sessions::sessions::owns_host_group() {
                 return Err("a hibernating host must lead its own process group".into());
             }
             let agent = host_agent(startup.agent)?;
-            if account_status {
-                let status = match runtime.block_on(agent.sign_in()) {
-                    Some(adroit_chat::SignIn::SignedIn) => "signed_in",
-                    Some(adroit_chat::SignIn::SignedOut) => "signed_out",
-                    Some(adroit_chat::SignIn::Unknown) => "unknown",
-                    None => return Err("this profile has no native account status".into()),
-                };
-                println!("{}", serde_json::Value::from(status));
-                return Ok(());
-            }
             if options {
                 let cwd = cwd
                     .as_deref()
@@ -1516,40 +1498,6 @@ mod tests {
     }
 
     #[test]
-    fn checking_an_account_ignores_the_normal_session_hosts_idle_and_sleep_settings() {
-        assert!(
-            Cli::try_parse_from([
-                "adroit-next",
-                "session-host",
-                "--account-status",
-                "--startup-stdin",
-                "--request-settings-source=/machine/settings-source.json",
-                "--keep-awake",
-                "--checkpoint-after-seconds=10",
-                "--hibernate"
-            ])
-            .is_ok()
-        );
-    }
-
-    #[test]
-    fn checking_an_account_opens_no_session() {
-        for incompatible in ["--options", "--list", "--socket=/s.sock", "--log=/s.log"] {
-            assert!(
-                Cli::try_parse_from([
-                    "adroit-next",
-                    "session-host",
-                    "--account-status",
-                    "--startup-stdin",
-                    incompatible,
-                ])
-                .is_err(),
-                "--account-status accepted {incompatible}"
-            );
-        }
-    }
-
-    #[test]
     fn a_session_host_is_told_its_agent_on_standard_input_alone() {
         assert!(
             Cli::try_parse_from(["adroit-next", "session-host", "--list"]).is_err(),
@@ -1560,6 +1508,7 @@ mod tests {
             "--acp-sdk=1",
             "--agent-home=/a",
             "--program=/p",
+            "--account-status",
         ] {
             assert!(
                 Cli::try_parse_from([

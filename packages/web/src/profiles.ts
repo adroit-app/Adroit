@@ -208,5 +208,5 @@ export function profileDefinition(
   return { definition };
 }
 export function signInLabel(state: unknown): string {
-  return state === "signed_in" ? "Signed in" : state === "signed_out" ? "Signed out" : "Unknown";
+  return state === "signedIn" ? "Signed in" : state === "signedOut" ? "Signed out" : "Unknown";
 }

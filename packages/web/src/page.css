@@ -3626,7 +3626,7 @@ body.pointer-dragging {
   margin-right: auto;
   font-weight: 500;
 }
-.profiles-status[data-state="signed_in"] {
+.profiles-status[data-state="signedIn"] {
   color: var(--done);
 }
 .profiles-status[data-state="unknown"] {

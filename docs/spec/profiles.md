@@ -111,10 +111,12 @@ saved profile, so unsaved changes must be saved or reloaded first. Account
 changed profile is refused before contacting the agent or starting a
 terminal.
 
-Status says whether the profile's account is signed in, without opening a
-conversation. An unavailable program or unreadable state is unknown rather
-than signed out. It is offered for the kinds adroit-chat reads a sign-in
-state of.
+Status says whether the profile's account is signed in, as adroit-chat
+reads it from the agent's own program: `signedIn`, `signedOut` or
+`unknown`, without opening a conversation or starting a session host. An
+unavailable program or unreadable state is unknown rather than signed out.
+It is offered for the kinds adroit-chat reads a sign-in state of; for
+another kind the request is refused.
 
 Login returns a terminal at the requested dimensions, in the serving user's
 home folder, running the sign-in adroit-chat starts for the profile's kind.

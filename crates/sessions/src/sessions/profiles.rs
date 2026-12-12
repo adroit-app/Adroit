@@ -41,36 +41,17 @@ impl Sessions {
         ])
     }
 
+    /// Whether the profile's account is signed in, as adroit-chat reads it
+    /// from the agent's own program, without opening a conversation.
     pub async fn account_status(
         &self,
         profile: &str,
         revision: &str,
-    ) -> Result<serde_json::Value, String> {
+    ) -> Result<adroit_chat::SignIn, String> {
         let agent = self.account_agent(profile, revision)?;
-        let (program, args) = self
-            .host
-            .split_first()
-            .ok_or("no program to inspect profiles with")?;
-        let mut probe = Command::new(program);
-        probe.args(args).arg("--account-status").kill_on_drop(true);
-        let startup = startup_pipe(&mut probe, &agent, None)?;
-        probe.stdout(Stdio::piped()).stderr(Stdio::null());
-        #[cfg(unix)]
-        probe.process_group(0);
-        let unreadable = |_| "the native account status could not be read";
-        let mut child = probe.spawn().map_err(unreadable)?;
-        let _group = ProbeGroup(child.id());
-        write_startup(&mut child, startup)
-            .await
-            .map_err(unreadable)?;
-        let output = tokio::time::timeout(LIST, child.wait_with_output())
+        tokio::time::timeout(LIST, adroit_chat::AgentSpec::new(agent).sign_in())
             .await
             .map_err(|_| "the native account status did not arrive in time")?
-            .map_err(unreadable)?;
-        if !output.status.success() {
-            return Err("the native account status could not be read".into());
-        }
-        serde_json::from_slice(&output.stdout)
-            .map_err(|_| "the native account status could not be read".into())
+            .ok_or_else(|| "this profile has no native account status".into())
     }
 }

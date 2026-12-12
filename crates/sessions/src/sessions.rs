@@ -1987,6 +1987,55 @@ mod tests {
         (sessions, dir)
     }
 
+    #[tokio::test]
+    async fn an_account_status_is_read_from_the_agents_own_program_in_its_account_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut sessions, dir) = sessions(vec!["adroit-next".into(), "session-host".into()]);
+        let program = dir.path().join("claude");
+        std::fs::write(
+            &program,
+            "#!/bin/sh\n[ \"$CLAUDE_CONFIG_DIR\" = /accounts/work ] && echo '{\"loggedIn\":true}' || echo '{\"loggedIn\":false}'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let set_up = |folder: &str| {
+            agent(serde_json::json!({
+                "id": "work", "kind": "claude", "program": program, "configDir": folder
+            }))
+        };
+        for (folder, signed_in) in [
+            ("/accounts/work", adroit_chat::SignIn::SignedIn),
+            ("/accounts/other", adroit_chat::SignIn::SignedOut),
+        ] {
+            sessions.agents.insert("work".into(), set_up(folder));
+            let revision = crate::profiles::revision("work", &sessions.agents["work"]);
+
+            let status = sessions.account_status("work", &revision).await;
+
+            assert_eq!(status, Ok(signed_in));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_account_whose_program_cannot_run_is_unknown_and_one_unread_is_refused() {
+        let (mut sessions, dir) = sessions(vec!["adroit-next".into(), "session-host".into()]);
+        sessions.agents.insert(
+            "work".into(),
+            agent(serde_json::json!({
+                "id": "work", "kind": "claude", "program": dir.path().join("missing")
+            })),
+        );
+        let work = crate::profiles::revision("work", &sessions.agents["work"]);
+        let tool = crate::profiles::revision("claude", &sessions.agents["claude"]);
+
+        assert_eq!(
+            sessions.account_status("work", &work).await,
+            Ok(adroit_chat::SignIn::Unknown)
+        );
+        assert!(sessions.account_status("claude", &tool).await.is_err());
+        assert!(sessions.account_status("work", &tool).await.is_err());
+    }
+
     #[test]
     fn account_login_commands_keep_the_selected_snapshot_and_refuse_stale_contexts() {
         let (mut sessions, dir) = sessions(vec!["host with spaces".into(), "session-host".into()]);

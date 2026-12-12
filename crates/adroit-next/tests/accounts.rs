@@ -1,8 +1,8 @@
-//! Native account operations use the session profile without opening a conversation.
+//! Signing a profile in runs adroit-chat's sign-in for the profile the server runs with.
 mod common;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 const EXE: &str = env!("CARGO_BIN_EXE_adroit-next");
@@ -33,30 +33,6 @@ fn ambient(command: &mut Command, dir: &Path) {
     command.env("HOME", dir.join("machine-user"));
     command.env("CLAUDE_CONFIG_DIR", dir.join("ambient-claude"));
     command.env("CODEX_HOME", dir.join("ambient-codex"));
-}
-
-/// Asks a session host whether `agent` is signed in, telling it the agent
-/// on its standard input as the server does.
-fn account_status(dir: &Path, agent: serde_json::Value) -> std::process::Output {
-    let mut command = Command::new(EXE);
-    command
-        .args(["session-host", "--account-status", "--startup-stdin"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    ambient(&mut command, dir);
-    let mut child = command.spawn().unwrap();
-    let startup = adroit_sessions::startup::HostStartup {
-        agent: serde_json::from_value(agent).unwrap(),
-        meta: None,
-    };
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(&startup.bytes().unwrap())
-        .unwrap();
-    child.wait_with_output().unwrap()
 }
 
 /// The sign-in adroit-chat starts from a terminal for the agent set up as
@@ -98,41 +74,6 @@ fn selected(dir: &Path, provider: &str, event: &serde_json::Value) {
 }
 
 #[test]
-fn native_account_status_uses_the_selected_home_and_arguments_without_a_conversation() {
-    for provider in ["claude", "codex"] {
-        let dir = tempfile::tempdir().unwrap();
-        let output = account_status(dir.path(), set_up(dir.path(), provider));
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
-            "signed_out"
-        );
-        let events = events(dir.path());
-        selected(dir.path(), provider, &events[0]);
-        let methods: Vec<_> = events
-            .iter()
-            .filter_map(|event| event["method"].as_str())
-            .collect();
-        match provider {
-            "claude" => assert!(methods.is_empty()),
-            "codex" => {
-                assert!(methods.contains(&"account/read"));
-                assert!(
-                    methods.iter().all(
-                        |method| ["initialize", "initialized", "account/read"].contains(method)
-                    )
-                );
-            }
-            _ => unreachable!(),
-        }
-    }
-}
-
-#[test]
 fn native_login_retains_the_account_terminal_input_and_native_exit_status() {
     for provider in ["claude", "codex"] {
         let dir = tempfile::tempdir().unwrap();
@@ -168,22 +109,6 @@ fn native_login_retains_the_account_terminal_input_and_native_exit_status() {
             _ => serde_json::json!(["login"]),
         };
         assert_eq!(events[0]["args"], expected);
-    }
-}
-
-#[test]
-fn an_unavailable_configured_program_is_unknown_without_falling_back_to_another_account() {
-    let dir = tempfile::tempdir().unwrap();
-    for provider in ["claude", "codex"] {
-        let missing: PathBuf = dir.path().join("missing-native-program");
-        let mut agent = set_up(dir.path(), provider);
-        agent["program"] = serde_json::json!(missing);
-        let output = account_status(dir.path(), agent);
-        assert!(output.status.success());
-        assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
-            "unknown"
-        );
     }
 }
 
@@ -361,7 +286,7 @@ async fn profile_edits_and_account_operations_share_the_live_machine_snapshot() 
     let profile = &before.profiles[0];
     assert_eq!(profile.id, "work");
     assert!(
-        matches!(ask_profile(&connection, ProfilesRequest::Status {profile: "work".into(), revision: profile.revision.clone()}).await, ProfilesReply::Status {status, ..} if status == "signed_out")
+        matches!(ask_profile(&connection, ProfilesRequest::Status {profile: "work".into(), revision: profile.revision.clone()}).await, ProfilesReply::Status {status, ..} if status == "signedOut")
     );
     let mut definition = profile.definition.clone();
     definition["configDir"] = serde_json::json!(dir.path().join("account-B"));

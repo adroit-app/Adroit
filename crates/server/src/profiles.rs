@@ -30,6 +30,7 @@ pub(crate) async fn answer(
             },
             ProfilesRequest::Status { profile, revision } => {
                 let status = sessions.account_status(&profile, &revision).await?;
+                let status = serde_json::to_value(status).map_err(|e| e.to_string())?;
                 ProfilesReply::Status { profile, status }
             }
             ProfilesRequest::Login {

@@ -140,8 +140,8 @@ describe("profile form values", () => {
 });
 
 it("shows configured sign-in state while keeping unreadable state distinct from signed out", () => {
-  expect(signInLabel("signed_in")).toBe("Signed in");
-  expect(signInLabel("signed_out")).toBe("Signed out");
+  expect(signInLabel("signedIn")).toBe("Signed in");
+  expect(signInLabel("signedOut")).toBe("Signed out");
   expect(signInLabel("unknown")).toBe("Unknown");
   expect(signInLabel({ future: true })).toBe("Unknown");
 });

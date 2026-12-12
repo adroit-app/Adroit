@@ -1002,7 +1002,7 @@ function profileSettings(
       return {
         op: "status",
         profile: request.profile,
-        status: state === "unknown" ? "unknown" : "signed_in",
+        status: state === "unknown" ? "unknown" : "signedIn",
       };
     if (request.op === "login")
       return {
