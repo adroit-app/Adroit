@@ -32,8 +32,9 @@ A folder of the machine the app runs on can be shown in Finder, or the
 system's file manager elsewhere, from its row's context menu.
 
 While this machine's server is not running, the app says so and offers to
-start it as the user's service, as `adroit-next service enable` does; it
-links as soon as the server runs. The app as it is installed carries the
+start it as the user's service, as `adroit-next service enable` does, with
+the PATH the user's login shell sets up, so the server finds the agents a
+terminal finds; it links as soon as the server runs. The app as it is installed carries the
 `adroit-next` it starts, so nothing else need be installed first.
 
 Prompts are written in Neovim: the app runs the `adroit.nvim` editor beside

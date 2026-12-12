@@ -117,6 +117,31 @@ pub async fn start_server(mut program: tokio::process::Command) -> Result<(), St
     ))
 }
 
+/// The PATH the user's login shell `shell` sets up, where the agents a user
+/// installed are found. An app started from the Finder or the Dock has only
+/// the system's PATH, and the service keeps the PATH it was enabled with.
+/// The last line is taken, past whatever the shell's startup prints.
+pub async fn login_path(shell: impl AsRef<Path>) -> Option<String> {
+    let run = tokio::process::Command::new(shell.as_ref())
+        .args(["-l", "-i", "-c", "/usr/bin/printenv PATH"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let ran = tokio::time::timeout(std::time::Duration::from_secs(10), run)
+        .await
+        .ok()?
+        .ok()?;
+    if !ran.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&ran.stdout)
+        .lines()
+        .map(str::trim)
+        .rfind(|line| !line.is_empty())
+        .map(String::from)
+}
+
 /// `path`, to reveal in the system's file manager, when it names a whole
 /// path that is there; the page names it, and a relative one would be read
 /// against wherever the app happened to start.
@@ -133,6 +158,36 @@ pub fn revealable(path: &Path) -> Result<std::path::PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn shell(script: &str) -> tempfile::TempDir {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shell");
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        dir
+    }
+
+    #[tokio::test]
+    async fn the_login_path_is_what_the_shell_sets_up_past_what_its_startup_prints() {
+        let dir = shell(
+            "for word; do command=$word; done\n\
+             echo 'Welcome to the shell'\n\
+             PATH=/opt/agents/bin:/usr/bin; export PATH\n\
+             eval \"$command\"",
+        );
+        assert_eq!(
+            login_path(dir.path().join("shell")).await.as_deref(),
+            Some("/opt/agents/bin:/usr/bin")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_shell_that_fails_gives_no_login_path() {
+        let dir = shell("echo /opt/agents/bin; exit 1");
+        assert_eq!(login_path(dir.path().join("shell")).await, None);
+        assert_eq!(login_path(dir.path().join("missing")).await, None);
+    }
 
     #[test]
     fn a_name_keeps_only_what_can_be_shown() {

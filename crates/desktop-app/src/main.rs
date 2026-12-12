@@ -50,7 +50,12 @@ fn home_name() -> String {
 /// Starts this machine's server as the user's service, at the user's asking.
 #[tauri::command]
 async fn server_start() -> Result<(), String> {
-    adroit_desktop::start_server(tokio::process::Command::new(editors::program())).await
+    let mut program = tokio::process::Command::new(editors::program());
+    let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into());
+    if let Some(path) = adroit_desktop::login_path(shell).await {
+        program.env("PATH", path);
+    }
+    adroit_desktop::start_server(program).await
 }
 
 /// Shows the folder or file at `path` in the system's file manager.
