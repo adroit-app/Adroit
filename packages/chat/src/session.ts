@@ -8,6 +8,9 @@ import type {
   ChatConnection,
   ContentBlock,
   CreateElicitationRequest,
+  Delivering,
+  DeliveryOutcome,
+  PromptDelivery,
   PromptResponse,
   RequestPermissionRequest,
   UpdateSessionNotification,
@@ -129,6 +132,11 @@ class Session {
   readonly #waiting = new Map<string | number, (message: Message) => void>();
   /** The line being sent, so the pieces of two lines never mix. */
   #sending: Promise<void> = Promise.resolve();
+  /**
+   * Prompts sent and not yet answered, in the order sent, each with the id
+   * acp-adapter queues it under once its queue lists it.
+   */
+  #sent: Array<{ key: string; said: string; promptId?: string }> = [];
 
   constructor(stream: Channel, blobs: Blobs | undefined) {
     this.#stream = stream;
@@ -157,6 +165,7 @@ class Session {
   #connection(initialized: Initialized): SessionChat {
     const capabilities = initialized.capabilities?.session;
     const extensions = initialized._meta?.acpAdapter !== undefined;
+    const delivering = initialized._meta?.acpAdapter?.delivery;
     return {
       sessionId: this.#sessionId,
       readOnly: this.#readOnly,
@@ -184,7 +193,9 @@ class Session {
           throw new Error("the log no longer holds its start, where the prompt may be");
         return took;
       },
-      abilities: { steer: extensions },
+      abilities: extensions
+        ? { withdraw: true, ...(delivering ? { delivery: delivering } : {}) }
+        : {},
       promptCapabilities: { image: capabilities?.prompt?.image != null },
       ...(!this.#readOnly && capabilities?.title != null
         ? {
@@ -193,15 +204,22 @@ class Session {
             },
           }
         : {}),
-      prompt: ({ prompt, idempotencyKey, steer }) => {
+      prompt: ({ prompt, idempotencyKey, delivery }) => {
         if (this.#readOnly) return Promise.reject(new Error("the session is stopped"));
-        const send = (content: ContentBlock[]) =>
-          this.#request("session/prompt", {
-            sessionId: this.#sessionId,
-            prompt: content,
-            idempotencyKey,
-            ...(steer ? { _meta: { acpAdapter: { steer: true } } } : {}),
-          }) as Promise<PromptResponse>;
+        const send = (content: ContentBlock[]) => {
+          const submission = { key: idempotencyKey, said: JSON.stringify(content) };
+          this.#sent.push(submission);
+          return (
+            this.#request("session/prompt", {
+              sessionId: this.#sessionId,
+              prompt: content,
+              idempotencyKey,
+              ...(delivery && extensions ? { _meta: { acpAdapter: { delivery } } } : {}),
+            }) as Promise<PromptResponse>
+          ).finally(() => {
+            this.#sent = this.#sent.filter((sent) => sent !== submission);
+          });
+        };
         // Sent at once when there is nothing to store, so a cancel asked
         // right after it cannot reach the agent first.
         return this.#blobs && prompt.some(isImage) ? this.#stored(prompt).then(send) : send(prompt);
@@ -211,6 +229,29 @@ class Session {
           op: "acp",
           acp: { jsonrpc: "2.0", method: "session/cancel", params: { sessionId: this.#sessionId } },
         }),
+      ...(extensions
+        ? {
+            withdraw: async (key: string) => {
+              const promptId = this.#promptId(key);
+              if (promptId === undefined) return false;
+              const answer = (await this.#request("_acp-adapter/queue/remove", {
+                sessionId: this.#sessionId,
+                promptId,
+              })) as { removed?: unknown };
+              return answer.removed === true;
+            },
+            deliver: async (key: string, delivery: PromptDelivery): Promise<DeliveryOutcome> => {
+              const promptId = this.#promptId(key);
+              if (promptId === undefined) return "absent";
+              const answer = (await this.#request("_acp-adapter/queue/deliver", {
+                sessionId: this.#sessionId,
+                promptId,
+                delivery,
+              })) as { status: DeliveryOutcome };
+              return answer.status;
+            },
+          }
+        : {}),
       connect: (client) => this.#connect(client),
       close: () => this.#close(),
     };
@@ -297,6 +338,8 @@ class Session {
       this.#asked.delete(cancelled);
     } else if (message.method === "session/update") {
       this.#update(message);
+    } else if (message.method === "_acp-adapter/queue/changed") {
+      this.#queueChanged(message.params as { prompts?: HeldPrompt[] });
     } else if (message.method !== undefined && QUESTIONS.has(message.method)) {
       if (message.id === undefined) return;
       this.#open.set(message.id, message);
@@ -307,6 +350,32 @@ class Session {
       this.#asked.get(message.id)?.abort();
       this.#asked.delete(message.id);
     }
+  }
+
+  /**
+   * Gives each prompt sent the id the queue lists it under: the queue holds
+   * no key, so a new id goes to the earliest prompt sent without one that
+   * says the same, and one that says what none was sent as stays unknown,
+   * as a guess could change another prompt.
+   */
+  #queueChanged({ prompts = [] }: { prompts?: HeldPrompt[] }): void {
+    const known = new Set(this.#sent.map((sent) => sent.promptId));
+    for (const held of prompts) {
+      if (known.has(held.promptId)) continue;
+      const said = JSON.stringify(held.prompt);
+      const sent = this.#sent.find((one) => one.promptId === undefined && one.said === said);
+      if (sent) sent.promptId = held.promptId;
+    }
+    this.#client?.queueChanged?.(
+      prompts.flatMap((held) => {
+        const sent = this.#sent.find((one) => one.promptId === held.promptId);
+        return sent && held.delivery ? [{ idempotencyKey: sent.key, delivery: held.delivery }] : [];
+      }),
+    );
+  }
+
+  #promptId(key: string): string | undefined {
+    return this.#sent.find((sent) => sent.key === key)?.promptId;
   }
 
   #update(message: Message): void {
@@ -495,7 +564,14 @@ function cancelledRequest(message: Message): string | number | undefined {
 /** What `initialize` answers, as far as the chat reads it. */
 interface Initialized {
   capabilities?: { session?: { prompt?: { image?: unknown }; title?: unknown } };
-  _meta?: { acpAdapter?: { tui?: unknown } };
+  _meta?: { acpAdapter?: { tui?: unknown; delivery?: Delivering } };
+}
+
+/** A prompt acp-adapter's queue holds, as `_acp-adapter/queue/changed` lists it. */
+interface HeldPrompt {
+  promptId: string;
+  prompt: unknown;
+  delivery?: PromptDelivery;
 }
 
 function fromBase64(data: string): Uint8Array {

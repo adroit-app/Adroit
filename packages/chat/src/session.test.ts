@@ -781,3 +781,121 @@ it.each([false, true])(
     chat.close();
   },
 );
+
+describe("prompts sent during a turn", () => {
+  const delivering = { now: "now", next: "next" };
+  const adapter = (seq: number, method: string, params: unknown) => ({
+    op: "entry",
+    seq,
+    at: 0,
+    acp: { jsonrpc: "2.0", method, params },
+  });
+  /** A session whose agent speaks acp-adapter's queue and delivers as `delivering`. */
+  async function queued(stream: FakeStream) {
+    const chat = sessionChat(stream);
+    stream.reply(hello);
+    while (!stream.acp().some((m) => m.method === "initialize")) await settle();
+    stream.reply({
+      op: "acp",
+      acp: {
+        jsonrpc: "2.0",
+        id: "adroit-initialize",
+        result: {
+          protocolVersion: 2,
+          capabilities: {},
+          _meta: { acpAdapter: { delivery: delivering } },
+        },
+      },
+    });
+    return chat;
+  }
+  const prompts = (stream: FakeStream) => stream.acp().filter((m) => m.method === "session/prompt");
+
+  it("offers the deliveries acp-adapter said it honours", async () => {
+    const chat = await queued(stream());
+    expect(chat.abilities).toEqual({ withdraw: true, delivery: delivering });
+  });
+
+  it("offers no delivery to an agent without acp-adapter", async () => {
+    const chat = await opened(new FakeStream());
+    expect(chat.abilities?.delivery).toBeUndefined();
+    expect(chat.deliver).toBeUndefined();
+  });
+
+  it("asks acp-adapter to deliver a prompt as the chat asks", async () => {
+    const s = stream();
+    const chat = await queued(s);
+    void chat.prompt({
+      prompt: [{ type: "text", text: "hi" }],
+      idempotencyKey: "k1",
+      delivery: "next",
+    });
+    while (prompts(s).length === 0) await settle();
+    expect(prompts(s)[0]?.params).toMatchObject({
+      idempotencyKey: "k1",
+      _meta: { acpAdapter: { delivery: "next" } },
+    });
+  });
+
+  it("tells the chat how each of its queued prompts is delivered, by its key", async () => {
+    const s = stream();
+    const chat = await queued(s);
+    const told: unknown[] = [];
+    chat.connect({ ...recorder().client, queueChanged: (queue) => told.push(queue) });
+    void chat.prompt({
+      prompt: [{ type: "text", text: "hi" }],
+      idempotencyKey: "k1",
+      delivery: "next",
+    });
+    while (prompts(s).length === 0) await settle();
+    s.reply(
+      adapter(1, "_acp-adapter/queue/changed", {
+        sessionId: "s1",
+        prompts: [{ promptId: "p1", prompt: [{ type: "text", text: "hi" }], delivery: "next" }],
+      }),
+    );
+    await settle();
+    expect(told.at(-1)).toEqual([{ idempotencyKey: "k1", delivery: "next" }]);
+  });
+
+  it("changes and withdraws a queued prompt through acp-adapter's queue", async () => {
+    const s = stream();
+    const chat = await queued(s);
+    chat.connect(recorder().client);
+    void chat.prompt({
+      prompt: [{ type: "text", text: "hi" }],
+      idempotencyKey: "k1",
+      delivery: "next",
+    });
+    while (prompts(s).length === 0) await settle();
+    s.reply(
+      adapter(1, "_acp-adapter/queue/changed", {
+        sessionId: "s1",
+        prompts: [{ promptId: "p1", prompt: [{ type: "text", text: "hi" }], delivery: "next" }],
+      }),
+    );
+    await settle();
+    const delivered = chat.deliver?.("k1", "now");
+    while (!s.acp().some((m) => m.method === "_acp-adapter/queue/deliver")) await settle();
+    const asked = s.acp().find((m) => m.method === "_acp-adapter/queue/deliver");
+    expect(asked?.params).toEqual({ sessionId: "s1", promptId: "p1", delivery: "now" });
+    s.reply({ op: "acp", acp: { jsonrpc: "2.0", id: asked?.id, result: { status: "changed" } } });
+    expect(await delivered).toBe("changed");
+    const withdrawn = chat.withdraw?.("k1");
+    while (!s.acp().some((m) => m.method === "_acp-adapter/queue/remove")) await settle();
+    const removing = s.acp().find((m) => m.method === "_acp-adapter/queue/remove");
+    expect(removing?.params).toEqual({ sessionId: "s1", promptId: "p1" });
+    s.reply({ op: "acp", acp: { jsonrpc: "2.0", id: removing?.id, result: { removed: true } } });
+    expect(await withdrawn).toBe(true);
+  });
+
+  it("finds no queued prompt the queue has not listed", async () => {
+    const chat = await queued(stream());
+    expect(await chat.deliver?.("unknown", "now")).toBe("absent");
+    expect(await chat.withdraw?.("unknown")).toBe(false);
+  });
+
+  function stream() {
+    return new FakeStream();
+  }
+});

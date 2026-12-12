@@ -5,6 +5,7 @@
 // holds text alone, so one that carries more is sent again whole instead,
 // under the key it was sent with.
 
+import type { PromptDelivery } from "@adroit-app/chat-core";
 import { type SessionChat, unanswered } from "@next-adroit/chat";
 import type { DraftComposer, DraftStorage, PromptDrafts } from "./prompt-drafts.ts";
 
@@ -13,8 +14,8 @@ interface Kept {
   text: string;
   /** The whole prompt, when it carries more than text. */
   prompt?: Parameters<SessionChat["prompt"]>[0]["prompt"];
-  /** Whether the whole prompt was sent to steer the work running. */
-  steer?: boolean;
+  /** How the whole prompt was to reach the agent when sent during a turn. */
+  delivery?: PromptDelivery;
 }
 
 export class UnsettledPrompts {
@@ -33,7 +34,12 @@ export class UnsettledPrompts {
         ...this.#get(machine, session).filter((one) => one.key !== key),
         request.prompt.every((block) => block.type === "text")
           ? { key, text }
-          : { key, text, prompt: request.prompt, ...(request.steer ? { steer: true } : {}) },
+          : {
+              key,
+              text,
+              prompt: request.prompt,
+              ...(request.delivery ? { delivery: request.delivery } : {}),
+            },
       ]);
       this.#flying.add(key);
       try {
@@ -82,7 +88,7 @@ export class UnsettledPrompts {
         void again({
           prompt: lost.prompt,
           idempotencyKey: lost.key,
-          ...(lost.steer ? { steer: true } : {}),
+          ...(lost.delivery ? { delivery: lost.delivery } : {}),
         }).catch((error: unknown) => {
           // Refused, it is settled: its words at least go back to be sent anew.
           if (!unanswered(error)) this.#giveBack(machine, session, lost.text, composer, drafts);

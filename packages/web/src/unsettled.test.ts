@@ -144,13 +144,13 @@ describe("UnsettledPrompts", () => {
     expect(right.draft).toBe("lost words");
   });
 
-  it("sends again whole, under its key, a lost prompt the composer cannot hold", async () => {
+  it("sends again whole, under its key and as it was to be delivered, a lost prompt the composer cannot hold", async () => {
     const disk = storage();
     const image = { type: "image" as const, data: "AAAA", mimeType: "image/png" };
     await new UnsettledPrompts(disk)
       .keep("m", "s", async () => {
         throw lost;
-      })({ prompt: [{ type: "text", text: "see" }, image], idempotencyKey: "k1", steer: true })
+      })({ prompt: [{ type: "text", text: "see" }, image], idempotencyKey: "k1", delivery: "next" })
       .catch(() => {});
 
     const sent: unknown[] = [];
@@ -171,7 +171,7 @@ describe("UnsettledPrompts", () => {
 
     expect(composer.draft).toBe("");
     expect(sent).toEqual([
-      { prompt: [{ type: "text", text: "see" }, image], idempotencyKey: "k1", steer: true },
+      { prompt: [{ type: "text", text: "see" }, image], idempotencyKey: "k1", delivery: "next" },
     ]);
   });
 
