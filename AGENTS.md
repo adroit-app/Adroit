@@ -38,6 +38,8 @@ listens on its own port.
 - **Borrowed parts stay where they live.** The agents are described and
   started by `adroit-app/adroit-chat`, which runs them through
   `adroit-app/acp-adapter`, and the conversation is drawn by adroit-chat.
+  What the chat asks of its host (paths, files, the prompt in Neovim,
+  signing in) is answered with the adroit-chat crate's own services.
   Each is pinned to a version it released, from crates.io and npm; change it
   there, never with a local copy here.
   Terminals are kept and drawn by felis (`felis-terminal/felis`), pinned by
