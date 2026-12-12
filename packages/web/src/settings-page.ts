@@ -216,7 +216,7 @@ function page(
         changed,
       }),
     ];
-  if (place === "appearance") return appearancePage();
+  if (place === "appearance") return appearancePage(parts.ask, parts.machine);
   if (place === "window") return windowPage(HERE === "app");
   if (place === "console") return consolePage();
   if (place === "details")

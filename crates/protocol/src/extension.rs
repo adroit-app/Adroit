@@ -258,6 +258,8 @@ pub enum SettingsRequest {
     Machine,
     /// Keeps one of the machine's own settings in its settings file.
     SetMachine { change: MachineChange },
+    /// The themes kept in the machine's themes folder, for windows to draw in.
+    Themes,
 }
 
 /// The answer to a [`SettingsRequest`].
@@ -267,7 +269,20 @@ pub enum SettingsReply {
     Listed { extensions: Vec<Configured> },
     Machine { settings: MachineSettings },
     Set,
+    Themes {
+        /// Where the themes are kept, as the user would write it.
+        folder: String,
+        themes: Vec<ThemeFile>,
+    },
     Refused { reason: String },
+}
+
+/// A theme in the themes folder: its file's name and what it holds, in
+/// Ghostty's theme format, read by the window that draws it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThemeFile {
+    pub name: String,
+    pub text: String,
 }
 
 /// The settings of the machine itself that a window shows and changes.
@@ -752,6 +767,23 @@ mod tests {
                 env: BTreeMap::new(),
             }),
             json!({"key": "neovim", "value": {"command": ["nvim", "--clean"], "env": {}}}),
+        );
+    }
+
+    #[test]
+    fn the_themes_folder_is_read_whole_each_theme_as_its_file_holds_it() {
+        round_trip(SettingsRequest::Themes, json!({"op": "themes"}));
+        round_trip(
+            SettingsReply::Themes {
+                folder: "~/.config/adroit-next/themes".into(),
+                themes: vec![ThemeFile {
+                    name: "Mine".into(),
+                    text: "background = #000000\n".into(),
+                }],
+            },
+            json!({"op": "themes", "folder": "~/.config/adroit-next/themes", "themes": [
+                {"name": "Mine", "text": "background = #000000\n"}
+            ]}),
         );
     }
 

@@ -9,7 +9,7 @@ use adroit_link::{Connection, Identity, byte_stream, connect, local};
 use adroit_protocol::extension::{ClientKind, CommandReply, CommandRequest, Contribution, Subject};
 use adroit_protocol::extension::{
     MachineChange, MachineSettings, PickerSettings, SettingKind, SettingShown, SettingsReply,
-    SettingsRequest,
+    SettingsRequest, ThemeFile,
 };
 use adroit_protocol::work::{Sight, WorkChange, WorkMessage};
 use adroit_server::serve::{Config, serve};
@@ -95,6 +95,16 @@ impl KeepSettings for Kept {
         }
         self.1.lock().unwrap().push(change.clone());
         Ok(())
+    }
+
+    fn themes(&self) -> Result<(String, Vec<ThemeFile>), String> {
+        Ok((
+            "~/.config/adroit-next/themes".into(),
+            vec![ThemeFile {
+                name: "Mine".into(),
+                text: "background = #101010\n".into(),
+            }],
+        ))
     }
 }
 
@@ -367,4 +377,28 @@ async fn the_machine_s_own_settings_are_neither_read_nor_changed_where_nothing_k
 
     assert!(matches!(read, SettingsReply::Refused { .. }));
     assert!(matches!(changed, SettingsReply::Refused { .. }));
+}
+
+#[tokio::test]
+async fn a_window_reads_the_themes_in_the_machine_s_themes_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let connection = start_keeping(dir.path(), Some(Arc::new(Kept::default()))).await;
+
+    let read = settings(&connection, &SettingsRequest::Themes).await;
+
+    assert!(matches!(
+        read,
+        SettingsReply::Themes { folder, themes }
+            if folder == "~/.config/adroit-next/themes" && themes[0].name == "Mine"
+    ));
+}
+
+#[tokio::test]
+async fn no_themes_are_read_where_nothing_keeps_the_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let connection = start(dir.path()).await;
+
+    let read = settings(&connection, &SettingsRequest::Themes).await;
+
+    assert!(matches!(read, SettingsReply::Refused { .. }));
 }

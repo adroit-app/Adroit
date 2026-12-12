@@ -5,9 +5,11 @@ import type { Palette } from "@next-adroit/term";
 import {
   DEFAULT_THEMES,
   namedTheme,
+  ownThemes,
   pageColours,
   THEMES,
   type Theme,
+  type ThemeFile,
   type ThemeKind,
 } from "./themes.ts";
 
@@ -15,6 +17,7 @@ export type ThemeChoice = "system" | "light" | "dark";
 
 const KEY = "adroit.theme";
 const NAMES = "adroit.themes";
+const OWN = "adroit.own-themes";
 
 /** The choice `stored` names; anything else follows the system. */
 export function themeChoice(stored: string | null): ThemeChoice {
@@ -22,7 +25,10 @@ export function themeChoice(stored: string | null): ThemeChoice {
 }
 
 /** The named theme of each kind `stored` keeps; the default for any it does not. */
-export function namedThemes(stored: string | null): Record<ThemeKind, string> {
+export function namedThemes(
+  stored: string | null,
+  own: readonly Theme[] = [],
+): Record<ThemeKind, string> {
   let kept: unknown;
   try {
     kept = JSON.parse(stored ?? "null");
@@ -33,14 +39,43 @@ export function namedThemes(stored: string | null): Record<ThemeKind, string> {
   if (typeof kept !== "object" || kept === null) return named;
   for (const kind of ["light", "dark"] as const) {
     const name = kind in kept ? (kept as Record<string, unknown>)[kind] : undefined;
-    if (typeof name === "string" && namedTheme(name)?.kind === kind) named[kind] = name;
+    if (typeof name === "string" && namedTheme(name, own)?.kind === kind) named[kind] = name;
   }
   return named;
 }
 
 /** The named theme of each kind this browser keeps. */
 export function keptThemes(): Record<ThemeKind, string> {
-  return namedThemes(localStorage.getItem(NAMES));
+  return namedThemes(localStorage.getItem(NAMES), keptOwn());
+}
+
+/** The files of the themes folder this browser last read, as kept. */
+export function keptOwnFiles(): ThemeFile[] {
+  let kept: unknown;
+  try {
+    kept = JSON.parse(localStorage.getItem(OWN) ?? "[]");
+  } catch {
+    kept = [];
+  }
+  if (!Array.isArray(kept)) return [];
+  return kept.filter(
+    (file): file is ThemeFile =>
+      typeof file === "object" &&
+      file !== null &&
+      typeof file.name === "string" &&
+      typeof file.text === "string",
+  );
+}
+
+/** The themes of one's own this browser keeps, to draw in without the machine they came from. */
+export function keptOwn(): Theme[] {
+  return ownThemes(keptOwnFiles()).themes;
+}
+
+/** Keeps `files` as the themes of one's own, and draws the page again in case the theme in force changed. */
+export function keepOwnFiles(files: readonly ThemeFile[]): void {
+  localStorage.setItem(OWN, JSON.stringify(files));
+  applyTheme(keptTheme());
 }
 
 /** Keeps `name` as the theme of its kind and draws the page in it. */
@@ -97,14 +132,15 @@ function drawNamed(choice: ThemeChoice): void {
   }
   const kind: ThemeKind = choice === "system" ? (dark().matches ? "dark" : "light") : choice;
   const name = keptThemes()[kind];
-  const drawn = namedTheme(name) ?? namedTheme(DEFAULT_THEMES[kind]);
+  const own = keptOwn();
+  const drawn = namedTheme(name, own) ?? namedTheme(DEFAULT_THEMES[kind]);
   if (drawn !== undefined) {
     const { palette, foreground, background } = drawn;
     inForce = { palette, foreground, background };
     for (const view of themed) view.palette = inForce;
   }
   const style = document.documentElement.style;
-  const theme = namedTheme(name);
+  const theme = namedTheme(name, own);
   const colours = theme === undefined || name === DEFAULT_THEMES[kind] ? {} : pageColours(theme);
   for (const property of Object.keys(pageColours(drawn ?? anyTheme())))
     style.removeProperty(property);

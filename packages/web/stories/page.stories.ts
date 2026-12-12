@@ -537,7 +537,40 @@ const ASK_SETTINGS: AskSettings = async (request) =>
               },
             ],
           }
-        : { op: "set" };
+        : request.op === "themes"
+          ? {
+              op: "themes",
+              folder: "~/.config/adroit-next/themes",
+              themes: [
+                { name: "Midnight Mine", text: OWN_THEME },
+                { name: "Half done", text: "background = #101010\n" },
+              ],
+            }
+          : { op: "set" };
+
+/** A dark theme of one's own, as a themes folder would hold it. */
+const OWN_THEME = [
+  ...[
+    "#1b1d2b",
+    "#e06c75",
+    "#98c379",
+    "#e5c07b",
+    "#61afef",
+    "#c678dd",
+    "#56b6c2",
+    "#c8ccd4",
+    "#3b3f51",
+    "#ef8189",
+    "#a9d18e",
+    "#f0cc8f",
+    "#7cc0f5",
+    "#d499e6",
+    "#6cc7d1",
+    "#e6e9ef",
+  ].map((colour, at) => `palette = ${at}=${colour}`),
+  "background = #14161f",
+  "foreground = #c8ccd4",
+].join("\n");
 
 function settings(place: SettingsPlace) {
   const frame = framed(undefined);

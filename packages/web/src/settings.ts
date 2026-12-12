@@ -2,6 +2,7 @@
 // (crates/protocol/src/extension.rs).
 
 import type { JsonChannel } from "./sessions.ts";
+import type { ThemeFile } from "./themes.ts";
 
 /** What values a setting takes. */
 export type SettingKind =
@@ -47,12 +48,14 @@ export type SettingsRequest =
   | { op: "list" }
   | { op: "set"; extension: string; key: string; value: unknown }
   | { op: "machine" }
-  | { op: "set_machine"; change: MachineChange };
+  | { op: "set_machine"; change: MachineChange }
+  | { op: "themes" };
 
 export type SettingsReply =
   | { op: "listed"; extensions: Configured[] }
   | { op: "machine"; settings: MachineSettings }
   | { op: "set" }
+  | { op: "themes"; folder: string; themes: ThemeFile[] }
   | { op: "refused"; reason: string };
 
 /** Sends `request` on `stream`, which answers once, and gives the answer. */

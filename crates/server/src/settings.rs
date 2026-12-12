@@ -5,7 +5,7 @@ use adroit_extension::SettingValue;
 use adroit_extension_host::Host;
 use adroit_protocol::extension::{
     Configured, MachineChange, MachineSettings, SettingKind, SettingShown, SettingsReply,
-    SettingsRequest,
+    SettingsRequest, ThemeFile,
 };
 use serde_json::Value;
 
@@ -19,6 +19,10 @@ pub trait KeepSettings: Send + Sync {
 
     /// Keeps `change` to the machine's own settings, or says why it could not.
     fn keep_machine(&self, change: &MachineChange) -> Result<(), String>;
+
+    /// Where the machine's themes folder is, as the user would write it, and
+    /// the themes in it.
+    fn themes(&self) -> Result<(String, Vec<ThemeFile>), String>;
 }
 
 /// Answers `asked` of the extensions `extensions` runs; a change is kept by
@@ -56,6 +60,11 @@ pub(crate) fn answer(
         SettingsRequest::SetMachine { change } => match kept.map(|kept| kept.keep_machine(&change))
         {
             Some(Ok(())) => SettingsReply::Set,
+            Some(Err(reason)) => SettingsReply::Refused { reason },
+            None => no_file(),
+        },
+        SettingsRequest::Themes => match kept.map(KeepSettings::themes) {
+            Some(Ok((folder, themes))) => SettingsReply::Themes { folder, themes },
             Some(Err(reason)) => SettingsReply::Refused { reason },
             None => no_file(),
         },

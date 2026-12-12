@@ -26,6 +26,7 @@ mod service;
 mod session_cli;
 mod settings;
 mod terminal_cli;
+mod themes;
 
 #[derive(Parser)]
 #[command(name = "adroit-next", version, about)]

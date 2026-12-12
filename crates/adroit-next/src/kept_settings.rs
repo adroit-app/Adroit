@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use adroit_protocol::extension::{MachineChange, MachineSettings, PickerSettings};
+use adroit_protocol::extension::{MachineChange, MachineSettings, PickerSettings, ThemeFile};
 use adroit_server::settings::KeepSettings;
 use serde_json::Value;
 use toml_edit::{DocumentMut, Item, Table};
@@ -62,6 +62,15 @@ impl adroit_server::places::Source for SettingsFile {
 }
 
 impl KeepSettings for SettingsFile {
+    fn themes(&self) -> Result<(String, Vec<ThemeFile>), String> {
+        let folder = crate::themes::folder(&self.path);
+        let themes = crate::themes::read(&folder)?;
+        Ok((
+            crate::themes::shown(&folder, std::env::home_dir().as_deref()),
+            themes,
+        ))
+    }
+
     fn keep(&self, extension: &str, key: &str, value: &Value) -> Result<(), String> {
         self.edit(|document| {
             let shown = self.path.display();

@@ -69,3 +69,18 @@ describe("terminalFont", () => {
     expect(fontFamily({ size: 14 })).toBeUndefined();
   });
 });
+
+describe("namedThemes with themes of one's own", () => {
+  it("keeps a chosen theme of one's own of its kind", () => {
+    const mine = {
+      name: "Mine",
+      kind: "dark" as const,
+      palette: [],
+      background: "",
+      foreground: "",
+    };
+
+    expect(namedThemes(JSON.stringify({ dark: "Mine" }), [mine]).dark).toBe("Mine");
+    expect(namedThemes(JSON.stringify({ light: "Mine" }), [mine]).light).toBe(DEFAULT_THEMES.light);
+  });
+});

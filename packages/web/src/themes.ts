@@ -56,8 +56,28 @@ export const THEMES: readonly Theme[] = Object.entries(files)
   .filter((theme): theme is Theme => theme !== undefined)
   .sort((a, b) => a.name.localeCompare(b.name));
 
-export function namedTheme(name: string): Theme | undefined {
-  return THEMES.find((theme) => theme.name === name);
+/** The theme named `name`: one of Adroit's, else one of `own`. */
+export function namedTheme(name: string, own: readonly Theme[] = []): Theme | undefined {
+  const named = (theme: Theme) => theme.name === name;
+  return THEMES.find(named) ?? own.find(named);
+}
+
+/** A file of the themes folder a machine keeps: its name and what it holds. */
+export interface ThemeFile {
+  name: string;
+  text: string;
+}
+
+/** The themes `files` hold, and the names of those that are not one or take the name of one of Adroit's. */
+export function ownThemes(files: readonly ThemeFile[]): { themes: Theme[]; wrong: string[] } {
+  const themes: Theme[] = [];
+  const wrong: string[] = [];
+  for (const file of files) {
+    const theme = namedTheme(file.name) ? undefined : parseTheme(file.name, file.text);
+    if (theme) themes.push(theme);
+    else wrong.push(file.name);
+  }
+  return { themes, wrong };
 }
 
 /** The page's colour properties, as `theme` draws them. */

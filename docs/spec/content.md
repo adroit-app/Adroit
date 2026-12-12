@@ -42,3 +42,11 @@ Gruvbox, Kanagawa and Rose Pine among them); the theme of the kind in force
 is drawn, following the system when the browser is set to. Without a choice
 the dark one is Nightfox and the light one Catppuccin Latte. The choice is
 kept in that browser and takes effect at once.
+
+Themes of the user's own are offered beside Adroit's. They are kept in a
+machine's themes folder, `themes` beside its settings file, each a file in
+Ghostty's theme format named as the theme, and are read when the settings'
+Appearance page shows that machine and when asked again there. A file that is
+not a theme, or takes the name of one of Adroit's, is named there and not
+offered. The browser keeps what it read, so a theme of one's own chosen there
+is drawn without the machine it came from.
