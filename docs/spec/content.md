@@ -9,6 +9,15 @@ a tab, or reduced to the focused view alone. Rearranging preserves each
 view's unsubmitted input. Equalizing gives the same share to parts along the
 same axis, including those made by repeated splits.
 
+Each pane has one bar, as Vim's winbar: how what it shows stands, its name,
+its menu and closing it. A terminal's menu stops it, last and apart. A session's name is changed in place there, from a
+double click, its key or the menu. The menu also splits the pane or keeps it
+alone, opens the conversation in the agent's own terminal, and, last and apart
+from the rest, stops the session, naming the keys that do each. While the
+conversation is in the agent's terminal, the bar says so and takes it back to
+the chat. A stopped session shows, in the place of its prompt, that it is
+stopped and a way to continue it.
+
 Closing a pane or tab gives up its view, without stopping the session or
 terminal. Stopping a program is a separate action. The header and details
 follow the focused pane. While the tree's cursor is on a machine, the details

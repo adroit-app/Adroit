@@ -2,7 +2,7 @@ import type { Link } from "@next-adroit/link";
 import { TerminalView } from "@next-adroit/term";
 import { element } from "./dom.ts";
 import { noteTerminalInput } from "./relays.ts";
-import type { Session, SessionsReply } from "./sessions.ts";
+import { agentLabel, type Session, type SessionsReply } from "./sessions.ts";
 import type { TerminalsReply } from "./terminals.ts";
 import { followTheme, keptFont } from "./theme.ts";
 
@@ -26,7 +26,7 @@ export function nativeSession(
   let recoverUntil = Date.now() + 25_000;
   let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
   const problem = element("span", { className: "problem", role: "status" });
-  const open = element("button", { type: "button", className: "tab" }, "Native TUI");
+  const open = element("button", { type: "button", className: "tab-action" }, "Open in terminal");
   const controls = element("div", { className: "native-controls" }, open, problem);
   const back = element("button", { type: "button", className: "terminal-stop" }, "Return to chat");
   const status = element("p", { className: "terminal-view-status", role: "status" });
@@ -34,12 +34,6 @@ export function nativeSession(
   const region = element(
     "section",
     { className: "native-conversation terminal-screen", hidden: true },
-    element(
-      "header",
-      { className: "terminal-toolbar" },
-      element("strong", { className: "terminal-name" }, "Native TUI"),
-      back,
-    ),
     viewport,
     status,
   );
@@ -47,12 +41,8 @@ export function nativeSession(
   const draw = () => {
     open.hidden = terminal !== undefined && view !== undefined && !ended;
     controls.hidden = !supported && terminal === undefined;
-    open.textContent =
-      terminal !== undefined
-        ? "Reconnect terminal"
-        : !session.running && session.state !== "sleeping"
-          ? "Find native terminal"
-          : "Native TUI";
+    open.textContent = terminal !== undefined ? "Reconnect terminal" : "Open in terminal";
+    open.title = "The conversation in the agent's own terminal screen";
     open.disabled =
       checking ||
       busy ||
@@ -146,7 +136,7 @@ export function nativeSession(
       }
     });
   };
-  open.addEventListener("click", () => {
+  const openNative = () => {
     if (busy || checking || closed) return;
     if (terminal !== undefined) {
       attach(terminal);
@@ -174,7 +164,8 @@ export function nativeSession(
         busy = false;
         if (!closed) draw();
       });
-  });
+  };
+  open.addEventListener("click", openNative);
   back.addEventListener("click", () => {
     void returnToChat();
   });
@@ -233,6 +224,24 @@ export function nativeSession(
     controls,
     ready,
     active: () => terminal !== undefined,
+    /** What opening the conversation in the agent's own terminal is now, when it can be. */
+    offered(): { label: string; run(): void; disabled: boolean } | undefined {
+      if (open.hidden || controls.hidden) return undefined;
+      const where = `${agentLabel(session.agent)}'s terminal`;
+      return {
+        label: terminal !== undefined ? `Reconnect to ${where}` : `Open in ${where}`,
+        run: openNative,
+        disabled: open.disabled,
+      };
+    },
+    /** Takes the conversation back from the agent's terminal into the chat. */
+    back(): void {
+      void returnToChat();
+    },
+    /** Whether going back to the chat can be asked now. */
+    backable: () => !back.disabled,
+    /** What went wrong last, said where the window shows its problems. */
+    problem,
     update(next: Session, available = supported) {
       session = next;
       supported = available;

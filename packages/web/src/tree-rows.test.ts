@@ -9,6 +9,7 @@ import {
   type TreeRow,
   treeRows,
   when,
+  windowName,
 } from "./tree-rows.ts";
 
 function session(overrides: Partial<Session>): Session {
@@ -418,6 +419,15 @@ it("uses the session title in the tree and tab and finds it by name", () => {
   expect(sessionName(named)).toBe("Fix the login");
   const rows = treeRows([named], { machine: "test", filter: "login" });
   expect(rows.filter((row) => row.kind === "session")).toMatchObject([{ name: "Fix the login" }]);
+});
+
+it("names a session's window by its own name, else by the conversation's title", () => {
+  const plain = session({});
+  expect(windowName({ ...plain, title: "Fix the login" }, "Plan the move")).toBe("Fix the login");
+  expect(windowName(plain, "Plan the move")).toBe("Plan the move");
+  expect(windowName(plain, "New session")).toBe(sessionName(plain));
+  expect(windowName(plain, " ")).toBe(sessionName(plain));
+  expect(windowName(plain)).toBe(sessionName(plain));
 });
 
 describe("reported session activity", () => {

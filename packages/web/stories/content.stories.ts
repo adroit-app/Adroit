@@ -99,6 +99,32 @@ export const TabsAndSplits: StoryObj = {
     return frame.element;
   },
 };
+export const TerminalInWindow: StoryObj = {
+  render: () => {
+    const frame = shell();
+    const terminal: Resource = { kind: "terminal", machine: "fixture", id: "terminal-a" };
+    const fixture = content(frame, {
+      keep: { getItem: () => null, setItem() {} },
+      key: "fixture.terminal",
+      label: () => "Terminal A",
+      selected() {},
+      changed() {},
+      async mount(_resource, pane) {
+        const { terminalScreen } = await import("../src/terminal-screen.ts");
+        const screen = terminalScreen(
+          pane,
+          "fixture",
+          { id: "terminal-a", title: "zsh", cwd: "~/repo", running: true, cols: 80, rows: 24 },
+          { recv: () => new Promise(() => {}), send: async () => {}, close() {} },
+          async () => {},
+        );
+        return { close: () => screen.close(), focus: () => screen.focus() };
+      },
+    });
+    fixture.replace(openResource(createLayout(), terminal, { tab: "t1", pane: "p1" }));
+    return frame.element;
+  },
+};
 export const TabsStepByStep: StoryObj = {
   render: TabsAndSplits.render,
   play: async ({ canvasElement }) => {

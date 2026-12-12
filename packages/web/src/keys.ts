@@ -149,7 +149,7 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
     l: "cursor.go",
     h: "cursor.fold",
   },
-  content: { i: "prompt.write", a: "prompt.write", R: "session.rename" },
+  content: { i: "prompt.write", a: "prompt.write", F2: "session.rename", R: "session.rename" },
   details: {
     "1": "details.tab 1",
     "2": "details.tab 2",
@@ -618,4 +618,11 @@ export function does(action: Action): string {
 /** Whether `name` is an action the page has, as something else names one. */
 export function isAction(name: string): name is Action {
   return Object.hasOwn(DOES, name);
+}
+
+/** The keys that run `action` with the focus in `area`: its own binding first, then one that holds anywhere. */
+export function keysIn(action: Action, area: Area): string | undefined {
+  const bound = boundKeys().filter((one) => one.action === action);
+  return (bound.find((one) => one.area === area) ?? bound.find((one) => one.area === "global"))
+    ?.keys;
 }

@@ -14,7 +14,7 @@ import type { EntryOperations } from "./file-operations.ts";
 import { fileTree } from "./file-tree.ts";
 import type { FileView } from "./file-view.ts";
 import type { FileReply } from "./folders.ts";
-import { icon } from "./icons.ts";
+import { keysIn } from "./keys.ts";
 import { isOverviewPart, type OverviewView, overviewView } from "./overview.ts";
 import { keptPanel, type PanelComponent, shownLayout } from "./panel.ts";
 import type { ProcessSource } from "./processes.ts";
@@ -23,11 +23,13 @@ import { relaysView } from "./relays-view.ts";
 import type { Policy, PolicyAction } from "./requests.ts";
 import { requestsView } from "./requests-view.ts";
 import { sessionUsage } from "./session-usage.ts";
-import type { Session } from "./sessions.ts";
-import { glyph, type Shell } from "./shell.ts";
+import { agentLabel, type Session } from "./sessions.ts";
+import { glyph, type Shell, type Winbar, type WinbarHandle } from "./shell.ts";
 import type { Tree as TimelineTree } from "./timeline.ts";
 import { timelineView } from "./timeline-view.ts";
-import { baseName, sessionCrumbs, sessionName, sessionState } from "./tree-rows.ts";
+import { sessionCrumbs, sessionState, windowName } from "./tree-rows.ts";
+import { winbarStrip } from "./winbar.ts";
+import type { MenuEntry } from "./window-menu.ts";
 import type { CommandReply, Subject, WorkWatch } from "./work.ts";
 import { worktreeAdded } from "./worktree-added.ts";
 
@@ -40,13 +42,21 @@ export interface SessionParts {
   requests?(action: PolicyAction): Promise<Policy>;
   relays?(after?: number): Promise<RelayPage>;
   reviewRelay?(id: string): void;
-  /** The session's conversation: an `<adroit-chat>`. */
-  chat: HTMLElement;
+  /** The session's conversation: an `<adroit-chat>`, which names it by `sessionTitle`. */
+  chat: HTMLElement & { sessionTitle?: string };
   /** Tells what the conversation holds, as the Chat reads it; returns a function that stops it. */
   conversation?(seen: (digest: Digest) => void): () => void;
   /** The processes the session's agent started, read and stopped while the overview is shown. */
   processes?: ProcessSource;
-  native?: { element: HTMLElement; controls: HTMLElement; active(): boolean };
+  native?: {
+    element: HTMLElement;
+    active(): boolean;
+    offered(): { label: string; run(): void; disabled: boolean } | undefined;
+    back(): void;
+    backable(): boolean;
+    /** Where it says what went wrong last. */
+    problem?: HTMLElement;
+  };
   /** The work stream, opened the first time the files or the changes are shown. */
   work(): WorkWatch;
   /** Lists the files of the session's repository, to find one by name. */
@@ -97,89 +107,96 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     return treeWork;
   };
 
-  const sessionTab = element("button", { type: "button", className: "tab session-tab" });
-  const action = element("button", { type: "button", className: "tab", title: "Session actions" });
   const problem = element("p", { className: "problem session-problem", role: "status" });
+  const failed = (error: unknown) => {
+    problem.textContent = error instanceof Error ? error.message : String(error);
+  };
   let acting = false;
-  action.addEventListener("click", () => {
-    const run = session.running || session.state === "sleeping" ? parts.stop : parts.resume;
+  /** Stops or continues the session, one at a time. */
+  const act = (run: (() => Promise<void>) | undefined) => {
     if (run === undefined || acting || session.state === "starting") return;
     acting = true;
-    action.disabled = true;
     problem.textContent = "";
+    draw();
     void run()
-      .catch((error: unknown) => {
-        problem.textContent = String(error);
-      })
+      .catch(failed)
       .finally(() => {
         acting = false;
         draw();
       });
-  });
-  const editor = element("input", {
-    type: "text",
-    className: "tab",
-    ariaLabel: "Session name",
-    hidden: true,
-  });
-  let editing = false;
-  const cancelName = () => {
-    editing = false;
-    editor.hidden = true;
-    sessionTab.hidden = false;
   };
-  const rename = () => {
-    if (parts.rename === undefined) return;
-    editing = true;
-    editor.value = session.title ?? "";
-    editor.hidden = false;
-    sessionTab.hidden = true;
-    editor.focus();
-    editor.select();
+  const stoppable = () => session.running || session.state === "sleeping";
+
+  // The window's bar, or, where the session is not shown in a window of its
+  // own, a bar like it at the top of what it is shown in.
+  const ownBar = frame.winbar
+    ? undefined
+    : winbarStrip({ label: windowName(session, parts.chat.sessionTitle), window: () => [] });
+  const back = element("button", { type: "button", className: "winbar-back" }, "Back to chat");
+  back.addEventListener("click", () => parts.native?.back());
+  const badge = element("span", { className: "native-badge" });
+  const menu = (): MenuEntry[] => {
+    const native = parts.native?.offered();
+    return [
+      ...(parts.rename
+        ? [{ label: "Rename", keys: keysIn("session.rename", "content"), run: () => bar.rename() }]
+        : []),
+      {
+        label: "Copy name",
+        run: () => void navigator.clipboard.writeText(windowName(session, parts.chat.sessionTitle)),
+      },
+      ...(native && !native.disabled ? [{ label: native.label, run: native.run }] : []),
+      ...(stoppable() && parts.stop && session.state !== "starting"
+        ? [
+            {
+              label: "Stop session",
+              keys: keysIn("session.stop", "content"),
+              run: () => act(parts.stop),
+              last: true,
+            },
+          ]
+        : []),
+    ];
   };
-  sessionTab.addEventListener("dblclick", rename);
-  editor.addEventListener("blur", cancelName);
-  editor.addEventListener("keydown", (event) => {
-    if (event.isComposing) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      cancelName();
-      sessionTab.focus();
-    }
-    if (event.key !== "Enter" || !editing) return;
-    event.preventDefault();
-    const asked = editor.value;
-    cancelName();
-    if (asked === session.title) return;
-    void parts.rename?.(asked).catch((error: unknown) => {
-      problem.textContent = String(error);
-    });
-    sessionTab.focus();
-  });
-  const tabsRow = element("div", { className: "tabs-row" }, sessionTab, editor, action);
-  if (parts.native) tabsRow.append(parts.native.controls);
+  let bar: WinbarHandle = { rename() {} };
+  const drawBar = () => {
+    const inTerminal = parts.native?.active() ?? false;
+    badge.textContent = `In ${agentLabel(session.agent)}'s terminal`;
+    back.disabled = !(parts.native?.backable() ?? false);
+    const said: Winbar = {
+      mark: glyph(sessionState(session)),
+      name: windowName(session, parts.chat.sessionTitle),
+      ...(parts.rename
+        ? {
+            rename: (title: string) => {
+              problem.textContent = "";
+              void parts.rename?.(title).catch(failed);
+            },
+          }
+        : {}),
+      extra: inTerminal ? [badge, back] : [],
+      menu,
+    };
+    bar = frame.winbar?.(said) ?? ownBar?.set(said) ?? bar;
+  };
+
   const content = element("div", { className: "center-content" }, parts.chat);
   if (parts.native) content.append(parts.native.element);
-  // A file opened from the details is shown in a tab of its own beside the
-  // session's, until it is closed; opening another closes the one shown.
-  let view: { tab: HTMLElement; file: FileView } | undefined;
+  // A file opened from the details is shown in a window beside the session's;
+  // where there are no windows, in the session's place until it is closed.
+  let view: FileView | undefined;
   let fileShown = false;
   const choose = (onFile: boolean) => {
     fileShown = onFile;
     parts.chat.hidden = onFile || (parts.native?.active() ?? false);
     if (parts.native) parts.native.element.hidden = onFile || !parts.native.active();
     if (!onFile) parts.shown?.();
-    sessionTab.classList.toggle("active", !onFile);
-    if (view !== undefined) {
-      view.file.element.hidden = !onFile;
-      view.tab.classList.toggle("active", onFile);
-    }
+    if (view !== undefined) view.element.hidden = !onFile;
   };
   const closeFile = () => {
     if (view === undefined) return;
-    view.file.close();
-    view.file.element.remove();
-    view.tab.remove();
+    view.close();
+    view.element.remove();
     view = undefined;
     choose(false);
   };
@@ -189,66 +206,53 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       return;
     }
     closeFile();
-    const file = parts.openFile(path, closeFile);
-    const shut = element(
-      "span",
-      { className: "tab-close", title: "Close the file", role: "button" },
-      icon("x", 12),
-    );
-    shut.addEventListener("click", (event) => {
-      event.stopPropagation();
-      closeFile();
-    });
-    const tab = element(
-      "button",
-      { type: "button", className: "tab file-tab", title: path },
-      icon("file", 14),
-      baseName(path),
-      shut,
-    );
-    tab.addEventListener("click", () => choose(true));
-    tabsRow.append(tab);
-    content.append(file.element);
-    view = { tab, file };
+    view = parts.openFile(path, closeFile);
+    content.append(view.element);
     choose(true);
   };
-  sessionTab.addEventListener("click", () => choose(false));
 
-  const stoppedPrompt = element(
-    "p",
-    { slot: "composer", className: "note" },
-    "This session is stopped. Continue it to send another prompt.",
+  const continueButton = element(
+    "button",
+    { type: "button", className: "button primary" },
+    "Continue",
+  );
+  continueButton.addEventListener("click", () => act(parts.resume));
+  const titled = () => drawBar();
+  parts.chat.addEventListener("title-change", titled);
+  // In the composer's place while the session is stopped: Continue starts a
+  // new agent on the same conversation.
+  const stoppedCard = element(
+    "div",
+    { slot: "composer", className: "pane-stopped" },
+    element(
+      "div",
+      { className: "pane-stopped-words" },
+      element("div", {}, "This session is stopped."),
+      element(
+        "span",
+        { className: "pane-stopped-hint" },
+        "Continue starts a new agent on the same conversation.",
+      ),
+    ),
+    continueButton,
   );
   const draw = () => {
     parts.chat.hidden = fileShown || (parts.native?.active() ?? false);
     if (parts.native) parts.native.element.hidden = fileShown || !parts.native.active();
-    if (!session.running && session.state !== "sleeping") parts.chat.append(stoppedPrompt);
-    else stoppedPrompt.remove();
-    sessionTab.replaceChildren(
-      glyph(sessionState(session)),
-      ...(session.code ? [element("span", { className: "session-code" }, session.code)] : []),
-      sessionName(session),
-    );
-    sessionTab.title = session.cwd;
-    action.textContent =
-      session.state === "starting"
-        ? "Starting…"
-        : session.running || session.state === "sleeping"
-          ? "Stop"
-          : "Continue";
-    action.hidden =
-      session.running || session.state === "sleeping"
-        ? parts.stop === undefined
-        : parts.resume === undefined;
-    action.disabled = acting || session.state === "starting";
-    if (parts.native?.active()) action.hidden = true;
+    if (!stoppable()) parts.chat.append(stoppedCard);
+    else stoppedCard.remove();
+    continueButton.hidden = parts.resume === undefined;
+    continueButton.disabled = acting || session.state === "starting";
+    continueButton.textContent = session.state === "starting" ? "Starting…" : "Continue";
+    drawBar();
     frame.crumbs(sessionCrumbs(machine, session));
   };
   draw();
   choose(false);
   frame.center.replaceChildren(
-    element("div", { className: "tabs" }, element("div", { className: "tabs-scroll" }, tabsRow)),
+    ...(ownBar ? [ownBar.element] : []),
     problem,
+    ...(parts.native?.problem ? [parts.native.problem] : []),
     content,
   );
   // The views that read while they are shown, and stop when the screen is
@@ -318,7 +322,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   );
   frame.describes(true);
   return {
-    rename,
+    rename: () => bar.rename(),
     active(on) {
       if (on === active) return;
       active = on;
@@ -338,12 +342,13 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     },
     close() {
       stopDigest?.();
+      parts.chat.removeEventListener("title-change", titled);
       for (const one of overviews) one.hide();
       for (const one of closing) one.close();
       usage.close();
       work?.close();
       treeWork?.close();
-      view?.file.close();
+      view?.close();
     },
   };
 }

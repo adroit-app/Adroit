@@ -3,12 +3,15 @@
 // press anywhere else.
 
 import { element } from "./dom.ts";
+import { shownKey } from "./shell.ts";
 
 export interface Choice {
   label: string;
   run(): void;
   /** Whether the choice begins a group drawn apart from the one before. */
   apart?: boolean;
+  /** The keys that do the same, named beside it. */
+  keys?: string;
 }
 
 let shown: (() => void) | undefined;
@@ -22,11 +25,20 @@ export function showContextMenu(x: number, y: number, choices: readonly Choice[]
     element(
       "button",
       {
-        className: choice.apart ? "context-item apart" : "context-item",
+        className: `context-item${choice.apart ? " apart" : ""}${choice.keys ? " keyed" : ""}`,
         type: "button",
         role: "menuitem",
       },
-      choice.label,
+      ...(choice.keys
+        ? [
+            element("span", {}, choice.label),
+            element(
+              "kbd",
+              { className: "context-key" },
+              choice.keys.split(" ").map(shownKey).join(" "),
+            ),
+          ]
+        : [choice.label]),
     ),
   );
   const menu = element("div", { className: "context-menu", role: "menu" }, ...items);

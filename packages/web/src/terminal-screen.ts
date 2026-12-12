@@ -42,7 +42,14 @@ export function terminalScreen(
     stopButton,
   );
   const viewport = element("div", { className: "terminal-surface" });
-  const screen = element("section", { className: "terminal-screen" }, toolbar, viewport, status);
+  // A window draws the name in its own bar, and the stop in its menu.
+  const screen = element(
+    "section",
+    { className: "terminal-screen" },
+    ...(frame.winbar ? [] : [toolbar]),
+    viewport,
+    status,
+  );
   screen.dataset.terminalId = terminal.id;
   const view = new TerminalView(channel, keptFont().size, focused());
   followTheme(view);
@@ -68,6 +75,19 @@ export function terminalScreen(
     cwd.textContent = terminal.cwd ?? "";
     cwd.title = terminal.cwd ?? "";
     stopButton.disabled = stopping || stopped || !terminal.running;
+    frame.winbar?.({
+      mark: icon("terminal", 13),
+      name: terminalName(terminal),
+      menu: () => [
+        {
+          label: "Copy name",
+          run: () => void navigator.clipboard.writeText(terminalName(terminal)),
+        },
+        ...(stopButton.disabled
+          ? []
+          : [{ label: "Stop terminal", run: () => void stopTerminal(), last: true }]),
+      ],
+    });
     frame.crumbs([
       { icon: "device-desktop", text: machine },
       ...(terminal.worktree
@@ -100,7 +120,7 @@ export function terminalScreen(
     );
     if (!terminal.running && !stopping && !stopped) tell("Program ended");
   };
-  stopButton.addEventListener("click", async () => {
+  const stopTerminal = async () => {
     stopping = true;
     stopButton.disabled = true;
     try {
@@ -117,7 +137,8 @@ export function terminalScreen(
       stopping = false;
       if (!closed) stopButton.disabled = stopped || !terminal.running;
     }
-  });
+  };
+  stopButton.addEventListener("click", () => void stopTerminal());
   void view.ready
     .then(() => {
       if (!closed && focused() && frame.contentVisible()) view.focus();

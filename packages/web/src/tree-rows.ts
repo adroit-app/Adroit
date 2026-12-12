@@ -120,6 +120,14 @@ export function sessionName(session: Session): string {
   return within === "" ? agent : `${agent} · ${within}`;
 }
 
+/** A session's window's name: the name it was given, else the conversation's title as the Chat reads it. */
+export function windowName(session: Session, chatTitle?: string): string {
+  if (session.title) return session.title;
+  const title = chatTitle?.trim();
+  // The Chat says "New session" while it has nothing to name the session by.
+  return title && title !== "New session" ? title : sessionName(session);
+}
+
 function withinWorktree(session: Session): string {
   return session.cwd.startsWith(`${session.worktree}/`)
     ? session.cwd.slice(session.worktree.length + 1)

@@ -1,6 +1,7 @@
 import { element } from "./dom.ts";
 import type { DraftScreen } from "./draft.ts";
 import { dropSide as dropDirection } from "./drop-side.ts";
+import { keysIn } from "./keys.ts";
 import {
   activePane,
   activeTab,
@@ -40,6 +41,8 @@ import type { SessionScreen } from "./session-screen.ts";
 import type { Crumb, Keep, Shell } from "./shell.ts";
 import { resizeRatio, splitTracks } from "./split-geometry.ts";
 import type { TerminalScreen } from "./terminal-screen.ts";
+import { type WinbarStrip, winbarStrip } from "./winbar.ts";
+import type { MenuEntry } from "./window-menu.ts";
 
 export interface ContentView {
   close(): void;
@@ -61,6 +64,7 @@ interface Mounted {
   crumbs: Crumb[];
   describes: boolean;
   view?: ContentView;
+  strip: WinbarStrip;
 }
 
 export interface ContentParts {
@@ -177,23 +181,26 @@ export function content(frame: Shell, parts: ContentParts) {
     const center = element("div", { className: "content-pane-body" });
     center.tabIndex = -1;
     const details = element("div", { className: "content-pane-details" });
-    const name = element("span", { className: "content-pane-name" }, parts.label(pane.resource));
-    const close = element(
-      "button",
-      {
-        type: "button",
-        className: "content-pane-close",
-        ariaLabel: "Close pane",
-        title: "Close pane",
-      },
-      "×",
-    );
-    const el = element(
-      "section",
-      { className: "content-pane" },
-      element("header", { className: "content-pane-strip" }, name, close),
-      center,
-    );
+    const strip = winbarStrip({
+      label: parts.label(pane.resource),
+      window: (): MenuEntry[] => [
+        {
+          label: "Split right",
+          keys: keysIn("pane.columns", "content"),
+          run: () => split("columns"),
+        },
+        { label: "Split below", keys: keysIn("pane.rows", "content"), run: () => split("rows") },
+        {
+          label: "Keep only this window",
+          keys: keysIn("pane.only", "content"),
+          run: () => rearrange("only"),
+        },
+      ],
+      close: () => update(closePane(layout, pane.id), true),
+      settled: () => center.focus(),
+    });
+    const name = strip.name;
+    const el = element("section", { className: "content-pane" }, strip.element, center);
     el.dataset.paneId = pane.id;
     name.title = "Drag pane beside another view or onto a tab";
     pointerDrag(name, () => {
@@ -232,6 +239,7 @@ export function content(frame: Shell, parts: ContentParts) {
       element: el,
       center,
       details,
+      strip,
       crumbs: [],
       describes: false,
       frame: {
@@ -249,11 +257,11 @@ export function content(frame: Shell, parts: ContentParts) {
         contentVisible() {
           return shown && frame.contentVisible() && el.getClientRects().length > 0;
         },
+        winbar: (bar) => strip.set(bar),
       },
     };
     el.addEventListener("pointerdown", () => focus(pane.id), { capture: true });
     el.addEventListener("focusin", () => focus(pane.id));
-    close.addEventListener("click", () => update(closePane(layout, pane.id), true));
     mounts.set(pane.id, one);
     // Mount after the pane has joined the document, so renderers can measure it.
     queueMicrotask(() => {
@@ -303,8 +311,7 @@ export function content(frame: Shell, parts: ContentParts) {
     used.add(node.id);
     if (node.kind === "pane") {
       const one = mounts.get(node.id) ?? mounted(node);
-      const label = one.element.querySelector(".content-pane-name");
-      if (label) label.textContent = parts.label(node.resource);
+      one.strip.labelled(parts.label(node.resource));
       place(parent, one.element, before);
       return one.element;
     }

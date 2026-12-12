@@ -9,6 +9,7 @@ import { type Action, type Area, hints, keysOf, sendKey } from "./keys.ts";
 import { onNarrow, type Side, toggled } from "./sides.ts";
 import { modeTip, status } from "./status-line.ts";
 import type { SessionState } from "./tree-rows.ts";
+import type { MenuEntry } from "./window-menu.ts";
 
 export type { Side } from "./sides.ts";
 
@@ -17,6 +18,24 @@ export interface Crumb {
   text: string;
   title?: string;
   mono?: boolean;
+}
+
+/** A window's bar, as a view fills it in. */
+export interface Winbar {
+  /** Drawn before the name: how the view stands. */
+  mark?: HTMLElement;
+  name: string;
+  /** Gives the name typed in place of the old one; renaming is offered only with it. */
+  rename?(name: string): void;
+  /** Drawn after the name, for a state the view is in for a while. */
+  extra?: readonly HTMLElement[];
+  /** What the window's menu offers of the view, before what it offers of the window. */
+  menu?(): MenuEntry[];
+}
+
+export interface WinbarHandle {
+  /** Writes the name in place, as a double click on it does. */
+  rename(): void;
 }
 
 export interface Shell {
@@ -48,6 +67,12 @@ export interface Shell {
   contentVisible(): boolean;
   /** Says at the foot where the keys are and what they do there, and the keys typed so far. */
   keysAt(area: Area, pending?: string): void;
+  /**
+   * What the bar of the window showing this says, where the content is shown
+   * in a window of its own: how its view stands, its name, and what its menu
+   * offers. The window's own name is drawn until a view says one.
+   */
+  winbar?(bar: Winbar): WinbarHandle;
 }
 
 /** What remembers the sides' widths and whether they are shown. */

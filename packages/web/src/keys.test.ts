@@ -6,6 +6,7 @@ import {
   Keys,
   keyFile,
   keyName,
+  keysIn,
   keysOf,
   sendKey,
   useKeyFile,
@@ -478,5 +479,13 @@ describe("sendKey", () => {
     expect(sendKey(true)).toBe("Cmd+Enter");
     expect(sendKey(false)).toBe("Ctrl+Enter");
     expect(hints("prompt", false)).toContainEqual({ keys: sendKey(false), does: "send" });
+  });
+});
+
+describe("keysIn", () => {
+  it("names the keys an action has where the focus is, the window's own before those of anywhere", () => {
+    expect(keysIn("session.rename", "content")).toBe("F2");
+    expect(keysIn("session.stop", "content")).toBe("Mod+Backspace");
+    expect(keysIn("cursor.down", "content")).toBeUndefined();
   });
 });

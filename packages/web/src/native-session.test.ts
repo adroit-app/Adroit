@@ -97,10 +97,8 @@ function fixture() {
     returned,
   );
   const controls = native.controls as unknown as Element;
-  const region = native.element as unknown as Element;
   const open = controls.children[0] as Element;
-  const back = (region.children[0] as Element).children[1] as Element;
-  return { machine, returned, native, open, back };
+  return { machine, returned, native, open };
 }
 afterEach(() => {
   opened.length = 0;
@@ -118,19 +116,23 @@ it("keeps a reconnect action when the machine temporarily refuses its terminal l
   expect(native.active()).toBe(true);
   expect(open.hidden).toBe(false);
   expect(open.disabled).toBe(false);
+  expect(native.offered()).toMatchObject({
+    label: expect.stringMatching(/^Reconnect to /),
+    disabled: false,
+  });
   open.dispatchEvent(new Event("click"));
   expect(opened).toEqual(["terminal/t"]);
   native.close();
 });
 
 it("ignores a stale recovery reply during a later native generation", async () => {
-  const { machine, native, back, open, returned } = fixture();
+  const { machine, native, open, returned } = fixture();
   await flush();
   machine.reply("native_status", { op: "native", id: "old", terminal: "t" });
   await flush();
   const stale = machine.requests.shift();
   expect(stale?.op).toBe("list");
-  back.dispatchEvent(new Event("click"));
+  native.back();
   machine.reply("return_native", {
     op: "started",
     session: { ...source, id: "new", running: true, state: "idle" },

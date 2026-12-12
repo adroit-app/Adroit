@@ -661,32 +661,6 @@ div.list-row[role="button"]:hover {
   text-overflow: ellipsis;
 }
 
-/* The content: its tabs over what the chosen one shows. */
-.tabs {
-  display: flex;
-  align-items: center;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--line);
-  flex: none;
-}
-.tabs-scroll {
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-}
-.tabs-scroll::-webkit-scrollbar {
-  display: none;
-}
-.tabs-row {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 4px;
-  width: max-content;
-  padding: 6px 1px;
-}
 .tab {
   white-space: nowrap;
   display: inline-flex;
@@ -709,17 +683,6 @@ div.list-row[role="button"]:hover {
 }
 .tab > .icon {
   color: var(--text-3);
-}
-.tab-close {
-  display: inline-flex;
-  margin-right: -6px;
-  padding: 2px;
-  border-radius: 4px;
-  color: var(--text-3);
-}
-.tab-close:hover {
-  background: var(--line-strong);
-  color: var(--text);
 }
 .center-content {
   flex: 1;
@@ -2382,12 +2345,6 @@ kbd {
   height: 100%;
   min-height: 0;
 }
-.native-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.native-controls[hidden],
 .native-conversation[hidden],
 adroit-chat[hidden] {
   display: none;
@@ -2399,9 +2356,6 @@ adroit-chat[hidden] {
   padding: 12px 20px;
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
-}
-.native-conversation .terminal-toolbar {
-  justify-content: space-between;
 }
 .terminal-name {
   margin: 0;
@@ -2565,22 +2519,144 @@ adroit-chat[hidden] {
   outline: 1px solid var(--run);
   outline-offset: -1px;
 }
+/* A window's bar, as Vim's winbar: how its view stands, its name, its menu. */
 .content-pane-strip {
   display: flex;
   align-items: center;
-  flex: 0 0 26px;
-  gap: 8px;
+  flex: 0 0 30px;
+  gap: 7px;
   padding-left: 9px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-2);
+}
+.content-pane-mark {
+  display: inline-flex;
+  flex: none;
+}
+.content-pane-mark:empty {
+  display: none;
 }
 .content-pane-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1;
+  color: var(--text);
+}
+.content-pane-rename {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--focus-border);
+  border-radius: 5px;
+  background: var(--ground);
+  color: var(--text);
+  font: inherit;
+}
+.content-pane-rename[hidden] {
+  display: none;
+}
+.content-pane-extra {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  align-items: center;
+  gap: 6px;
+}
+.content-pane-extra:empty {
+  display: none;
+}
+.native-badge {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 5px;
+  border: 1px solid var(--shell);
+  border-radius: 4px;
+  color: var(--shell);
+  font-size: 10.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.winbar-back {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.winbar-back:hover:not(:disabled) {
+  background: var(--raised);
+  color: var(--text);
+}
+.content-pane-menu {
+  flex: none;
+  width: 26px;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.content-pane-menu:hover,
+.content-pane-menu[aria-expanded="true"] {
+  background: var(--raised);
+  color: var(--text);
+}
+/* In the composer's place while the session is stopped. */
+.pane-stopped {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 16px 14px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.pane-stopped-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  line-height: 1.45;
+}
+.pane-stopped-hint {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.pane-stopped .button {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 7px;
+}
+.button.primary {
+  background: var(--run);
+  color: var(--on-run);
+  font-weight: 600;
+}
+.button.primary:hover:not(:disabled) {
+  background: var(--run);
+  filter: brightness(1.08);
+}
+.button:disabled {
+  opacity: 0.5;
+}
+.button[hidden] {
+  display: none;
 }
 .content-pane-body {
   display: flex;
@@ -3676,6 +3752,19 @@ body.pointer-dragging {
   font: inherit;
   text-align: left;
   white-space: nowrap;
+}
+.context-item.keyed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.context-key {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: 11px;
 }
 .context-item.apart {
   position: relative;
