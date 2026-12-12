@@ -14,6 +14,9 @@ An agent can ask a form through ACP and receive its structured answer.
 A question left open after a turn completes remains answerable until it
 is answered or withdrawn.
 
+A conversation offers the session's paths after `@`, and opens what the
+user clicks in it, as [the Chat's requests of its host](chat-host.md) say.
+
 A stopped conversation can be continued from the agent's own record, in a
 new running session with the same agent and working folder. The cached
 conversation of the stopped session stays available. Continuing a cached

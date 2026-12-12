@@ -429,6 +429,7 @@ async fn answer(stream: Stream, shared: &Arc<Shared>, origin: Origin) {
         }
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
         "file" => answer_file(stream, shared).await,
+        "host" => answer_once(stream, crate::host::answer).await,
         "work" => adroit_work::serve(stream, &shared.extensions).await,
         "terminals" => answer_terminals(stream, &shared.terminals).await,
         "settings" => {

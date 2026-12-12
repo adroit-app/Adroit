@@ -8,6 +8,7 @@ use adroit_chat::Agent;
 use adroit_link::{Connection, Error, Identity, byte_stream, connect, local};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::file::{Entry, FileReply, FileRequest};
+use adroit_protocol::host::{HostReply, HostRequest};
 use adroit_protocol::server::{ServerReply, ServerRequest};
 use adroit_protocol::session::{AcpRevision, Lines, SessionReply, SessionRequest, line};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
@@ -950,6 +951,7 @@ async fn an_agent_proves_its_session_and_cannot_open_window_streams() {
         "settings",
         "command",
         "file",
+        "host",
         "sessions",
         "session/calling",
         "terminal/t1",
@@ -1815,6 +1817,46 @@ async fn relay_proposals_wait_for_window_review_and_never_forward_received_user_
     std::fs::remove_file(state.join("sessions/calling.json")).unwrap();
     let history = window(serde_json::json!({"op":"list","session":"abcd"})).await;
     assert_eq!(history["proposals"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_window_completes_paths_on_the_machine_and_opens_nothing_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(work.join("src")).unwrap();
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+    let ask = async |command: &str, args: serde_json::Value| -> HostReply {
+        let mut stream = connection.open("host").unwrap();
+        let request = HostRequest {
+            command: command.into(),
+            args,
+        };
+        stream
+            .send(serde_json::to_vec(&request).unwrap())
+            .await
+            .unwrap();
+        serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap()
+    };
+
+    let HostReply::Answered { value } = ask(
+        "complete_path",
+        serde_json::json!({ "root": work, "query": "s" }),
+    )
+    .await
+    else {
+        panic!("path completion was refused");
+    };
+    assert_eq!(value[0]["insertText"], "@src/");
+    assert!(matches!(
+        ask(
+            "open_link",
+            serde_json::json!({ "url": "https://example.com" })
+        )
+        .await,
+        HostReply::Refused { .. }
+    ));
 }
 
 async fn ask_server(connection: &Connection, request: ServerRequest) -> ServerReply {

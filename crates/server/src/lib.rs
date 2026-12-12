@@ -2,6 +2,7 @@
 
 mod changes;
 mod cloning;
+mod host;
 mod launch;
 mod mcp;
 pub mod page;

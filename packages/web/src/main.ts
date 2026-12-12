@@ -19,6 +19,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { RunCommand, ShowView } from "./added-view.ts";
 import { inDesktopApp, layoutKept } from "./app-shell.ts";
+import { machineHost, offerSessionPaths } from "./chat-host.ts";
 import { type ContentView, content } from "./content.ts";
 import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
 import { noticeExtra, tappedNotice } from "./desktop-notice.ts";
@@ -1584,6 +1585,8 @@ async function showSession(
       }),
     ),
   };
+  const host = machineHost(link);
+  offerSessionPaths(chat, host, session.cwd);
   const theme = chatTheme();
   if (theme !== undefined) chat.theme = theme;
   const draft = bindPromptDraft(chat, promptDrafts, place.drafts, id);
@@ -1622,6 +1625,7 @@ async function showSession(
       connection = replacement;
       id = next.id;
       session = next;
+      offerSessionPaths(chat, host, next.cwd);
       chat.connection = {
         ...watched.tee(connection),
         prompt: unsettled.keep(
