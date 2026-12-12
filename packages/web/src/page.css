@@ -3715,6 +3715,24 @@ body.pointer-dragging {
   flex: none;
   padding: 6px 8px;
 }
+.sidebar-add-machine {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sidebar-add-machine:hover {
+  background: var(--raised);
+  color: var(--text);
+}
 
 /* The desktop app's editor in a conversation's composer slot: Neovim's
    lines in the page's own look, with the cursor, the completion menu and

@@ -3,6 +3,7 @@
 
 import { generateCode, pair } from "@next-adroit/link";
 import { element } from "./dom.ts";
+import { icon } from "./icons.ts";
 import { linkAddress, type Machine } from "./machines.ts";
 
 export interface MachineAdding {
@@ -15,8 +16,9 @@ export interface MachineAdding {
 export function addMachinePrompt(adding: MachineAdding): { element: HTMLElement } {
   const button = element(
     "button",
-    { type: "button", className: "settings-button sidebar-add-machine" },
-    "Add a machine",
+    { type: "button", className: "sidebar-add-machine" },
+    icon("plus", 13),
+    element("span", {}, "Add a machine"),
   );
   button.addEventListener("click", () => addDialog(adding));
   return { element: element("div", { className: "sidebar-foot" }, button) };

@@ -169,7 +169,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   const form = element(
     "div",
     { className: "launch-form" },
-    label("Environment"),
+    label("Machine"),
     element("span", { className: "launch-form-where" }, parts.machine),
     label("Starts in"),
     element("div", { className: "launch-form-agent" }, where, choose),

@@ -235,6 +235,22 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
     },
     { capture: true, signal: parts.signal },
   );
+  // WebKit, which draws the desktop app, focuses no link it is clicked on,
+  // and nothing at all for a click between the rows: the tree takes the
+  // focus itself, on the row clicked or else the one shown.
+  frame.sidebar.addEventListener(
+    "click",
+    (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const row = target?.closest<HTMLElement>("[data-key]") ?? null;
+      const control = target?.closest("a, button, input, textarea, select, [contenteditable]");
+      if (control && control !== row) return;
+      if (row) row.focus();
+      else if (paneOf(frame, deepActive() ?? document.body) !== frame.sidebar)
+        focusPane(frame, frame.sidebar);
+    },
+    { signal: parts.signal },
+  );
   // Disabling the focused input can leave focus on body without a focusin.
   document.addEventListener("focusout", () => queueMicrotask(focusChanged), {
     signal: parts.signal,
