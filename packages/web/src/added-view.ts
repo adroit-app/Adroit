@@ -2,7 +2,7 @@
 // its meters, the commands it offers, and the sections of its details.
 
 import { element } from "./dom.ts";
-import { gaugesView } from "./gauges-view.ts";
+import { gaugesView, web } from "./gauges-view.ts";
 import { type IconName, icon } from "./icons.ts";
 import { keepLinksInView, readable } from "./markdown.ts";
 import { drawnMarkdown } from "./markdown-view.ts";
@@ -31,7 +31,7 @@ export interface AddedView {
 type Of<K extends Contribution["kind"]> = Extract<Contribution, { kind: K }>;
 
 /**
- * What it adds, drawn under `label`; its sections start open when `opened`.
+ * What it adds, drawn under `label`.
  * Only the contributions of `kinds` are drawn, so what is added about one
  * subject may be drawn in more than one place.
  */
@@ -39,7 +39,6 @@ export function addedView(
   label: string,
   run: RunCommand,
   show: ShowView,
-  opened = false,
   kinds: readonly Contribution["kind"][] = ["status", "command", "details"],
 ): AddedView {
   const meters = element("div", { className: "meters" });
@@ -52,7 +51,7 @@ export function addedView(
   // Each command's button and each section is kept across updates, so one
   // the user has focused, opened or set running stays so as meters change.
   const buttons = new Map<string, HTMLButtonElement>();
-  const shownSections = new Map<string, { element: HTMLDetailsElement; view: View }>();
+  const shownSections = new Map<string, { element: HTMLElement; view: View }>();
   const command = (extension: string, it: Of<"command">) => {
     const title = it.title ?? it.id;
     const drawn = it.icon === undefined ? undefined : viewIcon(it.icon);
@@ -137,33 +136,26 @@ export function addedView(
     const key = `${extension}/${it.id}`;
     const kept = shownSections.get(key);
     if (kept) {
-      const summary = kept.element.firstElementChild;
-      const name = summary?.querySelector(".contributed-title-name");
+      const head = kept.element.firstElementChild;
+      const name = head?.querySelector(".contributed-title-name");
       if (name) name.textContent = it.title;
-      if (JSON.stringify(kept.view) !== JSON.stringify(it.view)) {
+      if (head && JSON.stringify(kept.view) !== JSON.stringify(it.view)) {
         kept.view = it.view;
-        if (kept.element.open && summary)
-          kept.element.replaceChildren(summary, viewed(it.view, extension, choose));
-        else if (summary) kept.element.replaceChildren(summary);
+        kept.element.replaceChildren(head, viewed(it.view, extension, choose));
       }
       return kept.element;
     }
     const shown = element(
-      "details",
+      "section",
       { className: "contributed-section" },
       element(
-        "summary",
+        "div",
         { className: "contributed-title" },
         element("span", { className: "contributed-title-name" }, it.title),
       ),
+      viewed(it.view, extension, choose),
     );
-    const entry = { element: shown, view: it.view };
-    shown.addEventListener("toggle", () => {
-      if (shown.open && shown.childElementCount === 1)
-        shown.append(viewed(entry.view, extension, choose));
-    });
-    shown.open = opened;
-    shownSections.set(key, entry);
+    shownSections.set(key, { element: shown, view: it.view });
     return shown;
   };
   return {
@@ -189,10 +181,12 @@ export function addedView(
         details.push(...sectioned);
         // A kept heading holds the buttons it was last given, which may be gone since.
         for (const kept of sectioned)
-          for (const old of kept.querySelectorAll("summary > .contributed-command")) old.remove();
+          for (const old of kept.querySelectorAll(".contributed-title > .contributed-command"))
+            old.remove();
         // Beside the extension's last meter, else on its first section's heading.
         const head =
-          own.at(-1)?.querySelector(".meter-head") ?? sectioned[0]?.querySelector("summary");
+          own.at(-1)?.querySelector(".meter-head") ??
+          sectioned[0]?.querySelector(".contributed-title");
         if (head) head.append(...quiet);
         else offered.push(...quiet);
         placed.push(...(head ? quiet : []));
@@ -262,21 +256,37 @@ export function viewed(view: View, extension?: string, choose?: Choose): HTMLEle
         "div",
         { className: "contributed-sections" },
         ...view.sections.map((section) => {
-          const summary = element(
-            "summary",
-            {},
+          // A section of gauges names its usage page on its own heading.
+          const page = section.view.as === "gauges" ? webLink(section.view.link) : undefined;
+          const title = [
             element("span", { className: "contributed-title" }, section.title),
+            ...(section.text === undefined
+              ? []
+              : [element("span", { className: "contributed-quiet" }, section.text)]),
+            ...(page === undefined ? [] : [web(page, `${section.title}'s usage page`)]),
+          ];
+          const body = viewed(
+            section.view.as === "gauges" && page !== undefined
+              ? { ...section.view, link: undefined }
+              : section.view,
+            extension,
+            choose,
           );
-          if (section.text !== undefined)
-            summary.append(element("span", { className: "contributed-quiet" }, section.text));
-          const drawn = element(
+          // Only a section the extension hands over folded folds: the rest
+          // are headings over what is always worth seeing.
+          if (section.folded !== true)
+            return element(
+              "section",
+              { className: "view-section" },
+              element("div", { className: "view-section-title" }, ...title),
+              body,
+            );
+          return element(
             "details",
             { className: "view-section" },
-            summary,
-            viewed(section.view, extension, choose),
+            element("summary", {}, ...title),
+            body,
           );
-          drawn.open = section.folded !== true;
-          return drawn;
         }),
       );
   }

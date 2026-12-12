@@ -22,8 +22,8 @@ export function machineView(
   shown(on: boolean): void;
   rename(name: string): void;
 } {
-  const meters = addedView(machine, run, show, false, ["status"]);
-  const sections = addedView(machine, run, show, true, ["command", "details"]);
+  const meters = addedView(machine, run, show, ["status"]);
+  const sections = addedView(machine, run, show, ["command", "details"]);
   const program = element("span", { className: "machine-program" });
   const restart = element(
     "button",

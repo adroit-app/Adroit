@@ -1,7 +1,9 @@
+import { type Choice, showContextMenu } from "./context-menu.ts";
 import { element } from "./dom.ts";
 import type { DraftScreen } from "./draft.ts";
 import { dropSide as dropDirection } from "./drop-side.ts";
-import { keysIn } from "./keys.ts";
+import { type IconName, icon } from "./icons.ts";
+import { type Action, keysIn } from "./keys.ts";
 import {
   activePane,
   activeTab,
@@ -499,47 +501,59 @@ export function content(frame: Shell, parts: ContentParts) {
         true,
       );
   };
-  const action = (label: string, text: string, run: () => void) => {
+  const action = (label: string, drawn: IconName, run: () => void) => {
     const button = element(
       "button",
       { type: "button", className: "content-action", ariaLabel: label, title: label },
-      text,
+      icon(drawn, 14),
     );
     button.addEventListener("click", run);
     controls.append(button);
   };
-  action("Split right", "⊞", () => split("columns"));
-  action("Split below", "⊟", () => split("rows"));
-  action("Move pane to tab", "↗", () => {
+  action("Split right", "layout-columns", () => split("columns"));
+  action("Split below", "layout-rows", () => split("rows"));
+  action("Move pane to tab", "arrow-up-right", () => {
     const pane = activePane(layout);
     if (pane) update(paneToTab(layout, pane.id, crypto.randomUUID()), true);
   });
-  action("Merge previous tab", "⇥", () => {
+  action("Merge previous tab", "arrow-bar-to-right", () => {
     const active = activeTab(layout);
     const target = layout.previous ?? layout.tabs.find((tab) => tab !== active)?.id;
     if (active && target) update(mergeTabs(layout, active.id, target, crypto.randomUUID()), true);
   });
-  action("Close tab", "×", () => {
+  action("Close tab", "x", () => {
     if (layout.active) update(closeTab(layout, layout.active), true);
   });
 
-  const arrange = element("select", { className: "content-arrange", ariaLabel: "Arrange panes" });
-  for (const [value, title] of [
-    ["", "Arrange panes"],
-    ["exchange", "Exchange panes"],
-    ["rotate", "Rotate panes"],
-    ["only", "Keep only this pane"],
-    ["equalize", "Equal sizes"],
-    ["edge-left", "Move to left edge"],
-    ["edge-right", "Move to right edge"],
-    ["edge-up", "Move to top edge"],
-    ["edge-down", "Move to bottom edge"],
-  ] as const)
-    arrange.append(element("option", { value }, title));
-  arrange.addEventListener("change", () => {
-    const action = arrange.value;
-    arrange.value = "";
-    rearrange(action);
+  const arrange = element(
+    "button",
+    {
+      type: "button",
+      className: "content-action",
+      ariaLabel: "Arrange panes",
+      title: "Arrange panes",
+      ariaHasPopup: "menu",
+    },
+    icon("layout-dashboard", 14),
+  );
+  arrange.addEventListener("click", () => {
+    const at = arrange.getBoundingClientRect();
+    const choice = (label: string, action: string, apart = false): Choice => ({
+      label,
+      keys: keysIn(`pane.${action}` as Action, "content"),
+      apart,
+      run: () => rearrange(action),
+    });
+    showContextMenu(at.right, at.bottom + 4, [
+      choice("Exchange panes", "exchange"),
+      choice("Rotate panes", "rotate"),
+      choice("Keep only this pane", "only"),
+      choice("Equal sizes", "equalize"),
+      choice("Move to left edge", "edge-left", true),
+      choice("Move to right edge", "edge-right"),
+      choice("Move to top edge", "edge-up"),
+      choice("Move to bottom edge", "edge-down"),
+    ]);
   });
   controls.append(arrange);
   function rearrange(action: string): void {
@@ -560,7 +574,7 @@ export function content(frame: Shell, parts: ContentParts) {
     get layout() {
       return layout;
     },
-    open(resource: Resource, force = false) {
+    open(resource: Resource, force = false, focus = true) {
       shown = true;
       update(
         openResource(
@@ -569,7 +583,7 @@ export function content(frame: Shell, parts: ContentParts) {
           { tab: crypto.randomUUID(), pane: crypto.randomUUID() },
           force,
         ),
-        true,
+        focus,
       );
     },
     show() {

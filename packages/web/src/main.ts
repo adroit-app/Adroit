@@ -310,6 +310,23 @@ async function main(): Promise<void> {
   let keysChanged: (() => void) | undefined;
   followKept(() => keysChanged?.());
   const frame = shell(localStorage, narrow);
+  // What a press in the tree shows, the focus stays in the tree for: the
+  // user is choosing there. A key that opens it takes the focus with it.
+  let choosingInTree = false;
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      choosingInTree = event.target instanceof Node && frame.sidebar.contains(event.target);
+    },
+    true,
+  );
+  document.addEventListener(
+    "keydown",
+    () => {
+      choosingInTree = false;
+    },
+    true,
+  );
   if (desktop && settingsWindow) beSettingsWindow(desktop, frame.element);
   else if (desktop) {
     followKeptZoom();
@@ -460,7 +477,8 @@ async function main(): Promise<void> {
       drawTrees();
       markShownRead();
     },
-    async mount(resource, pane, alive, focused) {
+    async mount(resource, pane, alive, shownFocused) {
+      const focused = () => shownFocused() && !choosingInTree;
       const place = places.get(resource.machine);
       if (!place) {
         failed(pane, "This machine is no longer in this window");
@@ -943,11 +961,15 @@ async function main(): Promise<void> {
         return;
       }
       if (terminal !== undefined || id) {
-        contents.open({
-          kind: terminal !== undefined ? "terminal" : "session",
-          machine: place.server,
-          id: terminal ?? id ?? "",
-        });
+        contents.open(
+          {
+            kind: terminal !== undefined ? "terminal" : "session",
+            machine: place.server,
+            id: terminal ?? id ?? "",
+          },
+          false,
+          !choosingInTree,
+        );
       } else if (settings !== undefined) {
         contents.hide();
         if (!place.link) {

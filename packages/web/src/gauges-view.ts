@@ -96,7 +96,8 @@ function gauge(shown: GaugeShown): HTMLElement {
   );
 }
 
-function web(link: string, about: string): HTMLElement {
+/** A link that opens `link`, said to be `about`, in the browser. */
+export function web(link: string, about: string): HTMLElement {
   return element(
     "a",
     {

@@ -341,6 +341,10 @@ a:hover {
 .center-panel {
   flex: 1 1 0;
   min-width: 0;
+  /* The panes are the cards here; a box around them would nest one in another. */
+  background: none;
+  border: 0;
+  border-radius: 0;
 }
 .details {
   flex: none;
@@ -1537,7 +1541,7 @@ adroit-chat[hidden],
 }
 .contributed-details {
   display: grid;
-  gap: 4px;
+  gap: 20px;
 }
 .contributed-title {
   display: flex;
@@ -1549,12 +1553,13 @@ adroit-chat[hidden],
   flex: 1;
   min-width: 0;
 }
+/* Wrapped, so a long line never widens the panel into a sideways scroll. */
 .contributed-text {
   margin: 4px 0 0;
-  overflow-x: auto;
   font: 11px / 1.45 var(--mono);
   color: var(--text-2);
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .contributed-markdown {
   margin-top: 4px;
@@ -1616,13 +1621,66 @@ adroit-chat[hidden],
 }
 .contributed-sections {
   display: grid;
-  gap: 8px;
-  margin-top: 4px;
+  gap: 16px;
+  margin-top: 6px;
 }
-.view-section > summary {
+/* An extension's section is a heading over its view, drawn as the details'
+   own headings are. Only a section handed over folded folds, under a
+   chevron that turns, never the browser's triangle. */
+.contributed-section > .contributed-title {
+  margin-bottom: 4px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.view-section-title,
+:where(.view-section) > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+:is(.view-section-title, .view-section > summary) > :is(.contributed-title, .contributed-quiet) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.view-section-title .contributed-title,
+.view-section > summary .contributed-title {
+  color: var(--text);
+}
+.view-section-title > .usage-web {
+  margin-left: auto;
+}
+:where(.view-section) > summary {
+  list-style: none;
   cursor: pointer;
+  user-select: none;
 }
-.view-section > :not(summary) {
+:where(.view-section) > summary::-webkit-details-marker {
+  display: none;
+}
+:where(.view-section) > summary::before {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: 0 3px 3px 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  color: var(--text-3);
+  transform: rotate(45deg);
+  transition: transform 0.12s;
+}
+:where(.view-section):not([open]) > summary::before {
+  margin: 0 4px 0 0;
+  transform: rotate(-45deg);
+}
+:where(.view-section) > summary:hover {
+  color: var(--text-2);
+}
+details.view-section > :not(summary) {
   margin-left: 14px;
 }
 /* A meter as Adroit draws one: what it measures in its colour, how full,
@@ -1925,6 +1983,13 @@ dialog.view-dialog h2 {
 }
 .launch-option-status:empty {
   display: none;
+}
+.launch-option-reason {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-4);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
 }
 .launch-options-retry[hidden] {
   display: none;
@@ -2438,8 +2503,6 @@ adroit-chat[hidden] {
   flex: none;
   min-height: 34px;
   min-width: 0;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
 }
 .content-tabs {
   display: flex;
@@ -2470,19 +2533,29 @@ adroit-chat[hidden] {
 }
 .content-controls {
   display: flex;
-  align-items: stretch;
-  border-left: 1px solid var(--line);
+  align-items: center;
+  gap: 2px;
   margin-left: auto;
   min-height: 34px;
   max-width: 100%;
 }
 .content-action,
 .content-pane-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
   background: transparent;
   color: var(--text-2);
   cursor: pointer;
   min-width: 28px;
+}
+.content-action {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 6px;
 }
 .content-action:hover,
 .content-pane-close:hover {
@@ -2526,8 +2599,6 @@ adroit-chat[hidden] {
   flex: 0 0 30px;
   gap: 7px;
   padding-left: 9px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
   font-size: 12px;
   color: var(--text-2);
 }
@@ -2741,17 +2812,6 @@ adroit-chat[hidden] {
 
 .content-layout[hidden] {
   display: none;
-}
-
-.content-arrange {
-  max-width: 140px;
-  min-width: 0;
-  border: 0;
-  border-radius: 4px;
-  padding: 4px;
-  color: var(--muted);
-  background: transparent;
-  font: inherit;
 }
 .content-pane-name {
   cursor: grab;

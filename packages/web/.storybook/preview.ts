@@ -1,6 +1,7 @@
 import type { Preview } from "@storybook/web-components-vite";
 import "@adroit-app/chat-ui";
 import "../src/page.css";
+import "../src/focus.css";
 
 const preview: Preview = {
   globalTypes: {

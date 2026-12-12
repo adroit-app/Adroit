@@ -46,15 +46,6 @@ export const CLAUDE_LIMITS: GaugesView = {
   ],
   link: "https://claude.ai/settings/usage",
 };
-
-const CODEX_LIMITS: GaugesView = {
-  as: "gauges",
-  gauges: [
-    { id: "session", label: "Session", percent: 4, tone: "ok", resets_at: Date.now() + 3 * HOUR },
-    { id: "week", label: "Week", percent: 13, tone: "ok", resets_at: Date.now() + 66 * HOUR },
-  ],
-  link: "https://chatgpt.com/settings/usage",
-};
 /** What adroit.resources, adroit.usage-limits and an extension of someone else's add about the machine. */
 export const ADDED: Added[] = [
   {
@@ -115,7 +106,36 @@ export const ADDED: Added[] = [
           as: "sections",
           sections: [
             { title: "Claude Code", text: "/Users/me/.claude", view: CLAUDE_LIMITS },
-            { title: "Codex", text: "/Users/me/.codex", view: CODEX_LIMITS },
+            {
+              title: "Codex",
+              text: "/Users/me/.codex",
+              view: {
+                as: "gauges",
+                gauges: [
+                  {
+                    id: "week",
+                    label: "Week",
+                    percent: 1,
+                    tone: "ok",
+                    resets_at: Date.now() + 164 * HOUR,
+                  },
+                ],
+                link: "https://chatgpt.com/settings/usage",
+              },
+            },
+            {
+              title: "Gemini",
+              view: {
+                as: "tree",
+                items: [
+                  {
+                    label: "Could not read its limits",
+                    muted: true,
+                    mark: { icon: "warning", tone: "warn", title: "Codex is not signed in" },
+                  },
+                ],
+              },
+            },
           ],
         },
       },

@@ -5,6 +5,7 @@
 import { type StartupControl, startupControls, startupValues } from "@next-adroit/chat";
 import { element } from "./dom.ts";
 import { icon } from "./icons.ts";
+import { reasonOf } from "./reason.ts";
 import { SEND_KEY, type Shell } from "./shell.ts";
 import { baseName } from "./tree-rows.ts";
 import type { Fetched } from "./work.ts";
@@ -271,7 +272,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     try {
       chosenBase = from();
     } catch (error) {
-      optionStatus.textContent = String(error instanceof Error ? error.message : error);
+      optionStatus.textContent = reasonOf(error);
       updateSend();
       return;
     }
@@ -329,7 +330,10 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
       optionStatus.textContent = "";
     } catch (error) {
       if (epoch !== optionsEpoch) return;
-      optionStatus.textContent = `Could not read agent options: ${String(error)}`;
+      optionStatus.replaceChildren(
+        "Could not read the agent's options.",
+        element("span", { className: "launch-option-reason" }, reasonOf(error)),
+      );
       retryOptions.hidden = false;
     } finally {
       if (epoch === optionsEpoch) {

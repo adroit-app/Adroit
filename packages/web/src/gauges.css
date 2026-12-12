@@ -13,7 +13,7 @@
 }
 /* Inside a section of the details, the section gives the room around it. */
 .contributed .details-usage {
-  padding: 4px 0 8px;
+  padding: 6px 0 0;
   border-top: 0;
 }
 .usage-header {

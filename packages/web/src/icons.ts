@@ -2,11 +2,13 @@
 
 import adjustmentsHorizontal from "@tabler/icons/outline/adjustments-horizontal.svg?raw";
 import alertTriangle from "@tabler/icons/outline/alert-triangle.svg?raw";
+import arrowBarToRight from "@tabler/icons/outline/arrow-bar-to-right.svg?raw";
 import arrowDown from "@tabler/icons/outline/arrow-down.svg?raw";
 import arrowForwardUp from "@tabler/icons/outline/arrow-forward-up.svg?raw";
 import arrowLeft from "@tabler/icons/outline/arrow-left.svg?raw";
 import arrowRight from "@tabler/icons/outline/arrow-right.svg?raw";
 import arrowUp from "@tabler/icons/outline/arrow-up.svg?raw";
+import arrowUpRight from "@tabler/icons/outline/arrow-up-right.svg?raw";
 import arrowsExchange from "@tabler/icons/outline/arrows-exchange.svg?raw";
 import bell from "@tabler/icons/outline/bell.svg?raw";
 import bolt from "@tabler/icons/outline/bolt.svg?raw";
@@ -44,7 +46,9 @@ import history from "@tabler/icons/outline/history.svg?raw";
 import inbox from "@tabler/icons/outline/inbox.svg?raw";
 import infoCircle from "@tabler/icons/outline/info-circle.svg?raw";
 import keyboard from "@tabler/icons/outline/keyboard.svg?raw";
+import layoutColumns from "@tabler/icons/outline/layout-columns.svg?raw";
 import layoutDashboard from "@tabler/icons/outline/layout-dashboard.svg?raw";
+import layoutRows from "@tabler/icons/outline/layout-rows.svg?raw";
 import layoutSidebar from "@tabler/icons/outline/layout-sidebar.svg?raw";
 import layoutSidebarRight from "@tabler/icons/outline/layout-sidebar-right.svg?raw";
 import link from "@tabler/icons/outline/link.svg?raw";
@@ -109,6 +113,10 @@ const SVGS = {
   gauge,
   keyboard,
   "layout-dashboard": layoutDashboard,
+  "layout-columns": layoutColumns,
+  "layout-rows": layoutRows,
+  "arrow-up-right": arrowUpRight,
+  "arrow-bar-to-right": arrowBarToRight,
   filter,
   folder,
   "folder-open": folderOpen,

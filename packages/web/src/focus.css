@@ -4,12 +4,15 @@
 .app-panel:focus-visible {
   outline: none;
 }
+/* Lit plainly enough to tell at a glance, in a quiet text colour rather
+   than the run colour, which says how work stands. */
 .app-panel.focused {
-  border-color: var(--focus-line);
+  border-color: var(--text-4);
 }
 
-/* The content's panes are cards a little apart; the one the keys go to
-   has a lighter border and a lit strip. */
+/* The content's panes are cards a little apart. The one the keys would go
+   to names itself in its strip; its border lights only while the content
+   has the focus, so one part at a time looks focused. */
 .content-pane {
   margin: 2px;
   border: 1px solid var(--line);
@@ -22,24 +25,30 @@
 }
 .content-pane.focused {
   outline: none;
-  border-color: var(--focus-border);
+}
+.center-panel.focused .content-pane.focused {
+  border-color: var(--text-4);
 }
 .content-pane.focused .content-pane-strip {
-  background: var(--raised);
   color: var(--text);
   font-weight: 500;
 }
 
-/* Tabs are pills, so nothing is drawn along the pane's edge. */
+/* Tabs are pills as the details' own tabs are, in line with the panes'
+   edge, so nothing is drawn along it. */
 .content-tabs {
   align-items: center;
-  gap: 4px;
-  padding: 0 10px;
+  gap: 2px;
+  padding: 0 2px;
 }
 .content-tab {
-  height: 28px;
+  height: 24px;
+  padding: 0 10px;
   border-right: 0;
-  border-radius: 7px;
+  border-radius: 6px;
+}
+.content-tab:hover {
+  background: var(--raised);
 }
 .content-tab[aria-selected="true"] {
   background: var(--select);
