@@ -252,10 +252,16 @@ pub(crate) fn enable(unit: &Unit, platform: Platform, run: &dyn Run) -> Result<(
             let domain = domain();
             // One loaded before runs what it was loaded with until it is
             // loaded again.
-            let _ = run.run(
-                "launchctl",
-                &words(&["bootout", &format!("{domain}/{NAME}")]),
-            );
+            let loaded = format!("{domain}/{NAME}");
+            let _ = run.run("launchctl", &words(&["bootout", &loaded]));
+            // bootout returns while launchd still holds the agent, and
+            // loading it again before it is let go fails with an I/O error.
+            for _ in 0..50 {
+                if run.run("launchctl", &words(&["print", &loaded])).is_err() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
             run.run(
                 "launchctl",
                 &words(&["bootstrap", &domain, &unit.file.display().to_string()]),
@@ -362,6 +368,10 @@ mod tests {
             self.0
                 .borrow_mut()
                 .push(format!("{program} {}", args.join(" ")));
+            // Nothing is loaded: launchd has no agent to describe.
+            if program == "launchctl" && args.first().is_some_and(|arg| arg == "print") {
+                return Err("Could not find service".into());
+            }
             Ok(String::new())
         }
     }
@@ -469,7 +479,52 @@ mod tests {
         let ran = run.0.borrow();
         assert!(ran[0].starts_with("launchctl bootout gui/"));
         assert!(ran[0].ends_with("/app.adroit-next.serve"));
-        assert!(ran[1].starts_with("launchctl bootstrap gui/"));
-        assert!(ran[1].ends_with("app.adroit-next.serve.plist"));
+        assert!(ran.last().unwrap().starts_with("launchctl bootstrap gui/"));
+        assert!(ran.last().unwrap().ends_with("app.adroit-next.serve.plist"));
+    }
+
+    /// launchd, which still holds an agent for a while after `bootout`
+    /// returns, and refuses to load it again until it has let it go.
+    struct Unloading {
+        ran: RefCell<Vec<String>>,
+        held_for: std::cell::Cell<u32>,
+    }
+
+    impl Run for Unloading {
+        fn run(&self, program: &str, args: &[String]) -> Result<String, String> {
+            let command = format!("{program} {}", args.join(" "));
+            self.ran.borrow_mut().push(command.clone());
+            let held = self.held_for.get() > 0;
+            if command.starts_with("launchctl print") {
+                self.held_for.set(self.held_for.get().saturating_sub(1));
+                return if held {
+                    Ok("state = not running".into())
+                } else {
+                    Err("Could not find service".into())
+                };
+            }
+            if command.starts_with("launchctl bootstrap") && held {
+                return Err("Bootstrap failed: 5: Input/output error".into());
+            }
+            Ok(String::new())
+        }
+    }
+
+    #[test]
+    fn a_launchd_agent_is_loaded_again_only_once_launchd_has_let_the_old_one_go() {
+        let home = tempfile::tempdir().unwrap();
+        let unit = unit(&plan(home.path()), Platform::Launchd);
+        let run = Unloading {
+            ran: RefCell::default(),
+            held_for: std::cell::Cell::new(3),
+        };
+        enable(&unit, Platform::Launchd, &run).unwrap();
+        assert!(
+            run.ran
+                .borrow()
+                .last()
+                .unwrap()
+                .starts_with("launchctl bootstrap")
+        );
     }
 }
