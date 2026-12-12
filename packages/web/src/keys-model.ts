@@ -131,10 +131,7 @@ export interface Section {
 // A name ending in `.` takes every action it begins; any other only itself,
 // before any heading's prefix.
 const SECTIONS: readonly (readonly [string, readonly string[]])[] = [
-  [
-    "Sessions",
-    ["session.", "waiting.", "shell.", "neovim.", "filter", "picker.open", "conversation."],
-  ],
+  ["Sessions", ["session.", "waiting.", "shell.", "neovim.", "filter", "picker.open"]],
   ["Tree", ["cursor."]],
   ["Files", ["file.", "directory."]],
   ["Tabs", ["tab."]],

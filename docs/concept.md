@@ -78,12 +78,12 @@ multiply what runs past you unread.
   side by side, with the program and the login the user already has for it.
 - **Writing in Neovim is a choice.** On the desktop, a prompt can be written
   in an embedded Neovim configured by the user for it, specialised for input
-  rather than replaced. It is an extension the user turns on; without it, and
-  in a browser and on a phone, where no Neovim runs, prompts are written in a
-  text field.
+  rather than replaced, as adroit-chat writes prompts in Neovim. Where no
+  Neovim can be started, in a browser, on a phone or on a desktop without
+  one, prompts are written in a text field.
 - **What the core does not need comes as an extension.** Reading git and jj,
-  GitHub, how much of an account's limits is left, the machine's resources and
-  the Neovim prompt are extensions the user turns on, built on the same
+  GitHub, how much of an account's limits is left and the machine's resources
+  are extensions the user turns on, built on the same
   interfaces anyone can build one on. Each runs as a process of its own and
   tells the window what to show; only Adroit draws.
 - **Moving is Vim.** On the desktop and in a browser, the window is navigated

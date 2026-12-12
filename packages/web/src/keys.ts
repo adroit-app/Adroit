@@ -64,7 +64,6 @@ export type Action =
   | "cursor.fold"
   | "prompt.write"
   | "prompt.leave"
-  | "conversation.read"
   | "zoom.in"
   | "zoom.out"
   | "zoom.reset";
@@ -121,7 +120,6 @@ const GLOBAL: Bindings = {
   "Ctrl+q g Tab": "tab.last",
   "Ctrl+q g >": "tab.move_next",
   "Ctrl+q g <": "tab.move_prev",
-  "Ctrl+q [": "conversation.read",
   "Ctrl+q >": "window.wider",
   "Ctrl+q <": "window.narrower",
   "Ctrl+q +": "window.taller",
@@ -566,7 +564,6 @@ const DOES: Readonly<Record<Action, string>> = {
   "cursor.fold": "Fold the row, or go to the row it sits under",
   "prompt.write": "Write in the prompt",
   "prompt.leave": "Leave the prompt",
-  "conversation.read": "Read the conversation in Neovim",
   "zoom.in": "Draw the window larger",
   "zoom.out": "Draw the window smaller",
   "zoom.reset": "Draw the window at the zoom the settings keep",

@@ -3,7 +3,6 @@
 //! an extension exchange over the extension's standard input and output, and
 //! the extension's side of that exchange.
 
-pub mod editor;
 pub mod manifest;
 pub mod repositories;
 pub mod rpc;

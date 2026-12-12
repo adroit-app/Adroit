@@ -1,6 +1,6 @@
 [package]
 name = "adroit-desktop"
-description = "What the desktop app's shell does for its page: holding Adroit Link to each machine and carrying its streams, and running the editors it writes prompts in"
+description = "What the desktop app's shell does for its page: holding Adroit Link to each machine and carrying its streams"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,12 +8,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-adroit-extension.workspace = true
-adroit-extension-host.workspace = true
-adroit-nvim.workspace = true
 adroit-link = { workspace = true, features = ["native"] }
 libc.workspace = true
-serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

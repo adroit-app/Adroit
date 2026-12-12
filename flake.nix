@@ -105,8 +105,6 @@
               # Binds the browser build of Adroit Link for JavaScript; its version
               # is the one Cargo.toml pins wasm-bindgen to.
               pkgs.wasm-bindgen-cli
-              # The prompt editor's tests drive a real Neovim.
-              pkgs.neovim
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
               pkgs.libiconv

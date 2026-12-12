@@ -3,9 +3,8 @@
 //! carrying the messages of the streams the page opens on them.
 
 pub mod carry;
-pub mod editors;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use adroit_link::{Connection, Identity, byte_stream, connect, local};
 use tokio::net::UnixStream;
@@ -95,6 +94,16 @@ pub fn state_folder(
         .filter(|path| path.is_absolute())
         .or_else(|| home.map(|home| std::path::PathBuf::from(home).join(".local/state")))?;
     Some(base.join("adroit-next"))
+}
+
+/// The `adroit-next` program beside the app's own, as a bundle puts it, or
+/// else the one on the search path.
+pub fn program() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .map(|app| app.with_file_name("adroit-next"))
+        .filter(|beside| beside.is_file())
+        .unwrap_or_else(|| PathBuf::from("adroit-next"))
 }
 
 /// Starts this machine's server as the user's service with `program`, the

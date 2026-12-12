@@ -72,9 +72,9 @@ describe("sections", () => {
   });
 
   it("says an action Adroit binds nowhere works everywhere and has no keys", () => {
-    const reading = action(file({ global: { "Ctrl+q [": "none" } }), "conversation.read");
-    expect(reading.places).toEqual(["global"]);
-    expect(reading.keys).toEqual([]);
+    const unbound = action(file({ global: { "Ctrl+q g Tab": "none" } }), "tab.last");
+    expect(unbound.places).toEqual(["global"]);
+    expect(unbound.keys).toEqual([]);
   });
 });
 

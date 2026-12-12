@@ -66,7 +66,6 @@ Run `just ci` before reporting a change as done. CI runs the same recipe.
 | `crates/resources/` | adroit.resources: the machine's processor and memory, as an extension |
 | `crates/usage-limits/` | adroit.usage-limits: how much of the usage limits of the agents' accounts is used, read through acp-adapter, as an extension |
 | `crates/vcs-provider/` | adroit.git and adroit.jj: version control, provided to the core as extensions |
-| `crates/nvim/` | adroit.nvim: prompts written in an embedded Neovim, provided beside the desktop app as an editor |
 | `crates/server/` | what a machine serves over Adroit Link: admitting clients, routing each stream they open, and its terminals, kept in its terminal host |
 | `crates/sessions/` | the sessions a machine runs, each in a session host of its own: their records, their images, the copies of the program their hosts run from, and reaching one through its host |
 | `crates/processes/` | the processes a session's agent started, read from the machine's process table, and stopping one |
@@ -126,7 +125,6 @@ Scoped Commits:
 | `resources` | `crates/resources/` |
 | `usage-limits` | `crates/usage-limits/` |
 | `vcs-provider` | `crates/vcs-provider/` |
-| `nvim` | `crates/nvim/` |
 | `server` | `crates/server/` |
 | `sessions` | `crates/sessions/` |
 | `files` | `crates/files/` |

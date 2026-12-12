@@ -18,7 +18,6 @@ adroit-extension-host.workspace = true
 adroit-github.workspace = true
 adroit-resources.workspace = true
 adroit-usage-limits.workspace = true
-adroit-nvim.workspace = true
 adroit-vcs.workspace = true
 adroit-vcs-provider.workspace = true
 libc.workspace = true

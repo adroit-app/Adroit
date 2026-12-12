@@ -130,12 +130,6 @@ describe("Keys", () => {
     expect(keys.press("Mod+j", "tree")).toEqual({ run: "waiting.next" });
   });
 
-  it("reads the conversation shown with Ctrl+q [, as the old reader was entered", () => {
-    const keys = new Keys();
-    keys.press("Ctrl+q", "content");
-    expect(keys.press("[", "content")).toEqual({ run: "conversation.read" });
-  });
-
   it("reads a later key held with Ctrl as the key alone, as Vim's Ctrl-w does", () => {
     const keys = new Keys();
 

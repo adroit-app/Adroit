@@ -12,8 +12,8 @@ name = "adroit-next-desktop"
 path = "src/main.rs"
 
 [dependencies]
+adroit-chat.workspace = true
 adroit-desktop = { path = "../desktop" }
-adroit-extension-host.workspace = true
 serde_json.workspace = true
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-notification = "2.8.1"

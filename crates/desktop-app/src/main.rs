@@ -6,15 +6,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use adroit_desktop::carry::Carrier;
-use adroit_desktop::editors::{self, NVIM, OpenEditors};
-use adroit_extension_host::{EditorNotice, Host};
-use serde_json::{Value, json};
 use tauri::State;
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
-use tokio::sync::broadcast::error::RecvError;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
 
 mod menu_bar;
+mod neovim;
 mod settings_window;
 
 /// The state folder of this machine's server.
@@ -50,7 +47,7 @@ fn home_name() -> String {
 /// Starts this machine's server as the user's service, at the user's asking.
 #[tauri::command]
 async fn server_start() -> Result<(), String> {
-    let mut program = tokio::process::Command::new(editors::program());
+    let mut program = tokio::process::Command::new(adroit_desktop::program());
     let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into());
     if let Some(path) = adroit_desktop::login_path(shell).await {
         program.env("PATH", path);
@@ -126,40 +123,11 @@ fn stream_free(carrier: State<'_, Carrier>, stream: u64) {
     carrier.free_stream(stream);
 }
 
-/// The editors prompts are written in, beside the app, and those each
-/// window has open.
-struct Editors {
-    host: Host,
-    open: OpenEditors,
-}
-
-/// Asks the app's editor `request`, in the terms of an editor provider.
-#[tauri::command]
-async fn editor_ask(
-    window: Window,
-    editors: State<'_, Editors>,
-    request: Value,
-) -> Result<Value, String> {
-    editors.open.asked(window.label(), &request)?;
-    editors
-        .host
-        .provide(NVIM, "editor", request)
-        .await
-        .map_err(|e| e.to_string())
-}
-
 /// Lets go of what the window `label` held as it is destroyed: its links,
 /// and the editors it left open.
 fn window_gone(app: &AppHandle, label: &str) {
     app.state::<Carrier>().let_go(label);
-    for editor in app.state::<Editors>().open.left_by(label) {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            let close = json!({"op": "close", "editor": editor});
-            let host = &app.state::<Editors>().host;
-            let _ = host.provide(NVIM, "editor", close).await;
-        });
-    }
+    neovim::close_editors(app, label);
 }
 
 /// Opens one more window on the page.
@@ -171,37 +139,6 @@ pub(crate) fn new_window(app: &AppHandle) -> tauri::Result<()> {
         .inner_size(1280.0, 800.0)
         .build()?;
     Ok(())
-}
-
-/// Tells the page, as the event `editor`, what each editor draws and asks
-/// for.
-fn tell_editors(app: &AppHandle, host: &Host) {
-    let mut notices = host.editors();
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        loop {
-            let told = match notices.recv().await {
-                Ok(EditorNotice::Draw { editor, frame, .. }) => {
-                    json!({"editor": editor, "draw": frame})
-                }
-                Ok(EditorNotice::Act { editor, action, .. }) => {
-                    json!({"editor": editor, "act": action})
-                }
-                Ok(EditorNotice::Complete {
-                    editor,
-                    word,
-                    column,
-                    ..
-                }) => {
-                    json!({"editor": editor, "complete": {"word": word, "column": column}})
-                }
-                // A draw missed is made good by the next one.
-                Err(RecvError::Lagged(_)) => continue,
-                Err(RecvError::Closed) => return,
-            };
-            let _ = app.emit("editor", told);
-        }
-    });
 }
 
 fn main() {
@@ -217,13 +154,7 @@ fn main() {
         .manage(menu_bar::PageKeys::default())
         .manage(menu_bar::LastFront::default())
         .setup(|app| {
-            let host =
-                tauri::async_runtime::block_on(async { editors::start(&editors::program()) })?;
-            tell_editors(app.handle(), &host);
-            app.manage(Editors {
-                host,
-                open: OpenEditors::default(),
-            });
+            neovim::start(app.handle());
             app.set_menu(menu_bar::build(app.handle(), &Default::default(), false)?)?;
             Ok(())
         })
@@ -251,7 +182,7 @@ fn main() {
             page_error,
             reveal,
             server_start,
-            editor_ask,
+            neovim::neovim,
             home_server,
             home_name,
             link_home,

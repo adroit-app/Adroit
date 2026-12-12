@@ -1,6 +1,6 @@
 # Make the prompt editor a window extension carried as an editor surface
 
-Status: Accepted
+Status: Superseded by 20261213-write-prompts-in-neovim-through-adroit-chat.md.
 
 ## Context
 

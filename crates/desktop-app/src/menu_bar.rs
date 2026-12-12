@@ -171,7 +171,6 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
                 Sep,
                 page("shell.open", "Open Shell"),
                 page("neovim.open", "Open Neovim"),
-                page("conversation.read", "Read Conversation in Neovim"),
                 Sep,
                 page("tab.close", "Close Tab"),
                 Item::Own {

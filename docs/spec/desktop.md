@@ -37,15 +37,10 @@ the PATH the user's login shell sets up, so the server finds the agents a
 terminal finds; it links as soon as the server runs. The app as it is installed carries the
 `adroit-next` it starts, so nothing else need be installed first.
 
-Prompts are written in Neovim: the app runs the `adroit.nvim` editor beside
-it and draws it where a conversation's prompt is written, holding the
+Prompts are written in Neovim: the app runs Neovim beside it, through
+adroit-chat, and the conversation's prompt is drawn from it, holding the
 conversation's draft. The user's own Neovim configuration applies, under its
-own application name. Ctrl+Enter, or Command+Enter on macOS, sends what it
-holds; Escape in normal mode leaves it for the conversation. Text an input
-method composes is shown at the cursor and typed as it is committed. When
-Neovim cannot be started, the conversation's own prompt is used instead.
-What the conversation's prompt completes, such as the agent's `/` commands,
-Neovim offers in its own completion menu as it is written.
-
-The conversation shown can be read in Neovim, its text over it and with
-the user's own keys to move, search and copy, until `q` leaves it.
+own application name, `adroit-next-prompt`. The conversation's own keys, such
+as the one that sends, act before Neovim sees them. Text an input method
+composes is shown at the cursor and typed as it is committed. When Neovim
+cannot be started, or ends, the conversation's own prompt is used instead.

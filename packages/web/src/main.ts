@@ -3,25 +3,29 @@
 // tree beside the one chosen, as Adroit's window does.
 
 import "@adroit-app/chat-ui";
+import {
+  type NeovimLink,
+  type NeovimNotice,
+  type NeovimPrompt,
+  neovimPrompt,
+} from "@adroit-app/chat-ui/prompt-neovim";
 import "./page.css";
 import "./focus.css";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Invoke, linkHome } from "@next-adroit/link/shell";
 import { addPluginListener, invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { RunCommand, ShowView } from "./added-view.ts";
 import { inDesktopApp, layoutKept } from "./app-shell.ts";
 import { type ContentView, content } from "./content.ts";
-import { readOver } from "./conversation-reader.ts";
 import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
 import { noticeExtra, tappedNotice } from "./desktop-notice.ts";
 import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { ConversationWatch } from "./digest.ts";
 import { element } from "./dom.ts";
 import { draftPlace, draftScreen } from "./draft.ts";
-import { type EditorNotice, EditorNotices } from "./editor-notices.ts";
 import type { ClipHolder } from "./file-operations.ts";
 import { fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
@@ -29,7 +33,7 @@ import type { FilePlaces, FileReply } from "./folders.ts";
 import { InitialPrompts } from "./initial-prompts.ts";
 import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
-import { type Action, isAction } from "./keys.ts";
+import type { Action } from "./keys.ts";
 import { keepLinked } from "./linked.ts";
 import { addMachinePrompt, removeDialog, renameDialog } from "./machine-add.ts";
 import { machineView } from "./machine-view.ts";
@@ -46,6 +50,7 @@ import {
 } from "./machines.ts";
 import { followMenu } from "./menu.ts";
 import { nativeSession } from "./native-session.ts";
+import { NEOVIM_EVENT, neovimLink } from "./neovim-link.ts";
 import { Notifier } from "./notifier.ts";
 import { bindKeys } from "./page-keys.ts";
 import { addressScreen, pairScreen } from "./pair-screen.ts";
@@ -53,7 +58,6 @@ import { PeerStarts } from "./peer-starts.ts";
 import { showPicker } from "./picker-dialog.ts";
 import { askProfiles } from "./profiles.ts";
 import { bindPromptDraft, PromptDrafts } from "./prompt-drafts.ts";
-import { slotEditor } from "./prompt-editor.ts";
 import { relayReview } from "./relay-review.ts";
 import { noteTerminalInput, relayReply } from "./relays.ts";
 import { requestPolicy } from "./requests.ts";
@@ -95,9 +99,8 @@ import {
   type TerminalsWatch,
   terminalId,
 } from "./terminals.ts";
-import { applyFont, applyTheme, chatTheme, keptTheme } from "./theme.ts";
+import { applyFont, applyTheme, chatTheme, keptTheme, themeKind } from "./theme.ts";
 import { readTimeline } from "./timeline.ts";
-import { transcriptText } from "./transcript-text.ts";
 import { machineName, standing } from "./tree-rows.ts";
 import { UnsettledPrompts } from "./unsettled.ts";
 import { showView } from "./view-dialog.ts";
@@ -126,8 +129,8 @@ if (desktop)
     location.hash = on(place, `#/session/${encodeURIComponent(told.session)}`);
   }).catch((error: unknown) => console.debug("No notification can be chosen", error));
 let homeName = machineName(location.hostname);
-// What the desktop app's editors draw and ask for, told to the editor each is about.
-const editorNotices = new EditorNotices();
+// The page's one link to the desktop app's Neovim, made as the first prompt is written in it.
+let neovim: Promise<NeovimLink> | undefined;
 // Runs one of the page's actions as its key would, once the keys are bound.
 let runAction: (action: Action) => void = () => {};
 const promptDrafts = new PromptDrafts(localStorage);
@@ -1039,7 +1042,6 @@ async function main(): Promise<void> {
     }
   };
   addEventListener("hashchange", () => void route());
-  if (desktop) void listen<EditorNotice>("editor", (event) => editorNotices.told(event.payload));
   bindRowMenu(frame.sidebar, {
     run: (action) => runAction(action),
     scratch: (machine) => scratchDraft((machine && places.get(machine)) || current()),
@@ -1057,14 +1059,6 @@ async function main(): Promise<void> {
   });
   runAction = bindKeys(frame, {
     picker: () => pick(current()),
-    // Only the app runs Neovim.
-    read: desktop
-      ? (pane, chat) =>
-          void readOver(pane, transcriptText(chat.controller?.state.entries ?? []), {
-            ask: (request) => desktop("editor_ask", { request }),
-            notices: editorNotices,
-          }).catch((error) => status.failed("The conversation could not be read", error))
-      : undefined,
     layout(action) {
       if (settingsWindow) {
         if (action === "tab.close") void getCurrentWindow().close();
@@ -1289,6 +1283,23 @@ async function main(): Promise<void> {
 const banner = element("p", { className: "banner", role: "status" });
 
 /** The server of the desktop app's machine, once one has run there. */
+/** A prompt written in the desktop app's Neovim, or none when it cannot be opened. */
+async function promptInNeovim(shell: Invoke): Promise<NeovimPrompt | undefined> {
+  neovim ??= neovimLink({
+    invoke: (command, args) => shell(command, args),
+    subscribe: (handler) =>
+      getCurrentWebviewWindow().listen<NeovimNotice>(NEOVIM_EVENT, (event) =>
+        handler(event.payload),
+      ),
+  });
+  try {
+    return await neovimPrompt(await neovim, { background: themeKind() });
+  } catch (error) {
+    console.debug("Prompts are written in the conversation's own input", error);
+    return undefined;
+  }
+}
+
 async function desktopHome(shell: Invoke): Promise<string> {
   // Drawn once, so a start under way is not drawn over as the page retries.
   const said = element("span", {});
@@ -1574,16 +1585,8 @@ async function showSession(
   const theme = chatTheme();
   if (theme !== undefined) chat.theme = theme;
   const draft = bindPromptDraft(chat, promptDrafts, place.drafts, id);
-  // On the desktop, prompts are written in its editor when one opens.
-  const unslot = desktop
-    ? await slotEditor(chat, {
-        ask: (request) => desktop("editor_ask", { request }),
-        notices: editorNotices,
-        run: (action) => {
-          if (isAction(action)) runAction(action);
-        },
-      })
-    : undefined;
+  const prompt = desktop ? await promptInNeovim(desktop) : undefined;
+  if (prompt) chat.promptInput = prompt;
   void unsettled.restore(place.drafts, id, connection, chat, promptDrafts);
   const cwd = session.cwd;
   let screen: SessionScreen | undefined;
@@ -1715,8 +1718,8 @@ async function showSession(
     },
     close() {
       native.close();
-      // The draft is kept until the editor's last text is in it.
-      void (unslot?.() ?? Promise.resolve()).finally(() => draft.close());
+      draft.close();
+      void prompt?.close().catch((error) => console.debug("Neovim had closed already", error));
       connection.close();
       screen?.close();
     },

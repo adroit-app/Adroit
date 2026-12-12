@@ -70,8 +70,3 @@
     inset 3px 0 0 var(--run),
     inset 0 0 0 1px var(--focus-border);
 }
-
-/* The prompt's card lights as the prompt's own does, not in the run colour. */
-.editor-surface:focus-within {
-  border-color: var(--focus-border);
-}

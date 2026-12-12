@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use adroit_extension::{Manifest, RpcError};
-use adroit_extension_host::{Added, AskError, EditorNotice, Extension, Host, SetError};
+use adroit_extension_host::{Added, AskError, Extension, Host, SetError};
 use adroit_protocol::extension::{Contribution, Subject, View};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
@@ -664,72 +664,5 @@ async fn an_extension_permitted_to_is_told_the_repository_a_folder_lies_in() {
             {"name": "origin", "url": "git@github.com:me/fake.git"}], "branches": ["fix-login"]}})
     );
     assert!(refused.get("error").is_some(), "{refused}");
-    host.shutdown().await;
-}
-
-async fn next_notice(
-    notices: &mut broadcast::Receiver<EditorNotice>,
-) -> Result<EditorNotice, &'static str> {
-    match timeout(Duration::from_millis(500), notices.recv()).await {
-        Ok(Ok(notice)) => Ok(notice),
-        _ => Err("no notice"),
-    }
-}
-
-#[tokio::test]
-async fn an_editor_tells_the_window_what_to_draw_and_what_to_do() {
-    let dir = Dir::new();
-    let host = Host::start([fake_providing(
-        "editor",
-        "me.editor",
-        0,
-        &dir.at("log"),
-        &["drawing".into()],
-    )]);
-    let mut notices = host.editors();
-
-    host.provide("me.editor", "editor", json!({"op": "text", "editor": "e1"}))
-        .await
-        .unwrap();
-
-    let EditorNotice::Draw {
-        extension,
-        editor,
-        frame,
-    } = next_notice(&mut notices).await.unwrap()
-    else {
-        panic!("a draw first");
-    };
-    assert_eq!((extension.as_str(), editor.as_str()), ("me.editor", "e1"));
-    assert_eq!(frame.lines[0].text, "hi");
-    assert_eq!(
-        next_notice(&mut notices).await,
-        Ok(EditorNotice::Act {
-            extension: "me.editor".into(),
-            editor: "e1".into(),
-            action: "prompt.send".into(),
-        })
-    );
-    assert_eq!(
-        next_notice(&mut notices).await,
-        Ok(EditorNotice::Complete {
-            extension: "me.editor".into(),
-            editor: "e1".into(),
-            word: "/re".into(),
-            column: 4,
-        })
-    );
-    host.shutdown().await;
-}
-
-#[tokio::test]
-async fn what_an_extension_that_provides_no_editor_draws_is_dropped() {
-    let dir = Dir::new();
-    let host = Host::start([fake(&dir.at("log"), &["drawing".into()])]);
-    let mut notices = host.editors();
-
-    host.provide("me.fake", "echo", json!({})).await.unwrap();
-
-    assert_eq!(next_notice(&mut notices).await, Err("no notice"));
     host.shutdown().await;
 }
