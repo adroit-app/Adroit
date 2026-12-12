@@ -374,8 +374,13 @@ async fn ask(
         };
         if message.get("method").is_none() && message["id"] == id {
             if let Some(error) = message.get("error") {
+                // An internal error's message says nothing; its data says why.
+                let reason = [&error["data"], &error["message"]]
+                    .into_iter()
+                    .find_map(Value::as_str)
+                    .map_or_else(|| error.to_string(), String::from);
                 return Err(io::Error::other(format!(
-                    "the agent refused {method}: {error}"
+                    "the agent refused {method}: {reason}"
                 )));
             }
             return Ok(message.get("result").cloned().unwrap_or(Value::Null));
@@ -632,6 +637,24 @@ mod tests {
         .unwrap_err();
 
         assert!(error.to_string().contains("signed out"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_refusal_says_the_agent_s_reason_in_words_rather_than_as_json() {
+        let error = open_with(|request| match request["method"].as_str() {
+            Some("initialize") => vec![result(request, json!({}))],
+            _ => vec![json!({"jsonrpc": "2.0", "id": request["id"], "error": {
+                "code": -32603, "message": "Internal error",
+                "data": "could not read Claude Code options"
+            }})],
+        })
+        .await
+        .unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "the agent refused session/new: could not read Claude Code options"
+        );
     }
 
     #[tokio::test]
