@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use adroit_chat::{AgentConnection, AgentSpec, Kind};
 use adroit_protocol::session::{AcpRevision, SessionRequest, host};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
@@ -55,7 +56,7 @@ pub struct Config {
     /// The most bytes one message may hold, from a client or from the agent;
     /// [`MAX_ENTRY`] unless set.
     pub max_entry: u64,
-    pub agent: Agent,
+    pub agent: AgentSpec,
     /// The directory the agent runs in; the session host's own when `None`.
     pub cwd: Option<PathBuf>,
     /// The session the agent kept to continue; a new one when `None`.
@@ -77,21 +78,6 @@ pub struct Config {
 pub enum End {
     Ended,
     Sleeping,
-}
-
-/// What the session talks to.
-pub enum Agent {
-    /// A program that speaks ACP on its standard input and output, and its
-    /// arguments, run in the session's directory.
-    Program(Vec<String>),
-    /// Claude Code, through acp-adapter run inside the host.
-    Claude(acp_adapter::ClaudeConfig),
-    /// Codex, through acp-adapter run inside the host.
-    Codex(acp_adapter::CodexConfig),
-    /// Pi, through acp-adapter run inside the host.
-    Pi(acp_adapter::PiConfig),
-    /// OpenCode, through acp-adapter run inside the host.
-    Opencode(acp_adapter::OpenCodeConfig),
 }
 
 /// How many bytes may pass between the host and an adapter inside it before
@@ -131,42 +117,34 @@ type AgentIn = Box<dyn AsyncWrite + Send + Unpin>;
 type AgentOut = Box<dyn AsyncRead + Send + Unpin>;
 
 /// Starts the agent, and the two ends of the ACP it speaks.
-async fn start(agent: Agent, cwd: Option<&Path>) -> io::Result<(AgentIn, AgentOut, Running)> {
-    let command = match agent {
-        Agent::Program(command) => command,
-        Agent::Claude(config) => return Ok(in_process(acp_adapter::claude::adapter(config))),
-        Agent::Codex(config) => return Ok(in_process(acp_adapter::codex::adapter(config))),
-        Agent::Pi(config) => return Ok(in_process(acp_adapter::pi::adapter(config))),
-        Agent::Opencode(config) => {
-            let adapter = acp_adapter::opencode::adapter(config)
-                .await
-                .map_err(|error| {
-                    io::Error::other(format!("OpenCode could not initialize: {error}"))
-                })?;
-            return Ok(in_process(adapter));
-        }
-    };
-    let Some((program, args)) = command.split_first() else {
-        return Err(io::Error::other("no agent program to run"));
-    };
-    let mut agent = Command::new(program);
-    if let Some(cwd) = cwd {
-        agent.current_dir(cwd);
+fn start(agent: AgentSpec, cwd: Option<&Path>) -> io::Result<(AgentIn, AgentOut, Running)> {
+    if !matches!(agent.agent.kind, Kind::Acp { .. }) {
+        return Ok(in_process(agent.connection()));
     }
-    let mut agent = agent
-        .args(args)
+    // adroit-chat connects to an ACP program with no working folder of its
+    // own, and changing the process's would move every host one process
+    // runs; the program, arguments and environment are still adroit-chat's.
+    let invocation = agent.terminal_invocation()?;
+    if invocation.program.as_os_str().is_empty() {
+        return Err(io::Error::other("no agent program to run"));
+    }
+    let mut program = Command::new(&invocation.program);
+    if let Some(cwd) = cwd {
+        program.current_dir(cwd);
+    }
+    let mut program = program
+        .args(&invocation.args)
+        .envs(&agent.agent.env)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()?;
-    let agent_in = Box::new(agent.stdin.take().expect("piped"));
-    let agent_out = Box::new(agent.stdout.take().expect("piped"));
-    Ok((agent_in, agent_out, Running::Program(agent)))
+    let agent_in = Box::new(program.stdin.take().expect("piped"));
+    let agent_out = Box::new(program.stdout.take().expect("piped"));
+    Ok((agent_in, agent_out, Running::Program(program)))
 }
 
-fn in_process<B: acp_adapter::Backend>(
-    adapter: acp_adapter::Adapter<B>,
-) -> (AgentIn, AgentOut, Running) {
+fn in_process(agent: AgentConnection) -> (AgentIn, AgentOut, Running) {
     use acp_adapter::acp::ConnectTo;
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
@@ -178,7 +156,7 @@ fn in_process<B: acp_adapter::Backend>(
             acp_adapter::acp::ByteStreams::new(adapter_write.compat_write(), adapter_read.compat());
         // Its end closes as it returns, which ends the session; what it
         // said is all the host has to tell why.
-        if let Err(e) = adapter.connect_to(streams).await {
+        if let Err(e) = agent.connect_to(streams).await {
             eprintln!("acp-adapter ended: {e}");
         }
     });
@@ -208,21 +186,25 @@ enum Event {
 
 /// The sessions `agent` kept that worked in `cwd`, as ACP's `session/list`
 /// names them; the agent is stopped once it has said.
-pub async fn kept(agent: Agent, cwd: &Path) -> io::Result<Vec<serde_json::Value>> {
-    let (mut agent_in, agent_out, _running) = start(agent, Some(cwd)).await?;
+pub async fn kept(agent: AgentSpec, cwd: &Path) -> io::Result<Vec<serde_json::Value>> {
+    let (mut agent_in, agent_out, _running) = start(agent, Some(cwd))?;
     let max_entry = usize::try_from(MAX_ENTRY).unwrap_or(usize::MAX);
     let mut agent_out = crate::line::Lines::new(BufReader::new(agent_out), max_entry);
     crate::handshake::kept(&mut agent_in, &mut agent_out, cwd).await
 }
 
 /// Read the agent's opaque startup snapshot and stop the probe afterward.
-pub async fn options(agent: Agent, cwd: &Path, resume: Option<&str>) -> io::Result<Option<Value>> {
+pub async fn options(
+    agent: AgentSpec,
+    cwd: &Path,
+    resume: Option<&str>,
+) -> io::Result<Option<Value>> {
     options_with_meta(agent, cwd, resume, None).await
 }
 
 /// Probe native options under an opaque setup context without a conversation.
 pub async fn options_with_meta(
-    agent: Agent,
+    agent: AgentSpec,
     cwd: &Path,
     resume: Option<&str>,
     meta: Option<&Value>,
@@ -244,7 +226,7 @@ pub async fn options_with_meta(
     }
     let directory =
         directory.ok_or_else(|| io::Error::other("the options folder has no existing parent"))?;
-    let (mut input, output, running) = start(agent, Some(directory)).await?;
+    let (mut input, output, running) = start(agent, Some(directory))?;
     let mut output = crate::line::Lines::new(
         BufReader::new(output),
         usize::try_from(MAX_ENTRY).unwrap_or(usize::MAX),
@@ -338,7 +320,7 @@ pub async fn run(config: Config) -> io::Result<End> {
     // that listens.
     let _unlink = Unlink(config.socket.clone());
 
-    let (mut agent_in, agent_out, running) = start(config.agent, config.cwd.as_deref()).await?;
+    let (mut agent_in, agent_out, running) = start(config.agent, config.cwd.as_deref())?;
     let max_entry = usize::try_from(config.max_entry).unwrap_or(usize::MAX);
     let mut agent_out = crate::line::Lines::new(BufReader::new(agent_out), max_entry);
 

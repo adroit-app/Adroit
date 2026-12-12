@@ -23,4 +23,5 @@ tokio.workspace = true
 uuid = { version = "1.29.3", features = ["v7"] }
 
 [dev-dependencies]
+adroit-chat.workspace = true
 adroit-session-host.workspace = true

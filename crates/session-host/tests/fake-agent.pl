@@ -6,7 +6,7 @@
 # `refuse`, it refuses to open one. With `deaf`, it reads nothing more once
 # the session is open. With `big=N`, each prompt is first answered with an
 # update N bytes long. Each prompt's first update names, as `mcp`, the MCP
-# servers the session was opened with. It keeps one earlier session, `kept-1`, which
+# servers the session was opened with, and as `account` its FAKE_ACCOUNT. It keeps one earlier session, `kept-1`, which
 # `session/list` names and `session/resume` opens, replaying one update.
 use strict;
 use warnings;
@@ -73,7 +73,7 @@ while (my $line = <STDIN>) {
         }
 
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {pad => 'x' x $mode{big}}}), "\n" if $mode{big};
-        print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {text => "thinking", cwd => getcwd(), mcp => [@mcp]}}), "\n";
+        print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {text => "thinking", cwd => getcwd(), account => $ENV{FAKE_ACCOUNT}, mcp => [@mcp]}}), "\n";
         my $ask = 'p' . ++$asked;
         $waiting{$ask} = $msg->{id};
         print $json->encode({jsonrpc => '2.0', id => $ask, method => 'session/request_permission', params => {}}), "\n";

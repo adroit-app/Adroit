@@ -9,9 +9,9 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use adroit_chat::{AgentSpec, Kind};
 use adroit_protocol::session::AcpRevision;
 use adroit_protocol::terminals::TerminalsRequest;
-use adroit_session_host::run::Agent;
 use adroit_vcs_provider::Vcs;
 use clap::{Args, Parser, Subcommand};
 
@@ -70,7 +70,7 @@ enum AdapterArg {
 impl AdapterArg {
     /// The agent acp-adapter serves, with Claude Code asking permission
     /// through this program.
-    fn agent(self, run_as: RunAs) -> Result<Agent, String> {
+    fn agent(self, run_as: RunAs) -> Result<AgentSpec, String> {
         if matches!(self, Self::Pi | Self::Opencode) && run_as.agent_home.is_some() {
             return Err("--agent-home is unavailable for this adapter".into());
         }
@@ -87,51 +87,57 @@ impl AdapterArg {
         {
             return Err("--agent-home must be an absolute directory".into());
         }
-        let args = run_as.agent_arg.into_iter().map(OsString::from).collect();
-        Ok(match self {
-            Self::Claude => {
-                let this = std::env::current_exe()
-                    .map_err(|e| format!("this program could not be found: {e}"))?;
-                let mut config =
-                    acp_adapter::ClaudeConfig::new(vec![this.into(), "acp-permission-tool".into()]);
-                if let Some(program) = run_as.program {
-                    config.program = program;
-                }
-                config.model = run_as.model;
-                config.config_dir = run_as.agent_home;
-                config.permission_mode = run_as.permission_mode;
-                config.args = args;
-                Agent::Claude(config)
-            }
-            Self::Codex => {
-                let mut config = acp_adapter::CodexConfig::new();
-                if let Some(program) = run_as.program {
-                    config.program = program;
-                }
-                config.model = run_as.model;
-                config.home = run_as.agent_home;
-                config.args = args;
-                Agent::Codex(config)
-            }
-            Self::Pi => {
-                let mut config = acp_adapter::PiConfig::new();
-                if let Some(program) = run_as.program {
-                    config.program = program;
-                }
-                config.model = run_as.model;
-                config.args = args;
-                Agent::Pi(config)
-            }
-            Self::Opencode => {
-                let mut config = acp_adapter::OpenCodeConfig::default();
-                if let Some(program) = run_as.program {
-                    config.program = program;
-                }
-                config.args = args;
-                Agent::Opencode(config)
-            }
-        })
+        let (kind, model) = match self {
+            Self::Claude => (
+                Kind::Claude {
+                    config_dir: run_as.agent_home,
+                },
+                run_as.model,
+            ),
+            Self::Codex => (
+                Kind::Codex {
+                    home: run_as.agent_home,
+                },
+                run_as.model,
+            ),
+            Self::Pi => (
+                Kind::Pi {
+                    model: run_as.model.unwrap_or_default(),
+                },
+                None,
+            ),
+            Self::Opencode => (Kind::OpenCode, None),
+        };
+        let mut spec = AgentSpec::new(adroit_chat::Agent {
+            id: kind.name().into(),
+            name: None,
+            kind,
+            defaults: Default::default(),
+            program: run_as.program,
+            args: run_as.agent_arg,
+            env: Default::default(),
+        });
+        spec.model = model;
+        spec.permission_mode = run_as.permission_mode;
+        if matches!(self, Self::Claude) {
+            spec.permission_helper = adroit_chat::permission_helper()
+                .map_err(|e| format!("this program could not be found: {e}"))?;
+        }
+        Ok(spec)
     }
+}
+
+/// An agent program that speaks ACP on its standard input and output.
+fn program_agent(command: Vec<String>) -> AgentSpec {
+    AgentSpec::new(adroit_chat::Agent {
+        id: "acp".into(),
+        name: None,
+        kind: Kind::Acp { command },
+        defaults: Default::default(),
+        program: None,
+        args: Vec::new(),
+        env: Default::default(),
+    })
 }
 
 /// How a session host runs the agent acp-adapter serves.
@@ -365,13 +371,6 @@ enum Command {
     Mcp {
         #[command(flatten)]
         state: State,
-    },
-    /// Serve Claude Code the tool it asks permission through; Claude Code
-    /// starts this itself, for a session acp-adapter runs.
-    #[command(hide = true)]
-    AcpPermissionTool {
-        /// Where the session's acp-adapter listens for the questions.
-        address: String,
     },
     /// Run one of Adroit's own extensions; the server starts it itself.
     #[command(hide = true)]
@@ -1001,8 +1000,42 @@ fn served(socket: &std::path::Path) -> Option<(&std::path::Path, &str)> {
     Some((sessions.parent()?, socket.file_stem()?.to_str()?))
 }
 
+/// Signs `agent` in from this terminal through its own login, as
+/// adroit-chat runs it for the agent's first terminal sign-in method, and
+/// ends with the login's exit code.
+fn account_login_of(agent: &AgentSpec) -> Result<(), String> {
+    use adroit_chat::agent::{CLAUDE_LOGIN, CODEX_LOGIN};
+    let marker = match agent.agent.kind {
+        Kind::Claude { .. } => CLAUDE_LOGIN,
+        Kind::Codex { .. } => CODEX_LOGIN,
+        _ => return Err("this profile has no native sign-in command".into()),
+    };
+    let args = [
+        "adroit-next".into(),
+        OsString::from(marker),
+        format!("{}{}", adroit_chat::agent::AGENT_ARG, agent.agent.id).into(),
+        "--login".into(),
+    ];
+    let set_up = |id: &str| (id == agent.agent.id).then(|| agent.agent.clone());
+    let ran = match agent.agent.kind {
+        Kind::Claude { .. } => adroit_chat::run_claude_login(&args, set_up),
+        _ => adroit_chat::run_codex_login(&args, set_up),
+    }
+    .map_err(|e| format!("native sign-in could not start: {e}"))?;
+    std::process::exit(ran.unwrap_or(1))
+}
+
 fn main() -> ExitCode {
-    let Cli { machine, command } = Cli::parse();
+    let args: Vec<OsString> = std::env::args_os().collect();
+    match adroit_chat::serve_permission_tool(&args) {
+        Ok(false) => {}
+        Ok(true) => return ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("adroit-next: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
+    let Cli { machine, command } = Cli::parse_from(args);
     if let Some(name) = machine
         && let Err(e) = reach(&name, &command)
     {
@@ -1344,7 +1377,7 @@ fn run(command: Command) -> Result<(), String> {
             let (agent, acp) = match adapter {
                 Some(adapter) => (adapter.agent(*run_as)?, adapter_revision()),
                 None => (
-                    Agent::Program(agent),
+                    program_agent(agent),
                     AcpRevision {
                         protocol: acp_protocol,
                         sdk: acp_sdk.unwrap_or_default(),
@@ -1352,29 +1385,17 @@ fn run(command: Command) -> Result<(), String> {
                 ),
             };
             if account_status {
-                let status = runtime.block_on(async {
-                    match &agent {
-                        Agent::Claude(config) => Ok(config.auth_status().await),
-                        Agent::Codex(config) => Ok(config.auth_status().await),
-                        _ => Err("this profile has no native account status"),
-                    }
-                })?;
-                println!(
-                    "{}",
-                    serde_json::to_string(&status).map_err(|error| error.to_string())?
-                );
+                let status = match runtime.block_on(agent.sign_in()) {
+                    Some(adroit_chat::SignIn::SignedIn) => "signed_in",
+                    Some(adroit_chat::SignIn::SignedOut) => "signed_out",
+                    Some(adroit_chat::SignIn::Unknown) => "unknown",
+                    None => return Err("this profile has no native account status".into()),
+                };
+                println!("{}", serde_json::Value::from(status));
                 return Ok(());
             }
             if account_login {
-                use std::os::unix::process::CommandExt;
-                let login = match &agent {
-                    Agent::Claude(config) => config.configured_login_command(false),
-                    Agent::Codex(config) => config.configured_login_command(false),
-                    _ => return Err("this profile has no native sign-in command".into()),
-                }
-                .map_err(|_| "the configured native sign-in command is unavailable")?;
-                let error = login.command().exec();
-                return Err(format!("native sign-in could not start: {error}"));
+                return account_login_of(&agent);
             }
             if options {
                 let cwd = cwd
@@ -1497,13 +1518,6 @@ fn run(command: Command) -> Result<(), String> {
                 }
             })
             .map_err(|e| e.to_string()),
-        Command::AcpPermissionTool { address } => runtime
-            .block_on(acp_adapter::claude::permission::serve(
-                &address,
-                tokio::io::stdin(),
-                tokio::io::stdout(),
-            ))
-            .map_err(|e| e.to_string()),
         Command::Terminal { command } => match command {
             TerminalCommand::List { state } => {
                 let state = state.resolve()?;
@@ -1613,6 +1627,14 @@ enum Bundled {
 mod tests {
     use super::*;
 
+    fn home_of(kind: &Kind) -> Option<PathBuf> {
+        match kind {
+            Kind::Claude { config_dir } => config_dir.clone(),
+            Kind::Codex { home } => home.clone(),
+            _ => panic!("expected a kind with an account folder"),
+        }
+    }
+
     #[test]
     fn account_operations_ignore_the_normal_session_hosts_idle_and_sleep_settings() {
         for operation in ["--account-status", "--account-login"] {
@@ -1658,20 +1680,13 @@ mod tests {
                 else {
                     panic!("expected native account configuration");
                 };
-                let (home, program, args) = match adapter.agent(*run_as).unwrap() {
-                    Agent::Claude(config) => (config.config_dir, config.program, config.args),
-                    Agent::Codex(config) => (config.home, config.program, config.args),
-                    _ => panic!("expected native account configuration"),
-                };
-                assert_eq!(home, Some(PathBuf::from("/profiles/account with spaces")));
-                assert_eq!(program, PathBuf::from("/program with spaces"));
+                let agent = adapter.agent(*run_as).unwrap().agent;
                 assert_eq!(
-                    args,
-                    [
-                        OsString::from("--native-setting"),
-                        OsString::from("one value")
-                    ]
+                    home_of(&agent.kind),
+                    Some(PathBuf::from("/profiles/account with spaces"))
                 );
+                assert_eq!(agent.program, Some(PathBuf::from("/program with spaces")));
+                assert_eq!(agent.args, ["--native-setting", "one value"]);
                 for incompatible in [
                     "--startup-meta-stdin",
                     "--options",
@@ -1711,11 +1726,7 @@ mod tests {
             else {
                 panic!("expected an adapter host")
             };
-            let home = match adapter.agent(*run_as).unwrap() {
-                Agent::Claude(config) => config.config_dir,
-                Agent::Codex(config) => config.home,
-                _ => panic!("expected a built-in native backend"),
-            };
+            let home = home_of(&adapter.agent(*run_as).unwrap().agent.kind);
             assert_eq!(home, Some(PathBuf::from("/profiles/work")));
         }
     }
@@ -1794,14 +1805,17 @@ mod tests {
             panic!("expected a session host of an adapter");
         };
 
-        let Agent::Claude(config) = adapter.agent(*run_as).unwrap() else {
-            panic!("expected Claude Code");
-        };
+        let spec = adapter.agent(*run_as).unwrap();
 
-        assert_eq!(config.program, PathBuf::from("/opt/claude"));
-        assert_eq!(config.model.as_deref(), Some("opus"));
-        assert_eq!(config.permission_mode.as_deref(), Some("plan"));
-        assert_eq!(config.args, [OsString::from("--verbose")]);
+        assert!(matches!(spec.agent.kind, Kind::Claude { .. }));
+        assert_eq!(spec.agent.program, Some(PathBuf::from("/opt/claude")));
+        assert_eq!(spec.model.as_deref(), Some("opus"));
+        assert_eq!(spec.permission_mode.as_deref(), Some("plan"));
+        assert_eq!(spec.agent.args, ["--verbose"]);
+        assert_eq!(
+            spec.permission_helper[1],
+            adroit_chat::agent::PERMISSION_TOOL
+        );
     }
 
     #[test]
@@ -1826,19 +1840,10 @@ mod tests {
             else {
                 panic!("expected an adapter host");
             };
-            let (program, args) = match (name, adapter.agent(*run_as).unwrap()) {
-                ("pi", Agent::Pi(config)) => (config.program, config.args),
-                ("opencode", Agent::Opencode(config)) => (config.program, config.args),
-                _ => panic!("the selected native adapter must not change"),
-            };
-            assert_eq!(program, PathBuf::from("/native program"));
-            assert_eq!(
-                args,
-                [
-                    OsString::from("one value"),
-                    OsString::from("$HOME; literal")
-                ]
-            );
+            let agent = adapter.agent(*run_as).unwrap().agent;
+            assert_eq!(agent.kind.name(), name);
+            assert_eq!(agent.program, Some(PathBuf::from("/native program")));
+            assert_eq!(agent.args, ["one value", "$HOME; literal"]);
         }
     }
 

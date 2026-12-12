@@ -195,6 +195,7 @@ name = "adroit-next"
 version = "0.0.0"
 dependencies = [
  "acp-adapter",
+ "adroit-chat",
  "adroit-delegation",
  "adroit-extension",
  "adroit-extension-host",
@@ -259,6 +260,7 @@ dependencies = [
 name = "adroit-server"
 version = "0.0.0"
 dependencies = [
+ "adroit-chat",
  "adroit-delegation",
  "adroit-extension",
  "adroit-extension-host",
@@ -283,6 +285,7 @@ name = "adroit-session-host"
 version = "0.0.0"
 dependencies = [
  "acp-adapter",
+ "adroit-chat",
  "adroit-delegation",
  "adroit-protocol",
  "serde",
@@ -298,6 +301,7 @@ name = "adroit-sessions"
 version = "0.0.0"
 dependencies = [
  "acp-adapter",
+ "adroit-chat",
  "adroit-files",
  "adroit-link",
  "adroit-processes",

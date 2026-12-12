@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 adroit-delegation.workspace = true
+adroit-chat.workspace = true
 adroit-files.workspace = true
 acp-adapter.workspace = true
 adroit-link = { workspace = true, features = ["native"] }

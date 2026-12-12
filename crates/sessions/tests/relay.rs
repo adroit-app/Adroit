@@ -27,10 +27,12 @@ fn host_config(dir: &Path) -> Config {
         log: dir.join("s1.jsonl"),
         cap: u64::MAX,
         max_entry: adroit_session_host::run::MAX_ENTRY,
-        agent: adroit_session_host::run::Agent::Program(vec![
-            "perl".into(),
-            agent.display().to_string(),
-        ]),
+        agent: adroit_chat::AgentSpec::new(
+            serde_json::from_value(json!({
+                "id": "fake", "kind": "acp", "command": ["perl", agent.display().to_string()],
+            }))
+            .unwrap(),
+        ),
         cwd: None,
         resume: None,
         acp: AcpRevision {
@@ -317,7 +319,7 @@ async fn a_reply_keeps_the_clients_large_id_when_both_inputs_fit_the_hosts_messa
     let dir = tempfile::tempdir().unwrap();
     let mut config = host_config(dir.path());
     config.max_entry = 1024;
-    if let adroit_session_host::run::Agent::Program(command) = &mut config.agent {
+    if let adroit_chat::Kind::Acp { command } = &mut config.agent.agent.kind {
         command.push("reply-bytes=900".into());
     }
     let host = tokio::spawn(run(config));

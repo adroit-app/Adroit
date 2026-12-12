@@ -4,9 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use acp_adapter::ClaudeConfig;
+use adroit_chat::{AgentSpec, Kind};
 use adroit_protocol::session::{AcpRevision, SessionReply, SessionRequest};
-use adroit_session_host::run::{Agent, Config, run};
+use adroit_session_host::run::{Config, run};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::UnixStream;
@@ -99,6 +99,16 @@ impl Client {
     }
 }
 
+/// The agent adroit-chat describes as `agent`.
+fn set_up(agent: Value) -> AgentSpec {
+    AgentSpec::new(serde_json::from_value(agent).unwrap())
+}
+
+/// An ACP agent that runs `command`.
+fn program(command: Vec<String>) -> AgentSpec {
+    set_up(json!({ "id": "fake", "kind": "acp", "command": command }))
+}
+
 fn config(dir: &Path) -> Config {
     let agent: PathBuf = [env!("CARGO_MANIFEST_DIR"), "tests", "fake-agent.pl"]
         .iter()
@@ -108,7 +118,7 @@ fn config(dir: &Path) -> Config {
         log: dir.join("log.jsonl"),
         cap: u64::MAX,
         max_entry: adroit_session_host::run::MAX_ENTRY,
-        agent: Agent::Program(vec!["perl".into(), agent.display().to_string()]),
+        agent: program(vec!["perl".into(), agent.display().to_string()]),
         cwd: None,
         resume: None,
         acp: AcpRevision {
@@ -132,9 +142,7 @@ fn config(dir: &Path) -> Config {
 async fn peer_prompts_queue_between_turns_after_the_sender_disconnects() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = config(dir.path());
-    let Agent::Program(args) = &mut config.agent else {
-        unreachable!()
-    };
+    let args = args(&mut config);
     args.push("states".into());
     args.push("idle-query".into());
     let socket = config.socket.clone();
@@ -262,6 +270,33 @@ async fn a_client_that_comes_later_is_sent_what_it_missed() {
 }
 
 #[tokio::test]
+async fn an_acp_agent_runs_the_program_it_is_set_up_with_and_its_environment() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = args(&mut config(dir.path())).clone();
+    let config = Config {
+        agent: set_up(json!({
+            "id": "work", "kind": "acp", "command": ["no-such-program", fake[1]],
+            "program": fake[0], "env": { "FAKE_ACCOUNT": "work" }
+        })),
+        ..config(dir.path())
+    };
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut desk = Client::connect(&socket).await;
+    desk.subscribe().await;
+    desk.send(SessionRequest::Acp {
+        acp: json!({"jsonrpc": "2.0", "id": 1, "method": "session/prompt", "params": {}}),
+    })
+    .await;
+    desk.entry().await;
+
+    let update = desk.entry().await;
+
+    assert_eq!(update["params"]["account"], "work");
+    host.abort();
+}
+
+#[tokio::test]
 async fn the_agent_runs_in_the_session_s_workspace() {
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");
@@ -320,11 +355,9 @@ async fn a_client_that_stops_the_session_ends_the_host_for_every_client() {
 async fn the_socket_goes_only_once_a_stopped_session_s_agent_has_ended() {
     let dir = tempfile::tempdir().unwrap();
     let pid = dir.path().join("agent.pid");
-    let Agent::Program(fake) = config(dir.path()).agent else {
-        unreachable!()
-    };
+    let fake = args(&mut config(dir.path())).clone();
     let config = Config {
-        agent: Agent::Program(vec![
+        agent: program(vec![
             "sh".into(),
             "-c".into(),
             format!("echo $$ > {}; exec \"$@\"", pid.display()),
@@ -431,22 +464,25 @@ fn config_in_mode(dir: &Path, mode: &str) -> Config {
 
 /// The fake agent's arguments in `config`.
 fn args(config: &mut Config) -> &mut Vec<String> {
-    let Agent::Program(command) = &mut config.agent else {
+    let Kind::Acp { command } = &mut config.agent.agent.kind else {
         panic!("expected a program");
     };
     command
 }
 
 #[tokio::test]
-async fn acp_adapter_runs_inside_the_host_and_claude_answers_through_it() {
+async fn adroit_chat_runs_claude_code_inside_the_host_and_claude_answers_through_it() {
     let dir = tempfile::tempdir().unwrap();
-    let mut claude = ClaudeConfig::new(vec!["true".into()]);
-    claude.program = [env!("CARGO_MANIFEST_DIR"), "tests", "fake-claude.pl"]
+    let program: PathBuf = [env!("CARGO_MANIFEST_DIR"), "tests", "fake-claude.pl"]
         .iter()
         .collect();
-    claude.config_dir = Some(dir.path().join("claude"));
+    let mut claude = set_up(json!({
+        "id": "claude", "kind": "claude", "program": program,
+        "configDir": dir.path().join("claude"),
+    }));
+    claude.permission_helper = vec!["true".into()];
     let config = Config {
-        agent: Agent::Claude(claude),
+        agent: claude,
         cwd: Some(dir.path().to_path_buf()),
         resume: None,
         ..config(dir.path())
@@ -891,7 +927,7 @@ async fn a_checkpoint_for_another_log_position_is_refused_before_starting_the_ag
     use adroit_session_host::checkpoint::Checkpoint;
     let dir = tempfile::tempdir().unwrap();
     let mut config = config(dir.path());
-    config.agent = Agent::Program(Vec::new());
+    config.agent = program(Vec::new());
     config.resume = Some("native".into());
     let path = dir.path().join("checkpoint.json");
     Checkpoint::new("native".into(), 1, "opaque".into())
@@ -914,9 +950,7 @@ async fn an_unusable_socket_does_not_advance_the_log_before_checkpoint_restorati
     use adroit_session_host::log::Log;
     let dir = tempfile::tempdir().unwrap();
     let mut config = config_in_mode(dir.path(), "checkpoint");
-    if let Agent::Program(command) = &mut config.agent {
-        command.push("restore-notify".into());
-    }
+    args(&mut config).push("restore-notify".into());
     config.resume = Some("fake-1".into());
     let mut log = Log::open(config.log.clone(), u64::MAX).unwrap();
     log.append(
@@ -1014,7 +1048,7 @@ async fn a_checkpoint_cannot_be_applied_to_another_conversations_log_at_the_same
     use adroit_session_host::{checkpoint::Checkpoint, log::Log};
     let dir = tempfile::tempdir().unwrap();
     let mut config = config(dir.path());
-    config.agent = Agent::Program(Vec::new());
+    config.agent = program(Vec::new());
     config.resume = Some("native-a".into());
     let mut log = Log::open(config.log.clone(), u64::MAX).unwrap();
     log.append(1, json!({"text":"conversation b"})).unwrap();

@@ -35,10 +35,11 @@ listens on its own port.
   untyped by this repository. What Adroit types itself is the envelope and
   its own streams (`crates/protocol`). When ACP lacks something, it belongs
   in `adroit-app/acp-adapter` as an extension, not in a local vocabulary.
-- **Borrowed parts stay where they live.** The agents are reached through
-  `adroit-app/acp-adapter`, and the conversation is drawn by
-  `adroit-app/adroit-chat`. Each is pinned to a version it released, from
-  crates.io and npm; change it there, never with a local copy here.
+- **Borrowed parts stay where they live.** The agents are described and
+  started by `adroit-app/adroit-chat`, which runs them through
+  `adroit-app/acp-adapter`, and the conversation is drawn by adroit-chat.
+  Each is pinned to a version it released, from crates.io and npm; change it
+  there, never with a local copy here.
   Terminals are kept and drawn by felis (`felis-terminal/felis`), pinned by
   revision; felis is not Adroit's, so it is used as it is and never changed.
 - **The link's wire is specified.** A change to what Adroit Link puts on the

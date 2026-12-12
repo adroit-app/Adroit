@@ -41,12 +41,15 @@ fn start_host_with_modes(sessions: &Path, id: &str, code: Option<&str>, modes: &
         log: sessions.join(format!("{id}.jsonl")),
         cap: u64::MAX,
         max_entry: adroit_session_host::run::MAX_ENTRY,
-        agent: adroit_session_host::run::Agent::Program(
-            ["perl".to_string(), agent.display().to_string()]
-                .into_iter()
-                .chain(modes.iter().map(|mode| mode.to_string()))
-                .collect(),
-        ),
+        agent: adroit_chat::AgentSpec::new(adroit_chat::Agent {
+            kind: adroit_chat::Kind::Acp {
+                command: ["perl".to_string(), agent.display().to_string()]
+                    .into_iter()
+                    .chain(modes.iter().map(|mode| mode.to_string()))
+                    .collect(),
+            },
+            ..adroit_chat::Agent::by_itself("goose").unwrap()
+        }),
         cwd: None,
         resume: None,
         acp: AcpRevision {
