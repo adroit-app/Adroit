@@ -20,6 +20,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { RunCommand, ShowView } from "./added-view.ts";
 import { inDesktopApp, layoutKept } from "./app-shell.ts";
 import { machineHost, offerSessionPaths } from "./chat-host.ts";
+import { offerWindowRequests, shellHost } from "./chat-window.ts";
 import { type ContentView, content } from "./content.ts";
 import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
 import { noticeExtra, tappedNotice } from "./desktop-notice.ts";
@@ -1587,6 +1588,17 @@ async function showSession(
   };
   const host = machineHost(link);
   offerSessionPaths(chat, host, session.cwd);
+  void offerWindowRequests(chat, {
+    shell: desktop ? shellHost(desktop) : undefined,
+    onThisMachine: place.server === home,
+    showFile,
+    openTab: (url) => window.open(url, "_blank", "noopener"),
+    share:
+      typeof navigator.share === "function" ? (files) => navigator.share({ files }) : undefined,
+    failed: (what, error) => showOn(place)(what, element("p", {}, String(error))),
+  }).catch((error) =>
+    console.debug("The desktop app said nothing of what it does with images", error),
+  );
   const theme = chatTheme();
   if (theme !== undefined) chat.theme = theme;
   const draft = bindPromptDraft(chat, promptDrafts, place.drafts, id);

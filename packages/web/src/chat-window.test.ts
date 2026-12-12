@@ -1,0 +1,216 @@
+import type { OpenImage } from "@adroit-app/chat-core";
+import type { HostTransport } from "@adroit-app/chat-core/host";
+import type { OpenLocation } from "@adroit-app/chat-ui";
+import { describe, expect, it } from "vitest";
+import { offerWindowRequests, shellHost, type WindowShown } from "./chat-window.ts";
+
+/** The desktop app's shell, answering each request with `answers[command]`, keeping what it was asked. */
+function shell(answers: Record<string, unknown> = {}) {
+  const asked: [string, Record<string, unknown> | undefined][] = [];
+  const transport: HostTransport = {
+    async invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+      asked.push([command, args]);
+      return answers[command] as T;
+    },
+  };
+  return { asked, transport };
+}
+
+/** What `offerWindowRequests` sets on `<adroit-chat>`. */
+function chat(): WindowShown {
+  return { openLocation: null, openLink: null, pickImages: null, imageActions: null };
+}
+
+/** A window's side with nothing of its own, keeping what it was asked to show and open. */
+function side() {
+  const shown: string[] = [];
+  const tabs: string[] = [];
+  const shared: File[][] = [];
+  return {
+    shown,
+    tabs,
+    shared,
+    showFile: (path: string) => shown.push(path),
+    openTab: (url: string) => tabs.push(url),
+    failed: (_what: string, error: unknown) => {
+      throw error;
+    },
+  };
+}
+
+const at = (absolutePath: string): OpenLocation => ({
+  path: absolutePath,
+  absolutePath,
+  source: "tool",
+});
+
+const image: OpenImage = {
+  data: "iVBORw0KGgo=",
+  mimeType: "image/png",
+  path: "/work/shot.png",
+  source: "message",
+};
+
+describe("the Chat's window requests in the desktop app", () => {
+  it("opens a file of a session on the app's own machine in the system's app for it", async () => {
+    const app = shell({ image_actions: { share: true } });
+    const shown = chat();
+    const window = side();
+
+    await offerWindowRequests(shown, { ...window, shell: app.transport, onThisMachine: true });
+    const opened = shown.openLocation?.(at("/work/a.ts"));
+
+    expect(opened).toBe(true);
+    expect(app.asked).toContainEqual(["open_location", { path: "/work/a.ts" }]);
+    expect(window.shown).toEqual([]);
+  });
+
+  it("shows a file of a session on another machine in the window's own file view", async () => {
+    const app = shell({ image_actions: { share: true } });
+    const shown = chat();
+    const window = side();
+
+    await offerWindowRequests(shown, { ...window, shell: app.transport, onThisMachine: false });
+    const opened = shown.openLocation?.(at("/work/a.ts"));
+
+    expect(opened).toBe(true);
+    expect(window.shown).toEqual(["/work/a.ts"]);
+    expect(app.asked.map(([command]) => command)).not.toContain("open_location");
+  });
+
+  it("opens a link in the system's browser", async () => {
+    const app = shell();
+    const shown = chat();
+
+    await offerWindowRequests(shown, { ...side(), shell: app.transport, onThisMachine: false });
+    shown.openLink?.("https://example.com");
+
+    expect(app.asked).toContainEqual(["open_link", { url: "https://example.com" }]);
+  });
+
+  it("chooses images in the system's file dialog", async () => {
+    const app = shell({
+      pick_images: {
+        images: [{ name: "a.png", mimeType: "image/png", data: "AA==" }],
+        refused: [],
+      },
+    });
+    const shown = chat();
+
+    await offerWindowRequests(shown, { ...side(), shell: app.transport, onThisMachine: false });
+    const picked = await shown.pickImages?.();
+
+    expect(picked).toHaveLength(1);
+    expect(app.asked).toContainEqual(["pick_images", undefined]);
+  });
+
+  it("opens, reveals, shares and copies an image of a session on its own machine", async () => {
+    const app = shell({ image_actions: { share: true } });
+    const shown = chat();
+
+    await offerWindowRequests(shown, { ...side(), shell: app.transport, onThisMachine: true });
+    await shown.imageActions?.openWithApp?.(image);
+    await shown.imageActions?.reveal?.(image);
+    await shown.imageActions?.copyText?.("/work/shot.png");
+
+    expect(shown.imageActions?.share).toBeDefined();
+    expect(app.asked).toContainEqual(["image_open", { image }]);
+    expect(app.asked).toContainEqual(["image_reveal", { image }]);
+    expect(app.asked).toContainEqual(["copy_text", { text: "/work/shot.png" }]);
+  });
+
+  it("opens an image of another machine from its bytes, never a file of the same path here", async () => {
+    const app = shell({ image_actions: { share: true } });
+    const shown = chat();
+
+    await offerWindowRequests(shown, { ...side(), shell: app.transport, onThisMachine: false });
+    await shown.imageActions?.openWithApp?.(image);
+
+    const { path: _elsewhere, ...bytes } = image;
+    expect(app.asked).toContainEqual(["image_open", { image: bytes }]);
+    expect(shown.imageActions?.reveal).toBeUndefined();
+  });
+});
+
+describe("the Chat's window requests in a browser", () => {
+  it("shows a file in the window's own file view and opens a link in a new tab", async () => {
+    const shown = chat();
+    const window = side();
+
+    await offerWindowRequests(shown, { ...window, onThisMachine: true });
+    shown.openLocation?.(at("/work/a.ts"));
+    shown.openLink?.("https://example.com");
+
+    expect(window.shown).toEqual(["/work/a.ts"]);
+    expect(window.tabs).toEqual(["https://example.com"]);
+  });
+
+  it("leaves choosing images to the Chat's own file input", async () => {
+    const shown = chat();
+
+    await offerWindowRequests(shown, { ...side(), onThisMachine: true });
+
+    expect(shown.pickImages).toBeNull();
+  });
+
+  it("leaves the clipboard to the page and shares only where the page can", async () => {
+    const plain = chat();
+    await offerWindowRequests(plain, { ...side(), onThisMachine: true });
+    expect(plain.imageActions).toBeNull();
+
+    const sharing = chat();
+    const window = side();
+    await offerWindowRequests(sharing, {
+      ...window,
+      onThisMachine: true,
+      share: async (files) => {
+        window.shared.push(files);
+      },
+    });
+    const anchor: DOMRect = {
+      x: 0,
+      y: 0,
+      width: 1,
+      height: 1,
+      top: 0,
+      left: 0,
+      right: 1,
+      bottom: 1,
+      toJSON: () => ({}),
+    };
+    await sharing.imageActions?.share?.(image, anchor);
+
+    expect(sharing.imageActions?.copyText).toBeUndefined();
+    expect(window.shared[0]?.[0]?.name).toBe("shot.png");
+    expect(window.shared[0]?.[0]?.type).toBe("image/png");
+  });
+
+  it("says a relative path it could not resolve is not opened here", async () => {
+    const shown = chat();
+    const window = side();
+
+    await offerWindowRequests(shown, { ...window, onThisMachine: true });
+    const opened = shown.openLocation?.({ path: "a.ts", source: "code" });
+
+    expect(opened).toBeUndefined();
+    expect(window.shown).toEqual([]);
+  });
+});
+
+describe("the desktop app's shell as the Chat's host", () => {
+  it("asks the shell's chat_host command, the request named with its arguments", async () => {
+    const asked: [string, unknown][] = [];
+    const invoke = async <T>(command: string, args?: unknown): Promise<T> => {
+      asked.push([command, args]);
+      return null as T;
+    };
+
+    await shellHost(invoke).invoke("copy_text", { text: "hi" });
+    await shellHost(invoke).invoke("pick_images");
+
+    expect(asked).toEqual([
+      ["chat_host", { command: "copy_text", args: { text: "hi" } }],
+      ["chat_host", { command: "pick_images", args: null }],
+    ]);
+  });
+});

@@ -31,6 +31,12 @@ key that closes a tab.
 A folder of the machine the app runs on can be shown in Finder, or the
 system's file manager elsewhere, from its row's context menu.
 
+A conversation's links open in the system's browser, and its files, when
+the session runs on the app's own machine, in the system's app for each.
+Images to attach are chosen in the system's file dialog, and an image the
+conversation shows can be opened, shown in Finder, shared and copied with
+the system, as [the Chat's requests of its host](chat-host.md) say.
+
 While this machine's server is not running, the app says so and offers to
 start it as the user's service, as `adroit-next service enable` does, with
 the PATH the user's login shell sets up, so the server finds the agents a

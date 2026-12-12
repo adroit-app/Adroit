@@ -24,3 +24,24 @@ only for folders named by an absolute path; it refuses every other request.
 It reads no more through them than the `file` stream lets a window list.
 Nothing is ever opened, chosen or copied on a machine for a window on the
 `host` stream.
+
+## Opening, images and the clipboard, beside the window
+
+A path the user clicks in the conversation is shown in the window's own
+file view, on the session's machine. In the desktop app, a path of a
+session on the app's own machine opens in the system's app for it instead.
+
+A web or mail link the user clicks opens in the system's browser in the
+desktop app, and in a tab of its own in a browser.
+
+In the desktop app, images to attach are chosen in the system's file dialog,
+and an image the conversation shows can be opened in the system's app for
+it, shown in the file manager, offered to the share sheet where the system
+has one, and copied to the system's clipboard. An image of a session on
+another machine is opened and shared from what the conversation shows of
+it, never from a file of the same path on the app's machine, and is not
+shown in the file manager.
+
+In a browser, images are chosen with the page's own file input, copying uses
+the page's clipboard, and an image is offered to the share sheet only where
+the browser has one.

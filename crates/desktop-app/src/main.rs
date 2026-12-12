@@ -5,7 +5,10 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use adroit_chat::bridge::UiError;
+use adroit_chat::host::{Request as HostRequest, Services};
 use adroit_desktop::carry::Carrier;
+use serde_json::Value;
 use tauri::State;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
@@ -60,6 +63,21 @@ async fn server_start() -> Result<(), String> {
 fn reveal(path: PathBuf) -> Result<(), String> {
     let path = adroit_desktop::revealable(&path)?;
     tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| e.to_string())
+}
+
+/// Answers what the Chat asks of the window it is in, as adroit-chat serves it
+/// beside a window: the file dialog, the clipboard, the share sheet, and
+/// opening what the user clicks with this machine's programs.
+#[tauri::command]
+async fn chat_host(window: Window, command: String, args: Value) -> Result<Value, UiError> {
+    let request = HostRequest::parse(command, args)?;
+    let cache = window
+        .path()
+        .app_cache_dir()
+        .map_err(|error| UiError::invalid(error.to_string()))?;
+    Services::new(cache.join("images"))
+        .serve(request, Some(&window))
+        .await
 }
 
 /// Tells what failed in the page, which shows it nowhere else.
@@ -180,6 +198,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             page_error,
+            chat_host,
             reveal,
             server_start,
             neovim::neovim,
