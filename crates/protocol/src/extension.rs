@@ -266,15 +266,21 @@ pub enum SettingsRequest {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum SettingsReply {
-    Listed { extensions: Vec<Configured> },
-    Machine { settings: MachineSettings },
+    Listed {
+        extensions: Vec<Configured>,
+    },
+    Machine {
+        settings: MachineSettings,
+    },
     Set,
     Themes {
         /// Where the themes are kept, as the user would write it.
         folder: String,
         themes: Vec<ThemeFile>,
     },
-    Refused { reason: String },
+    Refused {
+        reason: String,
+    },
 }
 
 /// A theme in the themes folder: its file's name and what it holds, in
