@@ -2,6 +2,7 @@
 // the content; an overview of it, its files, its changes and what extensions add about its
 // worktree in the details, over how full its context is and its account's limits.
 
+import { type SessionConfigOption, settingPicks } from "@adroit-app/chat-core";
 import type { ShowView } from "./added-view.ts";
 import { changesView } from "./changes-view.ts";
 import type { ImportedPage, Page } from "./correspondence.ts";
@@ -22,6 +23,7 @@ import type { RelayPage } from "./relays.ts";
 import { relaysView } from "./relays-view.ts";
 import type { Policy, PolicyAction } from "./requests.ts";
 import { requestsView } from "./requests-view.ts";
+import { resumePicks, resumeValues, type StartValue } from "./resume-picks.ts";
 import { sessionUsage } from "./session-usage.ts";
 import { agentLabel, type Session } from "./sessions.ts";
 import { glyph, type Shell, type Winbar, type WinbarHandle } from "./shell.ts";
@@ -42,8 +44,17 @@ export interface SessionParts {
   requests?(action: PolicyAction): Promise<Policy>;
   relays?(after?: number): Promise<RelayPage>;
   reviewRelay?(id: string): void;
-  /** The session's conversation: an `<adroit-chat>`, which names it by `sessionTitle`. */
-  chat: HTMLElement & { sessionTitle?: string };
+  /**
+   * The session's conversation: an `<adroit-chat>`, which names it by
+   * `sessionTitle` and holds the settings it last ran with.
+   */
+  chat: HTMLElement & {
+    sessionTitle?: string;
+    controller?: {
+      state: { configOptions: readonly SessionConfigOption[] };
+      subscribe(listener: () => void): () => void;
+    } | null;
+  };
   /** Tells what the conversation holds, as the Chat reads it; returns a function that stops it. */
   conversation?(seen: (digest: Digest) => void): () => void;
   /** The processes the session's agent started, read and stopped while the overview is shown. */
@@ -75,7 +86,8 @@ export interface SessionParts {
   /** Stops the agent while retaining its conversation. */
   stop?(): Promise<void>;
   /** Continues the agent's record in a running session. */
-  resume?(): Promise<void>;
+  /** Continues the stopped session, its new agent starting with `values`. */
+  resume?(values: StartValue[]): Promise<void>;
   rename?(title: string): Promise<void>;
   /** The conversation tab became visible. */
   shown?(): void;
@@ -216,9 +228,37 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     { type: "button", className: "button primary" },
     "Continue",
   );
-  continueButton.addEventListener("click", () => act(parts.resume));
+  const chosen = new Map<string, string>();
+  const lastPicks = () => settingPicks(parts.chat.controller?.state.configOptions ?? []);
+  continueButton.addEventListener("click", () => {
+    const values = resumeValues(lastPicks(), chosen);
+    act(parts.resume && (() => parts.resume?.(values) ?? Promise.resolve()));
+  });
+  // Redrawn only when what can be picked changes, so an open menu's button stays.
+  let picked = "";
+  const drawPicks = () => {
+    const picks = lastPicks();
+    const now = JSON.stringify(picks);
+    if (now === picked) return;
+    picked = now;
+    stoppedPicks.replaceChildren(resumePicks(picks, chosen));
+    stoppedHint.textContent = picks.length
+      ? "Continue starts a new agent on the same conversation, with these settings."
+      : "Continue starts a new agent on the same conversation.";
+  };
+  let unfollow: (() => void) | undefined;
+  const follow = () => {
+    unfollow?.();
+    unfollow = parts.chat.controller?.subscribe(() => {
+      if (!stoppable()) drawPicks();
+    });
+  };
+  follow();
+  parts.chat.addEventListener("controller-change", follow);
   const titled = () => drawBar();
   parts.chat.addEventListener("title-change", titled);
+  const stoppedHint = element("span", { className: "pane-stopped-hint" });
+  const stoppedPicks = element("span", { className: "pane-stopped-picks" });
   // In the composer's place while the session is stopped: Continue starts a
   // new agent on the same conversation.
   const stoppedCard = element(
@@ -228,17 +268,15 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       "div",
       { className: "pane-stopped-words" },
       element("div", {}, "This session is stopped."),
-      element(
-        "span",
-        { className: "pane-stopped-hint" },
-        "Continue starts a new agent on the same conversation.",
-      ),
+      stoppedHint,
     ),
+    stoppedPicks,
     continueButton,
   );
   const draw = () => {
     parts.chat.hidden = fileShown || (parts.native?.active() ?? false);
     if (parts.native) parts.native.element.hidden = fileShown || !parts.native.active();
+    if (!stoppable()) drawPicks();
     if (!stoppable()) parts.chat.append(stoppedCard);
     else stoppedCard.remove();
     continueButton.hidden = parts.resume === undefined;
@@ -343,6 +381,8 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     close() {
       stopDigest?.();
       parts.chat.removeEventListener("title-change", titled);
+      parts.chat.removeEventListener("controller-change", follow);
+      unfollow?.();
       for (const one of overviews) one.hide();
       for (const one of closing) one.close();
       usage.close();

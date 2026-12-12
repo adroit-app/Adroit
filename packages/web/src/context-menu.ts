@@ -12,12 +12,22 @@ export interface Choice {
   apart?: boolean;
   /** The keys that do the same, named beside it. */
   keys?: string;
+  /** Marked as the value chosen now, where the menu picks one of several. */
+  checked?: boolean;
 }
 
 let shown: (() => void) | undefined;
 
-/** Shows `choices` at `x`, `y` in the window, in place of any menu shown. */
-export function showContextMenu(x: number, y: number, choices: readonly Choice[]): void {
+/**
+ * Shows `choices` at `x`, `y` in the window, in place of any menu shown;
+ * `above` puts its foot at `y`, for a menu opened from the bottom of a pane.
+ */
+export function showContextMenu(
+  x: number,
+  y: number,
+  choices: readonly Choice[],
+  above = false,
+): void {
   shown?.();
   if (choices.length === 0) return;
   const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -27,7 +37,8 @@ export function showContextMenu(x: number, y: number, choices: readonly Choice[]
       {
         className: `context-item${choice.apart ? " apart" : ""}${choice.keys ? " keyed" : ""}`,
         type: "button",
-        role: "menuitem",
+        role: choice.checked === undefined ? "menuitem" : "menuitemradio",
+        ...(choice.checked === undefined ? {} : { ariaChecked: String(choice.checked) }),
       },
       ...(choice.keys
         ? [
@@ -75,7 +86,8 @@ export function showContextMenu(x: number, y: number, choices: readonly Choice[]
   // Kept inside the window, flipped back from the edge it would cross.
   const { width, height } = menu.getBoundingClientRect();
   menu.style.left = `${Math.max(0, x + width > innerWidth ? x - width : x)}px`;
-  menu.style.top = `${Math.max(0, y + height > innerHeight ? y - height : y)}px`;
+  const top = above ? (y - height < 0 ? y : y - height) : y + height > innerHeight ? y - height : y;
+  menu.style.top = `${Math.max(0, top)}px`;
   addEventListener("pointerdown", outside, true);
   addEventListener("blur", close);
   items[0]?.focus();

@@ -43,8 +43,13 @@ pub enum SessionsRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         since: Option<u64>,
     },
-    /// Continues this Adroit session, keeping its name.
-    Resume { id: String },
+    /// Continues this Adroit session, keeping its name, with ACP values for
+    /// the new agent to start with, passed unchanged as a start's are.
+    Resume {
+        id: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        config_options: Vec<serde_json::Value>,
+    },
     /// Continues this conversation in the agent's native terminal interface.
     Native { id: String, cols: u16, rows: u16 },
     /// The terminal associated with this conversation, including an ended one.
@@ -399,6 +404,25 @@ mod tests {
                 missed: false,
             },
             json!({"op": "changes", "events": [{"seq": 8, "at_ms": 9, "session": wire}], "next": 8, "missed": false}),
+        );
+    }
+
+    #[test]
+    fn a_session_is_continued_by_its_id_with_the_settings_chosen_for_it() {
+        round_trip_request(
+            SessionsRequest::Resume {
+                id: "s1".into(),
+                config_options: Vec::new(),
+            },
+            json!({"op": "resume", "id": "s1"}),
+        );
+        let chosen = vec![json!({"configId": "model", "type": "id", "value": "opus"})];
+        round_trip_request(
+            SessionsRequest::Resume {
+                id: "s1".into(),
+                config_options: chosen.clone(),
+            },
+            json!({"op": "resume", "id": "s1", "config_options": chosen}),
         );
     }
 

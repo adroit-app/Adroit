@@ -419,7 +419,13 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
     ));
     let mut resume = connection.open("sessions").unwrap();
     resume
-        .send(serde_json::to_vec(&SessionsRequest::Resume { id: session.id }).unwrap())
+        .send(
+            serde_json::to_vec(&SessionsRequest::Resume {
+                id: session.id,
+                config_options: Vec::new(),
+            })
+            .unwrap(),
+        )
         .await
         .unwrap();
     let SessionsReply::Started { session } =

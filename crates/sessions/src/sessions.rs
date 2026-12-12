@@ -388,10 +388,12 @@ impl Sessions {
                     Err(reason) => SessionsReply::Refused { reason },
                 }
             }
-            SessionsRequest::Resume { id } => match self.resume(&id).await {
-                Ok(session) => SessionsReply::Started { session },
-                Err(reason) => SessionsReply::Refused { reason },
-            },
+            SessionsRequest::Resume { id, config_options } => {
+                match self.resume(&id, &config_options).await {
+                    Ok(session) => SessionsReply::Started { session },
+                    Err(reason) => SessionsReply::Refused { reason },
+                }
+            }
             SessionsRequest::Agents => match self.configured() {
                 Ok(configured) => SessionsReply::Agents {
                     agents: configured.agents.keys().cloned().collect(),
@@ -691,7 +693,7 @@ impl Sessions {
         .await
     }
 
-    async fn resume(&self, id: &str) -> Result<Session, String> {
+    async fn resume(&self, id: &str, values: &[serde_json::Value]) -> Result<Session, String> {
         let resolved = self.resolve(id)?;
         let id = resolved.as_str();
         if crate::relay::socket_for(&self.dir, &format!("session/{id}")).is_none() {
@@ -703,6 +705,10 @@ impl Sessions {
             .filter(|record: &Record| record.id == id)
             .ok_or_else(|| format!("there is no session {id}"))?;
         if sleeping::retained(&self.dir, &record).is_some() {
+            // A sleeping agent wakes as it was; it takes no starting values.
+            if !values.is_empty() {
+                return Err("a sleeping session wakes with the settings it had".into());
+            }
             return self.wake(id).await;
         }
         let metadata = std::fs::read(self.dir.join(format!("{id}.host.json")))
@@ -725,6 +731,7 @@ impl Sessions {
             record.launch.as_ref(),
             Initial {
                 meta: record.startup_meta.as_ref(),
+                values,
                 ..Default::default()
             },
         )
@@ -2860,7 +2867,7 @@ mod tests {
         sessions.end(&old.id, false).await.unwrap();
         sessions.agents.clear();
 
-        let continued = sessions.resume(&old.id).await.unwrap();
+        let continued = sessions.resume(&old.id, &[]).await.unwrap();
         let args: Vec<String> = serde_json::from_slice(
             &std::fs::read(sessions.dir.join(format!("{}.sock.args", continued.id))).unwrap(),
         )
@@ -2891,7 +2898,7 @@ mod tests {
                 acp_sdk: "5.6.1".into(),
             },
         );
-        let continued = sessions.resume(&old.id).await.unwrap();
+        let continued = sessions.resume(&old.id, &[]).await.unwrap();
         let args: Vec<String> = serde_json::from_slice(
             &std::fs::read(sessions.dir.join(format!("{}.sock.args", continued.id))).unwrap(),
         )
@@ -3042,6 +3049,30 @@ mod tests {
         assert!(
             unchanged,
             "a refused changed resume must leave the checkpoint asleep"
+        );
+    }
+    #[tokio::test]
+    async fn continuing_a_sleeping_session_with_settings_is_refused_rather_than_waking_it_as_it_was()
+     {
+        let (sessions, dir) = sessions(fake_host());
+        let cwd = workspace(&dir);
+        let old = sessions.start(&cwd, "claude", None).await.unwrap();
+        parked(&sessions, &old).await;
+        let answer = sessions
+            .resume(
+                &old.id,
+                &[serde_json::json!({"configId":"model", "type":"id", "value":"chosen"})],
+            )
+            .await;
+        let unchanged = sessions.is_sleeping(&old.id);
+        sessions.end(&old.id, false).await.unwrap();
+        assert!(
+            answer.is_err(),
+            "settings must not be silently lost: {answer:?}"
+        );
+        assert!(
+            unchanged,
+            "a refused continue must leave the session asleep"
         );
     }
     #[tokio::test]

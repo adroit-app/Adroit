@@ -288,7 +288,10 @@ impl State {
         for _ in 0..250 {
             if let SessionsReply::Started { session } = self
                 .sessions
-                .answer(SessionsRequest::Resume { id: id.into() })
+                .answer(SessionsRequest::Resume {
+                    id: id.into(),
+                    config_options: Vec::new(),
+                })
                 .await
             {
                 return session;
@@ -536,7 +539,8 @@ async fn a_native_terminal_excludes_acp_writers_survives_ctrl_c_and_preserves_na
         state
             .sessions
             .answer(SessionsRequest::Resume {
-                id: original.clone()
+                id: original.clone(),
+                config_options: Vec::new(),
             })
             .await,
         SessionsReply::Refused { .. }

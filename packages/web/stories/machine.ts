@@ -481,6 +481,18 @@ export const REPORTED: Update[] = [
       configOptions: [
         {
           type: "select",
+          configId: "mode",
+          name: "Mode",
+          category: "mode",
+          currentValue: "auto",
+          options: [
+            { value: "auto", name: "Auto" },
+            { value: "plan", name: "Plan" },
+            { value: "accept", name: "Accept edits" },
+          ],
+        },
+        {
+          type: "select",
           configId: "model",
           name: "Model",
           category: "model",
@@ -488,6 +500,18 @@ export const REPORTED: Update[] = [
           options: [
             { value: "sonnet", name: "Sonnet" },
             { value: "opus", name: "Opus" },
+          ],
+        },
+        {
+          type: "select",
+          configId: "effort",
+          name: "Effort",
+          category: "thought_level",
+          currentValue: "medium",
+          options: [
+            { value: "low", name: "low" },
+            { value: "medium", name: "medium" },
+            { value: "high", name: "high" },
           ],
         },
       ],

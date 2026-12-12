@@ -522,6 +522,7 @@ async fn explicit_models_are_native_choices_and_fallbacks_receive_no_first_promp
         .send(
             serde_json::to_vec(&adroit_protocol::sessions::SessionsRequest::Resume {
                 id: id.as_str().unwrap().into(),
+                config_options: Vec::new(),
             })
             .unwrap(),
         )
@@ -950,6 +951,7 @@ async fn peer_profiles_use_the_machine_default_and_refuse_mismatches_before_laun
         .send(
             serde_json::to_vec(&adroit_protocol::sessions::SessionsRequest::Resume {
                 id: retained.unwrap(),
+                config_options: Vec::new(),
             })
             .unwrap(),
         )

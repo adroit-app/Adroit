@@ -2643,6 +2643,49 @@ adroit-chat[hidden] {
   padding: 0 14px;
   border-radius: 7px;
 }
+/* What a stopped session continues with, picked as the composer picks it. */
+.composer-picks {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.composer-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.composer-pick-chevron {
+  color: var(--text-3);
+}
+.composer-pick:hover,
+.composer-pick[aria-expanded="true"] {
+  background: var(--raised);
+  color: var(--text);
+}
+.composer-pick:focus-visible {
+  outline: 2px solid var(--run);
+  outline-offset: 1px;
+}
+.context-item[aria-checked] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.context-item[aria-checked="true"]::after {
+  content: "\2713";
+  color: var(--run);
+}
 .button.primary {
   background: var(--run);
   color: var(--on-run);

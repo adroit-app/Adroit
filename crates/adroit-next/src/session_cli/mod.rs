@@ -395,6 +395,7 @@ pub async fn resume(state: &Path, name: &str, as_json: bool) -> Result<(), Failu
             &connection,
             SessionsRequest::Resume {
                 id: session.id.clone(),
+                config_options: Vec::new(),
             },
         )
         .await,

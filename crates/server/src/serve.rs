@@ -545,7 +545,12 @@ async fn answer_session_action(
             .map(|terminal| SessionsReply::Native { id, terminal }),
         SessionsRequest::ReturnNative { id, terminal } => {
             match sessions.cancel_native(&id, &terminal).await {
-                Ok(()) => Ok(sessions.answer(SessionsRequest::Resume { id }).await),
+                Ok(()) => Ok(sessions
+                    .answer(SessionsRequest::Resume {
+                        id,
+                        config_options: Vec::new(),
+                    })
+                    .await),
                 Err(reason) => Err(reason),
             }
         }

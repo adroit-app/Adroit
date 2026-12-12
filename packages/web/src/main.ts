@@ -1670,10 +1670,11 @@ async function showSession(
       const reply = await link.ask<SessionsReply>("sessions", { op: "stop", id });
       if (reply.op === "refused") throw new Error(reply.reason);
     },
-    resume: async () => {
+    resume: async (values) => {
       const reply = await link.ask<SessionsReply>("sessions", {
         op: "resume",
         id,
+        ...(values.length ? { config_options: values } : {}),
       });
       if (reply.op === "refused") throw new Error(reply.reason);
       if (reply.op === "started" && current() && focused())

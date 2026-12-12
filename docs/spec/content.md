@@ -16,7 +16,8 @@ alone, opens the conversation in the agent's own terminal, and, last and apart
 from the rest, stops the session, naming the keys that do each. While the
 conversation is in the agent's terminal, the bar says so and takes it back to
 the chat. A stopped session shows, in the place of its prompt, that it is
-stopped and a way to continue it.
+stopped and a way to continue it, with the mode, model and effort it last ran
+with to change first; its new agent starts with those chosen.
 
 Closing a pane or tab gives up its view, without stopping the session or
 terminal. Stopping a program is a separate action. The header and details

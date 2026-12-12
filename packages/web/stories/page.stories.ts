@@ -295,7 +295,8 @@ function session(
     stop: async () => {
       screen.update({ ...displayed, running: false, waiting: false });
     },
-    resume: async () => {
+    resume: async (values) => {
+      frame.element.dataset.resumedWith = JSON.stringify(values);
       screen.update({ ...displayed, running: true });
     },
   });
