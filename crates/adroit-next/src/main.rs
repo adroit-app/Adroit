@@ -988,6 +988,24 @@ fn invoked() -> Result<PathBuf, String> {
     }
 }
 
+/// Replaces this process with this program as it was called, given the
+/// arguments it was given, so an updated program file is what runs; what it
+/// says when it cannot.
+fn run_again() -> String {
+    use std::os::unix::process::CommandExt;
+    let program = match invoked() {
+        Ok(program) => program,
+        Err(reason) => return reason,
+    };
+    let mut arguments = std::env::args_os();
+    let mut again = std::process::Command::new(&program);
+    if let Some(called) = arguments.next() {
+        again.arg0(called);
+    }
+    let error = again.args(arguments).exec();
+    format!("cannot run {} again: {error}", program.display())
+}
+
 /// The service of the server in `state` as this program would run it.
 fn service_unit(state: State, serve: Vec<String>) -> Result<service::Unit, String> {
     let state = state.resolve()?;
@@ -1191,7 +1209,15 @@ fn run(command: Command) -> Result<(), String> {
                     requests: Some(keep_settings.clone()),
                     keep_settings: Some(keep_settings),
                 }))
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+            // Asked to restart. A service manager starts it again once it
+            // ends; with none, it runs again in this same process.
+            if service {
+                return Ok(());
+            }
+            // Its tasks dropped first, so the extensions they hold end with them.
+            runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+            Err(run_again())
         }
         Command::Pair { state, minutes } => {
             let state = state.resolve()?;

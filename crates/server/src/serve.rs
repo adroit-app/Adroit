@@ -113,7 +113,7 @@ pub struct Config {
     /// Reads the configured directory sources each time they are requested.
     pub places: Option<Arc<dyn crate::places::Source>>,
     /// Whether it runs as the user's service, which starts it again once
-    /// it ends: only then does a window restart it.
+    /// it ends.
     pub service: bool,
 }
 
@@ -141,8 +141,9 @@ pub(super) struct Shared {
     /// are cut rather than kept until it goes.
     forgotten: tokio::sync::watch::Sender<()>,
     service: bool,
-    /// Told when a window asks the server to restart, which it does by ending.
-    restart: tokio::sync::Notify,
+    /// Set once a client asks the server to restart. Every link holds a
+    /// receiver while it is routed, so the server knows when all are closed.
+    restarting: tokio::sync::watch::Sender<bool>,
 }
 
 impl Shared {
@@ -154,7 +155,9 @@ impl Shared {
     }
 }
 
-/// Serves until a listening socket fails.
+/// Serves until a listening socket fails, or until a client asks it to
+/// restart: then it closes every link once what it queued is sent, and
+/// returns.
 pub async fn serve(config: Config) -> io::Result<()> {
     // Absolute, as the paths in it are handed to session hosts and named
     // to clients, neither of which shares the server's working directory.
@@ -229,7 +232,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
         places: config.places,
         forgotten: tokio::sync::watch::Sender::new(()),
         service: config.service,
-        restart: tokio::sync::Notify::new(),
+        restarting: tokio::sync::watch::Sender::new(false),
     });
     // Copies no running host uses and that will start no new one go; the
     // copy of an updated program's predecessor stays while a session it
@@ -294,12 +297,13 @@ pub async fn serve(config: Config) -> io::Result<()> {
         }
     };
     let restart = {
-        let shared = shared.clone();
+        let mut asked = shared.restarting.subscribe();
         async move {
-            shared.restart.notified().await;
+            let _ = asked.wait_for(|restarting| *restarting).await;
             Ok(())
         }
     };
+    let ending = shared.clone();
     let agents = crate::mcp::serve(agent, shared.clone());
     let page = Arc::new(config.page);
     let browser = async move {
@@ -346,7 +350,10 @@ pub async fn serve(config: Config) -> io::Result<()> {
         result = browser => result,
         result = agents => result,
         result = restart => result,
-    }
+    }?;
+    // Each link gives its peer that long to take what it was sent.
+    let _ = tokio::time::timeout(adroit_link::CLOSING * 2, ending.restarting.closed()).await;
+    Ok(())
 }
 
 fn listener(listener: std::net::TcpListener) -> io::Result<TcpListener> {
@@ -368,8 +375,14 @@ async fn route(mut connection: Connection, shared: Arc<Shared>, origin: Origin) 
     let mut forgotten = shared.forgotten.subscribe();
     // A device forgotten since it was admitted is cut at once.
     forgotten.mark_changed();
+    let mut restarting = shared.restarting.subscribe();
     loop {
         tokio::select! {
+            _ = async { restarting.wait_for(|restarting| *restarting).await.is_ok() } => {
+                // The answer to the restart is among what is sent first.
+                connection.close().await;
+                return;
+            }
             stream = connection.accept() => {
                 let Some(stream) = stream else { return };
                 let shared = shared.clone();
@@ -412,19 +425,15 @@ async fn answer(stream: Stream, shared: &Arc<Shared>, origin: Origin) {
                     version: env!("CARGO_PKG_VERSION").into(),
                     service: shared.service,
                 },
-                ServerRequest::Restart if !shared.service => ServerReply::Refused {
-                    reason: "the server runs in a terminal, not as a service: nothing would start it again".into(),
-                },
                 ServerRequest::Restart => {
                     restarting.store(true, std::sync::atomic::Ordering::Relaxed);
                     ServerReply::Restarting
                 }
             })
             .await;
-            // Once the answer is sent: ending the server ends the link it
-            // travels on.
+            // Once the answer is queued, so it leaves before the link closes.
             if restarting.into_inner() {
-                shared.restart.notify_one();
+                shared.restarting.send_replace(true);
             }
         }
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,

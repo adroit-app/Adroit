@@ -1869,10 +1869,10 @@ async fn ask_server(connection: &Connection, request: ServerRequest) -> ServerRe
 }
 
 #[tokio::test]
-async fn a_server_in_a_terminal_tells_what_runs_and_refuses_to_restart() {
+async fn a_server_tells_what_runs_and_whether_its_service_manager_starts_it() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
-    let served = tokio::spawn(serve(config(&state)));
+    tokio::spawn(serve(config(&state)));
     let connection = link(&state).await;
 
     assert_eq!(
@@ -1882,30 +1882,31 @@ async fn a_server_in_a_terminal_tells_what_runs_and_refuses_to_restart() {
             service: false,
         }
     );
-    assert!(matches!(
-        ask_server(&connection, ServerRequest::Restart).await,
-        ServerReply::Refused { .. }
-    ));
-    assert!(!served.is_finished());
 }
 
 #[tokio::test]
-async fn a_server_run_as_a_service_ends_once_it_answers_a_restart() {
-    let dir = tempfile::tempdir().unwrap();
-    let state = dir.path().join("state");
-    let served = tokio::spawn(serve(Config {
-        service: true,
-        ..config(&state)
-    }));
-    let connection = link(&state).await;
+async fn a_server_answers_a_restart_then_closes_every_link_and_ends_as_a_service_or_not() {
+    for service in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let served = tokio::spawn(serve(Config {
+            service,
+            ..config(&state)
+        }));
+        let asking = link(&state).await;
+        let watching = link(&state).await;
 
-    assert_eq!(
-        ask_server(&connection, ServerRequest::Restart).await,
-        ServerReply::Restarting
-    );
-    tokio::time::timeout(Duration::from_secs(5), served)
-        .await
-        .expect("the server ends")
-        .unwrap()
-        .unwrap();
+        assert_eq!(
+            ask_server(&asking, ServerRequest::Restart).await,
+            ServerReply::Restarting
+        );
+        tokio::time::timeout(Duration::from_secs(5), watching.closed())
+            .await
+            .expect("every link is closed");
+        tokio::time::timeout(Duration::from_secs(10), served)
+            .await
+            .expect("the server ends")
+            .unwrap()
+            .unwrap();
+    }
 }

@@ -204,7 +204,7 @@ terminals go on, and the server finds them again when it starts. `restart`
 is what runs an updated program. `disable` removes the service; `status`
 tells whether it is written and whether it runs.
 
-A window shows the version of the program the machine's server runs. When
-the server runs as the service, the window can restart it too, as
-`restart` does; a server started in a terminal is not restarted from a
-window, since nothing would start it again.
+A window shows the version of the program the machine's server runs, and
+can restart it too, as `restart` does, whether it runs as the service or in
+a terminal. A server started in a terminal goes on in the same process and
+terminal, running the program installed now.

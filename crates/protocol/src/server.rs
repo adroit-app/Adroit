@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 pub enum ServerRequest {
     /// Which program runs, and whether it runs as the user's service.
     About,
-    /// Ends the server for its service manager to start it again, on the
-    /// program installed now. Sessions and terminals go on.
+    /// Starts the server again, on the program installed now. Sessions and
+    /// terminals go on.
     Restart,
 }
 
@@ -24,8 +24,7 @@ pub enum ServerReply {
         /// Whether it runs as the user's service, which starts it again.
         service: bool,
     },
-    /// The server ends once this is sent, and the link with it: it may end
-    /// before this arrives.
+    /// Sent before the server closes every link and starts again.
     Restarting,
     Refused {
         reason: String,

@@ -8,6 +8,7 @@ use std::process::{Child, Command, Output};
 use std::time::Duration;
 
 use adroit_link::{Identity, byte_stream, connect, local};
+use adroit_protocol::server::{ServerReply, ServerRequest};
 use adroit_protocol::terminals::{Terminal, TerminalsReply, TerminalsRequest};
 use felis_client_core::ShadowScreen;
 use felis_client_core::grid::row_text_trim;
@@ -641,4 +642,55 @@ async fn a_program_types_into_a_terminal_waits_for_its_output_and_reads_its_scre
     assert_eq!(held.status.code(), Some(1));
     let unasked = state.terminal("wait", &[id]);
     assert_eq!(unasked.status.code(), Some(2));
+}
+
+async fn ask_server(connection: &adroit_link::Connection, request: ServerRequest) -> ServerReply {
+    let mut stream = connection.open("server").unwrap();
+    stream
+        .send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    serde_json::from_slice(&next(&mut stream).await).unwrap()
+}
+
+/// A link to the server of `state` that it answers on, once it answers again.
+async fn relink(state: &Path) -> adroit_link::Connection {
+    for _ in 0..250 {
+        let connection = link(state).await;
+        if let Ok(mut stream) = connection.open("server")
+            && stream
+                .send(serde_json::to_vec(&ServerRequest::About).unwrap())
+                .await
+                .is_ok()
+            && let Ok(Ok(Some(_))) =
+                tokio::time::timeout(Duration::from_secs(1), stream.recv()).await
+        {
+            return connection;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the server never answered again");
+}
+
+#[tokio::test]
+async fn a_server_in_a_terminal_restarts_in_its_own_process_and_its_terminals_go_on() {
+    let state = State::new();
+    let mut server = state.serve();
+    let connection = link(&state.path()).await;
+    let terminal = start(&connection, state.dir.path(), "sleep 60").await;
+
+    assert_eq!(
+        ask_server(&connection, ServerRequest::Restart).await,
+        ServerReply::Restarting
+    );
+    tokio::time::timeout(Duration::from_secs(10), connection.closed())
+        .await
+        .expect("the link is closed");
+
+    let connection = relink(&state.path()).await;
+    assert!(
+        server.0.try_wait().unwrap().is_none(),
+        "the process that was asked serves again"
+    );
+    assert!(list(&connection).await.iter().any(|t| t.id == terminal.id));
 }
