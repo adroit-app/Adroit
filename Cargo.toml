@@ -72,3 +72,14 @@ wasm-bindgen = "=0.2.130"
 # that alone takes seconds, and every test that starts a server waits on it.
 [profile.dev.package.sha2]
 opt-level = 3
+
+# Adroit Link's ciphers, unoptimized, take seconds to carry a large message,
+# and tests that send one wait on them.
+[profile.dev.package.chacha20]
+opt-level = 3
+[profile.dev.package.chacha20poly1305]
+opt-level = 3
+[profile.dev.package.poly1305]
+opt-level = 3
+[profile.dev.package.snow]
+opt-level = 3
