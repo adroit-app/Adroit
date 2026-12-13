@@ -1,4 +1,5 @@
-//! The `server` stream: which program the machine runs, and restarting it.
+//! The `server` stream: which program the machine runs, and restarting it
+//! or its terminal host.
 //!
 //! A client opens the stream for one request, and the server answers once
 //! and ends it.
@@ -13,6 +14,9 @@ pub enum ServerRequest {
     /// Starts the server again, on the program installed now. Sessions and
     /// terminals go on.
     Restart,
+    /// Stops the terminal host, ending every terminal it holds, and starts
+    /// it again from the program the server runs.
+    RestartTerminalHost,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +30,7 @@ pub enum ServerReply {
     },
     /// Sent before the server closes every link and starts again.
     Restarting,
+    TerminalHostRestarted,
     Refused {
         reason: String,
     },
@@ -58,6 +63,19 @@ mod tests {
         assert_eq!(
             serde_json::to_value(ServerReply::Restarting).unwrap(),
             json!({"op": "restarting"})
+        );
+    }
+
+    #[test]
+    fn a_window_asks_to_restart_the_terminal_host() {
+        assert_eq!(
+            serde_json::from_value::<ServerRequest>(json!({"op": "restart_terminal_host"}))
+                .unwrap(),
+            ServerRequest::RestartTerminalHost
+        );
+        assert_eq!(
+            serde_json::to_value(ServerReply::TerminalHostRestarted).unwrap(),
+            json!({"op": "terminal_host_restarted"})
         );
     }
 }

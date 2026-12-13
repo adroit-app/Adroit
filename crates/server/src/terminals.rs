@@ -481,6 +481,28 @@ impl Terminals {
         }
     }
 
+    /// Stops the host, ending every terminal it holds, and starts it again
+    /// from the program this server runs; starts one when none runs.
+    pub async fn restart_host(&self) -> Result<(), String> {
+        let _starting = self.starting.lock().await;
+        let host = self.host();
+        if host.answers().await {
+            host.stop()
+                .await
+                .map_err(|e| format!("the terminal host could not be stopped: {e}"))?;
+            // A host that still answers would refuse the new one its socket.
+            let deadline = tokio::time::Instant::now() + START;
+            while host.answers().await {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err("the terminal host did not stop in time".into());
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+        self.places.lock().await.clear();
+        self.launch(&host).await
+    }
+
     /// The running host, started first when none answers.
     async fn ensure(&self) -> Result<Host, String> {
         let _starting = self.starting.lock().await;

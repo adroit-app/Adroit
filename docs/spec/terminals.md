@@ -4,6 +4,10 @@ A machine keeps terminal programs in its terminal host. Closing a view or
 restarting the server leaves the program running. Opening the terminal
 again attaches to its current screen. Stopping it ends the program.
 
+Restarting the terminal host, which a window asks of its machine, ends every
+terminal there and starts the host again on the program the machine's server
+runs, so terminals started after it run there.
+
 The page can open the user's shell or Neovim in a worktree. The tree groups
 a terminal by the directory it started in, independently of later directory
 and title reports from its program. A terminal whose starting place is

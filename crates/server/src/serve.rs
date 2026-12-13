@@ -429,6 +429,10 @@ async fn answer(stream: Stream, shared: &Arc<Shared>, origin: Origin) {
                     restarting.store(true, std::sync::atomic::Ordering::Relaxed);
                     ServerReply::Restarting
                 }
+                ServerRequest::RestartTerminalHost => match shared.terminals.restart_host().await {
+                    Ok(()) => ServerReply::TerminalHostRestarted,
+                    Err(reason) => ServerReply::Refused { reason },
+                },
             })
             .await;
             // Once the answer is queued, so it leaves before the link closes.

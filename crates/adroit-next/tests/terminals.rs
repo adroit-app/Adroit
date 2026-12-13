@@ -694,3 +694,27 @@ async fn a_server_in_a_terminal_restarts_in_its_own_process_and_its_terminals_go
     );
     assert!(list(&connection).await.iter().any(|t| t.id == terminal.id));
 }
+
+#[tokio::test]
+async fn restarting_the_terminal_host_ends_its_terminals_and_new_ones_start_in_the_next() {
+    let state = State::new();
+    let _server = state.serve();
+    let connection = link(&state.path()).await;
+    let before = start(&connection, state.dir.path(), "sleep 60").await;
+
+    assert_eq!(
+        ask_server(&connection, ServerRequest::RestartTerminalHost).await,
+        ServerReply::TerminalHostRestarted
+    );
+
+    assert!(!list(&connection).await.iter().any(|t| t.id == before.id));
+    let after = start(&connection, state.dir.path(), "sleep 60").await;
+    assert_eq!(
+        list(&connection)
+            .await
+            .iter()
+            .map(|t| &t.id)
+            .collect::<Vec<_>>(),
+        [&after.id]
+    );
+}
