@@ -416,6 +416,42 @@ async fn a_connection_dropped_off_the_runtime_still_sends_what_was_queued() {
 }
 
 #[tokio::test]
+async fn closing_a_connection_returns_once_what_was_queued_is_sent() {
+    let (client, mut server) = linked().await;
+    let ours = client.open("control").unwrap();
+    ours.send(b"last words").await.unwrap();
+    ours.finish();
+    drop(ours);
+    soon(client.close()).await;
+    let mut theirs = soon(server.accept()).await.unwrap();
+    assert_eq!(soon(theirs.recv()).await.unwrap().unwrap(), b"last words");
+    assert_eq!(soon(theirs.recv()).await.unwrap(), None);
+    assert!(!soon(server.closed()).await.is_empty());
+}
+
+#[tokio::test]
+async fn closing_a_connection_whose_peer_reads_nothing_returns_after_the_grace() {
+    let client = Identity::generate();
+    let server = Identity::generate();
+    // A pipe so small the peer, never read, soon holds the writer up.
+    let (a, b) = tokio::io::duplex(64);
+    let (ar, aw) = byte_stream(a);
+    let (br, bw) = byte_stream(b);
+    let (secure_client, served) = tokio::join!(
+        initiate(ar, aw, &client, Some(server.fingerprint()), Want::Link),
+        respond(br, bw, &server),
+    );
+    let client = Connection::new(secure_client.unwrap(), Role::Client);
+    let _server = served.unwrap();
+    let ours = client.open("control").unwrap();
+    ours.send(vec![7; 4096]).await.unwrap();
+    drop(ours);
+    let started = tokio::time::Instant::now();
+    client.close().await;
+    assert!(started.elapsed() >= CLOSING);
+}
+
+#[tokio::test]
 async fn a_sender_observes_reset_without_consuming_queued_client_input() {
     let (client, mut server) = linked().await;
     let ours = client.open("session/s1").unwrap();

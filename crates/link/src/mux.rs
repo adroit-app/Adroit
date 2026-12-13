@@ -438,6 +438,8 @@ pub struct Connection {
     incoming: mpsc::UnboundedReceiver<Stream>,
     reader: crate::rt::Task,
     writer: crate::rt::Task,
+    /// Told nothing ever: it ends when the writer stops.
+    written: tokio::sync::watch::Receiver<()>,
     runtime: crate::rt::Runtime,
 }
 
@@ -481,9 +483,11 @@ impl Connection {
             stop,
             incoming,
         });
+        let (writing, written) = tokio::sync::watch::channel(());
         let writer = {
             let shared = Arc::downgrade(&shared);
             crate::rt::spawn(async move {
+                let _writing = writing;
                 let overflowed = async {
                     loop {
                         let frame = tokio::select! {
@@ -555,6 +559,7 @@ impl Connection {
             incoming: incoming_rx,
             reader,
             writer,
+            written,
             runtime: crate::rt::Runtime::current(),
         }
     }
@@ -585,6 +590,15 @@ impl Connection {
             self.shared.state.lock().unwrap().unaccepted -= 1;
         }
         stream
+    }
+
+    /// Closes the link as dropping it does, and returns once what was queued
+    /// is sent and the transport closed, or once a peer that reads nothing
+    /// has had [`CLOSING`] to take it.
+    pub async fn close(self) {
+        let mut written = self.written.clone();
+        drop(self);
+        let _ = written.changed().await;
     }
 
     /// Waits until the link closes, and says why.
