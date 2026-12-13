@@ -2945,7 +2945,14 @@ mod tests {
                     full = true;
                     break;
                 }
-                Ok(Err(error)) if error.kind() == io::ErrorKind::WouldBlock => {
+                // macOS refuses a connection to a listener whose backlog is
+                // full, where Linux holds it or says it would block.
+                Ok(Err(error))
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::ConnectionRefused
+                    ) =>
+                {
                     full = true;
                     break;
                 }
