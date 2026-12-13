@@ -42,6 +42,17 @@ or restored from the browser's Removed machines settings, which keep it as it
 was when removed.
 The machine that served the page is always listed.
 
+## Restarting a machine's server and terminal host
+
+Any machine listed, the page's own too, can be asked to restart its server or
+its terminal host, from its heading's context menu, from the actions the keys
+can be bound to, and in the app from its menu bar; these act on the machine of
+the row selected in the tree, or else on the one the window shows. The window
+asks first. Restarting the server runs the program installed there now, and
+sessions and terminals go on while windows link again; restarting the
+terminal host ends every terminal there. The window says whether the machine
+did it, and why not when it did not.
+
 ## Places in the window
 
 A place on the page's own machine keeps its address. A place on another

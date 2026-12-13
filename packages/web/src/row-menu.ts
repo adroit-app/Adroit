@@ -39,6 +39,12 @@ const HERE: readonly Entry[] = [
   { label: "Neovim here", action: "neovim.open" },
 ];
 
+// What restarts on the machine a heading names, as the old Adroit's menu bar offered.
+const MACHINE: readonly Entry[] = [
+  { label: "Restart server…", action: "server.restart", apart: true },
+  { label: "Restart terminal host…", action: "terminal_host.restart" },
+];
+
 export function rowEntries(row: RowShape): Entry[] {
   switch (row.kind) {
     case "session":
@@ -61,6 +67,7 @@ export function rowEntries(row: RowShape): Entry[] {
         ...row.buttons.map((title) => ({ label: title, button: title })),
         ...(row.path ? [{ label: "Copy path", copy: row.path }] : []),
         ...(row.path && row.reveal ? [{ label: row.reveal, reveal: row.path }] : []),
+        ...(row.kind === "environment" ? MACHINE : []),
       ];
   }
 }

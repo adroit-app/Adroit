@@ -1,25 +1,64 @@
 import { expect, it } from "vitest";
-import { restartServer, serverStanding } from "./server.ts";
+import {
+  restartAsked,
+  restartServer,
+  restartTerminalHost,
+  restartTold,
+  serverStanding,
+} from "./server.ts";
 
-it("offers a restart only for a server its service starts again", () => {
-  expect(serverStanding({ op: "about", version: "0.4.0", service: true })).toEqual({
-    label: "adroit-next 0.4.0",
-    restart: true,
-  });
-  expect(serverStanding({ op: "about", version: "0.4.0", service: false })).toEqual({
-    label: "adroit-next 0.4.0 (in a terminal)",
-    restart: false,
-  });
+it("names the program a server runs, and says when it runs in a terminal", () => {
+  expect(serverStanding({ op: "about", version: "0.4.0", service: true })).toBe(
+    "adroit-next 0.4.0",
+  );
+  expect(serverStanding({ op: "about", version: "0.4.0", service: false })).toBe(
+    "adroit-next 0.4.0 (in a terminal)",
+  );
 });
 
-it("counts a link that ends before the answer as the restart under way", async () => {
+it("takes a restart as under way only once the server says so", async () => {
   await expect(restartServer(async () => ({ op: "restarting" }))).resolves.toBeUndefined();
+  await expect(restartServer(async () => ({ op: "refused", reason: "busy" }))).resolves.toBe(
+    "busy",
+  );
   await expect(
     restartServer(async () => {
       throw new Error("the link ended");
     }),
+  ).resolves.toBe("the link ended");
+});
+
+it("takes the terminal host as restarted once the server says so", async () => {
+  await expect(
+    restartTerminalHost(async () => ({ op: "terminal_host_restarted" })),
   ).resolves.toBeUndefined();
-  await expect(restartServer(async () => ({ op: "refused", reason: "no service" }))).resolves.toBe(
-    "no service",
+  await expect(
+    restartTerminalHost(async () => ({ op: "refused", reason: "did not stop in time" })),
+  ).resolves.toBe("did not stop in time");
+  await expect(
+    restartTerminalHost(async () => {
+      throw new Error("the link ended");
+    }),
+  ).resolves.toBe("the link ended");
+});
+
+it("asks before a restart, saying what goes on and what ends", () => {
+  expect(restartAsked("server", "linux")).toEqual({
+    title: "Restart the server of linux",
+    body: "It starts again on the program installed now. Sessions and terminals go on, and windows link again.",
+    go: "Restart",
+  });
+  expect(restartAsked("terminal_host", "linux")).toEqual({
+    title: "Restart the terminal host of linux",
+    body: "Every terminal there ends, with what runs in it. Sessions go on.",
+    go: "Restart",
+  });
+});
+
+it("says whether the machine restarted what it was asked to, and why not", () => {
+  expect(restartTold("server", "linux")).toBe("The server of linux is restarting");
+  expect(restartTold("terminal_host", "linux")).toBe("The terminal host of linux restarted");
+  expect(restartTold("terminal_host", "linux", "it is not linked")).toBe(
+    "The terminal host of linux was not restarted: it is not linked",
   );
 });

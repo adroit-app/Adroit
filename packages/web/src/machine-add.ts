@@ -1,5 +1,6 @@
-// Adding another machine to the window, renaming one and removing one, each
-// asked in a dialog over the page.
+// Adding another machine to the window, renaming one and removing one, and
+// what else is asked of a machine before it is done, each in a dialog over
+// the page.
 
 import { generateCode, pair } from "@next-adroit/link";
 import { element } from "./dom.ts";
@@ -142,24 +143,35 @@ export function renameDialog(name: string, renamed: (name: string) => void): voi
 
 /** Asks whether to take the machine called `name` out of the window. */
 export function removeDialog(name: string, removed: () => void): void {
-  const go = element("button", { type: "button", className: "view-action" }, "Remove");
+  askDialog(
+    {
+      title: `Remove ${name}`,
+      body: "The window stops listing it. Its sessions and terminals go on there, and pairing again lists it again.",
+      go: "Remove",
+    },
+    removed,
+  );
+}
+
+/** Asks, in the words `asked` gives, whether to do what `done` does; Cancel is chosen first. */
+export function askDialog(
+  asked: { title: string; body: string; go: string },
+  done: () => void,
+): void {
+  const go = element("button", { type: "button", className: "view-action" }, asked.go);
   const cancel = element(
     "button",
     { type: "button", className: "view-close", autofocus: true },
     "Cancel",
   );
   const shown = dialog(
-    `Remove ${name}`,
-    element(
-      "p",
-      { className: "view-body" },
-      "The window stops listing it. Its sessions and terminals go on there, and pairing again lists it again.",
-    ),
+    asked.title,
+    element("p", { className: "view-body" }, asked.body),
     element("div", { className: "view-buttons" }, go, cancel),
   );
   cancel.addEventListener("click", () => shown.close());
   go.addEventListener("click", () => {
     shown.close();
-    removed();
+    done();
   });
 }

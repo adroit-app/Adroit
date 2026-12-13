@@ -3683,13 +3683,6 @@ body.pointer-dragging {
   color: var(--text-2);
   font-size: 12px;
 }
-.machine-server > .machine-restart {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-}
 .machine-server [hidden] {
   display: none;
 }

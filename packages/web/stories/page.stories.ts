@@ -67,6 +67,7 @@ function framed(
     "mac-studio",
     async (_, id) => ({ op: "done", message: `Ran ${id}` }),
     (title, drawn) => showView(title, drawn),
+    () => {},
   ).update(ADDED);
   frame.standing(standing(listed));
   return frame;

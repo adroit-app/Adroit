@@ -1,30 +1,73 @@
-// The `server` stream: which program the machine runs, and restarting it.
+// The `server` stream: which program the machine runs, and restarting it or
+// its terminal host.
 
 export type ServerReply =
   | { op: "about"; version: string; service: boolean }
   | { op: "restarting" }
+  | { op: "terminal_host_restarted" }
   | { op: "refused"; reason: string };
 
-export type AskServer = (request: { op: "about" } | { op: "restart" }) => Promise<ServerReply>;
+export type AskServer = (
+  request: { op: "about" } | { op: "restart" } | { op: "restart_terminal_host" },
+) => Promise<ServerReply>;
 
-export function serverStanding(about: Extract<ServerReply, { op: "about" }>): {
-  label: string;
-  restart: boolean;
-} {
+/** What a machine restarts: its server, or the terminal host its terminals run in. */
+export type Restarted = "server" | "terminal_host";
+
+/** The program the server runs, as the window names it. */
+export function serverStanding(about: Extract<ServerReply, { op: "about" }>): string {
   const label = `adroit-next ${about.version}`;
-  return about.service
-    ? { label, restart: true }
-    : { label: `${label} (in a terminal)`, restart: false };
+  return about.service ? label : `${label} (in a terminal)`;
 }
 
-/** Restarts the server; the reason it refused, if it did. */
+/** Restarts the server; why not, when it did not say it would. */
 export async function restartServer(ask: AskServer): Promise<string | undefined> {
+  return answered(ask, { op: "restart" }, "restarting");
+}
+
+/** Restarts the terminal host; why not, when it did not say it had. */
+export async function restartTerminalHost(ask: AskServer): Promise<string | undefined> {
+  return answered(ask, { op: "restart_terminal_host" }, "terminal_host_restarted");
+}
+
+async function answered(
+  ask: AskServer,
+  request: Parameters<AskServer>[0],
+  done: ServerReply["op"],
+): Promise<string | undefined> {
   let reply: ServerReply;
   try {
-    reply = await ask({ op: "restart" });
-  } catch {
-    // The server ends as it answers, and may take the link with it first.
-    return undefined;
+    reply = await ask(request);
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
   }
-  return reply.op === "refused" ? reply.reason : undefined;
+  if (reply.op === done) return undefined;
+  return reply.op === "refused" ? reply.reason : `the machine answered ${reply.op}`;
+}
+
+/** What the window asks before restarting `what` on the machine called `machine`. */
+export function restartAsked(
+  what: Restarted,
+  machine: string,
+): { title: string; body: string; go: string } {
+  return what === "server"
+    ? {
+        title: `Restart the server of ${machine}`,
+        body: "It starts again on the program installed now. Sessions and terminals go on, and windows link again.",
+        go: "Restart",
+      }
+    : {
+        title: `Restart the terminal host of ${machine}`,
+        body: "Every terminal there ends, with what runs in it. Sessions go on.",
+        go: "Restart",
+      };
+}
+
+/** What the window says once `machine` answered, `refused` saying why it did not restart `what`. */
+export function restartTold(what: Restarted, machine: string, refused?: string): string {
+  const named = what === "server" ? "server" : "terminal host";
+  if (refused !== undefined) return `The ${named} of ${machine} was not restarted: ${refused}`;
+  return what === "server"
+    ? `The server of ${machine} is restarting`
+    : `The terminal host of ${machine} restarted`;
 }

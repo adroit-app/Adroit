@@ -23,6 +23,8 @@ export type Action =
   | "neovim.open"
   | "session.stop"
   | "session.resume"
+  | "server.restart"
+  | "terminal_host.restart"
   | "filter"
   | "picker.open"
   | "tab.next"
@@ -512,6 +514,10 @@ const DOES: Readonly<Record<Action, string>> = {
   "neovim.open": "Open Neovim in the worktree",
   "session.stop": "Stop the session, keeping its conversation",
   "session.resume": "Choose a kept conversation to continue in a new session",
+  "server.restart":
+    "Restart the server of the machine selected in the tree, or else of the window, after asking; sessions and terminals go on",
+  "terminal_host.restart":
+    "Restart the terminal host of the machine selected in the tree, or else of the window, after asking, ending its terminals",
   filter: "Narrow the tree to what holds the words typed",
   "picker.open": "Find a session or folder",
   "tab.next": "Show the next tab",

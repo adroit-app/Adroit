@@ -37,7 +37,7 @@ import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
 import type { Action } from "./keys.ts";
 import { keepLinked } from "./linked.ts";
-import { addMachinePrompt, removeDialog, renameDialog } from "./machine-add.ts";
+import { addMachinePrompt, askDialog, removeDialog, renameDialog } from "./machine-add.ts";
 import { machineView } from "./machine-view.ts";
 import {
   addMachine,
@@ -64,7 +64,15 @@ import { relayReview } from "./relay-review.ts";
 import { noteTerminalInput, relayReply } from "./relays.ts";
 import { requestPolicy } from "./requests.ts";
 import { bindRowMenu } from "./row-menu-dom.ts";
-import type { ServerReply } from "./server.ts";
+import {
+  type AskServer,
+  type Restarted,
+  restartAsked,
+  restartServer,
+  restartTerminalHost,
+  restartTold,
+  type ServerReply,
+} from "./server.ts";
 import { namePrompts } from "./session-names.ts";
 import { readTarget } from "./session-reading.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
@@ -868,13 +876,30 @@ async function main(): Promise<void> {
   });
   // The desktop's page holds no key to pair with, so only a browser adds a machine.
   frame.sidebar.append(trees, ...(desktop ? [] : [adding.element]));
+  const restartOn = (place: Place, what: Restarted) => {
+    askDialog(restartAsked(what, place.name), () => {
+      const link = place.link;
+      if (!link) {
+        status.say(restartTold(what, place.name, "it is not linked"));
+        return;
+      }
+      const asked: AskServer = (request) => link.ask<ServerReply>("server", request);
+      void (what === "server" ? restartServer(asked) : restartTerminalHost(asked)).then((refused) =>
+        status.say(restartTold(what, place.name, refused)),
+      );
+    });
+  };
   const join = (machine: Machine & { home?: boolean }) => {
     const runOnMachine: RunCommand = async (extension, id, argument) => {
       if (!place.link) return { op: "refused", reason: `${place.name} is not linked` };
       return runCommand(place.link.open("command"), extension, id, { kind: "machine" }, argument);
     };
-    const details = machineView(frame, machine.name, runOnMachine, (title, drawn, start) =>
-      showOn(place)(title, drawn, start),
+    const details = machineView(
+      frame,
+      machine.name,
+      runOnMachine,
+      (title, drawn, start) => showOn(place)(title, drawn, start),
+      () => restartOn(place, "server"),
     );
     const tree = sidebar(
       Date.now,
@@ -1115,6 +1140,7 @@ async function main(): Promise<void> {
     zoom: desktop ? zoomBy : undefined,
     draft: () => scratchDraft(current()),
     resume: (machine) => resumeDraft((machine && places.get(machine)) || current()),
+    restart: (what, machine) => restartOn((machine && places.get(machine)) || current(), what),
     settings: () => {
       const place = current();
       if (settingsWindow) return;

@@ -3,6 +3,7 @@
 import { showKeyList } from "./key-list.ts";
 import { pageFirst } from "./key-order.ts";
 import { type Action, type Area, Keys, keyName } from "./keys.ts";
+import type { Restarted } from "./server.ts";
 import type { Shell } from "./shell.ts";
 
 /** The tree row the keys are on: a session, a folder to start terminals in, or neither. */
@@ -30,6 +31,8 @@ export interface KeyParts {
   rename?(id?: string, machine?: string): void;
   /** Opens `command` in a terminal in the folder of the tree row selected, or of what is shown. */
   terminal?(command: string[], row: Row | undefined): void;
+  /** Restarts, after asking, `what` on the machine `machine`, or else on the window's. */
+  restart?(what: Restarted, machine: string | undefined): void;
   /** Stops the session of the tree row selected, or the one shown. */
   stop?(row: Row | undefined): void;
   /** Zooms the window a level in or out, or back to the zoom the settings keep. */
@@ -97,6 +100,10 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         return parts.resume?.(selectedRow(frame)?.machine);
       case "session.stop":
         return parts.stop?.(selectedRow(frame));
+      case "server.restart":
+        return parts.restart?.("server", selectedRow(frame)?.machine);
+      case "terminal_host.restart":
+        return parts.restart?.("terminal_host", selectedRow(frame)?.machine);
       case "settings.open":
         if (parts.settings) return parts.settings();
         location.hash = "#/settings";

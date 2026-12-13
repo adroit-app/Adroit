@@ -51,6 +51,8 @@ describe("what a tree row's menu offers", () => {
     ).toEqual([
       { label: "Unfold", fold: true },
       { label: "Rename this machine", button: "Rename this machine" },
+      { label: "Restart server…", action: "server.restart", apart: true },
+      { label: "Restart terminal host…", action: "terminal_host.restart" },
     ]);
   });
 });

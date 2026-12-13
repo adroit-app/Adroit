@@ -22,11 +22,12 @@ windows. A terminal it starts, to sign in to an agent, is shown in the window
 of the work last in front. In a browser the settings are a page of the window instead.
 
 The menu bar holds the page's actions under menus as the old Adroit's did:
-Session, Edit, View, Go, Layout, Window and Help, with Settings… in the app
-menu. An item does in the window in front what its key would, and shows the
-key the page binds it to, so a keys.toml is followed there too; the menu never
-takes a key the page binds to something else. Close Window does not take the
-key that closes a tab.
+Session, Edit, View, Go, Layout, Window and Help, with Settings…, Restart
+Server… and Restart Terminal Host… in the app menu. An item does in the
+window in front what its key would, and shows the key the page binds it to,
+so a keys.toml is followed there too; the menu never takes a key the page
+binds to something else. Close Window does not take the key that closes a
+tab.
 
 A folder of the machine the app runs on can be shown in Finder, or the
 system's file manager elsewhere, from its row's context menu.

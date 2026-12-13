@@ -90,6 +90,8 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
         vec![
             N(Native::About),
             page("settings.open", "Settings…"),
+            page("server.restart", "Restart Server…"),
+            page("terminal_host.restart", "Restart Terminal Host…"),
             Sep,
             N(Native::Services),
             Sep,
@@ -103,6 +105,8 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
         vec![
             N(Native::About),
             page("settings.open", "Settings…"),
+            page("server.restart", "Restart Server…"),
+            page("terminal_host.restart", "Restart Terminal Host…"),
             Sep,
             // GTK draws the platform's own Quit disabled, as it does Minimize.
             Item::Own {
@@ -559,6 +563,24 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn the_restarts_follow_settings_in_the_app_menu_as_the_old_adroit_s_did() {
+        for mac in [true, false] {
+            let app = &menus(mac)[0].items;
+            let settings = app
+                .iter()
+                .position(|item| *item == page("settings.open", "Settings…"))
+                .unwrap();
+            assert_eq!(
+                app[settings + 1..settings + 3],
+                [
+                    page("server.restart", "Restart Server…"),
+                    page("terminal_host.restart", "Restart Terminal Host…"),
+                ]
+            );
+        }
     }
 
     #[test]
