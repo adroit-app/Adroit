@@ -163,6 +163,11 @@ a:hover {
   outline: 2px solid var(--run);
   outline-offset: -2px;
 }
+/* The blue ring would read as one more blue button beside the action's own colour. */
+.view-buttons button:focus-visible {
+  outline-color: var(--text-2);
+  outline-offset: 2px;
+}
 
 /* Icons, drawn as thin as Adroit's. */
 .icon {
@@ -1897,11 +1902,6 @@ dialog.view-dialog h2 {
 .view-action.danger {
   border-color: var(--fail);
   background: var(--fail);
-}
-/* The blue ring would read as one more blue button beside the action's own colour. */
-.view-buttons button:focus-visible {
-  outline-color: var(--text-2);
-  outline-offset: 2px;
 }
 .contributed-item {
   padding: 0;
