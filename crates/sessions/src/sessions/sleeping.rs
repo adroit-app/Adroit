@@ -263,10 +263,7 @@ impl Sessions {
         native::before_launch(&self.dir, &old.agent, &marker.session)
             .map_err(|error| error.to_string())?;
         directory(&old.cwd)?;
-        let agent = old
-            .launch
-            .as_ref()
-            .ok_or("the sleeping session has no saved launch settings")?;
+        let agent = &self.kept_agent(&old)?;
         let replacement = uuid::Uuid::now_v7().simple().to_string();
         let waking = Waking {
             version: 1,
@@ -278,7 +275,10 @@ impl Sessions {
         File::open(&self.dir)
             .and_then(|file| file.sync_all())
             .map_err(|e| e.to_string())?;
-        let mut record = old.clone();
+        let mut record = Record {
+            launch: Some(agent.clone()),
+            ..old.clone()
+        };
         let checkpoint = self.dir.join(format!("{id}.checkpoint.json"));
         if let Err(error) = self
             .launch(
@@ -417,6 +417,27 @@ mod tests {
         sessions.recover_wake("s1").await.unwrap();
         assert!(!sessions.dir.join("s1.waking.json").exists());
         assert!(kept(&sessions.dir, &current).is_some());
+    }
+
+    #[test]
+    fn a_sleeping_record_kept_in_an_older_shape_wakes_as_the_machine_now_sets_its_agent_up() {
+        let (sessions, dir) = super::super::tests::sessions(Vec::new());
+        let older: Record = serde_json::from_value(json!({
+            "id": "s1", "cwd": dir.path().display().to_string(), "agent": "claude", "started": 1,
+            "launch": {"adapter": "claude", "home": "/accounts/work"}
+        }))
+        .unwrap();
+        assert_eq!(older.launch, None);
+        assert_eq!(
+            sessions.kept_agent(&older).unwrap(),
+            sessions.agents["claude"]
+        );
+
+        let gone = Record {
+            agent: "gone".into(),
+            ..older
+        };
+        assert!(sessions.kept_agent(&gone).is_err());
     }
 
     #[test]

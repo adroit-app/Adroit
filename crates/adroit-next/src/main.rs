@@ -893,16 +893,44 @@ fn served(socket: &std::path::Path) -> Option<(&std::path::Path, &str)> {
 
 /// The agent set up under `id` in the settings the server of the state
 /// folder the sign-in names runs with, as a sign-in adroit-chat starts from
-/// a terminal names it.
+/// a terminal names it. A sign-in the server started that cannot read its
+/// agent ends there: adroit-chat would otherwise sign the kind's own account
+/// in, which may not be the profile's.
 fn set_up_agent(id: &str) -> Option<adroit_chat::Agent> {
-    let state = std::env::var_os(adroit_sessions::sessions::SIGN_IN_STATE)?;
-    let path: PathBuf =
-        serde_json::from_slice(&std::fs::read(settings::request_source(Path::new(&state))).ok()?)
-            .ok()?;
-    if !path.is_absolute() {
-        return None;
+    let state = std::env::var_os(adroit_sessions::sessions::SIGN_IN_STATE);
+    match sign_in_agent(state.as_deref(), id) {
+        Ok(agent) => agent,
+        Err(error) => {
+            eprintln!("adroit-next: the sign-in cannot start: {error}");
+            std::process::exit(1);
+        }
     }
-    settings::load_required(&path).ok()?.agents.remove(id)
+}
+
+/// The agent `id` names in the settings the server of `state` runs with;
+/// none for a sign-in no server started.
+fn sign_in_agent(
+    state: Option<&std::ffi::OsStr>,
+    id: &str,
+) -> Result<Option<adroit_chat::Agent>, String> {
+    let Some(state) = state else {
+        return Ok(None);
+    };
+    let source = settings::request_source(Path::new(state));
+    let path: PathBuf = std::fs::read(&source)
+        .map_err(|error| format!("{}: {error}", source.display()))
+        .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|error| error.to_string()))?;
+    if !path.is_absolute() {
+        return Err(format!(
+            "the settings are not named whole: {}",
+            path.display()
+        ));
+    }
+    settings::load_required(&path)?
+        .agents
+        .remove(id)
+        .map(Some)
+        .ok_or_else(|| format!("no agent named {id} is set up on this machine"))
 }
 
 /// Runs the sign-in adroit-chat starts from a terminal, when `args` name
@@ -1521,6 +1549,34 @@ mod tests {
 
     fn agent(value: serde_json::Value) -> adroit_chat::Agent {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_sign_in_names_its_agent_from_the_server_s_settings_or_refuses() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        std::fs::create_dir(&state).unwrap();
+        let file = dir.path().join("settings.toml");
+        std::fs::write(
+            settings::request_source(&state),
+            serde_json::to_vec(&file).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            &file,
+            "[[agents]]\nid = \"work\"\nkind = \"claude\"\nconfigDir = \"/accounts/work\"\n",
+        )
+        .unwrap();
+
+        assert_eq!(sign_in_agent(None, "work"), Ok(None));
+        assert!(matches!(
+            sign_in_agent(Some(state.as_os_str()), "work"),
+            Ok(Some(agent)) if agent.id == "work"
+        ));
+        assert!(sign_in_agent(Some(state.as_os_str()), "gone").is_err());
+        std::fs::write(&file, "[[agents]\n").unwrap();
+        assert!(sign_in_agent(Some(state.as_os_str()), "work").is_err());
+        assert!(sign_in_agent(Some(dir.path().join("none").as_os_str()), "work").is_err());
     }
 
     #[test]

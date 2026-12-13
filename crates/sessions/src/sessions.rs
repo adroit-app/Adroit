@@ -1335,6 +1335,19 @@ impl Sessions {
             .map_err(|error| format!("the agent's options did not read: {error}"))
     }
 
+    /// The agent `record` runs again: the one it kept, or, for one kept in a
+    /// shape adroit-chat does not describe, the agent of its name as the
+    /// machine now sets it up, as continuing it would.
+    fn kept_agent(&self, record: &Record) -> Result<Agent, String> {
+        match &record.launch {
+            Some(saved) => Ok(saved.clone()),
+            None => self
+                .configured()?
+                .agent_in(&record.agent, &record.cwd)
+                .cloned(),
+        }
+    }
+
     fn agent_in(&self, agent: &str, cwd: &str) -> Result<&Agent, String> {
         let Some(found) = self.agents.get(agent) else {
             return Err(format!("no agent named {agent} is set up on this machine"));
