@@ -64,6 +64,7 @@ import notes from "@tabler/icons/outline/notes.svg?raw";
 import palette from "@tabler/icons/outline/palette.svg?raw";
 import pencil from "@tabler/icons/outline/pencil.svg?raw";
 import photo from "@tabler/icons/outline/photo.svg?raw";
+import playerPause from "@tabler/icons/outline/player-pause.svg?raw";
 import playerSkipForward from "@tabler/icons/outline/player-skip-forward.svg?raw";
 import plus from "@tabler/icons/outline/plus.svg?raw";
 import puzzle from "@tabler/icons/outline/puzzle.svg?raw";
@@ -133,6 +134,7 @@ const SVGS = {
   memory,
   message,
   "message-plus": messagePlus,
+  "player-pause": playerPause,
   "player-skip-forward": playerSkipForward,
   plus,
   palette,

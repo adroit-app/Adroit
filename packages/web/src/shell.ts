@@ -350,7 +350,7 @@ const GLYPHS: Record<SessionState, [IconName, string]> = {
   stopped: ["circle", "Stopped"],
   start: ["loader", "Starting"],
   done: ["check", "Completed, unread"],
-  suspended: ["player-skip-forward", "Interrupted; continue to resume"],
+  suspended: ["player-pause", "Interrupted; continue to resume"],
   fail: ["alert-triangle", "Failed"],
   moved: ["arrow-forward-up", "Released to be continued elsewhere"],
 };
