@@ -125,6 +125,43 @@ export const TerminalInWindow: StoryObj = {
     return frame.element;
   },
 };
+const overflowing = [
+  "New session",
+  "/Users/me/notebook/records/memos/01m9m14zrb-a-long-memo.md",
+  "VM が vitro の状態ファイルへ書き込めない件",
+  "Release checklist for the next version",
+  "zsh — ~/ghq/github.com/example/project",
+  "Refactor the link handshake",
+  "Investigate flaky terminal resize",
+  "README.md",
+  "Draft the changelog",
+  "Last tab",
+];
+/** More tabs than the row can show, the middle one selected. */
+export const TabsOverflowing: StoryObj = {
+  render: () => {
+    const frame = shell();
+    const fixture = content(frame, {
+      keep: { getItem: () => null, setItem() {} },
+      key: "fixture.overflow",
+      label: (resource) => (resource.kind === "file" ? resource.path : resource.id),
+      selected() {},
+      async mount() {
+        return { close() {} };
+      },
+    });
+    let layout = createLayout();
+    overflowing.forEach((path, index) => {
+      layout = openResource(
+        layout,
+        { kind: "file", machine: "fixture", path },
+        { tab: `t${index}`, pane: `p${index}` },
+      );
+    });
+    fixture.replace({ ...layout, active: "t4" });
+    return frame.element;
+  },
+};
 export const TabsStepByStep: StoryObj = {
   render: TabsAndSplits.render,
   play: async ({ canvasElement }) => {

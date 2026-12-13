@@ -42,6 +42,7 @@ import { pointerDrag } from "./pointer-drag.ts";
 import type { SessionScreen } from "./session-screen.ts";
 import type { Crumb, Keep, Shell } from "./shell.ts";
 import { resizeRatio, splitTracks } from "./split-geometry.ts";
+import { tabArrows, tabPage, wheelAcross } from "./tab-scroll.ts";
 import type { TerminalScreen } from "./terminal-screen.ts";
 import { type WinbarStrip, winbarStrip } from "./winbar.ts";
 import type { MenuEntry } from "./window-menu.ts";
@@ -103,13 +104,64 @@ export function content(frame: Shell, parts: ContentParts) {
     role: "tablist",
     ariaLabel: "Open tabs",
   });
+  const arrow = (direction: -1 | 1) => {
+    const label = direction < 0 ? "Scroll tabs back" : "Scroll tabs forward";
+    const button = element(
+      "button",
+      {
+        type: "button",
+        className: `content-tabs-arrow ${direction < 0 ? "back" : "forward"}`,
+        ariaLabel: label,
+        title: label,
+        tabIndex: -1,
+        hidden: true,
+      },
+      icon(direction < 0 ? "chevron-left" : "chevron-right", 14),
+    );
+    button.addEventListener("click", () =>
+      tabs.scrollBy({ left: direction * tabPage(tabs.clientWidth), behavior: "smooth" }),
+    );
+    return button;
+  };
+  const back = arrow(-1);
+  const forward = arrow(1);
+  const arrows = () => {
+    const shown = tabArrows(tabs);
+    back.hidden = !shown.back;
+    forward.hidden = !shown.forward;
+  };
+  const reveal = () =>
+    tabs
+      .querySelector<HTMLElement>('[aria-selected="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  tabs.addEventListener("scroll", arrows, { passive: true });
+  tabs.addEventListener(
+    "wheel",
+    (event) => {
+      const across = wheelAcross(event);
+      if (across === undefined || tabs.scrollWidth <= tabs.clientWidth) return;
+      event.preventDefault();
+      tabs.scrollLeft += across;
+    },
+    { passive: false },
+  );
+  // A row laid out after its tabs were drawn, or narrowed since, would leave the selected one out of sight.
+  new ResizeObserver(() => {
+    reveal();
+    arrows();
+  }).observe(tabs);
   const controls = element("div", { className: "content-controls" });
   const tree = element("div", { className: "content-tree" });
   const parking = element("div", { className: "content-parking", hidden: true });
   const root = element(
     "div",
     { className: "content-layout" },
-    element("div", { className: "content-header" }, tabs, controls),
+    element(
+      "div",
+      { className: "content-header" },
+      element("div", { className: "content-tab-strip" }, tabs, back, forward),
+      controls,
+    ),
     tree,
   );
   root.append(parking);
@@ -473,10 +525,9 @@ export function content(frame: Shell, parts: ContentParts) {
     // The row scrolls without a scrollbar, so a tab brings itself into view as it opens.
     if (layout.active !== scrolledTo) {
       scrolledTo = layout.active;
-      tabs
-        .querySelector<HTMLElement>('[aria-selected="true"]')
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      reveal();
     }
+    arrows();
     const used = new Set<string>();
     if (active) drawNode(active.root, tree, used);
     for (const [id, el] of nodes)

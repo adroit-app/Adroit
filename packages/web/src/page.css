@@ -2516,18 +2516,55 @@ adroit-chat[hidden] {
 .content-header {
   display: flex;
   flex-wrap: wrap;
+  column-gap: 8px;
   flex: none;
   min-height: 34px;
   min-width: 0;
 }
-.content-tabs {
+/* The arrows lie over the row's ends rather than beside them, so showing one
+   does not narrow the row and move the tabs under the pointer. */
+.content-tab-strip {
+  position: relative;
   display: flex;
   flex: 1 1 160px;
+  min-width: 0;
+}
+.content-tabs {
+  display: flex;
+  flex: 1;
   min-height: 34px;
   overflow-x: auto;
   min-width: 0;
   overflow-y: hidden;
   scrollbar-width: none;
+  scroll-padding-inline: 30px;
+}
+.content-tabs-arrow {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+  border: 0;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.content-tabs-arrow[hidden] {
+  display: none;
+}
+.content-tabs-arrow:hover {
+  color: var(--text);
+}
+.content-tabs-arrow.back {
+  left: 0;
+  background: linear-gradient(to right, var(--ground) 70%, transparent);
+}
+.content-tabs-arrow.forward {
+  right: 0;
+  background: linear-gradient(to left, var(--ground) 70%, transparent);
 }
 .content-tabs::-webkit-scrollbar {
   display: none;
