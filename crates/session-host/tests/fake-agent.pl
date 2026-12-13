@@ -14,16 +14,35 @@ use JSON::PP;
 use Cwd qw(getcwd);
 
 $| = 1;
-# Run with no session host to end it, it would outlive the test; it ends
-# by itself, and its host with it.
-alarm 30;
 my $json = JSON::PP->new->canonical;
 my %waiting;    # permission id => prompt id it holds up
 my $asked = 0;
 my @mcp;      # names of the MCP servers the session was opened with
 my %mode = map { /^([^=]+)=(.*)$/ ? ($1 => $2) : ($_ => 1) } @ARGV;
 
-while (my $line = <STDIN>) {
+# Run with no session host to end it, it would outlive the test; it ends
+# by itself, and its host with it, once nothing has reached it for a while.
+# A bound on its whole life would instead cut short a test that keeps it
+# busy, such as one carrying a prompt of many megabytes in a debug build.
+my $unread = '';
+sub next_line {
+    my $searched = 0;
+    while (1) {
+        my $end = index($unread, "\n", $searched);
+        if ($end >= 0) {
+            alarm 0;
+            return substr($unread, 0, $end + 1, '');
+        }
+        $searched = length $unread;
+        alarm 30;
+        my $read = sysread(STDIN, $unread, 1 << 16, length $unread);
+        next if $read;
+        alarm 0;
+        return length $unread ? substr($unread, 0, length $unread, '') : undef;
+    }
+}
+
+while (defined(my $line = next_line())) {
     my $msg = $json->decode($line);
     my $method = $msg->{method} // '';
     if ($method eq 'initialize') {
