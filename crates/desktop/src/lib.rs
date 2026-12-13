@@ -151,6 +151,19 @@ pub async fn login_path(shell: impl AsRef<Path>) -> Option<String> {
         .map(String::from)
 }
 
+/// The program called `name` that a shell with `path` as its PATH would run:
+/// the first executable file of that name in its folders.
+pub fn program_on(name: &str, path: &str) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    std::env::split_paths(path)
+        .filter(|folder| folder.is_absolute())
+        .map(|folder| folder.join(name))
+        .find(|program| {
+            std::fs::metadata(program)
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        })
+}
+
 /// `path`, to reveal in the system's file manager, when it names a whole
 /// path that is there; the page names it, and a relative one would be read
 /// against wherever the app happened to start.
@@ -196,6 +209,40 @@ mod tests {
         let dir = shell("echo /opt/agents/bin; exit 1");
         assert_eq!(login_path(dir.path().join("shell")).await, None);
         assert_eq!(login_path(dir.path().join("missing")).await, None);
+    }
+
+    #[test]
+    fn a_program_is_found_in_the_first_folder_of_the_path_that_runs_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (none, plain, first, second) = (
+            dir.path().join("none"),
+            dir.path().join("plain"),
+            dir.path().join("first"),
+            dir.path().join("second"),
+        );
+        for folder in [&plain, &first, &second] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        std::fs::write(plain.join("nvim"), "").unwrap();
+        for folder in [&first, &second] {
+            let program = folder.join("nvim");
+            std::fs::write(&program, "").unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let path = |folders: &[&Path]| {
+            std::env::join_paths(folders)
+                .unwrap()
+                .into_string()
+                .unwrap()
+        };
+
+        assert_eq!(
+            program_on("nvim", &path(&[&none, &plain, &first, &second])),
+            Some(first.join("nvim"))
+        );
+        assert_eq!(program_on("nvim", &path(&[&none, &plain])), None);
+        assert_eq!(program_on("nvim", ""), None);
     }
 
     #[test]

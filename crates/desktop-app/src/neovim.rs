@@ -28,9 +28,11 @@ pub struct Neovim {
 /// Runs the editors for the app's pages, Neovim from the search path with
 /// the user's configuration under the app's own name.
 pub fn start(app: &AppHandle) {
+    let defaults = Options::default();
     let options = Options {
         app_name: "adroit-next-prompt".into(),
-        ..Options::default()
+        program: nvim().map_or(defaults.program.clone(), Into::into),
+        ..defaults
     };
     let (editors, notices) = Editors::new(options);
     tauri::async_runtime::spawn(relay(app.clone(), notices));
@@ -38,6 +40,17 @@ pub fn start(app: &AppHandle) {
         editors,
         opened: Mutex::default(),
     });
+}
+
+/// Neovim on the app's own PATH, or else on the one the user's login shell
+/// sets up: an app started from the Finder or the Dock has only the system's.
+fn nvim() -> Option<std::path::PathBuf> {
+    let here = std::env::var("PATH").unwrap_or_default();
+    adroit_desktop::program_on("nvim", &here).or_else(|| {
+        let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into());
+        let path = tauri::async_runtime::block_on(adroit_desktop::login_path(shell))?;
+        adroit_desktop::program_on("nvim", &path)
+    })
 }
 
 /// `request`, its editor named for the window `label`, so that no page
