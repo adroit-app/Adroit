@@ -47,11 +47,13 @@ it("asks before a restart, saying what goes on and what ends", () => {
     title: "Restart the server of linux",
     body: "It starts again on the program installed now. Sessions and terminals go on, and windows link again.",
     go: "Restart",
+    risk: "caution",
   });
   expect(restartAsked("terminal_host", "linux")).toEqual({
     title: "Restart the terminal host of linux",
     body: "Every terminal there ends, with what runs in it. Sessions go on.",
     go: "Restart",
+    risk: "danger",
   });
 });
 

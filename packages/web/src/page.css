@@ -41,6 +41,8 @@
   --usage-memory: #81b29a;
   --usage-storage: #d7a472;
   --on-run: #fff;
+  /* Dark in either scheme: white on the light scheme's orange is unreadable. */
+  --on-wait: #131a24;
   --mono: "SF Mono", Menlo, ui-monospace, "Hiragino Kaku Gothic ProN", monospace;
   --sans:
     -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Segoe UI", sans-serif;
@@ -1886,6 +1888,20 @@ dialog.view-dialog h2 {
   background: var(--run);
   color: var(--on-run);
   font-weight: 500;
+}
+.view-action.caution {
+  border-color: var(--wait);
+  background: var(--wait);
+  color: var(--on-wait);
+}
+.view-action.danger {
+  border-color: var(--fail);
+  background: var(--fail);
+}
+/* The blue ring would read as one more blue button beside the action's own colour. */
+.view-buttons button:focus-visible {
+  outline-color: var(--text-2);
+  outline-offset: 2px;
 }
 .contributed-item {
   padding: 0;

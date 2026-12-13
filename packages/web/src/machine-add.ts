@@ -153,12 +153,24 @@ export function removeDialog(name: string, removed: () => void): void {
   );
 }
 
+/**
+ * What a dialog asks before doing something: its words, and what doing it
+ * risks, which colours the button that does it.
+ */
+export interface Asked {
+  title: string;
+  body: string;
+  go: string;
+  risk?: "caution" | "danger";
+}
+
 /** Asks, in the words `asked` gives, whether to do what `done` does; Cancel is chosen first. */
-export function askDialog(
-  asked: { title: string; body: string; go: string },
-  done: () => void,
-): void {
-  const go = element("button", { type: "button", className: "view-action" }, asked.go);
+export function askDialog(asked: Asked, done: () => void): void {
+  const go = element(
+    "button",
+    { type: "button", className: asked.risk ? `view-action ${asked.risk}` : "view-action" },
+    asked.go,
+  );
   const cancel = element(
     "button",
     { type: "button", className: "view-close", autofocus: true },

@@ -1,6 +1,8 @@
 // The `server` stream: which program the machine runs, and restarting it or
 // its terminal host.
 
+import type { Asked } from "./machine-add.ts";
+
 export type ServerReply =
   | { op: "about"; version: string; service: boolean }
   | { op: "restarting" }
@@ -46,20 +48,19 @@ async function answered(
 }
 
 /** What the window asks before restarting `what` on the machine called `machine`. */
-export function restartAsked(
-  what: Restarted,
-  machine: string,
-): { title: string; body: string; go: string } {
+export function restartAsked(what: Restarted, machine: string): Asked {
   return what === "server"
     ? {
         title: `Restart the server of ${machine}`,
         body: "It starts again on the program installed now. Sessions and terminals go on, and windows link again.",
         go: "Restart",
+        risk: "caution",
       }
     : {
         title: `Restart the terminal host of ${machine}`,
         body: "Every terminal there ends, with what runs in it. Sessions go on.",
         go: "Restart",
+        risk: "danger",
       };
 }
 
