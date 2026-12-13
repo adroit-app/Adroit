@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "acp-adapter"
-version = "0.17.0"
+version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6658782dc7e35e30c4d3374a84dfc3f2e97add9969367f641ef39aa48b24099f"
+checksum = "56ae5814e20c7599fc7d9944aede1f8069c25fa37ec06c44f0cf1e2924a2f4a6"
 dependencies = [
  "agent-client-protocol",
  "base64 0.23.1",
@@ -28,18 +28,21 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "adroit-chat"
-version = "0.9.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bce48cc0634f40f37f2abed1b10682ad1faddb1b2d62b40e38dc760150dadad1"
+checksum = "b839f937ac97f4e0434a462c2264a654e2c1f4600a42c4741c02d5dce58d39c2"
 dependencies = [
  "acp-adapter",
  "agent-client-protocol",
  "arboard",
+ "async-process",
  "base64 0.23.1",
  "block2",
  "dirs",
  "dispatch2",
+ "futures",
  "ignore",
+ "libc",
  "nvim-rs",
  "objc2",
  "objc2-app-kit",

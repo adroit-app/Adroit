@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@adroit-app/chat-core": "0.9.0",
-    "@adroit-app/chat-ui": "0.9.0",
+    "@adroit-app/chat-core": "0.12.0",
+    "@adroit-app/chat-ui": "0.12.0",
     "@arto-app/markdown": "0.50.1",
     "smol-toml": "1.9.1",
     "@next-adroit/chat": "workspace:*",
