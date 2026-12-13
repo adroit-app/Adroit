@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 acp-adapter.workspace = true
+adroit-chat.workspace = true
 adroit-extension.workspace = true
 adroit-protocol.workspace = true
 serde_json.workspace = true

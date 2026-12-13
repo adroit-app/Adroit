@@ -20,6 +20,20 @@ pub struct Extension {
     pub settings: Map<String, Value>,
 }
 
+/// What a host beside a machine tells the extensions permitted
+/// [`adroit_extension::agents::PERMISSION`]: the agents sessions start with
+/// there, read again each time one asks.
+pub trait Agents: Send + Sync {
+    /// The agents now, each as the adroit-chat crate describes one.
+    fn agents(&self) -> Result<Vec<Value>, String>;
+}
+
+impl<F: Fn() -> Result<Vec<Value>, String> + Send + Sync> Agents for F {
+    fn agents(&self) -> Result<Vec<Value>, String> {
+        self()
+    }
+}
+
 /// Why an extension gave no answer.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum AskError {
@@ -98,6 +112,8 @@ pub(crate) struct Shared {
     pub(crate) changes: broadcast::Sender<Added>,
     /// Every extension the host runs, once all are started.
     pub(crate) peers: OnceLock<Vec<Peer>>,
+    /// The machine's agents, for a host beside one.
+    pub(crate) agents: Option<Arc<dyn Agents>>,
 }
 
 #[derive(Default)]
@@ -225,12 +241,29 @@ impl Shared {
 }
 
 impl Host {
-    /// Starts every extension in `extensions`.
+    /// Starts every extension in `extensions`, beside no machine.
     pub fn start(extensions: impl IntoIterator<Item = Extension>) -> Self {
+        Self::started(extensions, None)
+    }
+
+    /// Starts every extension in `extensions` beside a machine whose agents
+    /// `agents` reads.
+    pub fn start_on_machine(
+        extensions: impl IntoIterator<Item = Extension>,
+        agents: Arc<dyn Agents>,
+    ) -> Self {
+        Self::started(extensions, Some(agents))
+    }
+
+    fn started(
+        extensions: impl IntoIterator<Item = Extension>,
+        agents: Option<Arc<dyn Agents>>,
+    ) -> Self {
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             changes: broadcast::channel(256).0,
             peers: OnceLock::new(),
+            agents,
         });
         let starting: Vec<_> = extensions
             .into_iter()

@@ -52,6 +52,30 @@ pub(crate) async fn answer(
     result.unwrap_or_else(|reason| ProfilesReply::Refused { reason })
 }
 
+/// The machine's agents as its extensions are told them: those `source`
+/// reads now, or `fixed` for a server given no source.
+pub(crate) struct Told {
+    pub(crate) source: Option<std::sync::Arc<dyn adroit_sessions::profiles::Source>>,
+    pub(crate) fixed: BTreeMap<String, Agent>,
+}
+
+impl adroit_extension_host::Agents for Told {
+    fn agents(&self) -> Result<Vec<serde_json::Value>, String> {
+        let read;
+        let agents = match &self.source {
+            Some(source) => {
+                read = source.read()?.agents;
+                &read
+            }
+            None => &self.fixed,
+        };
+        agents
+            .values()
+            .map(|agent| serde_json::to_value(agent).map_err(|e| e.to_string()))
+            .collect()
+    }
+}
+
 fn matches(id: &str, profile: &Agent, agent: &str) -> bool {
     id == agent
         || (!matches!(profile.kind, adroit_chat::Kind::Acp { .. }) && profile.kind.name() == agent)
@@ -111,6 +135,42 @@ mod tests {
             id: id.into(),
             ..Agent::by_itself(kind).unwrap()
         }
+    }
+
+    struct Reads(Result<BTreeMap<String, Agent>, String>);
+
+    impl adroit_sessions::profiles::Source for Reads {
+        fn read(&self) -> Result<adroit_sessions::profiles::Catalog, String> {
+            Ok(adroit_sessions::profiles::Catalog {
+                agents: self.0.clone()?,
+                default_profile: None,
+            })
+        }
+    }
+
+    #[test]
+    fn extensions_are_told_the_profiles_as_the_settings_read_now_or_the_fixed_ones_without_settings()
+     {
+        use adroit_extension_host::Agents;
+        let work =
+            serde_json::json!({"id": "work", "kind": "claude", "configDir": "/accounts/work"});
+        let read = BTreeMap::from([("work".into(), serde_json::from_value(work.clone()).unwrap())]);
+        let fixed = BTreeMap::from([("codex".into(), Agent::by_itself("codex").unwrap())]);
+        let told = |source: Option<Reads>| Told {
+            source: source.map(|source| std::sync::Arc::new(source) as _),
+            fixed: fixed.clone(),
+        };
+
+        assert_eq!(told(Some(Reads(Ok(read)))).agents(), Ok(vec![work]));
+        assert_eq!(
+            told(None).agents(),
+            Ok(vec![serde_json::json!({"id": "codex", "kind": "codex"})])
+        );
+        assert!(
+            told(Some(Reads(Err("unreadable".into()))))
+                .agents()
+                .is_err()
+        );
     }
 
     #[test]

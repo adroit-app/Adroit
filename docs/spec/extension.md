@@ -93,7 +93,7 @@ default = "GB"
   what is for every kind; this decides what a window shows, not what a client
   may reach.
 - `permissions` names what it asks to reach of what the core mediates: `vcs`
-  to ask about a repository.
+  to ask about a repository, `agents` to be told the machine's agents.
 - Each contribution has an `id` unique among its kind, a `title`, and the
   kinds of subject it is made about: `machine`, `workspace`, `worktree`,
   `session`, `account`.
@@ -142,6 +142,7 @@ is kept as its log.
 | --- | --- | --- | --- |
 | `update` | notification | `subject`, `contributions` | |
 | `repository` | request | `path` | `{"root": "…", "vcs": "git", "remotes": [{"name": "…", "url": "…"}], "branches": ["…"]}`, or `null` |
+| `agents` | request | | `[{"id": "…", "kind": "claude", …}]` |
 
 `update` is everything the extension adds about a subject now, replacing what
 it told before; an empty list takes it all away. What its manifest does not
@@ -155,6 +156,12 @@ provider of version control keeping it tells; `null` when none keeps it. It
 is answered only to an extension whose manifest declares the permission
 `vcs`. A request made while the extension is shutting down is refused.
 
+`agents` asks for the agents sessions start with on the machine as they are
+now, each as adroit-chat describes a profile; without profiles in the
+settings, the kinds the machine offers by themselves. It is answered only to
+an extension whose manifest declares the permission `agents`, and only by a
+host beside a machine.
+
 ### Subjects
 
 ```json
@@ -164,6 +171,8 @@ is answered only to an extension whose manifest declares the permission
 {"kind": "session", "id": "…"}
 {"kind": "account", "agent": "claude"}
 ```
+
+An account is named by the id of the profile that uses it.
 
 ### Contributions
 

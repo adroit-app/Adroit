@@ -42,6 +42,10 @@ pub enum ExtensionRequest {
     /// [`crate::vcs::Repository`], or `null` when no version control keeps
     /// it. Only an extension permitted [`crate::vcs::KIND`] is answered.
     Repository { path: String },
+    /// The agents sessions start with on the machine now, each as the
+    /// adroit-chat crate describes one. Only an extension permitted
+    /// [`crate::agents::PERMISSION`] is answered.
+    Agents,
 }
 
 /// What a host tells an extension, needing no answer.
@@ -213,7 +217,7 @@ impl Methods for HostNotification {
 }
 
 impl Methods for ExtensionRequest {
-    const METHODS: &'static [&'static str] = &["repository"];
+    const METHODS: &'static [&'static str] = &["repository", "agents"];
 }
 
 impl Methods for ExtensionNotification {

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use adroit_extension::{
     ExtensionNotification, ExtensionRequest, HostNotification, HostRequest, Incoming, Manifest,
-    PROTOCOL, RpcError, notification_line, read_line, request_line, response_line, vcs,
+    PROTOCOL, RpcError, agents, notification_line, read_line, request_line, response_line, vcs,
 };
 use adroit_protocol::extension::Subject;
 use serde_json::{Map, Value};
@@ -405,6 +405,20 @@ async fn answer(
                 .await
                 .map_err(|e| refused(e.to_string()))?;
             Ok(serde_json::to_value(repository).expect("a repository serializes"))
+        }
+        ExtensionRequest::Agents => {
+            if !manifest.permissions.contains(agents::PERMISSION) {
+                return Err(refused(format!(
+                    "{} is not permitted {}",
+                    manifest.id,
+                    agents::PERMISSION
+                )));
+            }
+            let source = shared
+                .agents
+                .as_ref()
+                .ok_or_else(|| refused("this host runs beside no machine".into()))?;
+            Ok(Value::Array(source.agents().map_err(refused)?))
         }
     }
 }

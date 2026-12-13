@@ -186,7 +186,13 @@ pub async fn serve(config: Config) -> io::Result<()> {
     if let Some(source) = &config.requests {
         source.activate(&state).map_err(io::Error::other)?;
     }
-    let extensions = Arc::new(adroit_extension_host::Host::start(config.extensions));
+    let extensions = Arc::new(adroit_extension_host::Host::start_on_machine(
+        config.extensions,
+        Arc::new(crate::profiles::Told {
+            source: config.profile_source.clone(),
+            fixed: config.agents.clone(),
+        }),
+    ));
     let scratch = Arc::new(crate::scratch::Scratch::new(
         config.scratch,
         config.places.clone(),

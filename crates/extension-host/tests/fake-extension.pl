@@ -16,7 +16,8 @@
 # provider of version control, it keeps the folder `root=PATH` and what is
 # under it, as named or where links lead, and its one remote; with `mute`,
 # it answers nothing. With `repository=PATH`, on each watch it asks its host
-# for the repository PATH lies in, and writes what it is answered to its log.
+# for the repository PATH lies in, and writes what it is answered to its log;
+# with `agents`, it asks for the machine's agents the same way.
 use strict;
 use warnings;
 use Cwd qw(realpath);
@@ -58,6 +59,7 @@ while (my $line = <STDIN>) {
         send_line({method => 'update', params => {subject => $subject, contributions => \@meters}});
         send_line({id => 'r', method => 'repository', params => {path => $mode{repository}}})
             if $mode{repository};
+        send_line({id => 'a', method => 'agents'}) if $mode{agents};
         if ($mode{once} && !-e $mode{once}) {
             open my $mark, '>', $mode{once} or die;
             close $mark;

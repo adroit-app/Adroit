@@ -26,17 +26,17 @@ fn fake_providing(kind: &str, id: &str, rank: i64, log: &Path, mode: &[String]) 
         format!("log={}", log.display()),
     ];
     command.extend(mode.iter().cloned());
-    let permissions = if mode.iter().any(|one| one == "permitted") {
-        r#"["vcs"]"#
-    } else {
-        "[]"
-    };
+    let permissions: Vec<&str> = [("permitted", "vcs"), ("permitted-agents", "agents")]
+        .into_iter()
+        .filter(|(given, _)| mode.iter().any(|one| one == given))
+        .map(|(_, permission)| permission)
+        .collect();
     let manifest = format!(
         r#"
 id = "{id}"
 version = "1.0.0"
 runs = "machine"
-permissions = {permissions}
+permissions = {permissions:?}
 
 [engines]
 adroit = "^0.1"
@@ -663,6 +663,65 @@ async fn an_extension_permitted_to_is_told_the_repository_a_folder_lies_in() {
         json!({"result": {"root": "/w", "vcs": "fake", "remotes": [
             {"name": "origin", "url": "git@github.com:me/fake.git"}], "branches": ["fix-login"]}})
     );
+    assert!(refused.get("error").is_some(), "{refused}");
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_extension_permitted_to_is_told_the_machine_s_agents_as_they_are_now() {
+    let dir = Dir::new();
+    let asking = |permitted: bool| {
+        let mut mode = vec!["agents".to_string()];
+        if permitted {
+            mode.push("permitted-agents".into());
+        }
+        mode
+    };
+    let agents = std::sync::Arc::new(std::sync::Mutex::new(vec![
+        json!({"id": "work", "kind": "claude", "configDir": "/accounts/work"}),
+    ]));
+    let host = Host::start_on_machine(
+        [
+            fake_as("me.asker", 0, &dir.at("asker"), &asking(true)),
+            fake_as("me.other", 0, &dir.at("other"), &asking(false)),
+        ],
+        std::sync::Arc::new({
+            let agents = agents.clone();
+            move || Ok(agents.lock().unwrap().clone())
+        }),
+    );
+    agents
+        .lock()
+        .unwrap()
+        .push(json!({"id": "home", "kind": "codex"}));
+    host.watch(&Subject::Machine);
+
+    let asked = answered(&dir.at("asker")).await;
+    let refused = answered(&dir.at("other")).await;
+
+    assert_eq!(
+        asked,
+        json!({"result": [
+            {"id": "work", "kind": "claude", "configDir": "/accounts/work"},
+            {"id": "home", "kind": "codex"}]})
+    );
+    assert!(refused.get("error").is_some(), "{refused}");
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_host_beside_no_machine_tells_no_agents() {
+    let dir = Dir::new();
+    let host = Host::start([fake_as(
+        "me.asker",
+        0,
+        &dir.at("asker"),
+        &["agents".into(), "permitted-agents".into()],
+    )]);
+    host.watch(&Subject::Machine);
+
+    let refused = answered(&dir.at("asker")).await;
+
     assert!(refused.get("error").is_some(), "{refused}");
     host.shutdown().await;
 }

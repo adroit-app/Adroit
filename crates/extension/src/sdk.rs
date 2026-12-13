@@ -265,6 +265,17 @@ impl<W: AsyncWrite + Unpin> Replier<W> {
         })
     }
 
+    /// The agents sessions start with on the host's machine now, each as
+    /// the adroit-chat crate describes one. The manifest declares the
+    /// permission [`crate::agents::PERMISSION`] to be answered.
+    pub async fn agents(&self) -> Result<Vec<Value>, RpcError> {
+        let answer = self.ask(&ExtensionRequest::Agents).await?;
+        serde_json::from_value(answer).map_err(|e| RpcError {
+            code: RpcError::INTERNAL_ERROR,
+            message: format!("the host answered what does not read: {e}"),
+        })
+    }
+
     async fn ask(&self, asked: &ExtensionRequest) -> Result<Value, RpcError> {
         let gone = |message: String| RpcError {
             code: RpcError::INTERNAL_ERROR,
@@ -430,6 +441,27 @@ mod tests {
         let repository = asking.await.unwrap().unwrap().unwrap();
         assert_eq!(repository.root, "/w");
         assert_eq!(repository.remotes[0].url, "git@github.com:me/w.git");
+    }
+
+    #[tokio::test]
+    async fn an_extension_asks_its_host_for_the_machine_s_agents_and_is_answered() {
+        let (link, _, mut host, mut asked) = started(json!({})).await;
+        let replier = link.replier();
+        let asking = tokio::spawn(async move { replier.agents().await });
+
+        let request: Value =
+            serde_json::from_str(&asked.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(request["method"], json!("agents"));
+        assert_eq!(request.get("params"), None);
+        let agents = json!([{"id": "work", "kind": "claude", "configDir": "/accounts/work"}]);
+        host.write_all(&response_line(&request["id"], Ok(agents.clone())))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            asking.await.unwrap().unwrap(),
+            agents.as_array().unwrap().clone()
+        );
     }
 
     #[tokio::test]

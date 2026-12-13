@@ -1,12 +1,14 @@
-//! adroit.usage-limits: how much of the usage limits of the agents' accounts
-//! on the machine is used, as acp-adapter reads them, about each agent's
-//! account and about the machine.
+//! adroit.usage-limits: how much of the usage limits of the accounts the
+//! machine's agents use is used, as acp-adapter reads them, about each
+//! agent's account and about the machine.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::io;
+use std::path::Path;
 use std::time::Duration;
 
 use acp_adapter::usage::{self, Account, AccountUsage, Severity, UsageError, UsageLimit};
+use adroit_chat::agent::{Agent, Kind, expanded};
 use adroit_extension::{Commanded, Event, Link, RpcError};
 use adroit_protocol::extension::{
     Contribution, Gauge, Mark, Section, Subject, Tone, TreeItem, View,
@@ -21,6 +23,7 @@ pub const MANIFEST: &str = r#"
 id = "adroit.usage-limits"
 version = "0.1.0"
 runs = "machine"
+permissions = ["agents"]
 
 [engines]
 adroit = "^0.1"
@@ -57,11 +60,11 @@ type = "number"
 default = 5
 "#;
 
-/// The agents whose limits acp-adapter reads, each with the name it is
-/// shown by and the page where its account shows its usage.
-const AGENTS: &[(&str, &str, &str)] = &[
-    ("claude", "Claude Code", "https://claude.ai/settings/usage"),
-    ("codex", "Codex", "https://chatgpt.com/settings/usage"),
+/// The page where an account of each kind whose limits acp-adapter reads
+/// shows its usage.
+const USAGE_PAGES: &[(&str, &str)] = &[
+    ("claude", "https://claude.ai/settings/usage"),
+    ("codex", "https://chatgpt.com/settings/usage"),
 ];
 
 /// The fewest and the most minutes between readings: each one runs the
@@ -69,13 +72,34 @@ const AGENTS: &[(&str, &str, &str)] = &[
 const SHORTEST: f64 = 1.0;
 const LONGEST: f64 = 1440.0;
 
-/// What one reading found: each agent read, and what it said.
-type Reading = Vec<(String, Result<AccountUsage, UsageError>)>;
+/// A profile, as the machine names it.
+#[derive(Clone, Debug, PartialEq)]
+struct Profile {
+    id: String,
+    label: String,
+}
+
+/// The accounts to read, each with the profiles that use it, and the id of
+/// every profile the machine has, read or not.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Plan {
+    accounts: Vec<(Account, Vec<Profile>)>,
+    known: BTreeSet<String>,
+}
+
+/// What one reading found.
+#[derive(Debug, Default)]
+struct Reading {
+    /// Each account read, the profiles that use it, and what it said.
+    accounts: Vec<(Account, Vec<Profile>, Result<AccountUsage, UsageError>)>,
+    known: BTreeSet<String>,
+    /// Why the machine's agents could not be read, if they could not.
+    failed: Option<String>,
+}
 
 /// Serves its host on standard input and output until the host is done.
 pub async fn run() -> io::Result<()> {
     let (mut link, settings) = Link::stdio().await?;
-    let agents = agents(&settings);
     let every = settings
         .get("every")
         .and_then(Value::as_f64)
@@ -92,10 +116,13 @@ pub async fn run() -> io::Result<()> {
             event = link.next() => match event {
                 Event::Watch(subject @ (Subject::Machine | Subject::Account { .. })) => {
                     // A window that comes to look is told what was last read
-                    // rather than made to wait for the agents to answer again.
+                    // rather than made to wait for the agents to answer again,
+                    // unless it looks at a profile that reading did not know.
                     match &latest {
-                        Some(read) => link.update(subject.clone(), contributions(read, &subject)).await?,
-                        None => readings.reset_immediately(),
+                        Some(read) if knows(read, &subject) => {
+                            link.update(subject.clone(), contributions(read, &subject)).await?;
+                        }
+                        _ => readings.reset_immediately(),
                     }
                     watched.insert(subject);
                 }
@@ -128,15 +155,27 @@ pub async fn run() -> io::Result<()> {
                 Event::End => return Ok(()),
                 Event::Watch(_) => {}
             },
-            _ = readings.tick(), if !watched.is_empty() && !reading && !agents.is_empty() => {
+            _ = readings.tick(), if !watched.is_empty() && !reading => {
                 reading = true;
-                let (agents, told) = (agents.clone(), told.clone());
+                let (host, settings, told) = (link.replier(), settings.clone(), told.clone());
                 tokio::spawn(async move {
-                    let mut reading = Reading::new();
-                    for agent in agents {
-                        let read = usage::read(&Account::new(agent.as_str())).await;
-                        reading.push((agent, read));
-                    }
+                    // Asked afresh each time, so a profile added, changed or
+                    // removed is read as it is now.
+                    let reading = match host.agents().await {
+                        Ok(agents) => {
+                            let plan = plan(&agents, &settings, std::env::home_dir().as_deref());
+                            let mut accounts = Vec::new();
+                            for (account, profiles) in plan.accounts {
+                                let read = usage::read(&account).await;
+                                accounts.push((account, profiles, read));
+                            }
+                            Reading { accounts, known: plan.known, failed: None }
+                        }
+                        Err(error) => Reading {
+                            failed: Some(error.message),
+                            ..Reading::default()
+                        },
+                    };
                     let _ = told.send(reading).await;
                 });
             }
@@ -151,85 +190,139 @@ pub async fn run() -> io::Result<()> {
     }
 }
 
-/// The agents `settings` leave on, of those whose limits can be read.
-fn agents(settings: &Map<String, Value>) -> Vec<String> {
-    AGENTS
-        .iter()
-        .map(|(agent, ..)| *agent)
-        .filter(|agent| usage::supported(agent))
-        .filter(|agent| settings.get(*agent).and_then(Value::as_bool) != Some(false))
-        .map(String::from)
-        .collect()
+/// Whether `reading` knows what `subject` names.
+fn knows(reading: &Reading, subject: &Subject) -> bool {
+    match subject {
+        Subject::Account { agent } => reading.known.contains(agent),
+        _ => true,
+    }
+}
+
+/// The accounts the machine's `agents` use, as their own program, folder
+/// and environment name them, of the kinds whose limits can be read and
+/// that `settings` leave on. Profiles that name the same account share it.
+fn plan(agents: &[Value], settings: &Map<String, Value>, home: Option<&Path>) -> Plan {
+    let mut plan = Plan::default();
+    for agent in agents {
+        let Ok(agent) = serde_json::from_value::<Agent>(agent.clone()) else {
+            continue;
+        };
+        plan.known.insert(agent.id.clone());
+        let kind = agent.kind.name();
+        if !usage::supported(kind) || settings.get(kind).and_then(Value::as_bool) == Some(false) {
+            continue;
+        }
+        let account = account_of(&agent, home);
+        let profile = Profile {
+            id: agent.id.clone(),
+            label: agent.label(),
+        };
+        match plan.accounts.iter_mut().find(|(of, _)| *of == account) {
+            Some((_, profiles)) => profiles.push(profile),
+            None => plan.accounts.push((account, vec![profile])),
+        }
+    }
+    plan
+}
+
+/// The account `agent` signs in with: the folder its kind keeps the sign-in
+/// in, and the program and environment it runs with.
+fn account_of(agent: &Agent, home: Option<&Path>) -> Account {
+    let folder = match &agent.kind {
+        Kind::Claude { config_dir } => config_dir.as_ref(),
+        Kind::Codex { home: folder } => folder.as_ref(),
+        _ => None,
+    };
+    Account {
+        agent: agent.kind.name().into(),
+        home: folder.map(|folder| expanded(folder.to_string_lossy(), home)),
+        program: agent.program_in(home),
+        env: acp_adapter::command::env(&agent.env),
+    }
 }
 
 /// What `reading` shows about `subject`: an account's limits as gauges, or
-/// every agent's on the machine, each in a section, with the command to read
-/// them again.
-fn contributions(
-    reading: &[(String, Result<AccountUsage, UsageError>)],
-    subject: &Subject,
-) -> Vec<Contribution> {
+/// every account's on the machine, each in a section, with the command to
+/// read them again.
+fn contributions(reading: &Reading, subject: &Subject) -> Vec<Contribution> {
     let limits = |view| Contribution::Details {
         id: "limits".into(),
         title: "Usage limits".into(),
         view,
     };
     match subject {
-        Subject::Machine => vec![
-            limits(View::Sections {
-                sections: reading
-                    .iter()
-                    .map(|(agent, read)| Section {
-                        title: named(agent).into(),
-                        text: read.as_ref().ok().and_then(|usage| usage.account.clone()),
-                        view: account(agent, read),
-                        folded: false,
-                    })
-                    .collect(),
-            }),
-            Contribution::Command {
-                id: "refresh".into(),
-                title: None,
-                icon: Some("refresh".into()),
-            },
-        ],
+        Subject::Machine => {
+            let view = match &reading.failed {
+                Some(why) => not_read("Could not read the machine's agents", why),
+                None => View::Sections {
+                    sections: reading
+                        .accounts
+                        .iter()
+                        .map(|(account, profiles, read)| Section {
+                            title: profiles
+                                .iter()
+                                .map(|profile| profile.label.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                            text: read.as_ref().ok().and_then(|usage| usage.account.clone()),
+                            view: shown(&account.agent, read),
+                            folded: false,
+                        })
+                        .collect(),
+                },
+            };
+            vec![
+                limits(view),
+                Contribution::Command {
+                    id: "refresh".into(),
+                    title: None,
+                    icon: Some("refresh".into()),
+                },
+            ]
+        }
         Subject::Account { agent } => reading
+            .accounts
             .iter()
-            .filter(|(of, _)| of == agent)
-            .map(|(agent, read)| limits(account(agent, read)))
+            .filter(|(_, profiles, _)| profiles.iter().any(|profile| &profile.id == agent))
+            .map(|(account, _, read)| limits(shown(&account.agent, read)))
             .collect(),
         _ => Vec::new(),
     }
 }
 
-/// What the account of `agent` shows of what was `read` of it.
-fn account(agent: &str, read: &Result<AccountUsage, UsageError>) -> View {
+/// What an account of the kind `kind` shows of what was `read` of it.
+fn shown(kind: &str, read: &Result<AccountUsage, UsageError>) -> View {
     match read {
         Ok(usage) if usage.limits.is_empty() => View::Text {
             text: "No limits".into(),
         },
         Ok(usage) => View::Gauges {
             gauges: usage.limits.iter().map(gauge).collect(),
-            link: usage_page(agent).map(String::from),
+            link: usage_page(kind).map(String::from),
         },
-        // Said in words; the agent's own reason is kept for who looks closer.
-        Err(error) => View::Tree {
-            items: vec![TreeItem {
-                label: "Could not read its limits".into(),
-                text: None,
-                command: None,
-                items: Vec::new(),
-                icon: None,
-                badges: Vec::new(),
-                mark: Some(Mark {
-                    icon: "warning".into(),
-                    tone: Some(Tone::Warn),
-                    title: Some(error.to_string()),
-                }),
-                muted: true,
-                link: None,
-            }],
-        },
+        Err(error) => not_read("Could not read its limits", &error.to_string()),
+    }
+}
+
+/// `what` could not be read, said in words; the reason `why` is kept for
+/// who looks closer.
+fn not_read(what: &str, why: &str) -> View {
+    View::Tree {
+        items: vec![TreeItem {
+            label: what.into(),
+            text: None,
+            command: None,
+            items: Vec::new(),
+            icon: None,
+            badges: Vec::new(),
+            mark: Some(Mark {
+                icon: "warning".into(),
+                tone: Some(Tone::Warn),
+                title: Some(why.into()),
+            }),
+            muted: true,
+            link: None,
+        }],
     }
 }
 
@@ -267,17 +360,10 @@ fn limit_name(label: &str) -> (Option<String>, String) {
     }
 }
 
-fn named(agent: &str) -> &str {
-    AGENTS
+fn usage_page(kind: &str) -> Option<&'static str> {
+    USAGE_PAGES
         .iter()
-        .find_map(|(of, name, _)| (*of == agent).then_some(*name))
-        .unwrap_or(agent)
-}
-
-fn usage_page(agent: &str) -> Option<&'static str> {
-    AGENTS
-        .iter()
-        .find_map(|(of, _, page)| (*of == agent).then_some(*page))
+        .find_map(|(of, page)| (*of == kind).then_some(*page))
 }
 
 fn tone(severity: Severity) -> Tone {
@@ -290,6 +376,8 @@ fn tone(severity: Severity) -> Tone {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use acp_adapter::usage::{Amount, Window};
     use adroit_extension::Manifest;
     use adroit_protocol::extension::{Gauge, Section};
@@ -310,25 +398,60 @@ mod tests {
         }
     }
 
+    fn profile(id: &str, label: &str) -> Profile {
+        Profile {
+            id: id.into(),
+            label: label.into(),
+        }
+    }
+
+    fn by_itself(kind: &str) -> Account {
+        Account {
+            agent: kind.into(),
+            program: Some(kind.into()),
+            ..Account::default()
+        }
+    }
+
+    fn settings(value: Value) -> Map<String, Value> {
+        value.as_object().unwrap().clone()
+    }
+
+    fn planned(agents: Value, settings: Map<String, Value>) -> Plan {
+        plan(
+            agents.as_array().unwrap(),
+            &settings,
+            Some(Path::new("/home/me")),
+        )
+    }
+
     fn reading() -> Reading {
-        vec![
-            (
-                "claude".into(),
-                Ok(AccountUsage {
-                    agent: "claude".into(),
-                    account: Some("/home/me/.claude".into()),
-                    limits: vec![
-                        limit("5h", 42.4, Severity::Normal),
-                        limit("Weekly", 85.0, Severity::Warning),
-                        limit("Weekly (Opus)", 20.0, Severity::Normal),
-                    ],
-                }),
-            ),
-            (
-                "codex".into(),
-                Err(UsageError::Failed("codex is not signed in".into())),
-            ),
-        ]
+        Reading {
+            accounts: vec![
+                (
+                    by_itself("claude"),
+                    vec![profile("claude", "Claude Code"), profile("opus", "Opus")],
+                    Ok(AccountUsage {
+                        agent: "claude".into(),
+                        account: Some("/home/me/.claude".into()),
+                        limits: vec![
+                            limit("5h", 42.4, Severity::Normal),
+                            limit("Weekly", 85.0, Severity::Warning),
+                            limit("Weekly (Opus)", 20.0, Severity::Normal),
+                        ],
+                    }),
+                ),
+                (
+                    by_itself("codex"),
+                    vec![profile("codex", "Codex")],
+                    Err(UsageError::Failed("codex is not signed in".into())),
+                ),
+            ],
+            known: ["claude", "opus", "codex", "gemini"]
+                .map(String::from)
+                .into(),
+            failed: None,
+        }
     }
 
     fn limits_view(contributions: &[Contribution]) -> &View {
@@ -341,30 +464,126 @@ mod tests {
             .expect("the limits are there")
     }
 
-    #[test]
-    fn its_manifest_is_one_a_host_runs_as_adroit_s_own() {
-        assert!(Manifest::parse(MANIFEST, true).is_ok());
+    fn account(agent: &str) -> Subject {
+        Subject::Account {
+            agent: agent.into(),
+        }
     }
 
     #[test]
-    fn every_agent_whose_limits_can_be_read_is_shown_unless_turned_off() {
-        let all = agents(&Map::new());
-        let Value::Object(no_codex) = json!({"codex": false}) else {
-            unreachable!()
-        };
+    fn its_manifest_is_one_a_host_runs_as_adroit_s_own_and_asks_for_the_machine_s_agents() {
+        let manifest = Manifest::parse(MANIFEST, true).unwrap();
 
-        assert_eq!(all, ["claude", "codex"]);
-        assert_eq!(agents(&no_codex), ["claude"]);
+        assert!(
+            manifest
+                .permissions
+                .contains(adroit_extension::agents::PERMISSION)
+        );
+    }
+
+    #[test]
+    fn the_kinds_a_machine_runs_by_themselves_are_read_from_their_own_accounts() {
+        let plan = planned(
+            json!([{"id": "claude", "kind": "claude"}, {"id": "codex", "kind": "codex"}]),
+            Map::new(),
+        );
+
+        assert_eq!(
+            plan.accounts,
+            [
+                (by_itself("claude"), vec![profile("claude", "Claude Code")]),
+                (by_itself("codex"), vec![profile("codex", "Codex")]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_profile_is_read_from_the_folder_program_and_environment_it_runs_with() {
+        let plan = planned(
+            json!([
+                {"id": "claude-work", "name": "Work", "kind": "claude",
+                 "configDir": "/accounts/work"},
+                {"id": "claude", "kind": "claude", "configDir": "~/.claude-home",
+                 "program": "~/bin/claude", "env": {"HTTPS_PROXY": "http://proxy"}},
+                {"id": "codex-team", "kind": "codex", "home": "/accounts/team"},
+            ]),
+            Map::new(),
+        );
+
+        assert_eq!(
+            plan.accounts,
+            [
+                (
+                    Account {
+                        home: Some("/accounts/work".into()),
+                        ..by_itself("claude")
+                    },
+                    vec![profile("claude-work", "Work")]
+                ),
+                (
+                    Account {
+                        agent: "claude".into(),
+                        home: Some("/home/me/.claude-home".into()),
+                        program: Some(PathBuf::from("/home/me/bin/claude")),
+                        env: acp_adapter::command::env([("HTTPS_PROXY", "http://proxy")]),
+                    },
+                    vec![profile("claude", "Claude Code")]
+                ),
+                (
+                    Account {
+                        home: Some("/accounts/team".into()),
+                        ..by_itself("codex")
+                    },
+                    vec![profile("codex-team", "Codex")]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn profiles_that_name_the_same_account_have_it_read_once() {
+        let plan = planned(
+            json!([
+                {"id": "claude", "kind": "claude"},
+                {"id": "opus", "name": "Opus", "kind": "claude", "defaults": {"model": "opus"}},
+            ]),
+            Map::new(),
+        );
+
+        assert_eq!(
+            plan.accounts,
+            [(
+                by_itself("claude"),
+                vec![profile("claude", "Claude Code"), profile("opus", "Opus")]
+            )]
+        );
+    }
+
+    #[test]
+    fn a_profile_of_a_kind_it_cannot_read_or_that_is_turned_off_is_known_but_not_read() {
+        let plan = planned(
+            json!([
+                {"id": "gemini", "kind": "gemini"},
+                {"id": "codex", "kind": "codex"},
+                {"id": "claude", "kind": "claude"},
+                {"kind": "not one adroit-chat describes"},
+            ]),
+            settings(json!({"codex": false})),
+        );
+
+        assert_eq!(
+            plan.accounts,
+            [(by_itself("claude"), vec![profile("claude", "Claude Code")])]
+        );
+        assert_eq!(
+            plan.known,
+            ["claude", "codex", "gemini"].map(String::from).into()
+        );
     }
 
     #[test]
     fn an_account_shows_a_gauge_for_each_limit_and_its_usage_page() {
-        let shown = contributions(
-            &reading(),
-            &Subject::Account {
-                agent: "claude".into(),
-            },
-        );
+        let shown = contributions(&reading(), &account("claude"));
 
         assert_eq!(
             limits_view(&shown),
@@ -401,6 +620,14 @@ mod tests {
     }
 
     #[test]
+    fn every_profile_that_uses_an_account_shows_its_limits() {
+        assert_eq!(
+            contributions(&reading(), &account("opus")),
+            contributions(&reading(), &account("claude"))
+        );
+    }
+
+    #[test]
     fn a_limit_the_agent_names_otherwise_keeps_its_name_with_spaces_for_underscores() {
         assert_eq!(
             limit_name("monthly_credits"),
@@ -426,12 +653,7 @@ mod tests {
 
     #[test]
     fn an_account_not_read_says_why() {
-        let shown = contributions(
-            &reading(),
-            &Subject::Account {
-                agent: "codex".into(),
-            },
-        );
+        let shown = contributions(&reading(), &account("codex"));
 
         assert_eq!(
             limits_view(&shown),
@@ -456,19 +678,17 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_it_does_not_read_has_nothing_added_about_its_account() {
-        let shown = contributions(
-            &reading(),
-            &Subject::Account {
-                agent: "gemini".into(),
-            },
-        );
+    fn a_profile_it_does_not_read_or_does_not_know_has_nothing_added_about_its_account() {
+        let read = reading();
 
-        assert!(shown.is_empty());
+        assert!(contributions(&read, &account("gemini")).is_empty());
+        assert!(contributions(&read, &account("someone")).is_empty());
+        assert!(knows(&read, &account("gemini")));
+        assert!(!knows(&read, &account("someone")));
     }
 
     #[test]
-    fn the_machine_shows_each_agent_s_limits_in_a_section_of_its_own_and_offers_to_read_again() {
+    fn the_machine_shows_each_account_s_limits_under_its_profiles_and_offers_to_read_again() {
         let shown = contributions(&reading(), &Subject::Machine);
 
         let View::Sections { sections } = limits_view(&shown) else {
@@ -480,7 +700,10 @@ mod tests {
             .collect();
         assert_eq!(
             titled,
-            [("Claude Code", Some("/home/me/.claude")), ("Codex", None)]
+            [
+                ("Claude Code, Opus", Some("/home/me/.claude")),
+                ("Codex", None)
+            ]
         );
         assert!(matches!(sections[0].view, View::Gauges { .. }));
         assert!(shown.contains(&Contribution::Command {
@@ -491,22 +714,48 @@ mod tests {
     }
 
     #[test]
-    fn an_account_with_no_limits_says_so() {
-        let unlimited: Reading = vec![(
-            "claude".into(),
-            Ok(AccountUsage {
-                agent: "claude".into(),
-                account: None,
-                limits: vec![],
-            }),
-        )];
+    fn a_machine_whose_agents_cannot_be_read_says_why_and_still_offers_to_read_again() {
+        let failed = Reading {
+            failed: Some("adroit.usage-limits is not permitted agents".into()),
+            ..Reading::default()
+        };
 
-        let shown = contributions(
-            &unlimited,
-            &Subject::Account {
-                agent: "claude".into(),
-            },
+        let shown = contributions(&failed, &Subject::Machine);
+
+        let View::Tree { items } = limits_view(&shown) else {
+            panic!("{shown:?}");
+        };
+        assert_eq!(items[0].label, "Could not read the machine's agents");
+        assert_eq!(
+            items[0]
+                .mark
+                .as_ref()
+                .and_then(|mark| mark.title.as_deref()),
+            Some("adroit.usage-limits is not permitted agents")
         );
+        assert!(
+            shown
+                .iter()
+                .any(|one| matches!(one, Contribution::Command { .. }))
+        );
+    }
+
+    #[test]
+    fn an_account_with_no_limits_says_so() {
+        let unlimited = Reading {
+            accounts: vec![(
+                by_itself("claude"),
+                vec![profile("claude", "Claude Code")],
+                Ok(AccountUsage {
+                    agent: "claude".into(),
+                    account: None,
+                    limits: vec![],
+                }),
+            )],
+            ..Reading::default()
+        };
+
+        let shown = contributions(&unlimited, &account("claude"));
 
         assert_eq!(
             limits_view(&shown),

@@ -360,6 +360,7 @@ name = "adroit-usage-limits"
 version = "0.0.0"
 dependencies = [
  "acp-adapter",
+ "adroit-chat",
  "adroit-extension",
  "adroit-protocol",
  "serde_json",
