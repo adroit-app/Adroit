@@ -15,3 +15,4 @@ dist/
 
 # The programs the desktop app bundles, copied in by `just app`.
 /crates/desktop-app/binaries/
+*.tsbuildinfo
