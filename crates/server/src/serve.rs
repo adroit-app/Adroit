@@ -141,9 +141,12 @@ pub(super) struct Shared {
     /// are cut rather than kept until it goes.
     forgotten: tokio::sync::watch::Sender<()>,
     service: bool,
-    /// Set once a client asks the server to restart. Every link holds a
-    /// receiver while it is routed, so the server knows when all are closed.
+    /// Set once a client asks the server to restart.
     restarting: tokio::sync::watch::Sender<bool>,
+    /// Set once the server stops listening, which is when its links close.
+    /// Every link holds a receiver while it is routed, so the server knows
+    /// when all are closed.
+    closing: tokio::sync::watch::Sender<bool>,
 }
 
 impl Shared {
@@ -239,6 +242,7 @@ pub async fn serve(config: Config) -> io::Result<()> {
         forgotten: tokio::sync::watch::Sender::new(()),
         service: config.service,
         restarting: tokio::sync::watch::Sender::new(false),
+        closing: tokio::sync::watch::Sender::new(false),
     });
     // Copies no running host uses and that will start no new one go; the
     // copy of an updated program's predecessor stays while a session it
@@ -357,8 +361,12 @@ pub async fn serve(config: Config) -> io::Result<()> {
         result = agents => result,
         result = restart => result,
     }?;
+    // The listeners went with the select above, so a client that relinks
+    // on seeing its link close is refused and tries again, rather than
+    // left in a listener's backlog to be reset when the listener goes.
+    ending.closing.send_replace(true);
     // Each link gives its peer that long to take what it was sent.
-    let _ = tokio::time::timeout(adroit_link::CLOSING * 2, ending.restarting.closed()).await;
+    let _ = tokio::time::timeout(adroit_link::CLOSING * 2, ending.closing.closed()).await;
     Ok(())
 }
 
@@ -381,10 +389,10 @@ async fn route(mut connection: Connection, shared: Arc<Shared>, origin: Origin) 
     let mut forgotten = shared.forgotten.subscribe();
     // A device forgotten since it was admitted is cut at once.
     forgotten.mark_changed();
-    let mut restarting = shared.restarting.subscribe();
+    let mut closing = shared.closing.subscribe();
     loop {
         tokio::select! {
-            _ = async { restarting.wait_for(|restarting| *restarting).await.is_ok() } => {
+            _ = async { closing.wait_for(|closing| *closing).await.is_ok() } => {
                 // The answer to the restart is among what is sent first.
                 connection.close().await;
                 return;
