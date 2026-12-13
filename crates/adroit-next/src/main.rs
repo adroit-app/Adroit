@@ -1187,6 +1187,10 @@ fn run(command: Command) -> Result<(), String> {
             };
             let tcp = bind(listen, no_listen)?;
             let web = bind(listen_web, no_listen_web)?;
+            // Listening first: the copy below reads the whole program, which
+            // takes seconds for a large one, and a client linking meanwhile
+            // waits to be admitted rather than finding no server.
+            let listening = adroit_server::serve::listen(&state).map_err(|e| e.to_string())?;
             // Hosts run from a copy kept per version, so updating this
             // program leaves the hosts that run untouched.
             let program =
@@ -1209,34 +1213,37 @@ fn run(command: Command) -> Result<(), String> {
                 host.push("--hibernate".into());
             }
             runtime
-                .block_on(adroit_server::serve::serve(adroit_server::serve::Config {
-                    profile_source: Some(keep_settings.clone()),
-                    profile_settings: Some(keep_settings.clone()),
-                    default_profile: settings.default_profile.clone(),
-                    scratch: default_scratch(
-                        std::env::var_os("XDG_DATA_HOME"),
-                        std::env::var_os("HOME"),
-                    ),
-                    state,
-                    host,
-                    terminal_host: vec![program.display().to_string(), "terminal-host".into()],
-                    agents: settings.agents,
-                    max_entry: settings.sessions.max_entry,
-                    sessions_kept: std::time::Duration::from_secs(
-                        settings.sessions.kept_days.saturating_mul(24 * 60 * 60),
-                    ),
-                    link: adroit_link::Limits {
-                        queued: settings.link.max_queued,
+                .block_on(adroit_server::serve::serve_on(
+                    listening,
+                    adroit_server::serve::Config {
+                        profile_source: Some(keep_settings.clone()),
+                        profile_settings: Some(keep_settings.clone()),
+                        default_profile: settings.default_profile.clone(),
+                        scratch: default_scratch(
+                            std::env::var_os("XDG_DATA_HOME"),
+                            std::env::var_os("HOME"),
+                        ),
+                        state,
+                        host,
+                        terminal_host: vec![program.display().to_string(), "terminal-host".into()],
+                        agents: settings.agents,
+                        max_entry: settings.sessions.max_entry,
+                        sessions_kept: std::time::Duration::from_secs(
+                            settings.sessions.kept_days.saturating_mul(24 * 60 * 60),
+                        ),
+                        link: adroit_link::Limits {
+                            queued: settings.link.max_queued,
+                        },
+                        tcp,
+                        web,
+                        page,
+                        extensions: extensions::turned_on(&settings.extensions, &folder, &program)?,
+                        places: Some(keep_settings.clone()),
+                        service,
+                        requests: Some(keep_settings.clone()),
+                        keep_settings: Some(keep_settings),
                     },
-                    tcp,
-                    web,
-                    page,
-                    extensions: extensions::turned_on(&settings.extensions, &folder, &program)?,
-                    places: Some(keep_settings.clone()),
-                    service,
-                    requests: Some(keep_settings.clone()),
-                    keep_settings: Some(keep_settings),
-                }))
+                ))
                 .map_err(|e| e.to_string())?;
             // Asked to restart. A service manager starts it again once it
             // ends; with none, it runs again in this same process.

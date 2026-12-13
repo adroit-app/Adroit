@@ -1910,3 +1910,28 @@ async fn a_server_answers_a_restart_then_closes_every_link_and_ends_as_a_service
             .unwrap();
     }
 }
+
+#[tokio::test]
+async fn a_client_that_links_while_the_server_still_prepares_is_admitted_once_it_serves() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let listening = adroit_server::serve::listen(&state).unwrap();
+    let linking = tokio::spawn({
+        let state = state.clone();
+        async move { link(&state).await }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!linking.is_finished(), "admitted before the server serves");
+
+    tokio::spawn(adroit_server::serve::serve_on(listening, config(&state)));
+    let connection = tokio::time::timeout(Duration::from_secs(5), linking)
+        .await
+        .expect("admitted in time")
+        .unwrap();
+    let mut stream = connection.open("server").unwrap();
+    stream
+        .send(serde_json::to_vec(&ServerRequest::About).unwrap())
+        .await
+        .unwrap();
+    assert!(recv(&mut stream).await.unwrap().is_some());
+}

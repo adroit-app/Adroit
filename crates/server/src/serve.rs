@@ -158,17 +158,26 @@ impl Shared {
     }
 }
 
-/// Serves until a listening socket fails, or until a client asks it to
-/// restart: then it closes every link once what it queued is sent, and
-/// returns.
-pub async fn serve(config: Config) -> io::Result<()> {
+/// A state folder taken by one server, whose sockets listen before it
+/// serves: a client that links meanwhile waits to be admitted.
+pub struct Listening {
+    state: PathBuf,
+    _lock: std::fs::File,
+    identity: Identity,
+    peers: Arc<PeerFile>,
+    unix: std::os::unix::net::UnixListener,
+    agent: std::os::unix::net::UnixListener,
+}
+
+/// Takes the state folder `state` and listens on its sockets.
+pub fn listen(state: &Path) -> io::Result<Listening> {
     // Absolute, as the paths in it are handed to session hosts and named
     // to clients, neither of which shares the server's working directory.
-    let state = std::path::absolute(config.state)?;
+    let state = std::path::absolute(state)?;
     private_dir(&state)?;
     // One server to a state folder: a second would take the first one's
     // socket over and sweep away the program copies its sessions start from.
-    let _lock = lock(&state)?;
+    let lock = lock(&state)?;
     private_dir(&sessions_in(&state))?;
     // The terminal host listens only in a folder of this user's alone.
     private_dir(&terminals_in(&state))?;
@@ -177,13 +186,43 @@ pub async fn serve(config: Config) -> io::Result<()> {
     // The fingerprint is left before the socket listens, so a client that
     // finds the socket can always read whom it is linking to.
     local::publish(&state, &identity)?;
-    let socket = state.join(local::SOCKET_FILE);
-    // A socket left behind by a server that is gone would refuse the bind.
-    let _ = std::fs::remove_file(&socket);
-    let unix = UnixListener::bind(&socket)?;
-    let agent_socket = state.join("agent.sock");
-    let _ = std::fs::remove_file(&agent_socket);
-    let agent = UnixListener::bind(agent_socket)?;
+    let bind = |name: &str| {
+        let socket = state.join(name);
+        // A socket left behind by a server that is gone would refuse the bind.
+        let _ = std::fs::remove_file(&socket);
+        let listener = std::os::unix::net::UnixListener::bind(&socket)?;
+        listener.set_nonblocking(true)?;
+        Ok::<_, io::Error>(listener)
+    };
+    Ok(Listening {
+        unix: bind(local::SOCKET_FILE)?,
+        agent: bind("agent.sock")?,
+        state,
+        _lock: lock,
+        identity,
+        peers,
+    })
+}
+
+/// Serves until a listening socket fails, or until a client asks it to
+/// restart: then it closes every link once what it queued is sent, and
+/// returns.
+pub async fn serve(config: Config) -> io::Result<()> {
+    serve_on(listen(&config.state)?, config).await
+}
+
+/// Serves on what `listening` holds, as [`serve`] does.
+pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
+    let Listening {
+        state,
+        _lock,
+        identity,
+        peers,
+        unix,
+        agent,
+    } = listening;
+    let unix = UnixListener::from_std(unix)?;
+    let agent = UnixListener::from_std(agent)?;
     let tcp = config.tcp.map(listener).transpose()?;
     let web = config.web.map(listener).transpose()?;
     if let Some(source) = &config.requests {
