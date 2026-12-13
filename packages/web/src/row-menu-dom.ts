@@ -45,6 +45,7 @@ export function bindRowMenu(tree: HTMLElement, parts: RowMenuParts, signal?: Abo
         kind,
         name: row.querySelector(".list-row-name")?.textContent ?? "",
         ...(kind === "workspace" || kind === "worktree" ? { path: row.title } : {}),
+        ...(kind === "session" ? { ended: row.dataset.ended !== undefined } : {}),
         open: row.ariaExpanded === "true",
         buttons: buttons.map((button) => button.title),
         ...(reveal ? { reveal: reveal.label } : {}),

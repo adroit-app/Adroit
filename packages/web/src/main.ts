@@ -73,6 +73,7 @@ import {
   restartTold,
   type ServerReply,
 } from "./server.ts";
+import { forgetAsked, forgetSession } from "./forget.ts";
 import { namePrompts } from "./session-names.ts";
 import { readTarget } from "./session-reading.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
@@ -112,7 +113,7 @@ import {
 } from "./terminals.ts";
 import { applyFont, applyTheme, chatTheme, keptTheme, themeKind } from "./theme.ts";
 import { readTimeline } from "./timeline.ts";
-import { machineName, standing } from "./tree-rows.ts";
+import { machineName, standing, windowName } from "./tree-rows.ts";
 import { UnsettledPrompts } from "./unsettled.ts";
 import { showView } from "./view-dialog.ts";
 import { WaitingNotices } from "./waiting-notices.ts";
@@ -527,6 +528,7 @@ async function main(): Promise<void> {
               id: session.id,
             }),
           (id) => place.relayNotices?.review(id),
+          (session) => forgetOn(place, session),
         );
       if (resource.kind === "terminal") {
         const { terminalScreen } = await import("./terminal-screen.ts");
@@ -889,6 +891,28 @@ async function main(): Promise<void> {
       );
     });
   };
+  const forgetOn = (place: Place, session: Session) => {
+    askDialog(forgetAsked(windowName(session)), () => {
+      const link = place.link;
+      if (!link) {
+        status.failed("The session was not forgotten", `${place.name} is not linked`);
+        return;
+      }
+      void forgetSession(
+        (request) => link.ask<SessionsReply>("sessions", request),
+        session.id,
+      ).then((refused) => {
+        if (refused !== undefined) {
+          status.failed("The session was not forgotten", refused);
+          return;
+        }
+        contents.prune(
+          (one) =>
+            !(one.kind === "session" && one.machine === place.server && one.id === session.id),
+        );
+      });
+    });
+  };
   const join = (machine: Machine & { home?: boolean }) => {
     const runOnMachine: RunCommand = async (extension, id, argument) => {
       if (!place.link) return { op: "refused", reason: `${place.name} is not linked` };
@@ -1190,6 +1214,12 @@ async function main(): Promise<void> {
           if (reply.op === "refused") status.failed("The session was not stopped", reply.reason);
         })
         .catch((error: unknown) => status.failed("The session was not stopped", error));
+    },
+    forget(row) {
+      const place = (row?.machine && places.get(row.machine)) || current();
+      const id = row === undefined ? shownId(place) : row.session;
+      const session = place.sessions.find((one) => one.id === id);
+      if (session) forgetOn(place, session);
     },
   });
   if (desktop) keysChanged = followMenu(desktop, runAction);
@@ -1563,6 +1593,7 @@ async function showSession(
   showFile: (path: string) => void,
   retarget: (session: Session) => void,
   reviewRelay: (id: string) => void,
+  forget: (session: Session) => void,
 ): Promise<ContentView | undefined> {
   let session = place.sessions.find((one) => one.id === id);
   if (session === undefined) {
@@ -1738,6 +1769,9 @@ async function showSession(
     stop: async () => {
       const reply = await link.ask<SessionsReply>("sessions", { op: "stop", id });
       if (reply.op === "refused") throw new Error(reply.reason);
+    },
+    forget: () => {
+      if (session) forget(session);
     },
     resume: async (values) => {
       const reply = await link.ask<SessionsReply>("sessions", {

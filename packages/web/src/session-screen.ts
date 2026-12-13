@@ -85,6 +85,8 @@ export interface SessionParts {
   show: ShowView;
   /** Stops the agent while retaining its conversation. */
   stop?(): Promise<void>;
+  /** Forgets the stopped session, after asking. */
+  forget?(): void;
   /** Continues the agent's record in a running session. */
   /** Continues the stopped session, its new agent starting with `values`. */
   resume?(values: StartValue[]): Promise<void>;
@@ -168,6 +170,9 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
             },
           ]
         : []),
+      ...(!stoppable() && parts.forget
+        ? [{ label: "Forget session…", run: () => parts.forget?.(), last: true }]
+        : []),
     ];
   };
   let bar: WinbarHandle = { rename() {} };
@@ -228,6 +233,8 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     { type: "button", className: "button primary" },
     "Continue",
   );
+  const forgetButton = element("button", { type: "button", className: "button" }, "Forget…");
+  forgetButton.addEventListener("click", () => parts.forget?.());
   const chosen = new Map<string, string>();
   const lastPicks = () => settingPicks(parts.chat.controller?.state.configOptions ?? []);
   continueButton.addEventListener("click", () => {
@@ -272,6 +279,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     ),
     stoppedPicks,
     continueButton,
+    ...(parts.forget ? [forgetButton] : []),
   );
   const draw = () => {
     parts.chat.hidden = fileShown || (parts.native?.active() ?? false);

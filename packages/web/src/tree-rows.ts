@@ -65,6 +65,8 @@ export type TreeRow =
       name: string;
       agent: string;
       state: SessionState;
+      /** Whether its agent has ended for good, neither running nor sleeping to be woken. */
+      ended: boolean;
       started: number;
       /** Where a new session beside this one starts; a scratch one's starts in scratch. */
       startIn?: string;
@@ -200,6 +202,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         name: session.title || withinWorktree(session) || "Session",
         agent: agentLabel(session.agent),
         state: sessionState(session),
+        ended: !session.running && session.state !== "sleeping",
         started: session.started,
         ...(session.scratch ? {} : { startIn: session.worktree }),
       }),

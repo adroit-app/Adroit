@@ -14,6 +14,12 @@ describe("what a tree row's menu offers", () => {
     ]);
   });
 
+  it("forgets an ended session instead of stopping it, last and apart", () => {
+    expect(
+      rowEntries({ kind: "session", name: "Fix the bug", ended: true, buttons: [] }).slice(-1),
+    ).toEqual([{ label: "Forget…", action: "session.forget", apart: true }]);
+  });
+
   it("opens and copies a terminal, and starts beside it", () => {
     expect(rowEntries({ kind: "terminal", name: "zsh", buttons: [] })).toEqual([
       { label: "Open", open: true },

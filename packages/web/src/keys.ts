@@ -22,6 +22,7 @@ export type Action =
   | "shell.open"
   | "neovim.open"
   | "session.stop"
+  | "session.forget"
   | "session.resume"
   | "server.restart"
   | "terminal_host.restart"
@@ -136,6 +137,7 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
     $: "shell.open",
     e: "neovim.open",
     X: "session.stop",
+    D: "session.forget",
     O: "session.resume",
     "/": "filter",
     j: "cursor.down",
@@ -513,6 +515,8 @@ const DOES: Readonly<Record<Action, string>> = {
   "shell.open": "Open a shell in the worktree",
   "neovim.open": "Open Neovim in the worktree",
   "session.stop": "Stop the session, keeping its conversation",
+  "session.forget":
+    "Forget the stopped session selected in the tree, or else the one shown, after asking; its agent keeps the conversation, for a new session to resume",
   "session.resume": "Choose a kept conversation to continue in a new session",
   "server.restart":
     "Restart the server of the machine selected in the tree, or else of the window, after asking; sessions and terminals go on",

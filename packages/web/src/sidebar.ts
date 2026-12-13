@@ -255,6 +255,7 @@ function drawRow(
     indent(link, row.depth);
     link.dataset.key = `session:${row.id}`;
     link.dataset.kind = "session";
+    if (row.ended) link.dataset.ended = "";
     if (row.startIn !== undefined) link.dataset.start = at(newSessionHref(row.startIn));
     if (shown) link.ariaCurrent = "page";
     return link;

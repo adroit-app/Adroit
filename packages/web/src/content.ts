@@ -28,6 +28,7 @@ import {
   panes,
   paneToTab,
   parseLayout,
+  pruneLayout,
   type Resource,
   replaceResource,
   resizeFocused,
@@ -708,6 +709,11 @@ export function content(frame: Shell, parts: ContentParts) {
     closePane() {
       const pane = activePane(layout);
       if (pane) update(closePane(layout, pane.id), true);
+    },
+    /** Closes every pane showing what `keep` turns down. */
+    prune(keep: (resource: Resource) => boolean) {
+      const pruned = pruneLayout(layout, keep);
+      if (pruned !== layout) update(pruned, true);
     },
     equalize() {
       update(equalize(layout));

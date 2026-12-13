@@ -8,6 +8,8 @@ export interface RowShape {
   kind: "session" | "terminal" | "environment" | "workspace" | "group" | "worktree";
   name: string;
   path?: string;
+  /** Whether a session's agent has ended, so it can be forgotten rather than stopped. */
+  ended?: boolean;
   /** Whether a row that folds is open. */
   open?: boolean;
   /** The titles of the row's own buttons. */
@@ -53,7 +55,9 @@ export function rowEntries(row: RowShape): Entry[] {
         { label: "Rename", action: "session.rename", apart: true },
         { label: "Copy name", copy: row.name },
         ...HERE,
-        { label: "Stop", action: "session.stop", apart: true },
+        row.ended
+          ? { label: "Forget…", action: "session.forget", apart: true }
+          : { label: "Stop", action: "session.stop", apart: true },
       ];
     case "terminal":
       return [

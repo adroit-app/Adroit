@@ -377,6 +377,11 @@ describe("shells, Neovim and stopping", () => {
     expect(new Keys().press("X", "content")).toEqual({});
   });
 
+  it("forgets a session with one key in the tree, and with none elsewhere", () => {
+    expect(new Keys().press("D", "tree")).toEqual({ run: "session.forget" });
+    expect(new Keys().press("D", "content")).toEqual({});
+  });
+
   it("leaves deleting with Mod to the text being written", () => {
     expect(new Keys().press("Mod+Backspace", "prompt")).toEqual({});
   });

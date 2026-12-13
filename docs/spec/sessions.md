@@ -3,7 +3,9 @@
 Stopping a session ends its agent and keeps the session in the tree. Its
 conversation can still be opened and read after the host has ended or the
 machine has restarted. A stopped conversation accepts no prompts or answers
-to old permission requests.
+to old permission requests. A stopped session can be forgotten, after the
+user confirms: it leaves the tree and its log is deleted, while its agent's
+own record stays for a new session to resume.
 
 A running session lists the processes its agent started, such as shells
 and servers, and any of them can be asked to end. The agent itself ends

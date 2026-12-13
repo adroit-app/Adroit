@@ -50,6 +50,7 @@ export type SessionsReply =
   | { op: "sessions"; sessions: Session[] }
   | { op: "started"; session: Session }
   | { op: "stopped"; id: string }
+  | { op: "forgotten"; id: string }
   | { op: "renamed"; session: Session }
   | { op: "seen"; id: string }
   | { op: "agents"; agents: string[]; labels?: Record<string, string> }

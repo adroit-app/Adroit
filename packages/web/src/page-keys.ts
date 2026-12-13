@@ -35,6 +35,7 @@ export interface KeyParts {
   restart?(what: Restarted, machine: string | undefined): void;
   /** Stops the session of the tree row selected, or the one shown. */
   stop?(row: Row | undefined): void;
+  forget?(row: Row | undefined): void;
   /** Zooms the window a level in or out, or back to the zoom the settings keep. */
   zoom?(step: 1 | -1 | 0): void;
   /** Takes the keys away from the page when aborted. */
@@ -100,6 +101,8 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         return parts.resume?.(selectedRow(frame)?.machine);
       case "session.stop":
         return parts.stop?.(selectedRow(frame));
+      case "session.forget":
+        return parts.forget?.(selectedRow(frame));
       case "server.restart":
         return parts.restart?.("server", selectedRow(frame)?.machine);
       case "terminal_host.restart":
