@@ -68,7 +68,13 @@ trash = "5.4.0"
 # the two must match to the patch.
 wasm-bindgen = "=0.2.130"
 
-# A debug server hashes its own program before it listens; unoptimized,
+# Debug info beside the program, as on macOS, rather than in it: in it, a
+# debug build on Linux is over a gigabyte, and every server that starts
+# reads its whole program before it serves.
+[profile.dev]
+split-debuginfo = "unpacked"
+
+# A debug server hashes its own program before it serves; unoptimized,
 # that alone takes seconds, and every test that starts a server waits on it.
 [profile.dev.package.sha2]
 opt-level = 3
