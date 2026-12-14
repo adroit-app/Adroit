@@ -1,7 +1,7 @@
 # Content
 
 A window can keep sessions, terminals, files and new-session drafts in tabs.
-Each tab can be split beside or below a view, and splits can nest. Opening
+A draft that starts its session gives its place to that session. Each tab can be split beside or below a view, and splits can nest. Opening
 something already shown selects its existing view. Tabs can be reordered,
 a pane moved into its own tab, and a tab merged into the previous one.
 Panes can be exchanged, rotated, moved beside another view or to the edge of

@@ -673,6 +673,11 @@ export function content(frame: Shell, parts: ContentParts) {
       one.pane = pane;
       update(next);
     },
+    /** Shows `resource` in the pane `center` belongs to, in a view of its own. */
+    become(center: HTMLElement, resource: Resource) {
+      const one = [...mounts.values()].find((one) => one.center === center);
+      if (one) update(replaceResource(layout, one.pane.id, resource));
+    },
     refresh() {
       render();
     },
