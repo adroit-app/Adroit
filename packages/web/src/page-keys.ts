@@ -411,7 +411,7 @@ function write(frame: Shell): void {
   const content = frame.center.querySelector<HTMLElement>(".content-pane.focused") ?? frame.center;
   const chat = content.querySelector("adroit-chat");
   if (chat && chat.getClientRects().length > 0) chat.focusInput();
-  else content.querySelector<HTMLElement>(".draft-input, .term-input:not(:disabled)")?.focus();
+  else content.querySelector<HTMLElement>(".term-input:not(:disabled)")?.focus();
 }
 
 /** Leaves the text being written for the pane it is in. */
