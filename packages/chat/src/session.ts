@@ -111,6 +111,8 @@ class Session {
   readonly #images = new Map<string, Promise<ContentBlock | undefined>>();
   /** The updates being told, so they reach the chat in the order the log has them. */
   #telling: Promise<void> = Promise.resolve();
+  /** The updates gathered to be told together, while nothing has been chained after them. */
+  #batch: { client: ChatClient; notifications: UpdateSessionNotification[] } | null = null;
   #sessionId = "";
   #readOnly = false;
   /** Every entry so far, so a chat that connects later is told all of it. */
@@ -383,10 +385,54 @@ class Session {
     const client = this.#client;
     if (!client) return;
     const notification = message.params as UpdateSessionNotification;
+    const batch = this.#batch;
+    if (batch && batch.client === client) {
+      batch.notifications.push(notification);
+      return;
+    }
+    const next = { client, notifications: [notification] };
+    this.#batch = next;
     this.#telling = this.#telling.then(async () => {
-      const shown = await this.#shown(notification);
-      if (this.#client === client) client.sessionUpdate(shown);
+      if (this.#batch === next) this.#batch = null;
+      // Told in runs: the chat draws once for a run, where an update told a
+      // microtask apart from the last costs a drawing of its own. A run ends
+      // before an update whose images must be read, so what precedes them is
+      // not held back while they load.
+      let run: UpdateSessionNotification[] = [];
+      const tell = () => {
+        const told = run;
+        run = [];
+        for (const one of told) {
+          if (this.#client !== client) return false;
+          client.sessionUpdate(one);
+        }
+        return this.#client === client;
+      };
+      for (const one of next.notifications) {
+        if (!this.#linksImage(one)) {
+          run.push(one);
+          continue;
+        }
+        if (!tell()) return;
+        // One message's images at a time: each read holds a stream of the
+        // link, which refuses streams beyond its limit.
+        run.push(await this.#shown(one));
+      }
+      tell();
     });
+  }
+
+  #linksImage(notification: UpdateSessionNotification): boolean {
+    const content = (notification.update as { content?: unknown }).content;
+    if (content === undefined) return false;
+    const blocks = Array.isArray(content) ? content : [content];
+    return blocks.some((block) => this.#imageName(block) !== undefined);
+  }
+
+  /** Chains `step` after everything being told, so no later update joins a batch before it. */
+  #after(step: () => void): void {
+    this.#batch = null;
+    this.#telling = this.#telling.then(step);
   }
 
   /** The prompt with each image stored on the machine and linked to. */
@@ -454,13 +500,13 @@ class Session {
    * already hold where the log has it.
    */
   #askOpen(): void {
-    this.#telling = this.#telling.then(() => this.#askNow());
+    this.#after(() => this.#askNow());
   }
 
   #finishReplay(): void {
     const client = this.#client;
     if (!this.#readOnly || !this.#caughtUp || !client) return;
-    this.#telling = this.#telling.then(() => {
+    this.#after(() => {
       if (this.#client === client) client.closed?.(null);
     });
   }

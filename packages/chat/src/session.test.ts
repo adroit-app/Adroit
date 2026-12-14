@@ -265,6 +265,43 @@ describe("sessionChat", () => {
     expect(said).toEqual(["one", "two", "three"]);
   });
 
+  it("tells a chat that connects late the logged updates in one run, so it draws them once", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+    stream.reply(update(1, "one"), update(2, "two"), update(3, "three"));
+    stream.reply({ op: "caught_up", last: 3 });
+    await settle();
+
+    const { client, said } = recorder();
+    let toldInFirstRun: string[] | undefined;
+    const sessionUpdate = client.sessionUpdate.bind(client);
+    client.sessionUpdate = (notification) => {
+      sessionUpdate(notification);
+      if (toldInFirstRun === undefined) {
+        toldInFirstRun = [];
+        queueMicrotask(() => toldInFirstRun?.push(...said));
+      }
+    };
+    chat.connect(client);
+    await settle();
+
+    expect(toldInFirstRun).toEqual(["one", "two", "three"]);
+  });
+
+  it("keeps the log's order for updates that arrive while earlier ones are told", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+    stream.reply(update(1, "one"));
+    await settle();
+    const { client, said } = recorder();
+    chat.connect(client);
+    stream.reply(update(2, "two"));
+    stream.reply({ op: "caught_up", last: 2 }, update(3, "three"));
+    await settle();
+
+    expect(said).toEqual(["one", "two", "three"]);
+  });
+
   it("asks only what no one has answered, once the log is caught up", async () => {
     const stream = new FakeStream();
     const chat = await opened(stream);
@@ -547,7 +584,15 @@ class FakeBlobs implements Blobs {
     return uri.startsWith(marker) ? uri.slice(marker.length) : undefined;
   }
 
+  /** The most reads that ran at once. */
+  mostAtOnce = 0;
+  #reading = 0;
+
   async get(name: string): Promise<{ mimeType: string; bytes: Uint8Array }> {
+    this.#reading += 1;
+    this.mostAtOnce = Math.max(this.mostAtOnce, this.#reading);
+    await settle();
+    this.#reading -= 1;
     const stored = this.stored.get(name);
     if (!stored) throw new Error(`no image ${name}`);
     return stored;
@@ -629,6 +674,45 @@ describe("a session's images", () => {
       { type: "image", mimeType: "image/png", data: btoa("abc"), uri },
       { type: "text", text: "seen" },
     ]);
+  });
+
+  it("are read one message at a time when a chat is told a logged conversation", async () => {
+    const stream = new FakeStream();
+    const blobs = new FakeBlobs();
+    const links = [];
+    for (let i = 0; i < 3; i++) {
+      const { uri } = await blobs.put("image/png", new TextEncoder().encode(`image ${i}`));
+      links.push({ type: "resource_link", name: `n${i}.png`, uri, mimeType: "image/png" });
+    }
+    const chat = await opened(stream, {}, blobs);
+    stream.reply(...links.map((link, i) => userSaid(i + 1, link)));
+    stream.reply({ op: "caught_up", last: links.length });
+    await settle();
+    const { client, told } = contents();
+    chat.connect(client);
+    while (told.length < links.length) await settle();
+
+    // Each read holds a stream of the link, which allows only so many open at once.
+    expect(blobs.mostAtOnce).toBe(1);
+  });
+
+  it("hold back nothing the log has before them while they are read", async () => {
+    const stream = new FakeStream();
+    const blobs = new FakeBlobs();
+    const { uri } = await blobs.put("image/png", new TextEncoder().encode("abc"));
+    blobs.get = () => new Promise(() => {});
+    const chat = await opened(stream, {}, blobs);
+    stream.reply(
+      update(1, "before"),
+      userSaid(2, { type: "resource_link", name: "n0.png", uri, mimeType: "image/png" }),
+    );
+    stream.reply({ op: "caught_up", last: 2 });
+    await settle();
+    const { client, told } = contents();
+    chat.connect(client);
+    await settle();
+
+    expect(told).toEqual([{ type: "text", text: "before" }]);
   });
 
   it("leave a link to anything else, or to an image that cannot be read, as it is", async () => {
