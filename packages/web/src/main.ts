@@ -583,6 +583,12 @@ async function main(): Promise<void> {
         focused,
         draftOffers.get(resource.id),
         sendInitial,
+        (session) =>
+          contents.become(pane.center, {
+            kind: "session",
+            machine: place.server,
+            id: session.id,
+          }),
       );
       if (draft && resuming && resource.id === NEW) {
         resuming = false;
@@ -1462,6 +1468,7 @@ async function showDraft(
   focused: () => boolean,
   offer: StartOffer | undefined,
   sendInitial: (place: Place, listed: Session[]) => void,
+  became: (session: Session) => void,
 ): Promise<import("./draft.ts").DraftScreen | undefined> {
   const agents = await link.ask<SessionsReply>("sessions", { op: "agents" });
   if (!current()) return;
@@ -1527,7 +1534,10 @@ async function showDraft(
         ...place.sessions.filter((one) => one.id !== started.session.id),
         place.sessions.find((one) => one.id === started.session.id) ?? started.session,
       ]);
-      if (current() && focused())
+      if (!current()) return undefined;
+      const wasFocused = focused();
+      became(started.session);
+      if (wasFocused)
         location.hash = on(place, `#/session/${encodeURIComponent(started.session.id)}`);
       return undefined;
     },
