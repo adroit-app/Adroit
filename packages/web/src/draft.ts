@@ -1,9 +1,12 @@
 // A new session before it starts, as Adroit drafts one: where it starts and
-// with which agent in a card, and its first prompt written below; sending
-// the prompt starts it.
+// with which agent in a card, and its first prompt written below in the
+// Chat's own composer; sending the prompt starts it.
 
+import type { ContentBlock } from "@adroit-app/chat-core";
+import type { AdroitChat } from "@adroit-app/chat-ui";
 import { type StartupControl, startupControls, startupValues } from "@next-adroit/chat";
 import { element } from "./dom.ts";
+import { draftConnection } from "./draft-connection.ts";
 import { icon } from "./icons.ts";
 import { reasonOf } from "./reason.ts";
 import { SEND_KEY, type Shell } from "./shell.ts";
@@ -40,8 +43,8 @@ export interface DraftChoice {
   worktree: string;
   /** A kept session to continue, if any. */
   resume?: string;
-  /** The first prompt; empty to start with none. */
-  prompt: string;
+  /** The first prompt, as ACP content: its text and the images attached. */
+  prompt: ContentBlock[];
   /** Opaque ACP values selected before the session starts. */
   configOptions?: unknown[];
   optionsCwd?: string;
@@ -77,12 +80,17 @@ export interface DraftParts {
   choose(from: string): Promise<string | null>;
   /** Starts the session; a refusal's reason, if it was refused. */
   start(choice: DraftChoice): Promise<string | undefined>;
+  /** Sets the Chat the prompt is written in up as a session's; what it returns lets it go. */
+  prepare?(chat: AdroitChat): () => void;
 }
 
 export interface DraftScreen {
   scratch(): void;
   /** Puts the keys on the choice of a kept conversation to continue. */
   resume(): void;
+  /** Puts the keys on the prompt. */
+  focus(): void;
+  close(): void;
 }
 
 export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
@@ -184,42 +192,9 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     optionStatus,
     retryOptions,
   );
-  const text = element("textarea", {
-    className: "draft-input",
-    placeholder: "Write the first prompt",
-    rows: 3,
-    spellcheck: false,
-    value: parts.prompt ?? "",
-  });
-  const send = element(
-    "button",
-    {
-      type: "button",
-      className: "draft-send",
-      title: "Start the session",
-      ariaLabel: "Start the session",
-    },
-    icon("arrow-up", 14),
-  );
-  const problem = element("p", { className: "problem", role: "alert" });
-  problem.hidden = true;
-  const prompt = element(
-    "div",
-    { className: "prompt draft-prompt" },
-    element("div", { className: "prompt-grid" }, text),
-    element(
-      "div",
-      { className: "prompt-foot" },
-      element("span", { className: "prompt-foot-target" }, footIcon(), "new session"),
-      element("span", { className: "flex-spacer" }),
-      element("kbd", {}, SEND_KEY),
-      " send",
-      send,
-    ),
-  );
   const empty = element(
     "div",
-    { className: "console-empty" },
+    { className: "console-empty", slot: "empty" },
     element(
       "div",
       { className: "console-empty-head" },
@@ -234,9 +209,14 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
       element("span", {}, "Send the prompt written below"),
       element("span", { className: "console-legend-keys" }, element("kbd", {}, SEND_KEY)),
     ),
-    problem,
   );
-  frame.center.replaceChildren(element("div", { className: "console draft" }, empty, prompt));
+  const chat = document.createElement("adroit-chat");
+  chat.className = "draft-chat";
+  chat.append(empty);
+  const letGo = parts.prepare?.(chat);
+  chat.connection = draftConnection((prompt) => started(prompt));
+  if (parts.prompt) chat.draft = parts.prompt;
+  frame.center.replaceChildren(element("div", { className: "console draft" }, chat));
   frame.describes(false);
   const crumbs = () =>
     frame.crumbs([
@@ -246,20 +226,13 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     ]);
   crumbs();
 
-  let sending = false;
   let loadingOptions = false;
   let optionsEpoch = 0;
   let revisionDirty = false;
   let controls: StartupControl[] = [];
   let optionsCwd: string | undefined;
   const changes = new Map<string, string | boolean>();
-  const updateSend = () => {
-    send.disabled =
-      sending ||
-      loadingOptions ||
-      (!baseFields.hidden && baseChoice === "revision" && !revision.value.trim());
-  };
-  const loadOptions = async () => {
+  const readOptions = async (): Promise<void> => {
     revisionDirty = false;
     const epoch = ++optionsEpoch;
     controls = [];
@@ -273,14 +246,11 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
       chosenBase = from();
     } catch (error) {
       optionStatus.textContent = reasonOf(error);
-      updateSend();
       return;
     }
-    updateSend();
     optionStatus.textContent = "";
     if (!parts.options) return;
     loadingOptions = true;
-    updateSend();
     optionStatus.textContent = "Reading agent options…";
     try {
       const folder = resume.value
@@ -338,9 +308,13 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     } finally {
       if (epoch === optionsEpoch) {
         loadingOptions = false;
-        updateSend();
       }
     }
+  };
+  let optionsRead: Promise<void> = Promise.resolve();
+  const loadOptions = () => {
+    optionsRead = readOptions();
+    return optionsRead;
   };
   retryOptions.addEventListener("click", () => void loadOptions());
   resume.addEventListener("change", () => void loadOptions());
@@ -363,7 +337,6 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     optionFields.replaceChildren();
     optionStatus.textContent = "";
     retryOptions.hidden = true;
-    updateSend();
   });
   revision.addEventListener("change", () => void loadOptions());
   let asked = 0;
@@ -396,71 +369,50 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     const chosen = await parts.choose(cwd);
     if (chosen !== null) place(chosen);
   });
-  const started = async () => {
-    if (sending || loadingOptions) return;
-    if (revisionDirty) {
-      await loadOptions();
-      if (sending || loadingOptions || revisionDirty) return;
-    }
+  async function started(prompt: ContentBlock[]): Promise<string | undefined> {
+    if (revisionDirty) await loadOptions();
+    while (loadingOptions) await optionsRead;
     let chosenBase: Fetched | undefined;
     try {
       chosenBase = from();
     } catch (error) {
-      problem.textContent = String(error instanceof Error ? error.message : error);
-      problem.hidden = false;
-      return;
+      return reasonOf(error);
     }
-    sending = true;
-    updateSend();
-    prompt.classList.add("answering");
-    problem.hidden = true;
-    const submitted = text.value;
-    const refused = await parts
+    const kept = keptChoices.find((one) => one.id === resume.value);
+    return parts
       .start({
-        cwd: resume.value ? (keptChoices.find((one) => one.id === resume.value)?.cwd ?? cwd) : cwd,
+        cwd: resume.value ? (kept?.cwd ?? cwd) : cwd,
         agent: agent.value,
         worktree: cwd ? worktree.value.trim() : "",
         ...(resume.value === "" ? {} : { resume: resume.value }),
-        ...(keptChoices.find((one) => one.id === resume.value)?.profileRevision === undefined
-          ? {}
-          : {
-              profileRevision: keptChoices.find((one) => one.id === resume.value)?.profileRevision,
-            }),
-        prompt: submitted.trim(),
+        ...(kept?.profileRevision === undefined ? {} : { profileRevision: kept.profileRevision }),
+        prompt,
         configOptions: startupValues(controls, changes),
         optionsCwd,
         from: chosenBase,
       })
-      .catch((error: unknown) => String(error));
-    sending = false;
-    updateSend();
-    prompt.classList.remove("answering");
-    if (refused === undefined) {
-      if (text.value === submitted) text.value = "";
-      return;
-    }
-    problem.textContent = refused;
-    problem.hidden = false;
-  };
-  text.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
-    event.preventDefault();
-    void started();
-  });
-  send.addEventListener("click", () => void started());
+      .catch((error: unknown) => reasonOf(error));
+  }
   void listKept();
-  if (parts.focus !== false) text.focus();
+  const focus = () => {
+    // A screen still being put in place takes the focus once it is drawn.
+    if (chat.isConnected) chat.focusInput();
+    else requestAnimationFrame(() => chat.focusInput());
+  };
+  if (parts.focus !== false) focus();
   return {
     scratch() {
       worktree.value = "";
       place("");
-      problem.hidden = true;
-      text.focus();
+      focus();
     },
     resume() {
-      // A screen still being put in place takes the focus once it is drawn.
       if (resume.isConnected) resume.focus();
       else requestAnimationFrame(() => resume.focus());
+    },
+    focus,
+    close() {
+      letGo?.();
     },
   };
 }
@@ -472,11 +424,5 @@ function label(text: string): HTMLElement {
 function startIcon(): HTMLElement {
   const drawn = icon("message-plus", 28);
   drawn.classList.add("console-empty-icon");
-  return drawn;
-}
-
-function footIcon(): HTMLElement {
-  const drawn = icon("arrow-right", 12);
-  drawn.classList.add("prompt-foot-icon");
   return drawn;
 }

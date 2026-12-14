@@ -372,8 +372,11 @@ async function main(): Promise<void> {
     if (!linked) return;
     void firstPrompts.flush(
       listed.filter((one) => one.state !== "starting").map((one) => one.id),
-      async (id, text, key) => {
-        const chat = await sessionChat(linked.open(`session/${id}`));
+      async (id, prompt, key) => {
+        const chat = await sessionChat(
+          linked.open(`session/${id}`),
+          linkBlobs(() => linked.open("blob"), id),
+        );
         try {
           const send = namePrompts(
             chat.prompt,
@@ -387,7 +390,7 @@ async function main(): Promise<void> {
             },
             (error) => place.tree.error(String(error)),
           );
-          await send({ prompt: [{ type: "text", text }], idempotencyKey: key });
+          await send({ prompt, idempotencyKey: key });
         } finally {
           chat.close();
         }
@@ -596,12 +599,14 @@ async function main(): Promise<void> {
       }
       return {
         draft,
-        close() {},
+        close() {
+          draft?.close();
+        },
         focus() {
           if (draft && resuming && resource.id === NEW) {
             resuming = false;
             draft.resume();
-          } else pane.center.querySelector<HTMLElement>(".draft-input")?.focus();
+          } else draft?.focus();
         },
       };
     },
@@ -1480,6 +1485,22 @@ async function showDraft(
     worktree: offer?.worktree ?? "",
     from: offer?.from,
     prompt: offer?.prompt,
+    prepare: (chat) => {
+      const theme = chatTheme();
+      if (theme !== undefined) chat.theme = theme;
+      let open = true;
+      const written = desktop ? promptInNeovim(desktop) : Promise.resolve(undefined);
+      void written.then((input) => {
+        if (input && open) chat.promptInput = input;
+        else void input?.close();
+      });
+      return () => {
+        open = false;
+        void written.then((input) =>
+          input?.close().catch((error) => console.debug("Neovim had closed already", error)),
+        );
+      };
+    },
     kept: async (agent, cwd) => {
       const folder = cwd || (await scratchDirectory(link, false));
       return keptChoices(

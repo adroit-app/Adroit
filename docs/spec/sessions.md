@@ -142,6 +142,11 @@ the native program runs on and can be reached again after reconnecting.
 
 ## Starting a conversation
 
+A draft's first prompt is written as a session's prompts are, in Neovim
+where the desktop app runs it, and may carry images; sending it starts the
+session with that prompt. A start that is refused leaves the prompt in the
+draft, saying why, to send again once what it starts from is changed.
+
 A draft offers the startup settings its agent reports for the chosen folder
 and conversation, including model and permission choices when available. An
 agent that does not offer startup options remains usable with its own defaults.
