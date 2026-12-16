@@ -21,7 +21,7 @@ just ios --no-sign  # the iOS app, unsigned (macOS with Xcode)
 
 ### CI platforms
 
-Routine CI runs on Linux. It also compiles and links Darwin Rust binaries
+Routine CI runs on Linux. It also compiles and links macOS-native Rust binaries
 and tests on Linux with `nix develop .#cross -c just darwin`; this does not
 run the resulting programs. The cross shell pins Zig through nixpkgs and a
 checksum-verified macOS SDK, with macOS 11 as the deployment target.

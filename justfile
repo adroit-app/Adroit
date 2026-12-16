@@ -102,6 +102,8 @@ ios *args: page
 # Everything CI runs.
 ci: install fmt-check lint typecheck test storybook-build stamp-check
 
-# Compile and link Apple-specific Rust code on Linux, without running it.
+# Browser cdylibs and the iOS app are built for their own targets, not macOS.
 darwin: page
-    cargo zigbuild --locked --workspace --all-targets --target aarch64-apple-darwin
+    cargo zigbuild --locked --workspace --all-targets \
+        --exclude adroit-link-web --exclude adroit-term-view --exclude adroit-ios-app \
+        --target aarch64-apple-darwin
