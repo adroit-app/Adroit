@@ -19,6 +19,22 @@ just app      # the desktop app, bundled with the server it starts
 just ios --no-sign  # the iOS app, unsigned (macOS with Xcode)
 ```
 
+### CI platforms
+
+Routine CI runs on Linux. It also compiles and links macOS-native Rust binaries
+and tests on Linux with `nix develop .#cross -c just darwin`; this does not
+run the resulting programs. The cross shell pins Zig through nixpkgs and a
+checksum-verified macOS SDK, with macOS 11 as the deployment target.
+
+Use the **Native verification** workflow on the intended branch to run the
+macOS tests, desktop bundle and unsigned iOS build. There is no scheduled native build. Run it before releasing
+changes that need native execution coverage; a Linux cross-build cannot
+verify AppKit, system integration or runtime behavior.
+
+Routine bundles cover both Linux architectures. Release desktop bundles
+still include the signed macOS DMG. Darwin Nix builds are available through
+the native workflow.
+
 The design lives in [docs/concept.md](docs/concept.md), the decisions behind it
 in [docs/adr/](docs/adr/), and the behaviour it promises in
 [docs/spec/](docs/spec/).

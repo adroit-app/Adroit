@@ -91,7 +91,32 @@
             withFfmpeg = false;
           };
         in
-        {
+        rec {
+          # Cross-link Darwin code on Linux; the SDK is a build input only.
+          cross = pkgs.mkShell {
+            packages = [
+              (rust.override {
+                targets = [
+                  "aarch64-apple-darwin"
+                  "wasm32-unknown-unknown"
+                ];
+              })
+              pkgs.cargo-zigbuild
+              pkgs.just
+              pkgs.bun
+              pkgs.wasm-bindgen-cli
+            ];
+            MACOSX_DEPLOYMENT_TARGET = "11.0";
+            SDKROOT = pkgs.runCommand "macos-sdk-26.1" { } ''
+              mkdir -p "$out"
+              tar -xJf ${
+                pkgs.fetchurl {
+                  url = "https://github.com/joseluisq/macosx-sdks/releases/download/26.1/MacOSX26.1.sdk.tar.xz";
+                  sha256 = "beee7212d265a6d2867d0236cc069314b38d5fb3486a6515734e76fa210c784c";
+                }
+              } -C "$out" --strip-components=1
+            '';
+          };
           default = pkgs.mkShell {
             packages = [
               rust
