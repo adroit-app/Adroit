@@ -101,3 +101,7 @@ ios *args: page
 
 # Everything CI runs.
 ci: install fmt-check lint typecheck test storybook-build stamp-check
+
+# Compile and link Apple-specific Rust code on Linux, without running it.
+darwin: page
+    cargo zigbuild --locked --workspace --all-targets --target aarch64-apple-darwin

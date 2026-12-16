@@ -1,0 +1,38 @@
+name: Native verification
+
+# Explicitly requested: routine CI cross-links Darwin on Linux.
+on:
+  workflow_dispatch:
+    inputs:
+      nix:
+        description: Also build the Darwin Nix package
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+      - uses: nicknovitski/nix-develop@v1
+      - run: just install
+      - run: just ci
+      - run: just app --bundles app,dmg
+      - run: just ios --no-sign
+
+  nix:
+    if: inputs.nix
+    uses: lambdalisue/nix-github-release/.github/workflows/build.yml@v0.1.3
+    with:
+      runners: '["macos-15"]'

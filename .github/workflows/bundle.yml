@@ -8,6 +8,10 @@ name: Bundle
 on:
   workflow_call:
     inputs:
+      macos:
+        description: Include the macOS bundle
+        type: boolean
+        default: true
       version:
         description: The version to stamp, without a leading v
         type: string
@@ -25,6 +29,7 @@ permissions:
 jobs:
   # Each job is named <os>-<arch>, as the artifact it uploads is.
   macos:
+    if: inputs.macos
     name: bundle (macos-aarch64)
     runs-on: macos-latest
     environment: ${{ inputs.sign && 'release' || '' }}
