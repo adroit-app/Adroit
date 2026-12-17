@@ -1399,5 +1399,16 @@ export const PhoneWideMessages: StoryObj = {
           },
         },
       },
+      {
+        sessionId: "s",
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "wide-output",
+          title: "Read wide output",
+          kind: "execute",
+          status: "completed",
+          rawOutput: "wide-output".repeat(100),
+        },
+      },
     ]),
 };

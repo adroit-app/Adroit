@@ -166,7 +166,6 @@
     max-width: 100%;
     overflow-x: clip;
     overscroll-behavior-x: none;
-    touch-action: pan-y pinch-zoom;
   }
   .console-empty {
     padding: 20px 16px;

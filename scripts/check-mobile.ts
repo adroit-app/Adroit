@@ -202,7 +202,50 @@ try {
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   const tableLeft = await table.evaluate((element) => element.scrollLeft);
   console.log({ tableLeft });
-  assert.equal(tableLeft, 0, "a one-finger sideways drag must not pan inside the phone chat");
+  assert.ok(tableLeft > 0, "a wide table must remain horizontally scrollable by touch");
+  const afterTable = await page.locator("adroit-chat .parts").evaluate((element) => ({
+    transcript: element.scrollLeft,
+    page: document.documentElement.scrollLeft,
+    body: document.body.scrollLeft,
+  }));
+  assert.deepEqual(
+    afterTable,
+    { transcript: 0, page: 0, body: 0 },
+    "scrolling a table must not move the conversation or the page",
+  );
+  await table.screenshot({ path: "dist/shots/phone-table-scrolled.png" });
+  const tool = page.locator('adroit-chat details[data-entry="wide-output"]');
+  if (!(await tool.evaluate((element) => (element as HTMLDetailsElement).open)))
+    await tool.locator(":scope > summary").click();
+  const output = tool.locator(".tool-box");
+  const noWrap = output.getByRole("button", { name: "No wrap", exact: true });
+  if (await noWrap.isVisible()) await noWrap.click();
+  const code = output.locator(".section.scroll pre code").first();
+  await code.scrollIntoViewIfNeeded();
+  const codeBox = await code.boundingBox();
+  if (!codeBox) throw new Error("missing wide code output");
+  const codeY = codeBox.y + Math.min(codeBox.height / 2, 20);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: 250, y: codeY }],
+  });
+  for (let at = 1; at <= 10; at++) {
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: 250 - at * 15, y: codeY }],
+    });
+    await page.waitForTimeout(20);
+  }
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  assert.ok(
+    await code.evaluate((element) => element.scrollLeft > 0),
+    "wide tool output must remain horizontally scrollable by touch",
+  );
+  assert.equal(
+    await page.locator("adroit-chat .parts").evaluate((element) => element.scrollLeft),
+    0,
+  );
+  await output.screenshot({ path: "dist/shots/phone-code-scrolled.png" });
   await page.locator("adroit-chat .parts").evaluate((element) => {
     element.scrollTop = 0;
   });

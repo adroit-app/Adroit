@@ -1,4 +1,4 @@
-/** A phone conversation reads vertically, even when a nested scroller can pan sideways. */
+/** Keep the phone conversation fixed while wide code and tables remain readable. */
 export function bindPhoneChatPan(
   center: HTMLElement,
   narrow: Pick<MediaQueryList, "matches">,
@@ -12,7 +12,20 @@ export function bindPhoneChatPan(
     (event) => {
       reset();
       if (!narrow.matches || event.touches.length !== 1) return;
-      if (!(event.target instanceof Element) || !event.target.closest("adroit-chat")) return;
+      if (!(event.target instanceof Element)) return;
+      const chat = event.target.closest("adroit-chat");
+      if (!chat) return;
+      // Touch targets are retargeted at Chat's shadow boundary.
+      for (const node of event.composedPath()) {
+        if (node === chat) break;
+        if (
+          node instanceof Element &&
+          ["PRE", "CODE", "TABLE"].includes(node.tagName) &&
+          node.scrollWidth > node.clientWidth + 1 &&
+          ["auto", "scroll"].includes(getComputedStyle(node).overflowX)
+        )
+          return;
+      }
       const point = event.touches.item(0);
       if (point) gesture = { x: point.clientX, y: point.clientY, horizontal: false };
     },

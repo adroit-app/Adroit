@@ -74,8 +74,9 @@ Phone panel choices do not replace the desktop arrangement. Split panes
 are shown one at a time on a phone, with a touch control to choose between
 them; returning to a wide window restores the split. Touch navigation
 chooses what to read without opening the input keyboard. A one-finger
-horizontal drag in the conversation does not pan it; vertical scrolling and
-two-finger zoom remain available.
+horizontal drag does not pan the conversation or the page. Wide code and
+tables can still be scrolled within their own boundaries; vertical scrolling
+and two-finger zoom remain available.
 
 In a browser or a home-screen app, controls stay clear of the device's
 safe areas and the on-screen keyboard. The page remains zoomable.
