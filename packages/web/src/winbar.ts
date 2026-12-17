@@ -116,6 +116,10 @@ export function winbarStrip(parts: WinbarParts): WinbarStrip {
     showContextMenu(at.right, at.bottom + 2, windowMenu(bar?.menu?.() ?? [], parts.window()));
   });
 
+  const refreshMenu = () => {
+    more.hidden = bar?.menu === undefined && parts.window().length === 0;
+  };
+  refreshMenu();
   return {
     element: strip,
     name,
@@ -124,12 +128,14 @@ export function winbarStrip(parts: WinbarParts): WinbarStrip {
     },
     set(next) {
       bar = next;
+      refreshMenu();
       mark.replaceChildren(...(next.mark ? [next.mark] : []));
       if (!editing) name.textContent = next.name;
       extra.replaceChildren(...(next.extra ?? []));
       return { rename };
     },
     labelled(label) {
+      refreshMenu();
       if (bar === undefined) name.textContent = label;
     },
   };

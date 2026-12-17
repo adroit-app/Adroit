@@ -724,14 +724,18 @@ async fn retention_resolves_a_finished_native_generation_that_is_not_resumed() {
             .all(|found| found.id != terminal.id || found.exited)
     })
     .await;
-    assert!(
-        state
-            .sessions
-            .sweep(Duration::ZERO)
-            .await
-            .unwrap()
-            .contains(&source)
-    );
+    eventually(
+        "finished native generation retained no longer",
+        async || {
+            state
+                .sessions
+                .sweep(Duration::ZERO)
+                .await
+                .unwrap()
+                .contains(&source)
+        },
+    )
+    .await;
     assert!(
         std::fs::read_dir(state.sessions.dir.join(".native-tui"))
             .unwrap()

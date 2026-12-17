@@ -72,7 +72,8 @@ On a phone, the conversation has the screen to itself. The tree and details
 open one at a time over it and can be dismissed by tapping outside them.
 Phone panel choices do not replace the desktop arrangement. Split panes
 are shown one at a time on a phone, with a touch control to choose between
-them; returning to a wide window restores the split. Touch navigation
+them; returning to a wide window restores the split. Splitting and arranging
+panes are desktop operations and are unavailable on a phone. Touch navigation
 chooses what to read without opening the input keyboard. A one-finger
 horizontal drag does not pan the conversation or the page. Wide code and
 tables can still be scrolled within their own boundaries; vertical scrolling

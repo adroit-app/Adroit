@@ -155,10 +155,45 @@ try {
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('.content-tab[data-tab-id="t2"] .content-tab-label').tap();
-  await page.getByRole("button", { name: "Arrange panes", exact: true }).tap();
-  await page.getByRole("menuitem", { name: "Split right", exact: true }).tap();
-  assert.equal(await panePicker.locator("option").count(), 3);
-  await page.screenshot({ path: "dist/shots/workflows/phone-split-picker.png" });
+  assert.equal(
+    await page.getByRole("button", { name: "Arrange panes", exact: true }).isVisible(),
+    false,
+    "phones must not offer pane arrangement",
+  );
+  assert.equal(
+    await page.getByRole("button", { name: "Split right", exact: true }).isVisible(),
+    false,
+  );
+  assert.equal(
+    await page.locator(".content-pane:visible .content-pane-menu").isVisible(),
+    false,
+    "an empty layout-only window menu must disappear on phones",
+  );
+  assert.equal(await page.getByRole("menuitem", { name: "Split right", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("menuitem", { name: "Split below", exact: true }).count(), 0);
+  await page.keyboard.press("Escape");
+  const beforePhoneSplit = JSON.parse((await page.locator(".layout-state").textContent()) ?? "{}");
+  await page
+    .getByRole("button", { name: "Split beside", exact: true, includeHidden: true })
+    .evaluate((button) => (button as HTMLButtonElement).click());
+  await page
+    .getByRole("button", { name: "Widen", exact: true, includeHidden: true })
+    .evaluate((button) => (button as HTMLButtonElement).click());
+  assert.deepEqual(
+    JSON.parse((await page.locator(".layout-state").textContent()) ?? "{}"),
+    beforePhoneSplit,
+    "phone layout commands must not alter the saved desktop split",
+  );
+  assert.equal(await panePicker.locator("option").count(), 2);
+  await page.screenshot({ path: "dist/shots/workflows/phone-single-view.png" });
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.getByRole("button", { name: "Split beside", exact: true }).click();
+  assert.equal(
+    await page.locator(".content-pane:visible").count(),
+    3,
+    "desktop split commands must keep working after returning from a phone layout",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
   await open("pairing--connected-window");
   await page.getByRole("button", { name: "Review pairing", exact: true }).click();
   await page.getByRole("button", { name: "Allow pairing", exact: true }).click();

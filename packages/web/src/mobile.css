@@ -226,7 +226,7 @@
     flex: none;
     visibility: visible;
   }
-  .content-controls > .content-action:not(.content-arrange) {
+  .content-controls {
     display: none;
   }
   .content-pane-picker {

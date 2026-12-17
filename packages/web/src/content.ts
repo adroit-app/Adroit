@@ -40,10 +40,10 @@ import {
   serializeLayout,
   splitPane,
 } from "./layout.ts";
-import { NARROW_QUERY } from "./sides.ts";
 import { pointerDrag } from "./pointer-drag.ts";
 import type { SessionScreen } from "./session-screen.ts";
 import type { Crumb, Keep, Shell } from "./shell.ts";
+import { NARROW_QUERY } from "./sides.ts";
 import { resizeRatio, splitTracks } from "./split-geometry.ts";
 import { tabArrows, tabPage, wheelAcross } from "./tab-scroll.ts";
 import type { TerminalScreen } from "./terminal-screen.ts";
@@ -278,27 +278,34 @@ export function content(frame: Shell, parts: ContentParts) {
     const details = element("div", { className: "content-pane-details" });
     const strip = winbarStrip({
       label: parts.label(pane.resource),
-      window: (): MenuEntry[] => [
-        {
-          label: "Split right",
-          keys: keysIn("pane.columns", "content"),
-          run: () => split("columns"),
-        },
-        { label: "Split below", keys: keysIn("pane.rows", "content"), run: () => split("rows") },
-        {
-          label: "Keep only this window",
-          keys: keysIn("pane.only", "content"),
-          run: () => rearrange("only"),
-        },
-      ],
+      window: (): MenuEntry[] =>
+        narrow.matches
+          ? []
+          : [
+              {
+                label: "Split right",
+                keys: keysIn("pane.columns", "content"),
+                run: () => split("columns"),
+              },
+              {
+                label: "Split below",
+                keys: keysIn("pane.rows", "content"),
+                run: () => split("rows"),
+              },
+              {
+                label: "Keep only this window",
+                keys: keysIn("pane.only", "content"),
+                run: () => rearrange("only"),
+              },
+            ],
       close: () => update(closePane(layout, pane.id), true),
       settled: () => center.focus(),
     });
     const name = strip.name;
     const el = element("section", { className: "content-pane" }, strip.element, center);
     el.dataset.paneId = pane.id;
-    name.title = "Drag pane beside another view or onto a tab";
     pointerDrag(name, () => {
+      if (narrow.matches) return;
       const under = (x: number, y: number) => {
         const at = document.elementFromPoint(x, y);
         const tab = at?.closest<HTMLElement>(".content-tab");
@@ -311,11 +318,13 @@ export function content(frame: Shell, parts: ContentParts) {
       return {
         over(x, y) {
           clearDrop();
+          if (narrow.matches) return;
           const { tab, pane: target, side } = under(x, y);
           tab?.classList.add("drop-target");
           if (target && side) target.dataset.dropSide = side;
         },
         drop(x, y) {
+          if (narrow.matches) return;
           const { tab, pane: target, side } = under(x, y);
           const into = layout.tabs.find((one) => one.id === tab?.dataset.tabId);
           if (into)
@@ -409,6 +418,7 @@ export function content(frame: Shell, parts: ContentParts) {
     if (node.kind === "pane") {
       const one = mounts.get(node.id) ?? mounted(node);
       one.strip.labelled(parts.label(node.resource));
+      one.strip.name.title = narrow.matches ? "" : "Drag pane beside another view or onto a tab";
       place(parent, one.element, before);
       return one.element;
     }
@@ -421,6 +431,7 @@ export function content(frame: Shell, parts: ContentParts) {
         tabIndex: 0,
       });
       bar.addEventListener("pointerdown", (down) => {
+        if (narrow.matches) return;
         down.preventDefault();
         bar.setPointerCapture(down.pointerId);
         const rect = bar.parentElement?.getBoundingClientRect();
@@ -432,6 +443,7 @@ export function content(frame: Shell, parts: ContentParts) {
         bar.addEventListener(
           "pointermove",
           (event) => {
+            if (narrow.matches) return;
             const split = findSplit(activeTab(layout)?.root, node.id);
             if (!split) return;
             const position =
@@ -449,6 +461,7 @@ export function content(frame: Shell, parts: ContentParts) {
           bar.addEventListener(type, () => drag.abort(), { once: true, signal: drag.signal });
       });
       bar.addEventListener("keydown", (event) => {
+        if (narrow.matches) return;
         const split = findSplit(activeTab(layout)?.root, node.id);
         if (!split) return;
         const backward = split.axis === "columns" ? "ArrowLeft" : "ArrowUp";
@@ -633,6 +646,7 @@ export function content(frame: Shell, parts: ContentParts) {
   }
 
   const split = (axis: "rows" | "columns") => {
+    if (narrow.matches) return;
     const pane = activePane(layout);
     if (pane)
       update(
@@ -652,11 +666,13 @@ export function content(frame: Shell, parts: ContentParts) {
   action("Split right", "layout-columns", () => split("columns"));
   action("Split below", "layout-rows", () => split("rows"));
   const toTab = () => {
+    if (narrow.matches) return;
     const pane = activePane(layout);
     if (pane) update(paneToTab(layout, pane.id, crypto.randomUUID()), true);
   };
   action("Move pane to tab", "arrow-up-right", toTab);
   const mergePrevious = () => {
+    if (narrow.matches) return;
     const active = activeTab(layout);
     const target = layout.previous ?? layout.tabs.find((tab) => tab !== active)?.id;
     if (active && target) update(mergeTabs(layout, active.id, target, crypto.randomUUID()), true);
@@ -675,6 +691,7 @@ export function content(frame: Shell, parts: ContentParts) {
     icon("layout-dashboard", 14),
   );
   arrange.addEventListener("click", () => {
+    if (narrow.matches) return;
     const at = arrange.getBoundingClientRect();
     const choice = (label: string, action: string, apart = false): Choice => ({
       label,
@@ -699,6 +716,7 @@ export function content(frame: Shell, parts: ContentParts) {
   });
   controls.append(arrange);
   function rearrange(action: string): void {
+    if (narrow.matches) return;
     const pane = activePane(layout);
     if (!pane) return;
     if (action === "exchange") update(exchangeFocused(layout), true);
@@ -713,6 +731,8 @@ export function content(frame: Shell, parts: ContentParts) {
   }
 
   const resized = () => {
+    // A menu from the other layout can offer operations that are no longer available.
+    showContextMenu(0, 0, []);
     const kept = [...mounts.values()]
       .filter((one) => one.element.isConnected && one.element.parentElement !== parking)
       .map((one) => ({ element: one.element, restore: keepScroll(one.element) }));
@@ -826,6 +846,7 @@ export function content(frame: Shell, parts: ContentParts) {
       if (pruned !== layout) update(pruned, true);
     },
     equalize() {
+      if (narrow.matches) return;
       update(equalize(layout));
     },
     /** Closes the tab shown; what it shows keeps running. */
@@ -843,6 +864,7 @@ export function content(frame: Shell, parts: ContentParts) {
     },
     /** Grows the focused window by `step` along `axis`; a negative step shrinks it. */
     resize(axis: "rows" | "columns", step: number) {
+      if (narrow.matches) return;
       update(resizeFocused(layout, axis, step));
     },
     rearrange,
