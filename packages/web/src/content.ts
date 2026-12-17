@@ -68,6 +68,7 @@ interface Mounted {
   crumbs: Crumb[];
   describes: boolean;
   view?: ContentView;
+  abort: AbortController;
   strip: WinbarStrip;
 }
 
@@ -80,6 +81,7 @@ export interface ContentParts {
     frame: Shell,
     current: () => boolean,
     focused: () => boolean,
+    signal: AbortSignal,
   ): Promise<ContentView | undefined>;
   selected(resource: Resource | undefined, view: ContentView | undefined): void;
   changed?(layout: Layout): void;
@@ -290,6 +292,7 @@ export function content(frame: Shell, parts: ContentParts) {
       };
     });
     const one: Mounted = {
+      abort: new AbortController(),
       pane,
       element: el,
       center,
@@ -327,6 +330,7 @@ export function content(frame: Shell, parts: ContentParts) {
           one.frame,
           () => mounts.get(pane.id) === one,
           () => shown && activePane(layout)?.id === pane.id,
+          one.abort.signal,
         )
         .then((view) => {
           if (mounts.get(pane.id) !== one) {
@@ -464,6 +468,7 @@ export function content(frame: Shell, parts: ContentParts) {
         )
       ) {
         mounts.delete(id);
+        one.abort.abort();
         one.view?.close();
         one.element.remove();
       }
@@ -651,6 +656,7 @@ export function content(frame: Shell, parts: ContentParts) {
     disconnect() {
       shown = false;
       for (const one of mounts.values()) {
+        one.abort.abort();
         one.view?.close();
         one.element.remove();
       }
@@ -686,6 +692,7 @@ export function content(frame: Shell, parts: ContentParts) {
       for (const [id, one] of mounts) {
         if (one.pane.resource.machine !== machine) continue;
         mounts.delete(id);
+        one.abort.abort();
         one.view?.close();
         one.element.remove();
       }
@@ -695,6 +702,7 @@ export function content(frame: Shell, parts: ContentParts) {
       const one = mounts.get(id);
       if (!one) return;
       mounts.delete(id);
+      one.abort.abort();
       one.view?.close();
       one.element.remove();
       render();

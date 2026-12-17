@@ -16,6 +16,8 @@ import type {
   UpdateSessionNotification,
 } from "@adroit-app/chat-core";
 
+import type { ConversationReplay } from "./replay.ts";
+
 /** The stream a session is spoken to over; a link's `Stream` is one. */
 export interface Channel {
   send(message: Uint8Array): Promise<void>;
@@ -74,6 +76,8 @@ export interface SessionChat extends ChatConnection {
   readonly readOnly: boolean;
   /** The adapter can prepare a native terminal continuation. */
   readonly nativeTui: boolean;
+  /** Waits for the current server replay and its rendered notifications. */
+  replayed(): Promise<void>;
   /** Resolves after entries through this sequence have reached the chat client. */
   displayed(through: number): Promise<void>;
   /**
@@ -99,14 +103,25 @@ export function unanswered(error: unknown): boolean {
  * Subscribes to the session on `stream` from its first entry and resolves
  * once the host has said which session it holds and what the agent can do.
  */
-export async function sessionChat(stream: Channel, blobs?: Blobs): Promise<SessionChat> {
-  const session = new Session(stream, blobs);
+export interface SessionChatOptions {
+  /** Save lazily: a host can debounce copies of a long conversation. */
+  history?(read: () => ConversationReplay): void;
+}
+
+export async function sessionChat(
+  stream: Channel,
+  blobs?: Blobs,
+  options: SessionChatOptions = {},
+): Promise<SessionChat> {
+  const session = new Session(stream, blobs, options);
   return session.open();
 }
 
 class Session {
   readonly #stream: Channel;
   readonly #blobs: Blobs | undefined;
+  readonly #options: SessionChatOptions;
+  readonly #shownUpdates = new WeakMap<UpdateSessionNotification, UpdateSessionNotification>();
   /** The images shown, by the URI the log links them by. */
   readonly #images = new Map<string, Promise<ContentBlock | undefined>>();
   /** The updates being told, so they reach the chat in the order the log has them. */
@@ -140,9 +155,10 @@ class Session {
    */
   #sent: Array<{ key: string; said: string; promptId?: string }> = [];
 
-  constructor(stream: Channel, blobs: Blobs | undefined) {
+  constructor(stream: Channel, blobs: Blobs | undefined, options: SessionChatOptions) {
     this.#stream = stream;
     this.#blobs = blobs;
+    this.#options = options;
   }
 
   async open(): Promise<SessionChat> {
@@ -172,6 +188,14 @@ class Session {
       sessionId: this.#sessionId,
       readOnly: this.#readOnly,
       nativeTui: initialized._meta?.acpAdapter?.tui === 1,
+      replayed: async () => {
+        while (!this.#caughtUp) {
+          if (this.#ended !== undefined)
+            throw new Error("the session ended before its replay completed");
+          await new Promise<void>((resolve) => this.#progress.add(resolve));
+        }
+        await this.#telling;
+      },
       displayed: async (through) => {
         while (this.#received < through) {
           if (this.#ended !== undefined)
@@ -301,12 +325,14 @@ class Session {
   #receive(reply: Reply): void {
     switch (reply.op) {
       case "hello":
+        this.#sessionId = reply.session;
         this.#readOnly = reply.read_only === true;
         this.#hello(reply.session);
         return;
       case "entry":
         this.#entry(reply.acp);
         this.#received = Math.max(this.#received, reply.seq);
+        this.#historyChanged();
         for (const ready of this.#progress) ready();
         this.#progress.clear();
         return;
@@ -315,6 +341,7 @@ class Session {
         return;
       case "caught_up":
         this.#caughtUp = true;
+        this.#historyChanged();
         for (const ready of this.#progress) ready();
         this.#progress.clear();
         this.#askOpen();
@@ -351,6 +378,24 @@ class Session {
       this.#open.delete(message.id);
       this.#asked.get(message.id)?.abort();
       this.#asked.delete(message.id);
+    }
+  }
+
+  #historyChanged(): void {
+    if (!this.#caughtUp) return;
+    try {
+      this.#options.history?.(() => ({
+        sessionId: this.#sessionId,
+        through: this.#received,
+        stopped: this.#readOnly,
+        updates: this.#log.flatMap((message) => {
+          if (message.method !== "session/update") return [];
+          const update = message.params as UpdateSessionNotification;
+          return [this.#shownUpdates.get(update) ?? update];
+        }),
+      }));
+    } catch {
+      // An optional browser cache must never interrupt the live conversation.
     }
   }
 
@@ -416,7 +461,10 @@ class Session {
         if (!tell()) return;
         // One message's images at a time: each read holds a stream of the
         // link, which refuses streams beyond its limit.
-        run.push(await this.#shown(one));
+        const shown = await this.#shown(one);
+        this.#shownUpdates.set(one, shown);
+        run.push(shown);
+        this.#historyChanged();
       }
       tell();
     });

@@ -1,0 +1,28 @@
+.has-cached-conversation {
+  position: relative;
+}
+.cached-conversation {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ground);
+}
+.cached-conversation > adroit-chat {
+  flex: 1;
+}
+.cached-conversation-status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  background: var(--panel);
+  font-size: 12px;
+}

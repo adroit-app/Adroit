@@ -983,3 +983,46 @@ describe("prompts sent during a turn", () => {
     return new FakeStream();
   }
 });
+
+it("exposes saved history only after a complete replay and never includes old questions", async () => {
+  const readers: Array<() => import("./replay.ts").ConversationReplay> = [];
+  const stream = new FakeStream();
+  const opening = sessionChat(stream, undefined, { history: (read) => readers.push(read) });
+  stream.reply(hello);
+  while (!stream.acp().some((message) => message.method === "initialize")) await settle();
+  stream.reply(initialized());
+  const chat = await opening;
+  stream.reply(update(1, "Saved"), ask(2, "private-question"));
+  await settle();
+  expect(readers).toHaveLength(0);
+  let replayed = false;
+  const ready = chat.replayed().then(() => {
+    replayed = true;
+  });
+  await settle();
+  expect(replayed).toBe(false);
+  stream.reply({ op: "caught_up", last: 2 });
+  await ready;
+  expect(readers).toHaveLength(1);
+  const first = readers[0];
+  assert(first);
+  expect(first()).toEqual({
+    sessionId: "s1",
+    through: 2,
+    stopped: false,
+    updates: [update(1, "Saved").acp.params],
+  });
+  stream.reply(update(3, " latest"));
+  await settle();
+  expect(first().updates).toHaveLength(2);
+  expect(first().through).toBe(3);
+  chat.close();
+});
+
+it("rejects an unfinished replay if the stream ends instead of waiting for a cached sequence", async () => {
+  const stream = new FakeStream();
+  const chat = await opened(stream);
+  const waiting = chat.replayed();
+  stream.raw(undefined);
+  await expect(waiting).rejects.toThrow("replay");
+});

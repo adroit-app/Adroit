@@ -74,3 +74,10 @@ two-finger zoom remain available.
 
 In a browser or a home-screen app, controls stay clear of the device's
 safe areas and the on-screen keyboard. The page remains zoomable.
+
+Recently read conversations are saved in this browser. When reconnecting, a
+saved conversation is shown at once as a read-only preview until the
+machine's current history has arrived. Old permission requests are never
+replayed from the saved copy. Saving is bounded and optional: denied or full
+browser storage does not prevent a live conversation. Forgetting a session
+or removing its machine removes its saved conversation copies too.
