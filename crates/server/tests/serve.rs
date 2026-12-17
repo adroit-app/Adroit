@@ -1802,21 +1802,49 @@ async fn relay_proposals_wait_for_window_review_and_never_forward_received_user_
         "the native agent must accept the direct user input"
     );
     direct.reset("the direct user input was recorded");
-    let fresh = tool(
+    let paraphrased = tool(
+        &receiving,
+        "propose_relay",
+        serde_json::json!({"to":["abcd"],"body":"Fresh instructions, in other words"}),
+    )
+    .await;
+    assert_eq!(paraphrased["result"]["isError"], false, "{paraphrased}");
+    let paraphrased: serde_json::Value = serde_json::from_str(
+        paraphrased["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(paraphrased["sent"], serde_json::json!([]));
+    let declined = window(serde_json::json!({"op":"decline","id":paraphrased["proposed"]})).await;
+    assert_eq!(declined["proposal"]["decision"]["state"], "declined");
+    assert_eq!(store.messages_of("abcd").unwrap().len(), 1);
+    let quoted = tool(
         &receiving,
         "propose_relay",
         serde_json::json!({"to":["abcd"],"body":"Fresh direct instructions"}),
     )
     .await;
-    assert_eq!(fresh["result"]["isError"], false, "{fresh}");
-    let fresh: serde_json::Value =
-        serde_json::from_str(fresh["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-    let declined = window(serde_json::json!({"op":"decline","id":fresh["proposed"]})).await;
-    assert_eq!(declined["proposal"]["decision"]["state"], "declined");
-    assert_eq!(store.messages_of("abcd").unwrap().len(), 1);
+    assert_eq!(quoted["result"]["isError"], false, "{quoted}");
+    let quoted: serde_json::Value =
+        serde_json::from_str(quoted["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(quoted["sent"].as_array().unwrap().len(), 1, "{quoted}");
+    let review = window(serde_json::json!({"op":"read","id":quoted["proposed"]})).await;
+    assert_eq!(review["proposal"]["decision"]["state"], "approved");
+    assert_eq!(review["proposal"]["decision"]["quoted"], true);
+    let count = window(serde_json::json!({"op":"count"})).await;
+    assert_eq!(count["pending"], 0);
+    let sent = store.messages_of("abcd").unwrap();
+    assert_eq!(sent.len(), 2);
+    let sent = sent
+        .iter()
+        .find(|message| message.draft.recipient.code == "abcd")
+        .unwrap();
+    assert_eq!(sent.draft.body, "Fresh direct instructions");
+    assert!(sent.draft.relay.as_ref().is_some_and(|relay| relay.quoted));
     std::fs::remove_file(state.join("sessions/calling.json")).unwrap();
     let history = window(serde_json::json!({"op":"list","session":"abcd"})).await;
-    assert_eq!(history["proposals"].as_array().unwrap().len(), 2);
+    assert_eq!(history["proposals"].as_array().unwrap().len(), 3);
 }
 
 #[tokio::test]

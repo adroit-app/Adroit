@@ -90,8 +90,10 @@ the server does not change that identity snapshot.
 
 The `propose_relay` tool takes `to`, an array of recipient codes, and `body`.
 It returns `proposed`, the retained proposal id, `to`, the resolved parties,
-and an explanatory `note`. It queues no message. Only the user's window can
-approve the words as described in [relays](relays.md).
+`sent`, the correspondence ids already queued, and an explanatory `note`.
+Words that repeat a direct user prompt are queued at once; any other words
+queue nothing until the user's window approves them, as described in
+[relays](relays.md).
 
 `start_session` accepts an initial `name` and a `base` revision for its named
 new worktree. The revision uses the owning version-control provider's syntax.

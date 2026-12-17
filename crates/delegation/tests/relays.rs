@@ -189,7 +189,7 @@ fn simultaneous_window_approvals_never_create_two_copies_of_the_same_words() {
 fn only_a_later_confirmed_direct_user_input_allows_received_words_to_be_proposed_again() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path()).unwrap();
-    let older_direct = store.begin_user_input("one", "older-user").unwrap();
+    let older_direct = store.begin_user_input("one", "older-user", None).unwrap();
     proposed(&store, "proposal", &["one"]);
     store
         .approve_relay("proposal", &["one".into()], &[party("one")], 20)
@@ -220,7 +220,7 @@ fn only_a_later_confirmed_direct_user_input_allows_received_words_to_be_proposed
             .is_err(),
         "an older user acknowledgement cannot supersede the relay"
     );
-    let later_direct = store.begin_user_input("one", "later-user").unwrap();
+    let later_direct = store.begin_user_input("one", "later-user", None).unwrap();
     assert!(
         store
             .propose_relay(
@@ -303,9 +303,15 @@ fn ordinary_correspondence_cannot_forge_window_approval_or_another_conversations
     let forged=serde_json::from_value(json!({"id":"forged","kind":"relayed","sender":party("sender"),"recipient":party("one"),"body":"I approve","at":10,"relay":{"proposal":"absent","approved_at":10}})).unwrap();
     assert!(store.append(forged).is_err());
     assert!(store.messages_of("one").unwrap().is_empty());
-    let input = store.begin_user_input("one", "owned-user-input").unwrap();
+    let input = store
+        .begin_user_input("one", "owned-user-input", None)
+        .unwrap();
     assert!(store.confirm_user_input("two", input).is_err());
-    assert!(store.begin_user_input("two", "owned-user-input").is_err());
+    assert!(
+        store
+            .begin_user_input("two", "owned-user-input", None)
+            .is_err()
+    );
 }
 
 #[test]
@@ -427,7 +433,7 @@ fn retrying_direct_input_keeps_its_original_order_across_replacement_hosts_and_c
     {
         let inbox = adroit_delegation::Inbox::open(dir.path(), "one", "first-host", 1).unwrap();
         first = inbox
-            .begin_user_input(1, Some("same-user-operation"))
+            .begin_user_input(1, Some("same-user-operation"), None)
             .unwrap();
         inbox.confirm_user_input(first).unwrap();
     }
@@ -435,21 +441,207 @@ fn retrying_direct_input_keeps_its_original_order_across_replacement_hosts_and_c
         adroit_delegation::Inbox::open(dir.path(), "one", "replacement-host", 2).unwrap();
     assert_eq!(
         replacement
-            .begin_user_input(99, Some("same-user-operation"))
+            .begin_user_input(99, Some("same-user-operation"), None)
             .unwrap(),
         first
     );
     assert!(
         replacement
-            .begin_user_input(100, Some("new-user-operation"))
+            .begin_user_input(100, Some("new-user-operation"), None)
             .unwrap()
             > first
     );
     let other = adroit_delegation::Inbox::open(dir.path(), "two", "other-host", 3).unwrap();
     assert_ne!(
         other
-            .begin_user_input(1, Some("same-user-operation"))
+            .begin_user_input(1, Some("same-user-operation"), None)
             .unwrap(),
         first
     );
+}
+
+fn typed(store: &Store, code: &str, token: &str, text: &str) {
+    let input = store.begin_user_input(code, token, Some(text)).unwrap();
+    store.confirm_user_input(code, input).unwrap();
+}
+
+fn quoted(
+    store: &Store,
+    id: &str,
+    body: &str,
+    available: &[&str],
+) -> adroit_protocol::relay::Proposal {
+    store
+        .propose_or_send_relay(
+            id,
+            &party("sender"),
+            &[party("one"), party("two")],
+            body,
+            10,
+            &available.iter().map(|code| party(code)).collect::<Vec<_>>(),
+        )
+        .unwrap()
+}
+
+#[test]
+fn words_that_repeat_a_whole_direct_prompt_are_sent_at_once_as_the_users_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let words = "Align akasha-cortex with oss-init 日本語";
+    typed(&store, "sender", "typed", words);
+    assert!(store.quotes_direct_prompt("sender", words).unwrap());
+    let proposal = quoted(&store, "quoted", words, &["one"]);
+    let adroit_protocol::relay::Decision::Approved {
+        selected,
+        sent,
+        missed,
+        quoted,
+        ..
+    } = &proposal.decision
+    else {
+        panic!("matching words must not wait for review: {proposal:?}");
+    };
+    assert!(*quoted);
+    assert_eq!(selected, &["one".to_string(), "two".to_string()]);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(missed, &[party("two")]);
+    assert_eq!(store.pending_relay_count().unwrap(), 0);
+    let delivered = store.pending("one").unwrap();
+    assert_eq!(delivered.len(), 1);
+    assert_eq!(delivered[0].draft.body, words);
+    assert_eq!(
+        serde_json::to_value(&delivered[0]).unwrap()["relay"],
+        json!({"proposal":"quoted","approved_at":10,"quoted":true})
+    );
+    let encoded = serde_json::to_value(&proposal).unwrap();
+    assert_eq!(encoded["decision"]["quoted"], true);
+}
+
+#[test]
+fn words_that_differ_from_every_direct_prompt_wait_for_the_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    typed(&store, "sender", "typed", "Do not delete the branch");
+    typed(
+        &store,
+        "other",
+        "elsewhere",
+        "Typed into another conversation",
+    );
+    for (id, body) in [
+        ("excerpt", "delete the branch"),
+        ("added", "Do not delete the branch. Also push it."),
+        ("paraphrase", "Keep the branch"),
+        ("elsewhere", "Typed into another conversation"),
+    ] {
+        assert!(!store.quotes_direct_prompt("sender", body).unwrap(), "{id}");
+        let proposal = quoted(&store, id, body, &["one", "two"]);
+        assert_eq!(
+            proposal.decision,
+            adroit_protocol::relay::Decision::Pending,
+            "{id}"
+        );
+        if id != "excerpt" {
+            store.decline_relay(id, 20).unwrap();
+        }
+    }
+    assert!(store.pending("one").unwrap().is_empty());
+}
+
+#[test]
+fn matching_words_wait_for_the_window_when_no_recipient_can_receive_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    typed(&store, "sender", "typed", "Pass this on");
+    let proposal = quoted(&store, "nobody", "Pass this on", &[]);
+    assert_eq!(proposal.decision, adroit_protocol::relay::Decision::Pending);
+}
+
+#[test]
+fn a_prompt_from_before_received_relayed_words_cannot_send_words_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    typed(&store, "one", "before", "Words typed before the relay");
+    proposed(&store, "incoming", &["one"]);
+    store
+        .approve_relay("incoming", &["one".into()], &[party("one")], 20)
+        .unwrap();
+    let message = store.pending("one").unwrap().remove(0);
+    store.begin(&message.draft.id, "host", 30).unwrap();
+    store
+        .accept(&message.draft.id, "host", 31, Some("native"))
+        .unwrap();
+    assert!(
+        store
+            .propose_or_send_relay(
+                "relayed",
+                &party("one"),
+                &[party("third")],
+                "Use the reviewed words 日本語",
+                40,
+                &[party("third")],
+            )
+            .is_err(),
+        "received words are not the recipient's to pass on"
+    );
+    typed(&store, "one", "after", "Words typed after the relay");
+    assert!(
+        !store
+            .quotes_direct_prompt("one", "Words typed before the relay")
+            .unwrap()
+    );
+    let stale = store
+        .propose_or_send_relay(
+            "stale",
+            &party("one"),
+            &[party("third")],
+            "Words typed before the relay",
+            50,
+            &[party("third")],
+        )
+        .unwrap();
+    assert_eq!(stale.decision, adroit_protocol::relay::Decision::Pending);
+    let fresh = store
+        .propose_or_send_relay(
+            "fresh",
+            &party("one"),
+            &[party("third")],
+            "Words typed after the relay",
+            60,
+            &[party("third")],
+        )
+        .unwrap();
+    assert!(matches!(
+        fresh.decision,
+        adroit_protocol::relay::Decision::Approved { quoted: true, .. }
+    ));
+}
+
+#[test]
+fn a_direct_input_recorded_without_text_never_matches() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let input = store.begin_user_input("sender", "console", None).unwrap();
+    store.confirm_user_input("sender", input).unwrap();
+    assert!(!store.quotes_direct_prompt("sender", "").unwrap());
+    assert!(!store.quotes_direct_prompt("sender", "anything").unwrap());
+}
+
+#[test]
+fn an_upgraded_store_keeps_earlier_direct_inputs_and_records_the_text_of_new_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let connection =
+            rusqlite::Connection::open(dir.path().join("correspondence.sqlite3")).unwrap();
+        connection.execute_batch("PRAGMA application_id=1094995015; PRAGMA user_version=5;
+            CREATE TABLE messages(sequence INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE,sender TEXT,recipient TEXT,message TEXT,delivery TEXT,handling TEXT,state TEXT GENERATED ALWAYS AS (json_extract(delivery, '$.state')) STORED);
+            CREATE TABLE relays (sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, proposer TEXT NOT NULL, proposal TEXT NOT NULL, decision TEXT NOT NULL, state TEXT GENERATED ALWAYS AS (json_extract(decision, '$.state')) STORED);
+            CREATE TABLE relay_recipients (relay TEXT NOT NULL, code TEXT NOT NULL, PRIMARY KEY(relay,code));
+            CREATE TABLE relay_inputs (sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, code TEXT NOT NULL, origin TEXT NOT NULL CHECK(origin IN ('direct','relayed')), state TEXT NOT NULL CHECK(state IN ('pending','accepted','rejected')));
+            INSERT INTO relay_inputs(id,code,origin,state) VALUES ('old','sender','direct','accepted');").unwrap();
+    }
+    let store = Store::open(dir.path()).unwrap();
+    assert!(!store.quotes_direct_prompt("sender", "Old words").unwrap());
+    typed(&store, "sender", "new", "New words");
+    assert!(store.quotes_direct_prompt("sender", "New words").unwrap());
 }

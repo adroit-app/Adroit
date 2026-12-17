@@ -7,6 +7,13 @@ use serde::{Deserialize, Serialize};
 pub struct Relayed {
     pub proposal: String,
     pub approved_at: u64,
+    /// Sent without review because the words repeat a direct user prompt.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub quoted: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +39,8 @@ pub enum Decision {
         selected: Vec<String>,
         sent: Vec<String>,
         missed: Vec<Party>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        quoted: bool,
     },
 }
 
@@ -39,6 +48,9 @@ pub enum Decision {
 pub struct Proposed {
     pub proposed: String,
     pub to: Vec<Party>,
+    /// The correspondence ids already sent, empty while the words await review.
+    #[serde(default)]
+    pub sent: Vec<String>,
     pub note: String,
 }
 

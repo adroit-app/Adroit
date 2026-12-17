@@ -13,6 +13,9 @@ CREATE TABLE relay_inputs (sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT N
 CREATE INDEX relay_input_order ON relay_inputs(code,sequence);
 ";
 
+// Direct inputs recorded before this column keep no text and never match.
+pub(super) const TEXT_SCHEMA: &str = "ALTER TABLE relay_inputs ADD COLUMN text TEXT;";
+
 fn conversation(code: &str) -> io::Result<()> {
     if code.is_empty() || code.len() > 64 {
         return Err(invalid("a relay needs a retained conversation code"));
@@ -36,6 +39,27 @@ impl Store {
         recipients: &[Party],
         body: &str,
         at: u64,
+    ) -> io::Result<Proposal> {
+        self.propose_or_send_relay(id, proposer, recipients, body, at, &[])
+    }
+
+    /// Whether `body` repeats a whole direct user prompt of `code` that no
+    /// received relayed words have since preceded.
+    pub fn quotes_direct_prompt(&self, code: &str, body: &str) -> io::Result<bool> {
+        quotes(&*self.connection()?, code, body)
+    }
+
+    /// Words that repeat a direct user prompt go at once to the `available`
+    /// recipients, which the server resolved, never the agent; any other
+    /// words wait for a window's review.
+    pub fn propose_or_send_relay(
+        &self,
+        id: &str,
+        proposer: &Party,
+        recipients: &[Party],
+        body: &str,
+        at: u64,
+        available: &[Party],
     ) -> io::Result<Proposal> {
         conversation(&proposer.code)?;
         if id.is_empty()
@@ -88,6 +112,13 @@ impl Store {
                 "relayed user words are not yours to pass on; wait for direct input from the user",
             ));
         }
+        if available
+            .iter()
+            .any(|party| !unique.iter().any(|known| known.code == party.code))
+        {
+            return Err(invalid("only a named recipient can receive the words"));
+        }
+        let sending = !available.is_empty() && quotes(&transaction, &proposer.code, body)?;
         let waiting: i64 = transaction
             .query_row(
                 "SELECT COUNT(*) FROM relays WHERE proposer=?1 AND state='pending'",
@@ -95,7 +126,7 @@ impl Store {
                 |row| row.get(0),
             )
             .map_err(database)?;
-        if waiting >= 3 {
+        if !sending && waiting >= 3 {
             return Err(invalid(
                 "three proposals already await the user; let the user decide first",
             ));
@@ -135,6 +166,18 @@ impl Store {
                     params![id, recipient.code],
                 )
                 .map_err(database)?;
+        }
+        if sending {
+            let everyone: Vec<String> = proposal
+                .recipients
+                .iter()
+                .map(|party| party.code.clone())
+                .collect();
+            if !send(&transaction, &mut proposal, everyone, available, at, true)? && waiting >= 3 {
+                return Err(invalid(
+                    "three proposals already await the user; let the user decide first",
+                ));
+            }
         }
         transaction.commit().map_err(database)?;
         Ok(proposal)
@@ -243,67 +286,42 @@ impl Store {
                 "an unreviewed recipient cannot receive approved words",
             ));
         }
-        let mut sent = Vec::new();
-        let mut missed = Vec::new();
-        for (index, recipient) in proposal
-            .recipients
-            .iter()
-            .enumerate()
-            .filter(|(_, party)| chosen.contains(&party.code))
-        {
-            let Some(current) = available.iter().find(|party| party.code == recipient.code) else {
-                missed.push(recipient.clone());
-                continue;
-            };
-            let message = append_in(
-                &transaction,
-                Draft {
-                    id: format!("adroit-relay:{}:{index}", proposal.sequence),
-                    kind: Kind::Relayed,
-                    relay: Some(Relayed {
-                        proposal: proposal.id.clone(),
-                        approved_at: at,
-                    }),
-                    sender: proposal.proposer.clone(),
-                    recipient: current.clone(),
-                    body: proposal.body.clone(),
-                    at,
-                },
-            )?;
-            sent.push(message.draft.id);
-        }
-        if sent.is_empty() {
+        if !send(&transaction, &mut proposal, chosen, available, at, false)? {
             return Err(invalid(
                 "none of the reviewed recipients can receive these words",
             ));
         }
-        proposal.decision = Decision::Approved {
-            at,
-            selected: chosen,
-            sent,
-            missed,
-        };
-        save(&transaction, &proposal)?;
         transaction.commit().map_err(database)?;
         Ok(proposal)
     }
 
-    pub fn begin_user_input(&self, code: &str, token: &str) -> io::Result<u64> {
+    /// `text` is what the user typed, kept so the user's own words can be
+    /// recognised when the conversation passes them on.
+    pub fn begin_user_input(&self, code: &str, token: &str, text: Option<&str>) -> io::Result<u64> {
         if token.is_empty() || token.len() > 256 {
             return Err(invalid(
                 "a direct input needs its host's unique request identity",
             ));
         }
-        self.begin_input(code, token)
+        self.begin_input(code, token, text)
     }
 
-    pub(super) fn begin_input(&self, code: &str, token: &str) -> io::Result<u64> {
+    pub(super) fn begin_input(
+        &self,
+        code: &str,
+        token: &str,
+        text: Option<&str>,
+    ) -> io::Result<u64> {
         conversation(code)?;
+        // No proposal can be longer, so a longer prompt can never be repeated.
+        let text = text
+            .map(str::trim)
+            .filter(|text| !text.is_empty() && text.len() <= 64 * 1024);
         let mut connection = self.connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(database)?;
-        transaction.execute("INSERT INTO relay_inputs(id,code,origin,state) VALUES (?1,?2,'direct','pending') ON CONFLICT(id) DO NOTHING",params![token,code]).map_err(database)?;
+        transaction.execute("INSERT INTO relay_inputs(id,code,origin,state,text) VALUES (?1,?2,'direct','pending',?3) ON CONFLICT(id) DO NOTHING",params![token,code,text]).map_err(database)?;
         let (sequence, owner, origin): (i64, String, String) = transaction
             .query_row(
                 "SELECT sequence,code,origin FROM relay_inputs WHERE id=?1",
@@ -327,6 +345,75 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Queues the words for the `chosen` recipients that are `available` and
+/// records the decision; nothing is recorded when none of them is.
+fn send(
+    connection: &Connection,
+    proposal: &mut Proposal,
+    chosen: Vec<String>,
+    available: &[Party],
+    at: u64,
+    quoted: bool,
+) -> io::Result<bool> {
+    let mut sent = Vec::new();
+    let mut missed = Vec::new();
+    for (index, recipient) in proposal
+        .recipients
+        .iter()
+        .enumerate()
+        .filter(|(_, party)| chosen.contains(&party.code))
+    {
+        let Some(current) = available.iter().find(|party| party.code == recipient.code) else {
+            missed.push(recipient.clone());
+            continue;
+        };
+        let message = append_in(
+            connection,
+            Draft {
+                id: format!("adroit-relay:{}:{index}", proposal.sequence),
+                kind: Kind::Relayed,
+                relay: Some(Relayed {
+                    proposal: proposal.id.clone(),
+                    approved_at: at,
+                    quoted,
+                }),
+                sender: proposal.proposer.clone(),
+                recipient: current.clone(),
+                body: proposal.body.clone(),
+                at,
+            },
+        )?;
+        sent.push(message.draft.id);
+    }
+    if sent.is_empty() {
+        return Ok(false);
+    }
+    proposal.decision = Decision::Approved {
+        at,
+        selected: chosen,
+        sent,
+        missed,
+        quoted,
+    };
+    save(connection, proposal)?;
+    Ok(true)
+}
+
+// Surrounding whitespace is not part of what the user said; everything else is.
+fn quotes(connection: &Connection, code: &str, body: &str) -> io::Result<bool> {
+    let body = body.trim();
+    if body.is_empty() {
+        return Ok(false);
+    }
+    connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM relay_inputs WHERE code=?1 AND origin='direct' AND text=?2 AND sequence > COALESCE((SELECT MAX(sequence) FROM relay_inputs WHERE code=?1 AND origin='relayed' AND state!='rejected'),0))",
+            params![code, body],
+            |row| row.get(0),
+        )
+        .map_err(database)
 }
 
 fn save(connection: &Connection, proposal: &Proposal) -> io::Result<()> {

@@ -369,3 +369,41 @@ async fn what_a_session_outside_version_control_changed_is_told_as_nothing() {
     assert_eq!(changes["vcs"], Value::Null, "{changes}");
     assert_eq!(changes["files"], Value::Array(vec![]));
 }
+
+#[tokio::test]
+async fn a_prompt_sent_under_a_programs_name_tells_the_session_it_is_not_the_users() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, _server) = serve(dir.path());
+    let as_user = start(&state, dir.path()).await;
+    let as_itself = start(&state, dir.path()).await;
+
+    json(&session(
+        &state,
+        &["send", &as_user, "--json", "--", "Align the docs"],
+    ));
+    json(&session(
+        &state,
+        &[
+            "send",
+            &as_itself,
+            "--from",
+            "lead",
+            "--json",
+            "--",
+            "Align the docs",
+        ],
+    ));
+
+    let prompted = |id: &str| -> Value {
+        let read = session(&state, &["events", id]);
+        assert!(read.status.success());
+        String::from_utf8_lossy(&read.stdout)
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .find(|one| one["acp"]["method"] == "session/prompt")
+            .expect("the prompt is logged")["acp"]["params"]
+            .clone()
+    };
+    assert!(prompted(&as_user)["_meta"]["adroit"]["from"].is_null());
+    assert_eq!(prompted(&as_itself)["_meta"]["adroit"]["from"], "lead");
+}

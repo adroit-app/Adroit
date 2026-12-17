@@ -127,9 +127,11 @@ export function relayReview(ask: ReviewRelay) {
     status.textContent =
       proposal.decision.state === "pending"
         ? "Nothing is sent until you pass these words on."
-        : proposal.decision.state === "approved"
-          ? "These words have already been approved."
-          : "These words were declined.";
+        : proposal.decision.state === "approved" && proposal.decision.quoted
+          ? "These words repeat a prompt you typed, so they were sent without review."
+          : proposal.decision.state === "approved"
+            ? "These words have already been approved."
+            : "These words were declined.";
     buttons();
   };
   const poll = async () => {

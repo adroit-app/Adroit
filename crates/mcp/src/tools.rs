@@ -140,13 +140,13 @@ pub fn tools() -> Value {
         },
         {
             "name":"request",
-            "description":"Queue a work request for another conversation. The receipt reports the current work grant; it is checked again at actual handover. Without a grant the words arrive as information only. This grants no native permissions and never changes approval dialogs.",
+            "description":"Queue a work request for another conversation. To pass on the user's own words, use propose_relay instead. The receipt reports the current work grant; it is checked again at actual handover. Without a grant the words arrive as information only. This grants no native permissions and never changes approval dialogs.",
             "inputSchema":{"type":"object","properties":{"to":id,"body":{"type":"string"}},"required":["to","body"],"additionalProperties":false},
         },
         {
             "name":"propose_relay",
-            "description":"Propose passing the user's exact words to other conversations. Nothing is sent. Adroit shows the complete body and recipients for the user to review, exclude recipients, approve once or decline. You cannot approve it. Words relayed to you are not yours to relay again until the user writes directly to you.",
-            "inputSchema":{"type":"object","properties":{"to":{"type":"array","minItems":1,"maxItems":32,"items":id},"body":{"type":"string","description":"The exact visible words to show in the user's review, within 64 KiB."}},"required":["to","body"],"additionalProperties":false},
+            "description":"Pass the user's exact words to other conversations. When the body is the whole text of a prompt the user typed to you, unchanged, Adroit sends it at once as the user's words. Any other body sends nothing: Adroit shows the complete body and recipients for the user to review, exclude recipients, approve once or decline, and you cannot approve it. Words relayed to you are not yours to relay again until the user writes directly to you.",
+            "inputSchema":{"type":"object","properties":{"to":{"type":"array","minItems":1,"maxItems":32,"items":id},"body":{"type":"string","description":"The user's prompt exactly as typed, or other exact visible words for the user to review, within 64 KiB."}},"required":["to","body"],"additionalProperties":false},
         },
         {
             "name": "read_session",
@@ -551,6 +551,7 @@ pub(crate) mod tests {
                         cwd: "/work".into(),
                     })
                     .collect(),
+                sent: Vec::new(),
                 note: "Waiting for the user's review; nothing has been sent.".into(),
             })
         }

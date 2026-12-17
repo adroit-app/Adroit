@@ -198,7 +198,7 @@ async fn wrote(shared: &Shared, terminal: &str) -> Result<Reply, String> {
     let token = format!("console:{}", crate::mcp::unique());
     let store = shared.correspondence.clone();
     tokio::task::spawn_blocking(move || {
-        let sequence = store.begin_user_input(&code, &token)?;
+        let sequence = store.begin_user_input(&code, &token, None)?;
         store.confirm_user_input(&code, sequence)
     })
     .await

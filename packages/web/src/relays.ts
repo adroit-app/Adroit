@@ -7,11 +7,20 @@ import { type RecordChannel, recordReply } from "./json-reply.ts";
 export interface Relayed {
   proposal: string;
   approved_at: number;
+  quoted?: boolean;
 }
 export type Decision =
   | { state: "pending" }
   | { state: "declined"; at: number }
-  | { state: "approved"; at: number; selected: string[]; sent: string[]; missed: Party[] };
+  | {
+      state: "approved";
+      at: number;
+      selected: string[];
+      sent: string[];
+      missed: Party[];
+      // Sent without review: the words repeat a prompt the user typed.
+      quoted?: boolean;
+    };
 export interface Proposal {
   sequence: number;
   id: string;

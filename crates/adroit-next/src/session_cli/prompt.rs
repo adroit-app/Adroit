@@ -23,7 +23,7 @@ pub async fn send(
         Some(from) => format!("From {from}, a program outside Adroit:\n\n{prompt}"),
         None => prompt.to_string(),
     };
-    let sent = prompted(&connection, &session.id, &text).await?;
+    let sent = prompted(&connection, &session.id, &text, from).await?;
     if as_json {
         print(&json!({
             "sent": sent,
@@ -35,7 +35,12 @@ pub async fn send(
 
 /// Prompts the session `id` with `text`, returning once the session holds
 /// it, with what tells this prompt from another.
-async fn prompted(connection: &Connection, id: &str, text: &str) -> Result<String, Failure> {
+async fn prompted(
+    connection: &Connection,
+    id: &str,
+    text: &str,
+    from: Option<&str>,
+) -> Result<String, Failure> {
     let mut conversation = Conversation::open(connection, id)?;
     let (_, last, _, _) = conversation.status().await?;
     let (hello, _) = conversation.catch_up(last + 1).await?;
@@ -47,7 +52,7 @@ async fn prompted(connection: &Connection, id: &str, text: &str) -> Result<Strin
             .unwrap_or_default()
             .as_nanos()
     );
-    let request = json!({
+    let mut request = json!({
         "jsonrpc": "2.0",
         "id": 1,
         "method": "session/prompt",
@@ -57,6 +62,9 @@ async fn prompted(connection: &Connection, id: &str, text: &str) -> Result<Strin
             "idempotencyKey": sent,
         },
     });
+    if let Some(from) = from {
+        request["params"]["_meta"] = json!({"adroit": {"from": from}});
+    }
     acted(&mut conversation, request, "prompt", |entry| {
         entry["method"] == "session/prompt" && entry["params"]["idempotencyKey"] == sent
     })
@@ -130,7 +138,7 @@ pub async fn start(
         return Err("the server answered something other than the session started".into());
     };
     if let Some(prompt) = prompt.filter(|prompt| !prompt.trim().is_empty()) {
-        prompted(&connection, &session.id, prompt)
+        prompted(&connection, &session.id, prompt, None)
             .await
             .map_err(|failure| Failure {
                 code: failure.code,

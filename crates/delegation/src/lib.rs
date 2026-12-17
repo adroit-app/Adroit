@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 const APPLICATION: i64 = 0x4144_4c47;
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 const SCHEMA: &str = "
 CREATE TABLE messages (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -139,6 +139,11 @@ impl Store {
         if version < 5 {
             transaction
                 .execute_batch(imports::SCHEMA)
+                .map_err(database)?;
+        }
+        if version < 6 {
+            transaction
+                .execute_batch(relay::TEXT_SCHEMA)
                 .map_err(database)?;
         }
         transaction
@@ -600,14 +605,22 @@ impl Inbox {
         self.store.begin_with_policy(id, &self.host, at, enabled)
     }
 
-    pub fn begin_user_input(&self, request: u64, key: Option<&str>) -> io::Result<u64> {
+    pub fn begin_user_input(
+        &self,
+        request: u64,
+        key: Option<&str>,
+        text: Option<&str>,
+    ) -> io::Result<u64> {
         if let Some(key) = key {
             // A retransmission keeps its original position, even in another host.
             let token = serde_json::to_string(&("direct-key", &self.code, key))?;
-            self.store.begin_input(&self.code, &token)
+            self.store.begin_input(&self.code, &token, text)
         } else {
-            self.store
-                .begin_user_input(&self.code, &format!("direct:{}:{request}", self.host))
+            self.store.begin_user_input(
+                &self.code,
+                &format!("direct:{}:{request}", self.host),
+                text,
+            )
         }
     }
 

@@ -54,8 +54,10 @@ session's last turns, each a prompt and what the agent answered in words.
 `send` returns once the session holds the prompt, not once it has answered.
 It reads the prompt from standard input when none follows `--`. `--from`
 heads the prompt with the program's name, so the agent knows it does not
-come from the user. An ended session is resumed first, with `resume`, to be
-asked again.
+come from the user, and another conversation it is passed on to receives it
+as the user's words only once the user approves ([relays](relays.md)).
+Without `--from` the prompt is the user's, as if typed in a window. An
+ended session is resumed first, with `resume`, to be asked again.
 
 `watch` prints, one JSON object on a line, each change the machine sees
 in how a session stands: its state, whether it waits on the user, whether

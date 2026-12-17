@@ -460,16 +460,60 @@ impl Adroit for Machine {
             recipients.push(self.shared.sessions.party(&id)?);
         }
         let store = self.shared.correspondence.clone();
-        let id = unique();
         let body = body.to_string();
+        let quoting = {
+            let (store, code, body) = (store.clone(), proposer.code.clone(), body.clone());
+            tokio::task::spawn_blocking(move || store.quotes_direct_prompt(&code, &body))
+                .await
+                .map_err(|error| error.to_string())?
+                .map_err(|error| error.to_string())?
+        };
+        // Waking recipients is only worth it for words that can go at once.
+        let mut available = Vec::new();
+        if quoting {
+            let mut checking = tokio::task::JoinSet::new();
+            for recipient in &recipients {
+                let (shared, id) = (self.shared.clone(), recipient.session.clone());
+                checking.spawn(async move { relay_receiver(&shared, &id).await });
+            }
+            while let Some(result) = checking.join_next().await {
+                if let Ok(Ok(party)) = result {
+                    available.push(party);
+                }
+            }
+        }
+        let id = unique();
         let at = now_ms();
         let proposal = tokio::task::spawn_blocking(move || {
-            store.propose_relay(&id, &proposer, &recipients, &body, at)
+            store.propose_or_send_relay(&id, &proposer, &recipients, &body, at, &available)
         })
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
-        Ok(adroit_protocol::relay::Proposed { proposed:proposal.id,to:proposal.recipients,note:"Waiting for the user's window review; nothing has been sent. The user may exclude recipients, approve these exact words once, decline, or leave them for later.".into() })
+        let (sent, note) = match proposal.decision {
+            adroit_protocol::relay::Decision::Approved { sent, missed, .. } => {
+                let note = if missed.is_empty() {
+                    "Sent as the user's words: they repeat a prompt the user typed into this conversation.".to_string()
+                } else {
+                    format!(
+                        "Sent as the user's words: they repeat a prompt the user typed into this conversation. These could not receive them now: {}.",
+                        missed
+                            .iter()
+                            .map(|party| party.code.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                };
+                (sent, note)
+            }
+            _ => (Vec::new(), "Waiting for the user's window review; nothing has been sent. Only the whole text of a prompt the user typed into this conversation is sent without review. The user may exclude recipients, approve these exact words once, decline, or leave them for later.".into()),
+        };
+        Ok(adroit_protocol::relay::Proposed {
+            proposed: proposal.id,
+            to: proposal.recipients,
+            sent,
+            note,
+        })
     }
 
     async fn logged(&self, id: &str, count: u64) -> Result<Vec<Value>, String> {

@@ -16,7 +16,13 @@ function card(proposal: Proposal, review?: (id: string) => void): HTMLElement {
       element(
         "strong",
         {},
-        state === "pending" ? "Waiting for review" : state === "approved" ? "Approved" : "Declined",
+        state === "pending"
+          ? "Waiting for review"
+          : proposal.decision.state === "approved" && proposal.decision.quoted
+            ? "Sent as you typed it"
+            : state === "approved"
+              ? "Approved"
+              : "Declined",
       ),
     ),
     element("span", { className: "relay-direction" }, "From"),

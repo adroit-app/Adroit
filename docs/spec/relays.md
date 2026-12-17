@@ -1,14 +1,27 @@
 # User words passed between conversations
 
-A conversation can propose words to pass on to other conversations. A proposal
-sends nothing. Adroit shows a banner in each window and a review containing
-the entire proposed body and the named recipients. The user can exclude
-recipients, approve those exact words once, decline them, or leave them for
-later. Neither an agent's tools nor the command line can approve a proposal.
+A conversation can propose words to pass on to other conversations.
+
+When the proposed words are exactly the whole text of a prompt the user sent
+directly to the proposing conversation, after it last received relayed words,
+Adroit sends them at once to the named conversations that can receive them, as
+the user's words. Adroit compares them with its own record of what the user
+typed; nothing the agent says about the words takes part. A paraphrase, an
+excerpt or added words do not match. A prompt a program sent under a name of
+its own ([`--from`](command-line.md)) is not the user's and never matches. If
+none of the named conversations can receive the words, they wait for review
+instead.
+
+Any other proposal sends nothing. Adroit shows a banner in each window and a
+review containing the entire proposed body and the named recipients. The user
+can exclude recipients, approve those exact words once, decline them, or leave
+them for later. Neither an agent's tools nor the command line can approve a
+proposal.
 
 Approved words reach the selected conversations through their normal durable
 inbox, between turns, headed as the user's words with their source and approval
-time. They are retained in the correspondence on both ends. Approval does not
+time, and saying whether a window approved them or they repeat a direct
+prompt. They are retained in the correspondence on both ends. Approval does not
 answer an open agent question or alter its native permission settings. An
 unconfirmed native handover remains uncertain instead of being repeated.
 
@@ -41,8 +54,10 @@ Answers use `op`: `count` with `pending`; `proposals` with `proposals`,
 
 A decision has `state`: `pending`; `declined` with `at`; or `approved` with
 `at`, `selected` conversation codes, `sent` correspondence ids and `missed`
-parties. Approval queues the available selected recipients together with the
-decision. If none can receive the words, the proposal remains pending.
+parties, and `quoted: true` when Adroit sent the words without review because
+they repeat a direct prompt. Approval queues the available selected recipients
+together with the decision. If none can receive the words, the proposal
+remains pending.
 
 The window reports a submitted native-console input through `wrote` with
 `terminal`. Its `written` answer has `conversation`, the associated code or
