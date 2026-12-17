@@ -5,6 +5,13 @@ Through it the agent works with the machine's other sessions as the user
 would in Adroit, and every session it starts or prompts is shown to the user
 there like any other.
 
+For agents that accept standing instructions, Adroit gives its session rules
+through the agent's native instruction channel on every opening or resumption,
+including waking a sleeping host. These instructions ask the agent to record
+multi-step work on the visible task timeline and keep its progress current.
+They remain separate from the user's messages. Agents without that channel
+continue to receive the MCP server's instructions.
+
 The agent can:
 
 - discover the native startup choices of configured agent profiles in an

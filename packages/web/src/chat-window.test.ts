@@ -2,7 +2,12 @@ import type { OpenImage } from "@adroit-app/chat-core";
 import type { HostTransport } from "@adroit-app/chat-core/host";
 import type { OpenLocation } from "@adroit-app/chat-ui";
 import { describe, expect, it } from "vitest";
-import { offerWindowRequests, shellHost, type WindowShown } from "./chat-window.ts";
+import {
+  offerImagePicker,
+  offerWindowRequests,
+  shellHost,
+  type WindowShown,
+} from "./chat-window.ts";
 
 /** The desktop app's shell, answering each request with `answers[command]`, keeping what it was asked. */
 function shell(answers: Record<string, unknown> = {}) {
@@ -50,6 +55,34 @@ const image: OpenImage = {
   path: "/work/shot.png",
   source: "message",
 };
+
+describe("a draft's image picker", () => {
+  it("offers the system dialog before there is a session, including refusals", async () => {
+    const app = shell({
+      pick_images: {
+        images: [{ name: "shot.png", mimeType: "image/png", data: "AA==" }],
+        refused: ["The other image could not be read"],
+      },
+    });
+    const draft: Pick<WindowShown, "pickImages"> = { pickImages: null };
+    offerImagePicker(draft, app.transport);
+
+    const picked = await draft.pickImages?.();
+    expect(picked?.[0]).toBeInstanceOf(File);
+    const file = picked?.[0] as File;
+    expect(file.name).toBe("shot.png");
+    expect(file.type).toBe("image/png");
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(new Uint8Array([0]));
+    expect(picked?.[1]).toEqual({ refused: "The other image could not be read" });
+    expect(app.asked).toEqual([["pick_images", undefined]]);
+  });
+
+  it("leaves choosing images to the file input when there is no native shell", () => {
+    const draft = chat();
+    offerImagePicker(draft);
+    expect(draft.pickImages).toBeNull();
+  });
+});
 
 describe("the Chat's window requests in the desktop app", () => {
   it("opens a file of a session on the app's own machine in the system's app for it", async () => {

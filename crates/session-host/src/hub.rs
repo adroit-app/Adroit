@@ -14,6 +14,10 @@ use serde_json::{Value, json};
 use crate::log::Log;
 use crate::router::{ClientId, Route, Router};
 
+#[cfg(test)]
+#[path = "hub/timeline_tests.rs"]
+mod timeline_tests;
+
 /// Something to send.
 #[derive(Debug, PartialEq)]
 pub enum Out {
@@ -278,11 +282,11 @@ impl Hub {
                 )])
             }
             SessionRequest::Acp { acp } => match self.router.from_client(client, acp) {
-                Route::ToAgent { acp, log } => {
+                Route::ToAgent { mut acp, log } => {
                     self.input_epoch = self.input_epoch.wrapping_add(1);
                     self.activity.sent();
-                    // Logged before it is sent, so nothing reaches the agent
-                    // that the log, and so every other client, never saw.
+                    // Retain the client's input before sending it; host-only
+                    // context must not become part of that record.
                     let mut out = if log {
                         self.log(at, acp.clone())?
                     } else {
@@ -290,6 +294,16 @@ impl Hub {
                     };
                     if client != 0 {
                         self.remember_user_input(&acp)?;
+                    }
+                    if acp["method"] == "session/prompt"
+                        && self.initialized["_meta"]["acpAdapter"]["context"] == 1
+                        && self.initialized["capabilities"]["session"]["mcp"]["stdio"].is_object()
+                        && self.inbox.as_ref().is_some_and(|inbox| {
+                            // An optional reminder must not block a prompt if its plan cannot be read.
+                            inbox.timeline_is_empty().unwrap_or(false)
+                        })
+                    {
+                        crate::instructions::remind(&mut acp);
                     }
                     out.push(Out::Agent(acp));
                     Ok(out)

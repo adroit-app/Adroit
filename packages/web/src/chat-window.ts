@@ -35,6 +35,14 @@ export interface WindowSide {
   failed(what: string, error: unknown): void;
 }
 
+/** Offers the window's image chooser even before a draft has a session. */
+export function offerImagePicker(
+  chat: Pick<WindowShown, "pickImages">,
+  shell?: HostTransport,
+): void {
+  chat.pickImages = shell ? imagePicker(shell) : null;
+}
+
 /** Answers on `chat` what the Chat asks of the window it is in. */
 export async function offerWindowRequests(chat: WindowShown, side: WindowSide): Promise<void> {
   const { shell } = side;
@@ -57,7 +65,7 @@ export async function offerWindowRequests(chat: WindowShown, side: WindowSide): 
     }
     return true;
   };
-  chat.pickImages = shell ? imagePicker(shell) : null;
+  offerImagePicker(chat, shell);
   chat.imageActions = shell
     ? elsewhere(await systemImageActions(shell), side.onThisMachine)
     : pageShare(side.share);

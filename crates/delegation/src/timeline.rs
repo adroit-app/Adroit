@@ -17,6 +17,10 @@ pub struct Timeline {
 }
 
 impl Timeline {
+    pub fn is_empty(&self) -> bool {
+        self.tasks.is_empty()
+    }
+
     pub fn replay(entries: &[Entry]) -> Self {
         let mut timeline = Self::default();
         for entry in entries {

@@ -21,6 +21,10 @@ const RESUME_SESSION: &str = "adroit-host-session-resume";
 #[path = "handshake/metadata_tests.rs"]
 mod metadata_tests;
 
+#[cfg(test)]
+#[path = "handshake/instructions_tests.rs"]
+mod instructions_tests;
+
 /// Opaque ACP startup choices retained across a host's lifetime.
 #[derive(Default)]
 pub struct Startup<'a> {
@@ -155,6 +159,13 @@ async fn open_inner(
     let runs_stdio = initialized["capabilities"]["session"]["mcp"]["stdio"].is_object();
     let mcp_servers = if runs_stdio { mcp } else { &[] };
     params["mcpServers"] = json!(mcp_servers);
+    if matches!(
+        initialized["_meta"]["acpAdapter"]["instructions"].as_str(),
+        Some("system_prompt" | "developer_message")
+    ) && mcp_servers.iter().any(|server| server["name"] == "adroit")
+    {
+        params["_meta"] = crate::instructions::metadata(meta)?;
+    }
     let (session, configured) = match resume {
         Some(resume) => {
             params["sessionId"] = json!(resume);
@@ -451,7 +462,7 @@ mod tests {
 
     /// Runs `open` against an agent that reads each request and answers with
     /// the lines `answer` gives for it.
-    async fn open_with(
+    pub(super) async fn open_with(
         answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
     ) -> io::Result<Opened> {
         let (host, agent) = duplex(1 << 16);
@@ -488,7 +499,7 @@ mod tests {
         || json!({"type": "stdio", "name": "adroit", "command": "/bin/adroit-next", "args": ["mcp"]}),
     );
 
-    fn result(request: &Value, result: Value) -> Value {
+    pub(super) fn result(request: &Value, result: Value) -> Value {
         json!({"jsonrpc": "2.0", "id": request["id"], "result": result})
     }
 

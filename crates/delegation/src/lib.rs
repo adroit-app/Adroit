@@ -542,6 +542,10 @@ pub struct Inbox {
 }
 
 impl Inbox {
+    pub fn timeline_is_empty(&self) -> io::Result<bool> {
+        Ok(self.store.timeline(&self.code)?.is_empty())
+    }
+
     pub fn open(dir: &Path, code: &str, host: &str, at: u64) -> io::Result<Self> {
         if code.is_empty()
             || code.len() > 64

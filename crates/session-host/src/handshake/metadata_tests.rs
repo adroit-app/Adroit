@@ -16,7 +16,7 @@ async fn option_queries_use_the_same_metadata_without_opening_a_conversation() {
                 let request: Value = serde_json::from_str(&line).unwrap();
                 let result = match request["method"].as_str().unwrap() {
                     "initialize" => {
-                        json!({"protocolVersion":2,"capabilities":{"session":{"options":{}}},"_meta":{"acpAdapter":{"permissions":if supported{1}else{0}}}})
+                        json!({"protocolVersion":2,"capabilities":{"session":{"options":{}}},"_meta":{"acpAdapter":{"permissions":if supported{1}else{0},"instructions":"developer_message"}}})
                     }
                     "session/options" => {
                         assert!(supported);

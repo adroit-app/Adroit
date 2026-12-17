@@ -6,6 +6,7 @@ pub mod checkpoint;
 pub mod handshake;
 pub mod hub;
 mod idle;
+mod instructions;
 pub mod line;
 pub mod log;
 mod metadata;

@@ -5,6 +5,10 @@ current through Adroit MCP. The plan, its notes and its revision history
 belong to the stable conversation, and remain when its host or server is
 replaced. Reading a plan does not start its agent.
 
+While the timeline is empty, agents that accept prompt context receive a
+reminder to record multi-step work there. This reminder is separate from the
+user's message and stops once a plan exists.
+
 In a session's Timeline details, each goal shows its weighted progress,
 completed leaf tasks and elapsed time. A completed goal folds by default;
 the user's explicit choice to unfold it survives updates. Opening a task

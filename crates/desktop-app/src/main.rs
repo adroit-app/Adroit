@@ -11,7 +11,7 @@ use adroit_desktop::carry::Carrier;
 use serde_json::Value;
 use tauri::State;
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
+use tauri::{AppHandle, Manager, WebviewWindowBuilder, Window, WindowEvent};
 
 mod menu_bar;
 mod neovim;
@@ -152,11 +152,19 @@ fn window_gone(app: &AppHandle, label: &str) {
 pub(crate) fn new_window(app: &AppHandle) -> tauri::Result<()> {
     static MADE: AtomicU64 = AtomicU64::new(1);
     let label = format!("window-{}", MADE.fetch_add(1, Ordering::Relaxed) + 1);
-    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
-        .title("adroit-next")
-        .inner_size(1280.0, 800.0)
-        .build()?;
+    let config = conversation_window(app.config(), label);
+    WebviewWindowBuilder::from_config(app, &config)?.build()?;
     Ok(())
+}
+
+fn conversation_window(
+    config: &tauri::Config,
+    label: String,
+) -> tauri::utils::config::WindowConfig {
+    // Additional windows must leave native file drops with the Chat, too.
+    let mut window = config.app.windows[0].clone();
+    window.label = label;
+    window
 }
 
 fn main() {
@@ -224,4 +232,17 @@ fn main() {
             eprintln!("adroit-next-desktop: {e}");
             std::process::exit(1);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn conversation_windows_leave_dropped_files_to_the_chats_html_input() {
+        let config: tauri::Config =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert!(!config.app.windows[0].drag_drop_enabled);
+        let window = super::conversation_window(&config, "window-2".into());
+        assert_eq!(window.label, "window-2");
+        assert!(!window.drag_drop_enabled);
+    }
 }

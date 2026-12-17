@@ -10,6 +10,12 @@ or using a terminal. It shows the current bindings, their actions and where
 they apply, with the current area first. Closing it returns to the work
 without changing the text being written.
 
+A conversation's focused transcript takes adroit-chat's Vim keys for moving
+through items, scrolling, searching, folding and copying. Adroit's own key
+sequences still finish there and move between the prompt and transcript.
+The embedded chat owns its transcript bindings; `keys.toml` changes Adroit's
+host bindings.
+
 An action that steps through something, such as the tabs, the waiting
 sessions or a window's size, repeats: once a sequence bound to it runs, its
 last key alone runs it again, and so does another key that completes, after

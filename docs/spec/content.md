@@ -20,8 +20,8 @@ stopped and a way to continue it, with the mode, model and effort it last ran
 with to change first; its new agent starts with those chosen. There, and in
 its menu, it can be forgotten instead.
 
-Closing a pane or tab gives up its view, without stopping the session or
-terminal. Stopping a program is a separate action. The header and details
+Each tab has its own close button. Closing a pane or tab gives up its view,
+without stopping the session or terminal. Stopping a program is a separate action. The header and details
 follow the focused pane. While the tree's cursor is on a machine, the details
 describe that machine instead. A terminal shown more than once uses the focused
 pane's size.

@@ -86,6 +86,7 @@ details-check: playwright-pin storybook-build
     bun scripts/check-mobile.ts
     bun scripts/check-cache.ts
     bun scripts/check-pairing.ts
+    bun scripts/check-kept-scroll.ts
 
 # The bundling settings are kept out of `tauri.conf.json`, as building the
 # app checks every program it bundles is there.

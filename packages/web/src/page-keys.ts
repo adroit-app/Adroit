@@ -1,5 +1,6 @@
 // The page's keys: where they are, and what each action does there.
 
+import { moveInChat } from "./chat-keys.ts";
 import { showKeyList } from "./key-list.ts";
 import { focusMode, insideChat } from "./focus-mode.ts";
 import { pageFirst } from "./key-order.ts";
@@ -128,6 +129,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       case "window.prev":
       case "window.top":
       case "window.bottom":
+        if (moveInChat(deepActive(), action)) return;
         if (!parts.move?.(action, area) && action !== "window.up" && action !== "window.down")
           movePane(frame, action, area);
         return;
@@ -159,6 +161,9 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         return fold(frame);
       case "prompt.write":
         return write(frame);
+      case "chat.read":
+        moveInChat(deepActive(), action);
+        return;
       case "prompt.leave":
         return leave(frame);
     }
@@ -177,12 +182,14 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
     const pressed = keys.press(name, area);
     if (pressed.pending !== undefined) {
       event.preventDefault();
+      event.stopPropagation();
       took.add(event);
       announce(pressed.pending);
       return;
     }
     if (pressed.run !== undefined) {
       event.preventDefault();
+      event.stopPropagation();
       took.add(event);
       if (pressed.run === "keys.help" && event.repeat) return;
       run(pressed.run, area);

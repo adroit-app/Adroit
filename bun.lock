@@ -20,7 +20,7 @@
     "packages/chat": {
       "name": "@next-adroit/chat",
       "dependencies": {
-        "@adroit-app/chat-core": "0.15.0",
+        "@adroit-app/chat-core": "0.17.1",
       },
     },
     "packages/link": {
@@ -32,8 +32,8 @@
     "packages/web": {
       "name": "@next-adroit/web",
       "dependencies": {
-        "@adroit-app/chat-core": "0.15.0",
-        "@adroit-app/chat-ui": "0.15.0",
+        "@adroit-app/chat-core": "0.17.1",
+        "@adroit-app/chat-ui": "0.17.1",
         "@arto-app/markdown": "0.50.1",
         "@next-adroit/chat": "workspace:*",
         "@next-adroit/link": "workspace:*",
@@ -45,9 +45,9 @@
     },
   },
   "packages": {
-    "@adroit-app/chat-core": ["@adroit-app/chat-core@0.15.0", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.12.1" } }, "sha512-w0A+Y8bj86f8414heZVjb/H8RK9mXo7YsttP95IE+vBb3RCuguTbVFpYw0hXS9rk7v/+c1t4EMFQFCQeVVlDmA=="],
+    "@adroit-app/chat-core": ["@adroit-app/chat-core@0.17.1", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.12.1" } }, "sha512-qXPRX35qWbqrzQu8UaPzaF/JiWyJt4WMLVHxLD9Vl9yaKTeBY6EmieiBenhvaAY53Yz8BVUfF6lyXZALdwgbvg=="],
 
-    "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.15.0", "", { "dependencies": { "@adroit-app/chat-core": "0.15.0", "@agentclientprotocol/sdk": "^2.12.1", "@arto-app/markdown": "^0.50.1", "@tabler/icons": "^3.55.0", "lit": "^3.3.3" } }, "sha512-atkzxrl8i2htOshu6tkT8PHKyTMQudrBsEfAOooWB8Z9I/9/YtFyKTi+lYvk1NzpYkgW/UuHGg9YQnAx8DcRYw=="],
+    "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.17.1", "", { "dependencies": { "@adroit-app/chat-core": "0.17.1", "@agentclientprotocol/sdk": "^2.12.1", "@arto-app/markdown": "^0.50.2", "@tabler/icons": "^3.55.0", "lit": "^3.3.3" } }, "sha512-wzodXh2KlD226pxixJnMAkLgwxNLOgiBQe9kJu/Kz/H6fKdDRU4ibWcWA4sLTOAXvBy0kGw1tgDOWcC9NJa8/w=="],
 
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.12.1", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-STHv/LxeTJaJyZkEsz0HxMxNY3Vmqflh4IZiJcmn/1XdzVRtV8Mte5AKbyNycK4eNav8/B20ThkzVxi2E8jmEg=="],
 
@@ -498,6 +498,8 @@
     "why-is-node-running": ["why-is-node-running@3.2.1", "", { "bin": { "why-is-node-running": "cli.js" } }, "sha512-Tb2FUhB4vUsGQlfSquQLYkApkuPAFQXGFzxWKHHumVz2dK+X1RUm/HnID4+TfIGYJ1kTcwOaCk/buYCEJr6YjQ=="],
 
     "zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
+
+    "@adroit-app/chat-ui/@arto-app/markdown": ["@arto-app/markdown@0.50.2", "", { "dependencies": { "@primer/css": "^22.3.3", "@primer/primitives": "^11.10.0", "@tabler/icons": "^3.52.0", "highlight.js": "^11.12.0", "html2canvas": "^1.4.1", "katex": "^0.19.1", "pele": "^1.13.0" } }, "sha512-POqCKBeZvGLhPhkJ2F4AS6zjbqz6uvFpf9/UT/OB312ZsQ1mwkka2S5RVnx+IqnB5z1LU4hUGXdc8IfHqSusPQ=="],
 
     "@rolldown/binding-wasm32-wasi/@oxc-project/types": ["@oxc-project/types@0.160.0", "", {}, "sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA=="],
 

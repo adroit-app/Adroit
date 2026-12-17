@@ -28,7 +28,7 @@ import {
   type Preview,
 } from "./cached-opening.ts";
 import { machineHost, offerSessionPaths } from "./chat-host.ts";
-import { offerWindowRequests, shellHost } from "./chat-window.ts";
+import { offerImagePicker, offerWindowRequests, shellHost } from "./chat-window.ts";
 import { type ContentView, content } from "./content.ts";
 import { ConversationCache } from "./conversation-cache.ts";
 import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
@@ -1514,6 +1514,7 @@ async function showDraft(
     from: offer?.from,
     prompt: offer?.prompt,
     prepare: (chat) => {
+      offerImagePicker(chat, desktop ? shellHost(desktop) : undefined);
       const theme = chatTheme();
       if (theme !== undefined) chat.theme = theme;
       let open = true;

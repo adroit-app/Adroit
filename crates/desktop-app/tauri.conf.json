@@ -6,7 +6,7 @@
     "frontendDist": "../../packages/web/dist"
   },
   "app": {
-    "windows": [{ "title": "adroit-next", "width": 1280, "height": 800 }],
+    "windows": [{ "title": "adroit-next", "width": 1280, "height": 800, "dragDropEnabled": false }],
     "security": { "csp": null }
   },
   "bundle": {

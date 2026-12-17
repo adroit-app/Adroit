@@ -66,6 +66,7 @@ export type Action =
   | "cursor.go"
   | "cursor.fold"
   | "prompt.write"
+  | "chat.read"
   | "prompt.leave"
   | "zoom.in"
   | "zoom.out"
@@ -99,6 +100,7 @@ const GLOBAL: Bindings = {
   "Ctrl+q L": "pane.edge-right",
   "Ctrl+q j": "window.down",
   "Ctrl+q k": "window.up",
+  "Ctrl+q [": "chat.read",
   "Ctrl+q ArrowDown": "window.down",
   "Ctrl+q ArrowUp": "window.up",
   "Mod+1": "tab.1",
@@ -574,6 +576,7 @@ const DOES: Readonly<Record<Action, string>> = {
   "cursor.fold": "Fold the row, or go to the row it sits under",
   "prompt.write": "Write in the prompt",
   "prompt.leave": "Leave the prompt",
+  "chat.read": "Read the conversation",
   "zoom.in": "Draw the window larger",
   "zoom.out": "Draw the window smaller",
   "zoom.reset": "Draw the window at the zoom the settings keep",

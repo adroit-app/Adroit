@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pageFirst } from "./key-order.ts";
+import { AREA_NAMES } from "./keys.ts";
 
 describe("pageFirst", () => {
   it("reads every key in a terminal before its encoder does", () => {
@@ -23,6 +24,10 @@ describe("pageFirst", () => {
 
   it("leaves other areas' focused parts their first refusal", () => {
     expect(pageFirst("tree", "Ctrl+q", false)).toBe(false);
-    expect(pageFirst("content", "j", true)).toBe(false);
+    expect(pageFirst("content", "j", false)).toBe(false);
+  });
+
+  it("finishes a host sequence before a focused part can take its remaining keys", () => {
+    for (const area of AREA_NAMES) expect(pageFirst(area, "j", true)).toBe(true);
   });
 });

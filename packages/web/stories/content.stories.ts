@@ -219,3 +219,64 @@ export const TabsStepByStep: StoryObj = {
       );
   },
 };
+
+let closeKeptChat = () => {};
+export const KeptChat: StoryObj = {
+  beforeEach: () => () => closeKeptChat(),
+  render: () => {
+    closeKeptChat();
+    const frame = shell();
+    const fixture = content(frame, {
+      key: "fixture.kept-chat",
+      label: (resource) => (resource.kind === "session" ? "Conversation" : "Other"),
+      selected() {},
+      async mount(resource, pane) {
+        if (resource.kind !== "session") {
+          pane.center.append(element("p", {}, "Another view"));
+          return { close() {} };
+        }
+        const { fakeConversation } = await import("./machine.ts");
+        const chat = document.createElement("adroit-chat");
+        chat.style.cssText = "height:100%;min-height:0;flex:1";
+        chat.connection = fakeConversation([
+          {
+            sessionId: "s",
+            update: {
+              sessionUpdate: "agent_message_chunk",
+              messageId: "long",
+              content: {
+                type: "text",
+                text: Array.from(
+                  { length: 120 },
+                  (_, i) => `Paragraph ${i}: saved reading position.\n\n`,
+                ).join(""),
+              },
+            },
+          },
+        ]);
+        pane.center.append(chat);
+        await chat.updateComplete;
+        return {
+          close() {
+            chat.connection = null;
+            chat.remove();
+          },
+        };
+      },
+    });
+    fixture.replace(
+      openResource(
+        openResource(
+          createLayout(),
+          { kind: "session", machine: "fixture", id: "chat" },
+          { tab: "t1", pane: "p1" },
+        ),
+        { kind: "file", machine: "fixture", path: "other.txt" },
+        { tab: "t2", pane: "p2" },
+      ),
+    );
+    fixture.select(0);
+    closeKeptChat = () => fixture.disconnect();
+    return frame.element;
+  },
+};

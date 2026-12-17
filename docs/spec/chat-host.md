@@ -34,8 +34,10 @@ session on the app's own machine opens in the system's app for it instead.
 A web or mail link the user clicks opens in the system's browser in the
 desktop app, and in a tab of its own in a browser.
 
-In the desktop app, images to attach are chosen in the system's file dialog,
-and an image the conversation shows can be opened in the system's app for
+Images may be attached by pasting or dropping them into a conversation's
+prompt or the draft that starts one. In the desktop app, choosing images
+opens the system's file dialog in both places, and an image the conversation
+shows can be opened in the system's app for
 it, shown in the file manager, offered to the share sheet where the system
 has one, and copied to the system's clipboard. An image of a session on
 another machine is opened and shared from what the conversation shows of

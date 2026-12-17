@@ -3,6 +3,7 @@ import { element } from "./dom.ts";
 import type { DraftScreen } from "./draft.ts";
 import { dropSide as dropDirection } from "./drop-side.ts";
 import { type IconName, icon } from "./icons.ts";
+import { keepScroll } from "./kept-scroll.ts";
 import { type Action, keysIn } from "./keys.ts";
 import {
   activePane,
@@ -156,6 +157,8 @@ export function content(frame: Shell, parts: ContentParts) {
   const controls = element("div", { className: "content-controls" });
   const tree = element("div", { className: "content-tree" });
   const parking = element("div", { className: "content-parking", hidden: true });
+  /** Where each view taken out to the parking was scrolled to, to scroll it back once shown. */
+  const scrolled = new Map<HTMLElement, ReturnType<typeof keepScroll>>();
   const root = element(
     "div",
     { className: "content-layout" },
@@ -474,9 +477,14 @@ export function content(frame: Shell, parts: ContentParts) {
       }
     for (const one of mounts.values()) {
       const on = visible.has(one.pane.id);
+      // Read before removing the sizing class, which can already clamp a scroll.
+      if (!on && one.element.parentElement !== parking && one.element.isConnected)
+        scrolled.set(one.element, keepScroll(one.element));
       one.element.classList.toggle("content-pane", on);
       one.element.classList.toggle("content-kept-pane", !on);
-      if (!on) place(parking, one.element);
+      if (!on && one.element.parentElement !== parking) {
+        place(parking, one.element);
+      }
     }
     for (const [id, button] of tabButtons)
       if (!layout.tabs.some((tab) => tab.id === id)) {
@@ -486,7 +494,23 @@ export function content(frame: Shell, parts: ContentParts) {
     layout.tabs.forEach((tab, index) => {
       let button = tabButtons.get(tab.id);
       if (!button) {
-        button = element("button", { type: "button", role: "tab", className: "content-tab" });
+        const close = element(
+          "span",
+          { className: "content-tab-close", title: "Close tab", ariaHidden: "true" },
+          icon("x", 12),
+        );
+        // A press on it is a click, never the start of dragging the tab.
+        close.addEventListener("pointerdown", (event) => event.stopPropagation());
+        close.addEventListener("click", (event) => {
+          event.stopPropagation();
+          update(closeTab(layout, tab.id), true);
+        });
+        button = element(
+          "button",
+          { type: "button", role: "tab", className: "content-tab" },
+          element("span", { className: "content-tab-label" }),
+          close,
+        );
         button.dataset.tabId = tab.id;
         button.addEventListener("click", () => update(selectTab(layout, tab.id), true));
         button.addEventListener("keydown", (event) => {
@@ -522,7 +546,8 @@ export function content(frame: Shell, parts: ContentParts) {
       const pane = panes(tab.root).find((pane) => pane.id === tab.focused);
       const count = panes(tab.root).length;
       const title = `${index + 1}  ${pane ? parts.label(pane.resource) : "Empty"}${count > 1 ? ` (${count})` : ""}`;
-      if (button.textContent !== title) button.textContent = title;
+      const label = button.querySelector(".content-tab-label");
+      if (label && label.textContent !== title) label.textContent = title;
       button.ariaSelected = String(tab.id === layout.active);
       button.tabIndex = tab.id === layout.active ? 0 : -1;
       const before = tabs.children[index] ?? null;
@@ -543,6 +568,12 @@ export function content(frame: Shell, parts: ContentParts) {
       }
     if (!active) tree.replaceChildren(empty);
     else empty.remove();
+    for (const [view, restore] of scrolled)
+      if (view.parentElement !== parking) {
+        scrolled.delete(view);
+        if (view.isConnected)
+          void restore(() => view.isConnected && view.parentElement !== parking);
+      }
     for (const control of controls.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
       "button, select",
     ))
@@ -577,9 +608,6 @@ export function content(frame: Shell, parts: ContentParts) {
     const active = activeTab(layout);
     const target = layout.previous ?? layout.tabs.find((tab) => tab !== active)?.id;
     if (active && target) update(mergeTabs(layout, active.id, target, crypto.randomUUID()), true);
-  });
-  action("Close tab", "x", () => {
-    if (layout.active) update(closeTab(layout, layout.active), true);
   });
 
   const arrange = element(
