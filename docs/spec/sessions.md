@@ -147,6 +147,12 @@ where the desktop app runs it, and may carry images; sending it starts the
 session with that prompt. A start that is refused leaves the prompt in the
 draft, saying why, to send again once what it starts from is changed.
 
+Where a draft starts is chosen under its "Starts in" field: scratch, the
+folders the machine's sessions started in lately, and, once a path is typed,
+the folders inside it. Scratch is offered on its own and never among the
+folders used lately; a session in a worktree of its own offers its project.
+Any other folder is typed or chosen.
+
 A draft offers the startup settings its agent reports for the chosen folder
 and conversation, including model and permission choices when available. An
 agent that does not offer startup options remains usable with its own defaults.

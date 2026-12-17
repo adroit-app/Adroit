@@ -30,7 +30,10 @@ binds to something else. Close Window does not take the key that closes a
 tab.
 
 A folder of the machine the app runs on can be shown in Finder, or the
-system's file manager elsewhere, from its row's context menu.
+system's file manager elsewhere, from its row's context menu. A folder to
+start a session or a terminal in on that machine is chosen in the system's
+folder dialog; when the system cannot open it, the page's own chooser is shown
+instead, as it is for every other machine.
 
 A conversation's links open in the system's browser, and its files, when
 the session runs on the app's own machine, in the system's app for each.

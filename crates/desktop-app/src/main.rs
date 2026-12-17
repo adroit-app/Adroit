@@ -66,6 +66,17 @@ fn reveal(path: PathBuf) -> Result<(), String> {
     tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| e.to_string())
 }
 
+/// The folder the user chooses in the system's folder dialog, opened in
+/// `from`; none when they cancel. The dialog shows this computer's folders,
+/// so the page asks for it only for the machine the app runs on.
+#[tauri::command]
+async fn pick_folder(window: Window, from: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
+    let from = from.filter(|path| !path.as_os_str().is_empty());
+    adroit_chat::dialog::pick_folder(Some(&window), "Where the session starts", from.as_deref())
+        .await
+        .map_err(|unopened| unopened.to_string())
+}
+
 /// Answers what the Chat asks of the window it is in, as adroit-chat serves it
 /// beside a window: the file dialog, the clipboard, the share sheet, and
 /// opening what the user clicks with this machine's programs.
@@ -209,6 +220,7 @@ fn main() {
             page_error,
             chat_host,
             reveal,
+            pick_folder,
             server_start,
             neovim::neovim,
             home_server,

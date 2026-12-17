@@ -10,6 +10,14 @@ import { draftConnection } from "./draft-connection.ts";
 import { icon } from "./icons.ts";
 import { reasonOf } from "./reason.ts";
 import { SEND_KEY, type Shell } from "./shell.ts";
+import {
+  type FolderOption,
+  folderOptions,
+  isPath,
+  nextOption,
+  type RecentFolder,
+  startsIn,
+} from "./start-folders.ts";
 import { baseName } from "./tree-rows.ts";
 import type { Fetched } from "./work.ts";
 import { type WorktreeBase, worktreeBase } from "./worktree-base.ts";
@@ -78,11 +86,27 @@ export interface DraftParts {
   ): Promise<DraftOptions>;
   /** Asks the user for another folder, from `from`; none if they chose none. */
   choose(from: string): Promise<string | null>;
+  /** What the "Starts in" field offers under it besides scratch. */
+  folders?: DraftFolders;
   /** Starts the session; a refusal's reason, if it was refused. */
   start(choice: DraftChoice): Promise<string | undefined>;
   /** Sets the Chat the prompt is written in up as a session's; what it returns lets it go. */
   prepare?(chat: AdroitChat): () => void;
 }
+
+/** The folders a draft offers to start in, on the machine it starts on. */
+export interface DraftFolders {
+  /** The folders sessions started in lately, latest first, and the machine's home folder. */
+  places(): Promise<{ recent: RecentFolder[]; home: string | null }>;
+  /** The folders completing the path `typed`, each ending in `/`. */
+  complete(typed: string, home: string | null): Promise<string[]>;
+}
+
+/** How long a typed path rests before the folders completing it are asked for. */
+const COMPLETE_MS = 120;
+
+// Each draft's folder list is named apart, for its field to point at.
+let drafts = 0;
 
 export interface DraftScreen {
   scratch(): void;
@@ -101,8 +125,21 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     className: "launch-input",
     ariaLabel: "Starts in",
     spellcheck: false,
+    autocomplete: "off",
+    role: "combobox",
+    ariaAutoComplete: "list",
+    ariaExpanded: "false",
     value: cwd,
     placeholder: "Scratch",
+  });
+  const listId = `launch-folders-${++drafts}`;
+  where.setAttribute("aria-controls", listId);
+  const folderList = element("ul", {
+    id: listId,
+    className: "launch-folders",
+    role: "listbox",
+    ariaLabel: "Folders",
+    hidden: true,
   });
 
   const choose = element("button", { type: "button", className: "button" }, "Choose…");
@@ -180,7 +217,12 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     label("Machine"),
     element("span", { className: "launch-form-where" }, parts.machine),
     label("Starts in"),
-    element("div", { className: "launch-form-agent" }, where, choose),
+    element(
+      "div",
+      { className: "launch-form-agent" },
+      element("div", { className: "launch-where" }, where, folderList),
+      choose,
+    ),
     label("Agent setup"),
     agent,
     label("New worktree"),
@@ -361,11 +403,195 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     void listKept();
   };
   agent.addEventListener("change", () => void listKept());
-  where.addEventListener("change", () => {
-    const typed = where.value.trim();
-    if (typed !== cwd) place(typed);
+
+  // The field lists scratch, the folders used lately and, after a typed
+  // path, the folders completing it, as Adroit Chat's start form does.
+  let recent: RecentFolder[] = [];
+  let home: string | null = null;
+  let listing = false;
+  let typed = false;
+  let active = -1;
+  let completed: string[] = [];
+  let completing = 0;
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  void parts.folders
+    ?.places()
+    .then((found) => {
+      recent = found.recent;
+      home = found.home;
+      if (!listing) return;
+      // A path written from `~` before home was known is completed now.
+      askCompletions();
+      drawFolders();
+    })
+    .catch((error: unknown) => console.debug("The folders used lately could not be read", error));
+  const options = (): FolderOption[] =>
+    folderOptions({ recent, completions: completed, typed: typed ? where.value : "", home });
+  const drawFolders = () => {
+    const shown = options();
+    if (active >= shown.length) active = -1;
+    let heading: string | null = null;
+    const rows: HTMLElement[] = [];
+    shown.forEach((option, at) => {
+      const group =
+        option.kind === "recent"
+          ? "Recent"
+          : option.kind === "completion"
+            ? "Inside the typed folder"
+            : null;
+      if (group && group !== heading) {
+        rows.push(element("li", { className: "group", role: "presentation" }, group));
+      }
+      heading = group;
+      const row = element(
+        "li",
+        {
+          id: `${listId}-${at}`,
+          className: `folder ${option.kind}${at === active ? " active" : ""}`,
+          role: "option",
+          ariaSelected: at === active ? "true" : "false",
+          title: option.path || "A folder of its own for the session, outside any project",
+        },
+        element("span", { className: "launch-folder-name" }, option.name),
+        element(
+          "span",
+          { className: "launch-folder-parent" },
+          option.kind === "scratch" ? "no project" : option.parent,
+        ),
+        ...(option.agent
+          ? [
+              element(
+                "span",
+                { className: "launch-folder-by" },
+                parts.agents.find((one) => one.id === option.agent)?.label ?? option.agent,
+              ),
+            ]
+          : []),
+      );
+      // The field keeps the keys while a row is clicked.
+      row.addEventListener("mousedown", (event) => event.preventDefault());
+      row.addEventListener("click", () => takeFolder(option));
+      rows.push(row);
+    });
+    if (shown.length === 0) {
+      rows.push(
+        element(
+          "li",
+          { className: "none", role: "presentation" },
+          isPath(where.value) ? "No folder inside it" : "No folder matches",
+        ),
+      );
+    }
+    folderList.replaceChildren(...rows);
+    if (active >= 0) {
+      where.setAttribute("aria-activedescendant", `${listId}-${active}`);
+      folderList.querySelector(".active")?.scrollIntoView({ block: "nearest" });
+    } else where.removeAttribute("aria-activedescendant");
+  };
+  const askCompletions = () => {
+    const asking = ++completing;
+    clearTimeout(settle);
+    const path = where.value;
+    // What completed the path written before must not be taken for this one.
+    completed = [];
+    if (!parts.folders || !typed || !isPath(path)) return;
+    const folders = parts.folders;
+    settle = setTimeout(() => {
+      folders.complete(path, home).then(
+        (paths) => {
+          if (asking !== completing) return;
+          completed = paths;
+          if (listing) drawFolders();
+        },
+        () => {
+          if (asking === completing) completed = [];
+        },
+      );
+    }, COMPLETE_MS);
+  };
+  const openFolders = () => {
+    if (listing) return;
+    listing = true;
+    typed = false;
+    active = -1;
+    completed = [];
+    folderList.hidden = false;
+    where.ariaExpanded = "true";
+    where.placeholder = "Scratch, a folder used lately, or a path";
+    drawFolders();
+  };
+  const closeFolders = () => {
+    listing = false;
+    typed = false;
+    active = -1;
+    ++completing;
+    clearTimeout(settle);
+    folderList.hidden = true;
+    where.ariaExpanded = "false";
+    where.placeholder = "Scratch";
+    where.removeAttribute("aria-activedescendant");
+  };
+  const takeFolder = (option: FolderOption) => {
+    if (option.kind === "completion") {
+      where.value = option.path;
+      active = -1;
+      askCompletions();
+      drawFolders();
+      return;
+    }
+    closeFolders();
+    if (option.path !== cwd) place(option.path);
+    else where.value = cwd;
+  };
+  // What is left typed in the field is where the session starts: a path,
+  // or scratch once the field is emptied; anything else was a filter.
+  const takeTyped = () => {
+    if (!typed) {
+      closeFolders();
+      return;
+    }
+    const written = where.value.trim();
+    const named = written === "" ? "" : isPath(written) ? startsIn(written, home) : null;
+    // A path from `~` before home is known names no folder the machine takes.
+    const folder = named?.startsWith("~") ? null : named;
+    closeFolders();
+    if (folder !== null && folder !== cwd) place(folder);
+    else where.value = cwd;
+  };
+  where.addEventListener("focus", openFolders);
+  where.addEventListener("click", openFolders);
+  where.addEventListener("blur", takeTyped);
+  where.addEventListener("input", () => {
+    if (!listing) openFolders();
+    typed = true;
+    active = -1;
+    askCompletions();
+    drawFolders();
+  });
+  where.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      openFolders();
+      active = nextOption(active, event.key === "ArrowDown" ? 1 : -1, options().length);
+      drawFolders();
+    } else if (event.key === "Enter" && listing) {
+      event.preventDefault();
+      const shown = options();
+      const option = shown[active];
+      // Enter with nothing written and nothing picked keeps the folder chosen.
+      if (option) takeFolder(option);
+      else if (!typed || isPath(where.value) || where.value.trim() === "") takeTyped();
+      else if (shown[0]) takeFolder(shown[0]);
+    } else if (event.key === "Escape" && listing) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeFolders();
+      where.value = cwd;
+    }
   });
   choose.addEventListener("click", async () => {
+    closeFolders();
     const chosen = await parts.choose(cwd);
     if (chosen !== null) place(chosen);
   });

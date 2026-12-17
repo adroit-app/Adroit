@@ -2061,6 +2061,70 @@ select.launch-input {
   gap: 8px;
   min-width: 0;
 }
+.launch-where {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.launch-folders {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px var(--shadow);
+}
+.launch-folders[hidden] {
+  display: none;
+}
+.launch-folders .group,
+.launch-folders .none {
+  padding: 6px 8px 2px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+.launch-folders .folder {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.launch-folders .folder:hover,
+.launch-folders .folder.active {
+  background: var(--select);
+}
+.launch-folder-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.launch-folders .scratch .launch-folder-name {
+  color: var(--run);
+}
+.launch-folder-parent,
+.launch-folder-by {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.launch-folder-parent {
+  font-family: var(--mono);
+}
 .console-legend {
   display: grid;
   grid-template-columns: auto auto;

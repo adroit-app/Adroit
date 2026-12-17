@@ -41,6 +41,7 @@ import type { ClipHolder } from "./file-operations.ts";
 import { fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FilePlaces, FileReply } from "./folders.ts";
+import { completing, completions, recentFolders } from "./start-folders.ts";
 import { forgetAsked, forgetSession } from "./forget.ts";
 import { InitialPrompts } from "./initial-prompts.ts";
 import { followKept } from "./kept-follow.ts";
@@ -1570,6 +1571,28 @@ async function showDraft(
       return { cwd: reply.cwd, options: reply.options };
     },
     choose: (from) => chooseDirectory(place, link, from),
+    folders: {
+      places: async () => {
+        const [scratch, listed] = await Promise.all([
+          scratchDirectory(link, false).catch(() => null),
+          link.ask<FileReply>("file", { op: "list", hidden: false }),
+        ]);
+        return {
+          recent: recentFolders(place.sessions, scratch),
+          home: listed.op === "listed" ? listed.path : null,
+        };
+      },
+      complete: async (typed, home) => {
+        const at = completing(typed, home);
+        if (at === null) return [];
+        const listed = await link.ask<FileReply>("file", {
+          op: "list",
+          path: at.folder,
+          hidden: at.prefix.startsWith("."),
+        });
+        return listed.op === "listed" ? completions(listed.path, listed.entries, at.prefix) : [];
+      },
+    },
     start: async ({
       cwd,
       agent,
@@ -1624,7 +1647,23 @@ function heldFiles(link: Link): ClipHolder {
   return held;
 }
 
-function chooseDirectory(place: Place, link: Link, from: string): Promise<string | null> {
+/**
+ * Asks for a folder on `place`: in the system's dialog when it is the machine
+ * the app runs on, whose folders that dialog shows, else by walking the
+ * machine's folders in the page.
+ */
+async function chooseDirectory(place: Place, link: Link, from: string): Promise<string | null> {
+  if (desktop && place.server === home) {
+    try {
+      return await desktop<string | null>("pick_folder", { from: from || null });
+    } catch (error) {
+      console.debug("The system's folder dialog did not open; the page's is shown", error);
+    }
+  }
+  return chooseFolderInPage(place, link, from);
+}
+
+function chooseFolderInPage(place: Place, link: Link, from: string): Promise<string | null> {
   const offered = machinePlaces(link);
   return chooseFolder(
     {
