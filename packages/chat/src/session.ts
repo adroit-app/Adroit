@@ -105,7 +105,7 @@ export function unanswered(error: unknown): boolean {
  */
 export interface SessionChatOptions {
   /** Save lazily: a host can debounce copies of a long conversation. */
-  history?(read: () => ConversationReplay): void;
+  history?(read: (maxUpdates?: number) => ConversationReplay): void;
 }
 
 export async function sessionChat(
@@ -162,19 +162,30 @@ class Session {
   }
 
   async open(): Promise<SessionChat> {
-    const hello = new Promise<string>((resolve, reject) => {
+    const hello = new Promise<string>((resolve) => {
       this.#hello = resolve;
+    });
+    const failed = new Promise<never>((_, reject) => {
       this.#failed = reject;
     });
     void this.#read();
-    await this.#send({ op: "subscribe", from: 1 });
-    this.#sessionId = await hello;
-    const initialized = await this.#ask(INITIALIZE, "initialize", {
-      protocolVersion: 2,
-      clientInfo: { name: "adroit-next", version: "0.0.0" },
-      capabilities: {},
-    });
-    return this.#connection(initialized as Initialized);
+    try {
+      // The host already knows its capabilities; ask before it queues the log replay.
+      const initialized = await Promise.race([
+        this.#ask(INITIALIZE, "initialize", {
+          protocolVersion: 2,
+          clientInfo: { name: "adroit-next", version: "0.0.0" },
+          capabilities: {},
+        }),
+        failed,
+      ]);
+      await this.#send({ op: "subscribe", from: 1 });
+      this.#sessionId = await Promise.race([hello, failed]);
+      return this.#connection(initialized as Initialized);
+    } catch (error) {
+      this.#close();
+      throw error;
+    }
   }
 
   #hello: (session: string) => void = () => {};
@@ -384,16 +395,21 @@ class Session {
   #historyChanged(): void {
     if (!this.#caughtUp) return;
     try {
-      this.#options.history?.(() => ({
-        sessionId: this.#sessionId,
-        through: this.#received,
-        stopped: this.#readOnly,
-        updates: this.#log.flatMap((message) => {
-          if (message.method !== "session/update") return [];
+      this.#options.history?.((maxUpdates = Number.POSITIVE_INFINITY) => {
+        const updates: UpdateSessionNotification[] = [];
+        for (let at = this.#log.length - 1; at >= 0 && updates.length < maxUpdates; at--) {
+          const message = this.#log[at];
+          if (message?.method !== "session/update") continue;
           const update = message.params as UpdateSessionNotification;
-          return [this.#shownUpdates.get(update) ?? update];
-        }),
-      }));
+          updates.push(this.#shownUpdates.get(update) ?? update);
+        }
+        return {
+          sessionId: this.#sessionId,
+          through: this.#received,
+          stopped: this.#readOnly,
+          updates: updates.reverse(),
+        };
+      });
     } catch {
       // An optional browser cache must never interrupt the live conversation.
     }

@@ -20,12 +20,11 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { RunCommand, ShowView } from "./added-view.ts";
 import { inDesktopApp, layoutKept } from "./app-shell.ts";
-import { cachedConversation } from "./cached-conversation.ts";
 import {
   openCachedConversation,
   type Preview,
+  prepareConversationPreview,
   replayWhileOpen,
-  savedConversation,
 } from "./cached-opening.ts";
 import { machineHost, offerSessionPaths } from "./chat-host.ts";
 import { offerImagePicker, offerWindowRequests, shellHost } from "./chat-window.ts";
@@ -528,26 +527,29 @@ async function main(): Promise<void> {
         failed(pane, "This machine is no longer in this window");
         return;
       }
-      const saved =
-        resource.kind === "session" &&
-        (!place.link || !place.sessions.some((session) => session.id === resource.id))
-          ? await savedConversation({
+      const preview =
+        resource.kind === "session"
+          ? prepareConversationPreview({
+              parent: pane.center,
               cache: conversationCache,
               machine: place.server,
               session: resource.id,
+              current: alive,
+              retry: () => location.reload(),
+              signal,
             })
           : undefined;
-      if (!alive()) return;
-      const preview = saved ? cachedConversation(saved, () => location.reload()) : undefined;
-      preview?.mount(pane.center);
-      if (preview) signal.addEventListener("abort", () => preview.close(), { once: true });
       const linked = place.link;
       if (!linked) {
-        if (preview) return { close: () => preview.close() };
         if (resource.kind === "session") {
           const waiting = conversationOpening(pane.center);
           signal.addEventListener("abort", waiting.close, { once: true });
-          return { close: () => waiting.close() };
+          return {
+            close() {
+              waiting.close();
+              preview?.close();
+            },
+          };
         }
         pane.center.replaceChildren(
           element(
@@ -1398,7 +1400,6 @@ async function main(): Promise<void> {
     place.work = undefined;
     place.details.update([]);
     place.details.linked(undefined);
-    contents.remount(place.server);
     if (place.server === home) {
       banner.textContent = `Linking again… (${reason})`;
       document.body.prepend(banner);
@@ -1693,12 +1694,9 @@ async function showSession(
   if (session === undefined) {
     waiting.close();
     signal.removeEventListener("abort", waiting.close);
-    if (savedPreview) {
-      savedPreview.failed();
-      return { close: () => savedPreview.close() };
-    }
-    failed(frame, `No session ${id} on ${place.name}`);
-    return;
+    savedPreview?.failed();
+    if (!savedPreview?.available) failed(frame, `No session ${id} on ${place.name}`);
+    return { close: () => savedPreview?.close() };
   }
   if (session.state === "starting") {
     waiting.close();

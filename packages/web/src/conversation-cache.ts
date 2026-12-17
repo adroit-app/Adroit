@@ -6,12 +6,14 @@ interface Limits {
   sessionBytes: number;
   database: string;
   deletions: number;
+  updates: number;
 }
 const DEFAULT: Limits = {
   sessions: 20,
+  updates: 512,
   deletions: 4096,
   totalBytes: 64 << 20,
-  sessionBytes: 8 << 20,
+  sessionBytes: 512 << 10,
   database: "adroit-next.conversations",
 };
 interface Meta {
@@ -31,8 +33,9 @@ export class ConversationCache {
   #db: Promise<IDBDatabase | null> | undefined;
   readonly #pending = new Map<
     string,
-    { timer: ReturnType<typeof setTimeout>; read: () => ConversationReplay }
+    { timer: ReturnType<typeof setTimeout>; read: (maxUpdates?: number) => ConversationReplay }
   >();
+  readonly #started = new Set<string>();
   readonly #removed = new Set<string>();
   readonly #removedMachines = new Set<string>();
 
@@ -52,7 +55,12 @@ export class ConversationCache {
     return new Promise((resolve) => {
       try {
         const request = db.transaction("history").objectStore("history").get(key);
-        request.onsuccess = () => resolve(validReplay(request.result) ? request.result : undefined);
+        request.onsuccess = () =>
+          resolve(
+            validReplay(request.result)
+              ? recentConversation(request.result, this.#limits.sessionBytes, this.#limits.updates)
+              : undefined,
+          );
         request.onerror = () => resolve(undefined);
       } catch {
         resolve(undefined);
@@ -60,7 +68,11 @@ export class ConversationCache {
     });
   }
 
-  remember(machine: string, session: string, read: () => ConversationReplay): void {
+  remember(
+    machine: string,
+    session: string,
+    read: (maxUpdates?: number) => ConversationReplay,
+  ): void {
     const key = keyOf(machine, session);
     if (this.#removed.has(key) || this.#removedMachines.has(machine)) return;
     const pending = this.#pending.get(key);
@@ -68,17 +80,23 @@ export class ConversationCache {
       pending.read = read;
       return;
     }
+    const delay = this.#started.has(key) ? 1000 : 0;
+    this.#started.add(key);
+    if (this.#started.size > this.#limits.sessions) {
+      const oldest = this.#started.values().next().value;
+      if (oldest !== undefined) this.#started.delete(oldest);
+    }
     const next = {
       read,
       timer: setTimeout(() => {
         this.#pending.delete(key);
         if (this.#removed.has(key) || this.#removedMachines.has(machine)) return;
         try {
-          void this.put(machine, session, next.read());
+          void this.put(machine, session, next.read(this.#limits.updates));
         } catch {
           /* Caching cannot stop a turn. */
         }
-      }, 1000),
+      }, delay),
     };
     this.#pending.set(key, next);
   }
@@ -86,6 +104,13 @@ export class ConversationCache {
   async put(machine: string, session: string, replay: ConversationReplay): Promise<boolean> {
     const key = keyOf(machine, session);
     if (this.#removed.has(key) || this.#removedMachines.has(machine)) return false;
+    const recent = recentConversation(
+      replay,
+      Math.min(this.#limits.sessionBytes, this.#limits.totalBytes),
+      this.#limits.updates,
+    );
+    if (!recent) return false;
+    replay = recent;
     let bytes: number;
     try {
       bytes = new TextEncoder().encode(JSON.stringify(replay)).byteLength;
@@ -280,4 +305,34 @@ function validReplay(value: unknown): value is ConversationReplay {
         typeof update.update === "object",
     )
   );
+}
+
+/** A preview is a bounded tail; one large tool result must not discard the whole conversation. */
+export function recentConversation(
+  replay: ConversationReplay,
+  maxBytes: number,
+  maxUpdates: number,
+): ConversationReplay | undefined {
+  if (!validReplay(replay)) return;
+  const recent: ConversationReplay = { ...replay, updates: [] };
+  const updates: ConversationReplay["updates"][number][] = [];
+  const size = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
+  try {
+    let bytes = size(recent);
+    if (bytes > maxBytes) return;
+    const first = Math.max(0, replay.updates.length - maxUpdates);
+    for (let at = replay.updates.length - 1; at >= first; at--) {
+      const update = replay.updates[at];
+      if (!update) continue;
+      const added = size(update) + (updates.length > 0 ? 1 : 0);
+      if (added + size(recent) > maxBytes) continue;
+      if (bytes + added > maxBytes) break;
+      updates.push(update);
+      bytes += added;
+    }
+    if (replay.updates.length > 0 && updates.length === 0) return;
+    return { ...recent, updates: updates.reverse() };
+  } catch {
+    return;
+  }
 }

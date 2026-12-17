@@ -7,7 +7,7 @@ export function cachedConversation(replay: ConversationReplay, retry: () => void
   const chat = document.createElement("adroit-chat");
   chat.connection = replayConversation(replay);
   const label = element("strong", {}, "Reconnecting");
-  const hint = element("span", {}, "Saved conversation · You can keep reading");
+  const hint = element("span", {}, "Recent conversation · You can keep reading");
   const again = element("button", { type: "button", className: "button", hidden: true }, "Retry");
   again.addEventListener("click", retry);
   chat.append(

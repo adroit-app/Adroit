@@ -58,6 +58,19 @@ try {
     await page.getByText("Saved history before the network replies.", { exact: true }).isVisible(),
     true,
   );
+  await page.goto(
+    `${base}?id=conversation-cache--late-saved-preview&viewMode=story&globals=theme:light`,
+  );
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator(".cached-conversation").count(), 0);
+  await page.getByText("Saved history before the network replies.", { exact: true }).waitFor();
+  assert.equal(
+    await page.locator(".cached-conversation").isVisible(),
+    true,
+    "a storage read slower than 100ms must still supply a readable preview",
+  );
+  await page.evaluate(() => dispatchEvent(new Event("fixture-reconnect")));
+  await page.waitForSelector('[data-cache-live="true"]');
   console.log(
     "Saved conversation persistence, early preview and authoritative replay checks passed",
   );

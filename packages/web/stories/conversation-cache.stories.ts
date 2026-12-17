@@ -107,131 +107,143 @@ export const SavedPreview: StoryObj = {
 };
 
 let stopDelayed = () => {};
-export const DelayedReconnect: StoryObj = {
-  beforeEach: () => () => stopDelayed(),
-  render: () => {
-    stopDelayed();
-    const frame = shell();
-    frame.center.append(element("p", {}, "Connecting…"));
-    const lifetime = new AbortController();
-    let active = true;
-    let close = () => {};
-    stopDelayed = () => {
-      active = false;
-      lifetime.abort();
-      close();
+function delayedReconnect(lateCache = false) {
+  stopDelayed();
+  const frame = shell();
+  frame.center.append(element("p", {}, "Connecting…"));
+  const lifetime = new AbortController();
+  let active = true;
+  let close = () => {};
+  stopDelayed = () => {
+    active = false;
+    lifetime.abort();
+    close();
+  };
+  void (async () => {
+    const { sessionChat } = await import("@next-adroit/chat");
+    const { openCachedConversation } = await import("../src/cached-opening.ts");
+    const cache = new ConversationCache(indexedDB, {
+      database: "adroit-next.delayed-cache-fixture",
+    });
+    await cache.put("fixture", "session", saved("Saved history before the network replies."));
+    if (!active) return;
+    const incoming: Uint8Array[] = [];
+    let receive: ((message: Uint8Array | undefined) => void) | undefined;
+    const reply = (...messages: unknown[]) => {
+      const bytes = new TextEncoder().encode(
+        `${messages.map((message) => JSON.stringify(message)).join("\n")}\n`,
+      );
+      if (receive) {
+        const take = receive;
+        receive = undefined;
+        take(bytes);
+      } else incoming.push(bytes);
     };
-    void (async () => {
-      const { sessionChat } = await import("@next-adroit/chat");
-      const { openCachedConversation } = await import("../src/cached-opening.ts");
-      const cache = new ConversationCache(indexedDB, {
-        database: "adroit-next.delayed-cache-fixture",
-      });
-      await cache.put("fixture", "session", saved("Saved history before the network replies."));
-      if (!active) return;
-      const incoming: Uint8Array[] = [];
-      let receive: ((message: Uint8Array | undefined) => void) | undefined;
-      const reply = (...messages: unknown[]) => {
-        const bytes = new TextEncoder().encode(
-          `${messages.map((message) => JSON.stringify(message)).join("\n")}\n`,
-        );
-        if (receive) {
-          const take = receive;
-          receive = undefined;
-          take(bytes);
-        } else incoming.push(bytes);
-      };
-      let partial = "";
-      const channel = {
-        async send(bytes: Uint8Array) {
-          partial += new TextDecoder().decode(bytes);
-          for (;;) {
-            const at = partial.indexOf("\n");
-            if (at < 0) break;
-            const message = JSON.parse(partial.slice(0, at));
-            partial = partial.slice(at + 1);
-            if (message.op === "acp" && message.acp.method === "initialize")
-              reply({
-                op: "acp",
-                acp: { jsonrpc: "2.0", id: message.acp.id, result: { capabilities: {} } },
-              });
-          }
-        },
-        recv: () =>
-          incoming.length
-            ? Promise.resolve(incoming.shift())
-            : new Promise<Uint8Array | undefined>((resolve) => {
-                receive = resolve;
-              }),
-        close() {
-          receive?.(undefined);
-          receive = undefined;
-        },
-      };
-      window.addEventListener(
-        "fixture-reconnect",
-        () =>
-          reply(
-            { op: "hello", session: "replacement-native", acp: { protocol: 2, sdk: "fixture" } },
-            {
-              op: "entry",
-              seq: 1,
-              at: 0,
-              acp: {
-                jsonrpc: "2.0",
-                method: "session/update",
-                params: {
-                  sessionId: "replacement-native",
-                  update: {
-                    sessionUpdate: "agent_message_chunk",
-                    messageId: "fresh",
-                    content: { type: "text", text: "Fresh authoritative conversation." },
-                  },
+    let partial = "";
+    const channel = {
+      async send(bytes: Uint8Array) {
+        partial += new TextDecoder().decode(bytes);
+        for (;;) {
+          const at = partial.indexOf("\n");
+          if (at < 0) break;
+          const message = JSON.parse(partial.slice(0, at));
+          partial = partial.slice(at + 1);
+          if (message.op === "acp" && message.acp.method === "initialize")
+            reply({
+              op: "acp",
+              acp: { jsonrpc: "2.0", id: message.acp.id, result: { capabilities: {} } },
+            });
+        }
+      },
+      recv: () =>
+        incoming.length
+          ? Promise.resolve(incoming.shift())
+          : new Promise<Uint8Array | undefined>((resolve) => {
+              receive = resolve;
+            }),
+      close() {
+        receive?.(undefined);
+        receive = undefined;
+      },
+    };
+    window.addEventListener(
+      "fixture-reconnect",
+      () =>
+        reply(
+          { op: "hello", session: "replacement-native", acp: { protocol: 2, sdk: "fixture" } },
+          {
+            op: "entry",
+            seq: 1,
+            at: 0,
+            acp: {
+              jsonrpc: "2.0",
+              method: "session/update",
+              params: {
+                sessionId: "replacement-native",
+                update: {
+                  sessionUpdate: "agent_message_chunk",
+                  messageId: "fresh",
+                  content: { type: "text", text: "Fresh authoritative conversation." },
                 },
               },
             },
-            { op: "caught_up", last: 1 },
-          ),
-        { once: true, signal: lifetime.signal },
-      );
-      window.addEventListener("fixture-reconnect-fail", () => channel.close(), {
-        once: true,
-        signal: lifetime.signal,
-      });
-      const opening = await openCachedConversation({
-        parent: frame.center,
-        signal: lifetime.signal,
-        cache,
-        machine: "fixture",
-        session: "session",
-        current: () => active,
-        retry() {},
-        open: () => sessionChat(channel),
-      });
-      if (!opening) return;
-      if ("offline" in opening) {
-        close = () => opening.offline.close();
-        return;
-      }
-      const chat = document.createElement("adroit-chat");
-      chat.connection = opening.connection;
-      frame.center.replaceChildren(chat);
-      opening.preview?.mount(frame.center);
-      close = () => {
-        opening.preview?.close();
-        opening.connection.close();
-        chat.remove();
-      };
-      await chat.updateComplete;
-      await opening.connection.replayed();
-      await chat.updateComplete;
-      opening.preview?.close();
-      frame.element.dataset.cacheLive = "true";
-    })().catch((error) => {
-      frame.center.textContent = String(error);
+          },
+          { op: "caught_up", last: 1 },
+        ),
+      { once: true, signal: lifetime.signal },
+    );
+    window.addEventListener("fixture-reconnect-fail", () => channel.close(), {
+      once: true,
+      signal: lifetime.signal,
     });
-    return frame.element;
-  },
+    const opening = await openCachedConversation({
+      parent: frame.center,
+      signal: lifetime.signal,
+      cache: lateCache
+        ? {
+            get: async (machine, session) => {
+              await new Promise((resolve) => setTimeout(resolve, 500));
+              return cache.get(machine, session);
+            },
+          }
+        : cache,
+      machine: "fixture",
+      session: "session",
+      current: () => active,
+      retry() {},
+      open: () => sessionChat(channel),
+    });
+    if (!opening) return;
+    if ("offline" in opening) {
+      close = () => opening.offline.close();
+      return;
+    }
+    const chat = document.createElement("adroit-chat");
+    chat.connection = opening.connection;
+    frame.center.replaceChildren(chat);
+    opening.preview?.mount(frame.center);
+    close = () => {
+      opening.preview?.close();
+      opening.connection.close();
+      chat.remove();
+    };
+    await chat.updateComplete;
+    await opening.connection.replayed();
+    await chat.updateComplete;
+    opening.preview?.close();
+    frame.element.dataset.cacheLive = "true";
+  })().catch((error) => {
+    frame.center.textContent = String(error);
+  });
+  return frame.element;
+}
+export const DelayedReconnect: StoryObj = {
+  beforeEach: () => () => stopDelayed(),
+  render: () => delayedReconnect(),
+};
+export const LateSavedPreview: StoryObj = {
+  beforeEach: () => () => stopDelayed(),
+  render: () => delayedReconnect(true),
 };
 
 export const Opening: StoryObj = {

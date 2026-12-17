@@ -1,6 +1,6 @@
 import type { SessionChat } from "@next-adroit/chat";
 import { afterEach, expect, it, vi } from "vitest";
-import { openCachedConversation } from "./cached-opening.ts";
+import { openCachedConversation, prepareConversationPreview } from "./cached-opening.ts";
 
 afterEach(() => vi.useRealTimers());
 const connection = () =>
@@ -71,7 +71,7 @@ it("releases a pending replay as soon as its pane is closed", async () => {
   });
   await vi.waitFor(() => expect(live.replayed).toHaveBeenCalled());
   abort.abort();
-  expect(await opening).toBeUndefined();
+  expect(await opening).toMatchObject({ connection: live });
   expect(live.close).toHaveBeenCalled();
   expect(preview.close).toHaveBeenCalled();
 });
@@ -109,7 +109,7 @@ it("shows a ready live connection without waiting for stalled saved history", as
   expect(result && "connection" in result && result.connection).toBe(live);
 });
 
-it("still gives saved history a chance while live history has not replayed", async () => {
+it("lets the renderer attach while a late cache read remains pending", async () => {
   vi.useFakeTimers();
   const live = connection();
   vi.mocked(live.replayed).mockImplementation(() => new Promise(() => {}));
@@ -126,8 +126,71 @@ it("still gives saved history a chance while live history has not replayed", asy
     finished = true;
   });
   await vi.advanceTimersByTimeAsync(0);
-  expect(finished).toBe(false);
+  expect(finished).toBe(true);
   await vi.advanceTimersByTimeAsync(10);
   await opening;
   expect(finished).toBe(true);
+});
+
+for (const retired of ["closed", "live"] as const) {
+  it(`does not mount a late saved preview after it is ${retired}`, async () => {
+    let release!: (value: import("@next-adroit/chat").ConversationReplay) => void;
+    const stored = new Promise<import("@next-adroit/chat").ConversationReplay>((resolve) => {
+      release = resolve;
+    });
+    const preview = prepareConversationPreview({
+      parent: {} as HTMLElement,
+      cache: { get: () => stored },
+      machine: "a",
+      session: "s",
+      current: () => true,
+      retry() {},
+    });
+    if (retired === "closed") preview.close();
+    else preview.settled();
+    release({ sessionId: "native", through: 1, stopped: false, updates: [] });
+    expect(await preview.ready).toBe(false);
+    expect(preview.available).toBe(false);
+    preview.close();
+  });
+}
+
+it("does not open transport when the pane was already aborted", async () => {
+  vi.useFakeTimers();
+  const abort = new AbortController();
+  abort.abort();
+  const open = vi.fn(() => new Promise<SessionChat>(() => {}));
+  let finished = false;
+  void openCachedConversation({
+    parent: {} as HTMLElement,
+    cache: { get: async () => undefined },
+    machine: "a",
+    session: "s",
+    current: () => true,
+    retry() {},
+    open,
+    signal: abort.signal,
+  }).then(() => {
+    finished = true;
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(finished).toBe(true);
+  expect(open).not.toHaveBeenCalled();
+});
+
+it("keeps a late preview eligible until the caller finishes rendering live history", async () => {
+  const live = connection();
+  const preview = { mount: vi.fn(), close: vi.fn(), failed: vi.fn(), settled: vi.fn() };
+  await openCachedConversation({
+    parent: {} as HTMLElement,
+    cache: { get: async () => undefined },
+    machine: "a",
+    session: "s",
+    current: () => true,
+    retry() {},
+    preview,
+    open: async () => live,
+  });
+  await Promise.resolve();
+  expect(preview.settled).not.toHaveBeenCalled();
 });

@@ -220,7 +220,7 @@ describe("sessionChat", () => {
 
     const chat = await opened(stream, { session: { prompt: { image: {} } } });
 
-    expect(stream.sent[0]).toEqual({ op: "subscribe", from: 1 });
+    expect(stream.sent).toContainEqual({ op: "subscribe", from: 1 });
     expect(chat.sessionId).toBe("s1");
     expect(chat.promptCapabilities).toEqual({ image: true });
     expect(chat.nativeTui).toBe(false);
@@ -1016,6 +1016,9 @@ it("exposes saved history only after a complete replay and never includes old qu
   await settle();
   expect(first().updates).toHaveLength(2);
   expect(first().through).toBe(3);
+  expect((first as (max?: number) => import("./replay.ts").ConversationReplay)(1).updates).toEqual([
+    update(3, " latest").acp.params,
+  ]);
   chat.close();
 });
 
@@ -1025,4 +1028,25 @@ it("rejects an unfinished replay if the stream ends instead of waiting for a cac
   const waiting = chat.replayed();
   stream.raw(undefined);
   await expect(waiting).rejects.toThrow("replay");
+});
+
+it("gets initialization before subscribing so a large replay cannot queue it behind history", async () => {
+  const stream = new FakeStream();
+  const opening = sessionChat(stream);
+  await settle();
+  expect(stream.acp()[0]?.method).toBe("initialize");
+  stream.reply(initialized());
+  await settle();
+  expect(stream.sent).toContainEqual({ op: "subscribe", from: 1 });
+  stream.reply(hello, update(1, "First history message"));
+  const chat = await opening;
+  let caughtUp = false;
+  const replayed = chat.replayed().then(() => {
+    caughtUp = true;
+  });
+  await settle();
+  expect(caughtUp).toBe(false);
+  stream.reply({ op: "caught_up", last: 1 });
+  await replayed;
+  chat.close();
 });

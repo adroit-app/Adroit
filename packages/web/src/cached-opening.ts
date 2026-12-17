@@ -1,8 +1,12 @@
-import type { ConversationReplay, SessionChat } from "@next-adroit/chat";
+import type { SessionChat } from "@next-adroit/chat";
 import { cachedConversation } from "./cached-conversation.ts";
 import type { ConversationCache } from "./conversation-cache.ts";
 
-export type Preview = Pick<ReturnType<typeof cachedConversation>, "mount" | "failed" | "close">;
+export type Preview = Pick<ReturnType<typeof cachedConversation>, "mount" | "failed" | "close"> & {
+  ready?: Promise<boolean>;
+  readonly available?: boolean;
+  settled?(): void;
+};
 interface Opening {
   parent: HTMLElement;
   cache: Pick<ConversationCache, "get">;
@@ -15,31 +19,61 @@ interface Opening {
   preview?: Preview;
 }
 
-/** A slow or unavailable cache must not turn into a new network dependency. */
-export function savedConversation(
-  parts: Pick<Opening, "cache" | "machine" | "session">,
-): Promise<ConversationReplay | undefined> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(undefined), 100);
-    void parts.cache.get(parts.machine, parts.session).then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
+/** A slow storage read can still provide a preview while the live replay is pending. */
+export function prepareConversationPreview(parts: Omit<Opening, "open" | "preview">) {
+  let value: ReturnType<typeof cachedConversation> | undefined;
+  let parent = parts.parent;
+  let closed = false;
+  let settled = false;
+  let failed = false;
+  const close = () => {
+    closed = true;
+    value?.close();
+    parts.signal?.removeEventListener("abort", close);
+  };
+  parts.signal?.addEventListener("abort", close, { once: true });
+  const ready = Promise.resolve()
+    .then(() => parts.cache.get(parts.machine, parts.session))
+    .then(
+      (replay) => {
+        if (!replay || closed || settled || parts.signal?.aborted || !parts.current()) return false;
+        value = cachedConversation(replay, parts.retry);
+        value.mount(parent);
+        if (failed) value.failed();
+        return true;
       },
-      () => {
-        clearTimeout(timer);
-        resolve(undefined);
-      },
+      () => false,
     );
-  });
+  return {
+    ready,
+    get available() {
+      return value !== undefined;
+    },
+    mount(into: HTMLElement) {
+      parent = into;
+      value?.mount(into);
+    },
+    failed() {
+      failed = true;
+      value?.failed();
+    },
+    settled() {
+      settled = true;
+    },
+    close,
+  };
 }
 
 export async function openCachedConversation(
   parts: Opening,
 ): Promise<{ connection: SessionChat; preview?: Preview } | { offline: Preview } | undefined> {
-  let connection: SessionChat | null = null;
-  let preview = parts.preview;
+  if (parts.signal?.aborted) {
+    parts.preview?.close();
+    return;
+  }
+  let connection: SessionChat | undefined;
   let cancelled = parts.signal?.aborted ?? false;
+  const preview = parts.preview ?? prepareConversationPreview(parts);
   let cancel!: () => void;
   const aborted = new Promise<undefined>((resolve) => {
     cancel = () => resolve(undefined);
@@ -47,11 +81,13 @@ export async function openCachedConversation(
   const stop = () => {
     cancelled = true;
     connection?.close();
-    preview?.close();
+    preview.close();
     cancel();
+    parts.signal?.removeEventListener("abort", stop);
   };
   parts.signal?.addEventListener("abort", stop, { once: true });
   const current = () => !cancelled && parts.current();
+  preview.mount(parts.parent);
   const opening = Promise.resolve()
     .then(() => parts.open())
     .then(
@@ -60,58 +96,44 @@ export async function openCachedConversation(
         if (!current()) value.close();
         return { connection: value, error: null };
       },
-      (error: unknown) => ({ connection: null, error }),
+      (error: unknown) => ({ connection: undefined, error }),
     );
-  try {
-    if (!preview) {
-      const saved = savedConversation(parts);
-      const replay = await Promise.race([
-        saved,
-        opening.then((opened) =>
-          opened.connection
-            ? opened.connection.replayed().then(
-                () => undefined,
-                () => saved,
-              )
-            : saved,
-        ),
-        aborted,
-      ]);
-      if (!current()) return;
-      preview = replay ? cachedConversation(replay, parts.retry) : undefined;
-    }
-    preview?.mount(parts.parent);
-    const opened = await Promise.race([opening, aborted]);
-    if (!opened || !current()) {
-      stop();
-      return;
-    }
-    if (!opened.connection) {
-      if (!preview) throw opened.error;
-      preview.failed();
-      return { offline: preview };
-    }
-    if (preview) {
-      try {
-        await Promise.race([opened.connection.replayed(), aborted]);
-      } catch {
-        opened.connection.close();
-        if (!current()) {
-          preview.close();
-          return;
-        }
-        preview.failed();
-        return { offline: preview };
-      }
-    }
+  const opened = await Promise.race([opening, aborted]);
+  if (!opened || !current()) {
+    stop();
+    return;
+  }
+  if (!opened.connection) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      preview.ready ?? Promise.resolve(true),
+      aborted,
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 1000);
+      }),
+    ]);
+    clearTimeout(timer);
+    parts.signal?.removeEventListener("abort", stop);
     if (!current()) {
       stop();
       return;
     }
-    return { connection: opened.connection, preview };
-  } finally {
-    parts.signal?.removeEventListener("abort", stop);
+    if (preview.available ?? true) {
+      preview.failed();
+      return { offline: preview };
+    }
+    preview.close();
+    throw opened.error;
   }
+  void opened.connection.replayed().then(
+    () => {
+      parts.signal?.removeEventListener("abort", stop);
+    },
+    () => {
+      parts.signal?.removeEventListener("abort", stop);
+    },
+  );
+  return { connection: opened.connection, preview };
 }
 
 /** Rendering can fetch images after the initial history marker has arrived. */
