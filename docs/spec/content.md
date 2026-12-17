@@ -89,3 +89,8 @@ or removing its machine removes its saved conversation copies too.
 
 Every settings page can be reached by touch without navigating the desktop
 sidebar. Dialogs stay within the visible safe area while typing.
+
+Short conversation connections do not flash a waiting page. Longer waits
+show a quiet opening notice; a saved conversation remains readable with
+reconnection status at its foot. A ready live conversation does not wait
+for browser storage before it is shown.

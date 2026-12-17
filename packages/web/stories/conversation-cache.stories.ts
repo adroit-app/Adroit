@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect } from "storybook/test";
 import { cachedConversation } from "../src/cached-conversation.ts";
 import { ConversationCache } from "../src/conversation-cache.ts";
+import { conversationOpening } from "../src/conversation-opening.ts";
 import { element } from "../src/dom.ts";
 import { shell } from "../src/shell.ts";
 
@@ -96,6 +97,7 @@ export const SavedPreview: StoryObj = {
   render: () => {
     const frame = shell();
     frame.center.append(element("p", {}, "Live history is still connecting."));
+    conversationOpening(frame.center);
     cachedConversation(
       saved("The saved conversation is visible before the network replies."),
       () => {},
@@ -228,6 +230,25 @@ export const DelayedReconnect: StoryObj = {
     })().catch((error) => {
       frame.center.textContent = String(error);
     });
+    return frame.element;
+  },
+};
+
+export const Opening: StoryObj = {
+  render: () => {
+    const frame = shell();
+    const waiting = conversationOpening(frame.center);
+    window.addEventListener("fixture-connected", waiting.close, { once: true });
+    return frame.element;
+  },
+};
+
+export const FastOpening: StoryObj = {
+  render: () => {
+    const frame = shell();
+    const waiting = conversationOpening(frame.center);
+    waiting.close();
+    frame.center.dataset.connected = "true";
     return frame.element;
   },
 };

@@ -6,14 +6,16 @@ import { element } from "./dom.ts";
 export function cachedConversation(replay: ConversationReplay, retry: () => void) {
   const chat = document.createElement("adroit-chat");
   chat.connection = replayConversation(replay);
-  const label = element("span", {}, "Saved conversation · Connecting…");
+  const label = element("strong", {}, "Reconnecting");
+  const hint = element("span", {}, "Saved conversation · You can keep reading");
   const again = element("button", { type: "button", className: "button", hidden: true }, "Retry");
   again.addEventListener("click", retry);
   chat.append(
     element(
       "div",
       { slot: "composer", className: "cached-conversation-status", role: "status" },
-      label,
+      element("span", { className: "conversation-connecting-mark", ariaHidden: "true" }),
+      element("div", { className: "cached-conversation-message" }, label, hint),
       again,
     ),
   );
@@ -29,7 +31,9 @@ export function cachedConversation(replay: ConversationReplay, retry: () => void
       parent.append(preview);
     },
     failed() {
-      label.textContent = "Saved conversation · Could not reconnect";
+      label.textContent = "Connection interrupted";
+      hint.textContent = "Your saved conversation is still available";
+      preview.classList.add("connection-failed");
       again.hidden = false;
     },
     close() {

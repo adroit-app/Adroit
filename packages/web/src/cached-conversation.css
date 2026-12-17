@@ -18,11 +18,80 @@
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: space-between;
+
   gap: 12px;
-  padding: 14px 18px;
+  padding: 12px 16px;
   border-top: 1px solid var(--line);
   color: var(--text-2);
   background: var(--panel);
   font-size: 12px;
+}
+
+.cached-conversation-message {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  line-height: 1.5;
+}
+.cached-conversation-message strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.conversation-connecting-mark {
+  flex: none;
+  display: block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--line);
+  border-top-color: var(--run);
+  border-radius: 50%;
+  animation: conversation-connecting 1s linear infinite;
+}
+.connection-failed .conversation-connecting-mark {
+  animation: none;
+  border-color: var(--wait);
+}
+.conversation-opening {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+  padding: clamp(32px, 12vh, 100px) 24px 24px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.conversation-opening[hidden] {
+  display: none;
+}
+.conversation-opening > div {
+  max-width: 300px;
+}
+.conversation-opening strong {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text);
+}
+.conversation-opening p {
+  margin: 6px 0 0;
+}
+.conversation-opening .conversation-connecting-mark {
+  margin-top: 5px;
+}
+@keyframes conversation-connecting {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conversation-connecting-mark {
+    animation: none;
+  }
+}
+
+.has-cached-conversation > .conversation-opening {
+  display: none;
 }

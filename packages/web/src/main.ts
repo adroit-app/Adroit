@@ -23,17 +23,17 @@ import { inDesktopApp, layoutKept } from "./app-shell.ts";
 import { cachedConversation } from "./cached-conversation.ts";
 import {
   openCachedConversation,
+  type Preview,
   replayWhileOpen,
   savedConversation,
-  type Preview,
 } from "./cached-opening.ts";
 import { machineHost, offerSessionPaths } from "./chat-host.ts";
 import { offerImagePicker, offerWindowRequests, shellHost } from "./chat-window.ts";
 import { type ContentView, content } from "./content.ts";
 import { ConversationCache } from "./conversation-cache.ts";
+import { conversationOpening } from "./conversation-opening.ts";
 import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
 import { noticeExtra, tappedNotice } from "./desktop-notice.ts";
-import { pairWhenAccepted } from "./pairing-attempt.ts";
 import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { ConversationWatch } from "./digest.ts";
 import { element } from "./dom.ts";
@@ -67,6 +67,8 @@ import { NEOVIM_EVENT, neovimLink } from "./neovim-link.ts";
 import { Notifier } from "./notifier.ts";
 import { bindKeys } from "./page-keys.ts";
 import { addressScreen, pairScreen } from "./pair-screen.ts";
+import { pairWhenAccepted } from "./pairing-attempt.ts";
+import { pairingNotices } from "./pairing-notices.ts";
 import { PeerStarts } from "./peer-starts.ts";
 import { showPicker } from "./picker-dialog.ts";
 import { askProfiles } from "./profiles.ts";
@@ -103,7 +105,6 @@ import {
   settingsPlace,
   settingsScreen,
 } from "./settings-page.ts";
-import { pairingNotices } from "./pairing-notices.ts";
 import type { PairingReply } from "./settings-pairing.ts";
 import {
   beSettingsWindow,
@@ -528,7 +529,8 @@ async function main(): Promise<void> {
         return;
       }
       const saved =
-        resource.kind === "session"
+        resource.kind === "session" &&
+        (!place.link || !place.sessions.some((session) => session.id === resource.id))
           ? await savedConversation({
               cache: conversationCache,
               machine: place.server,
@@ -542,6 +544,11 @@ async function main(): Promise<void> {
       const linked = place.link;
       if (!linked) {
         if (preview) return { close: () => preview.close() };
+        if (resource.kind === "session") {
+          const waiting = conversationOpening(pane.center);
+          signal.addEventListener("abort", waiting.close, { once: true });
+          return { close: () => waiting.close() };
+        }
         pane.center.replaceChildren(
           element(
             "div",
@@ -1666,14 +1673,26 @@ async function showSession(
   signal: AbortSignal,
   savedPreview?: Preview,
 ): Promise<ContentView | undefined> {
+  const waiting = conversationOpening(frame.center);
+  signal.addEventListener("abort", waiting.close, { once: true });
   let session = place.sessions.find((one) => one.id === id);
   if (session === undefined) {
-    const listed = await link.ask<SessionsReply>("sessions", { op: "list" });
-    if (!current()) return;
+    const listed = await link.ask<SessionsReply>("sessions", { op: "list" }).catch((error) => {
+      waiting.close();
+      signal.removeEventListener("abort", waiting.close);
+      throw error;
+    });
+    if (!current()) {
+      waiting.close();
+      signal.removeEventListener("abort", waiting.close);
+      return;
+    }
     session = listed.op === "sessions" ? listed.sessions.find((one) => one.id === id) : undefined;
   }
   session = place.sessions.find((one) => one.id === id) ?? session;
   if (session === undefined) {
+    waiting.close();
+    signal.removeEventListener("abort", waiting.close);
     if (savedPreview) {
       savedPreview.failed();
       return { close: () => savedPreview.close() };
@@ -1682,14 +1701,11 @@ async function showSession(
     return;
   }
   if (session.state === "starting") {
-    frame.center.replaceChildren(
-      element(
-        "div",
-        { className: "center-content note-page", role: "status" },
-        "Starting the agent…",
-      ),
-    );
-    return { waiting: true, close() {} };
+    waiting.close();
+    signal.removeEventListener("abort", waiting.close);
+    const starting = conversationOpening(frame.center, "Starting your agent");
+    signal.addEventListener("abort", starting.close, { once: true });
+    return { waiting: true, close: () => starting.close() };
   }
   const historyId = id;
   const opening = await openCachedConversation({
@@ -1707,6 +1723,9 @@ async function showSession(
         linkBlobs(() => link.open("blob"), historyId),
         { history: (read) => conversationCache.remember(place.server, historyId, read) },
       ),
+  }).finally(() => {
+    waiting.close();
+    signal.removeEventListener("abort", waiting.close);
   });
   if (!opening) return;
   if ("offline" in opening) return { close: () => opening.offline.close() };

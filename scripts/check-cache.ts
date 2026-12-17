@@ -14,8 +14,20 @@ try {
     hasTouch: true,
   });
   const base = pathToFileURL(resolve("dist/storybook/iframe.html"));
+  await page.goto(`${base}?id=conversation-cache--fast-opening&viewMode=story`);
+  await page.waitForSelector('[data-connected="true"]');
+  assert.equal(await page.locator(".conversation-opening").count(), 0);
+  await page.goto(`${base}?id=conversation-cache--opening&viewMode=story&globals=theme:light`);
+  await page.locator(".conversation-opening:not([hidden])").waitFor();
+  await page.screenshot({ path: "dist/shots/conversation-opening.png" });
+  await page.evaluate(() => dispatchEvent(new Event("fixture-connected")));
+  assert.equal(await page.locator(".conversation-opening").count(), 0);
   await page.goto(`${base}?id=conversation-cache--storage&viewMode=story&globals=theme:light`);
   await page.waitForSelector('.cache-test-result[data-passed="true"]');
+  await page.goto(`${base}?id=conversation-cache--saved-preview&viewMode=story`);
+  await page.locator(".cached-conversation").waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator(".conversation-opening").isVisible(), false);
   await page.goto(
     `${base}?id=conversation-cache--delayed-reconnect&viewMode=story&globals=theme:light`,
   );
@@ -41,7 +53,7 @@ try {
   );
   await page.getByText("Saved history before the network replies.", { exact: true }).waitFor();
   await page.evaluate(() => dispatchEvent(new Event("fixture-reconnect-fail")));
-  await page.getByText("Saved conversation · Could not reconnect", { exact: true }).waitFor();
+  await page.getByText("Connection interrupted", { exact: true }).waitFor();
   assert.equal(
     await page.getByText("Saved history before the network replies.", { exact: true }).isVisible(),
     true,

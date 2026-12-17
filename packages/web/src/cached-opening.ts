@@ -64,7 +64,19 @@ export async function openCachedConversation(
     );
   try {
     if (!preview) {
-      const replay = await Promise.race([savedConversation(parts), aborted]);
+      const saved = savedConversation(parts);
+      const replay = await Promise.race([
+        saved,
+        opening.then((opened) =>
+          opened.connection
+            ? opened.connection.replayed().then(
+                () => undefined,
+                () => saved,
+              )
+            : saved,
+        ),
+        aborted,
+      ]);
       if (!current()) return;
       preview = replay ? cachedConversation(replay, parts.retry) : undefined;
     }
