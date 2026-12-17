@@ -1,7 +1,7 @@
 //! The links the shell holds and the streams the page opens on them, each
 //! under a number the page names it by: a page can hold no Rust value.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -13,6 +13,21 @@ struct Carried {
     receiver: Arc<tokio::sync::Mutex<StreamReceiver>>,
 }
 
+/// A window as it was when it began to make a link: a window under the same
+/// label opened after it closed is another.
+#[derive(Clone, Debug)]
+pub struct Life {
+    owner: String,
+    closings: u64,
+}
+
+/// How often a window's label has closed, and whether it is closed now.
+#[derive(Default)]
+struct Closings {
+    count: u64,
+    gone: bool,
+}
+
 #[derive(Default)]
 pub struct Carrier {
     next: AtomicU64,
@@ -20,7 +35,7 @@ pub struct Carrier {
     links: Mutex<HashMap<u64, (String, Connection)>>,
     streams: Mutex<HashMap<u64, Carried>>,
     /// The windows that have closed, whose links are no longer held.
-    gone: Mutex<HashSet<String>>,
+    closings: Mutex<HashMap<String, Closings>>,
 }
 
 impl Carrier {
@@ -28,17 +43,42 @@ impl Carrier {
         self.next.fetch_add(1, Ordering::Relaxed) + 1
     }
 
-    /// Holds `link` for the window `owner` until it is let go, and returns
-    /// its number; a link made for a window that has closed is let go.
-    pub fn hold(&self, owner: impl Into<String>, link: Connection) -> Result<u64, String> {
+    /// The window `owner` as it is now, to hold the link it begins to make.
+    pub fn life(&self, owner: impl Into<String>) -> Life {
         let owner = owner.into();
-        let gone = self.gone.lock().unwrap();
-        if gone.contains(&owner) {
+        let closings = self
+            .closings
+            .lock()
+            .unwrap()
+            .get(&owner)
+            .map_or(0, |closed| closed.count);
+        Life { owner, closings }
+    }
+
+    /// Holds `link` for the window `life` names until it is let go, and
+    /// returns its number; a link made for a window that has closed since it
+    /// began is let go, even when another has opened under its label.
+    pub fn hold(&self, life: Life, link: Connection) -> Result<u64, String> {
+        let closings = self.closings.lock().unwrap();
+        if let Some(closed) = closings.get(&life.owner)
+            && (closed.gone || closed.count != life.closings)
+        {
             return Err("the window closed".into());
         }
         let number = self.number();
-        self.links.lock().unwrap().insert(number, (owner, link));
+        self.links
+            .lock()
+            .unwrap()
+            .insert(number, (life.owner, link));
         Ok(number)
+    }
+
+    /// Takes the window `owner` as open again, under the label of one that
+    /// closed, so the links it makes are held.
+    pub fn came(&self, owner: &str) {
+        if let Some(closed) = self.closings.lock().unwrap().get_mut(owner) {
+            closed.gone = false;
+        }
     }
 
     /// Opens a stream called `name` on the link numbered `link`.
@@ -120,8 +160,10 @@ impl Carrier {
     /// Lets go of every link and stream the window `owner` held, as it
     /// closes without letting them go itself.
     pub fn let_go(&self, owner: &str) {
-        let mut gone = self.gone.lock().unwrap();
-        gone.insert(owner.into());
+        let mut closings = self.closings.lock().unwrap();
+        let closed = closings.entry(owner.into()).or_default();
+        closed.count += 1;
+        closed.gone = true;
         self.links
             .lock()
             .unwrap()
@@ -176,7 +218,7 @@ mod tests {
     async fn a_stream_opened_by_number_carries_messages_both_ways_until_ended() {
         let (client, mut server, _dir) = linked().await;
         let carrier = Carrier::default();
-        let link = carrier.hold("main", client).unwrap();
+        let link = carrier.hold(carrier.life("main"), client).unwrap();
         let stream = carrier.open(link, "sessions").unwrap();
         carrier.send(stream, b"ask").await.unwrap();
         let mut theirs = soon(server.accept()).await.unwrap();
@@ -195,7 +237,7 @@ mod tests {
     async fn a_message_is_sent_while_a_receive_waits_on_the_same_stream() {
         let (client, mut server, _dir) = linked().await;
         let carrier = Arc::new(Carrier::default());
-        let link = carrier.hold("main", client).unwrap();
+        let link = carrier.hold(carrier.life("main"), client).unwrap();
         let stream = carrier.open(link, "session/s1").unwrap();
         let waiting = tokio::spawn({
             let carrier = carrier.clone();
@@ -212,7 +254,7 @@ mod tests {
     async fn a_stream_let_go_is_reset_and_its_number_names_nothing() {
         let (client, mut server, _dir) = linked().await;
         let carrier = Carrier::default();
-        let link = carrier.hold("main", client).unwrap();
+        let link = carrier.hold(carrier.life("main"), client).unwrap();
         let stream = carrier.open(link, "work").unwrap();
         carrier.send(stream, b"watch").await.unwrap();
         let mut theirs = soon(server.accept()).await.unwrap();
@@ -227,7 +269,7 @@ mod tests {
     async fn a_link_that_closed_is_let_go_once_its_closing_is_told() {
         let (client, server, _dir) = linked().await;
         let carrier = Carrier::default();
-        let link = carrier.hold("main", client).unwrap();
+        let link = carrier.hold(carrier.life("main"), client).unwrap();
         drop(server);
         soon(carrier.closed(link)).await.unwrap();
         assert!(!carrier.links.lock().unwrap().contains_key(&link));
@@ -238,9 +280,9 @@ mod tests {
         let (closing, closing_server, _a) = linked().await;
         let (staying, _staying_server, _b) = linked().await;
         let carrier = Carrier::default();
-        let closed = carrier.hold("window-2", closing).unwrap();
+        let closed = carrier.hold(carrier.life("window-2"), closing).unwrap();
         let stream = carrier.open(closed, "work").unwrap();
-        let kept = carrier.hold("main", staying).unwrap();
+        let kept = carrier.hold(carrier.life("main"), staying).unwrap();
         carrier.let_go("window-2");
         soon(closing_server.closed()).await;
         assert!(carrier.send(stream, b"more").await.is_err());
@@ -253,7 +295,29 @@ mod tests {
         let (late, server, _dir) = linked().await;
         let carrier = Carrier::default();
         carrier.let_go("window-2");
-        assert!(carrier.hold("window-2", late).is_err());
+        assert!(carrier.hold(carrier.life("window-2"), late).is_err());
+        soon(server.closed()).await;
+    }
+
+    #[tokio::test]
+    async fn a_window_opened_again_under_a_closed_one_s_label_holds_its_links() {
+        let (link, _server, _dir) = linked().await;
+        let carrier = Carrier::default();
+        carrier.let_go("settings");
+        carrier.came("settings");
+        let held = carrier.hold(carrier.life("settings"), link).unwrap();
+        assert!(carrier.open(held, "settings").is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_link_begun_before_its_window_closed_is_not_held_by_one_opened_again_under_its_label()
+    {
+        let (late, server, _dir) = linked().await;
+        let carrier = Carrier::default();
+        let begun = carrier.life("settings");
+        carrier.let_go("settings");
+        carrier.came("settings");
+        assert!(carrier.hold(begun, late).is_err());
         soon(server.closed()).await;
     }
 
@@ -261,7 +325,7 @@ mod tests {
     async fn letting_a_link_go_closes_it_for_the_other_side() {
         let (client, server, _dir) = linked().await;
         let carrier = Carrier::default();
-        let link = carrier.hold("main", client).unwrap();
+        let link = carrier.hold(carrier.life("main"), client).unwrap();
         carrier.free_link(link);
         soon(server.closed()).await;
         assert!(carrier.closed(link).await.is_err());

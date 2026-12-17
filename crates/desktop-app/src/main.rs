@@ -33,8 +33,9 @@ async fn link_home(
     carrier: State<'_, Carrier>,
     home: State<'_, Home>,
 ) -> Result<u64, String> {
+    let life = carrier.life(window.label());
     let link = adroit_desktop::link_home(&home.0).await?;
-    carrier.hold(window.label(), link)
+    carrier.hold(life, link)
 }
 
 #[tauri::command]

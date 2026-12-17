@@ -3,6 +3,7 @@
 
 use std::sync::Mutex;
 
+use adroit_desktop::carry::Carrier;
 use tauri::{AppHandle, Emitter, EventTarget, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 /// The label of the settings window, which the page knows itself by.
@@ -30,6 +31,8 @@ pub fn settings_open(
         window.show().map_err(|e| e.to_string())?;
         return window.set_focus().map_err(|e| e.to_string());
     }
+    // The label is the one a settings window closed before had, whose links were let go.
+    app.state::<Carrier>().came(LABEL);
     WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("index.html".into()))
         .title(title)
         .inner_size(820.0, 580.0)
