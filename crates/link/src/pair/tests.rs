@@ -333,3 +333,40 @@ async fn a_relay_between_the_machines_cannot_pair_even_with_the_right_code() {
     assert!(server.enrolled.0.lock().unwrap().is_empty());
     relaying.abort();
 }
+
+#[tokio::test]
+async fn closed_attempts_are_visible_without_a_code_or_a_waiting_request() {
+    let server = server();
+    let client = Identity::generate();
+    for _ in 0..3 {
+        let (near, far) = tokio::io::duplex(64 * 1024);
+        let served = serving(&server, far);
+        let asked = asking(&client, near, &PairingCode::generate());
+        assert!(matches!(asked.await.unwrap(), Err(PairError::Closed)));
+        assert!(matches!(served.await.unwrap(), Err(PairError::Closed)));
+    }
+    assert!(server.pairing.requests().is_empty());
+    let attempts = server.pairing.attempts();
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(attempts[0].client, client.fingerprint());
+    assert_eq!(attempts[0].name, "laptop");
+    server.pairing.open(Duration::from_secs(60));
+    assert!(server.pairing.attempts().is_empty());
+}
+
+#[tokio::test]
+async fn closed_attempts_expire_and_have_a_fixed_limit() {
+    let server = server();
+    for _ in 0..20 {
+        let (near, far) = tokio::io::duplex(64 * 1024);
+        let served = serving(&server, far);
+        let asked = asking(&Identity::generate(), near, &PairingCode::generate());
+        let _ = asked.await.unwrap();
+        let _ = served.await.unwrap();
+    }
+    assert_eq!(server.pairing.attempts().len(), MAX_WAITING);
+    for attempt in &mut server.pairing.state.lock().unwrap().attempts {
+        attempt.at = Instant::now() - Duration::from_secs(61);
+    }
+    assert!(server.pairing.attempts().is_empty());
+}

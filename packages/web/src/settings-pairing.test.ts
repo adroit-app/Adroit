@@ -8,9 +8,9 @@ describe("pairingProblem", () => {
     );
   });
 
-  it("says where to pair from when the machine would not take the stream", () => {
+  it("asks an authenticated window to reconnect when the stream fails", () => {
     expect(pairingProblem(new Error("stream reset"), "studio")).toBe(
-      "Only studio's own user pairs devices with it: open these settings in the app on studio, or run adroit-next pair there.",
+      "Could not read pairing on studio. Reconnect to the machine and try again.",
     );
   });
 });

@@ -733,12 +733,21 @@ export const SettingsAbout: StoryObj = { render: () => settings("about") };
 
 /** A machine that pairs the device asking only when given the code it shows. */
 function askPairing(): AskPairing {
+  let open = false;
   let peers: Peer[] = [{ client: "b7e1c94d0a2f6e3b5c8d", name: "MacBook Air" }];
   let waiting = [{ id: 3, name: "iPhone", client: "4f0a91e2c3d4b5a6e7f8" }];
   return async (request) => {
     switch (request.op) {
       case "peers":
         return { op: "peers", peers };
+      case "status":
+        return { op: "status", open, requests: open ? waiting : [], attempts: [] };
+      case "open":
+        open = true;
+        return { op: "done" };
+      case "close":
+        open = false;
+        return { op: "done" };
       case "waiting":
         return { op: "waiting", requests: waiting };
       case "approve": {
@@ -747,6 +756,7 @@ function askPairing(): AskPairing {
         const asked = waiting.find((one) => one.id === request.id);
         waiting = [];
         if (asked) peers = [...peers, { client: asked.client, name: asked.name }];
+        open = false;
         return { op: "paired", client: asked?.client ?? "" };
       }
       case "reject":
@@ -823,7 +833,7 @@ export const SettingsConnectionsPaired: StoryObj = {
   },
 };
 
-/** Opened where the machine does not take pairing from, as a browser elsewhere is. */
+/** A temporary connection failure explains how to try again. */
 export const SettingsConnectionsElsewhere: StoryObj = {
   render: () =>
     connections(async () => {
@@ -832,7 +842,7 @@ export const SettingsConnectionsElsewhere: StoryObj = {
   play: async ({ canvasElement }) => {
     await waitFor(() =>
       expect(canvasElement.querySelector(".settings-page-note")?.textContent).toContain(
-        "open these settings in the app on mac-studio",
+        "Reconnect to the machine and try again",
       ),
     );
   },

@@ -144,10 +144,17 @@ struct Waiting {
 }
 
 #[cfg(feature = "native")]
+struct Attempt {
+    request: Request,
+    at: Instant,
+}
+
+#[cfg(feature = "native")]
 #[derive(Default)]
 struct State {
     open_until: Option<Instant>,
     waiting: Vec<Waiting>,
+    attempts: Vec<Attempt>,
     next_id: u64,
 }
 
@@ -178,7 +185,9 @@ impl Pairing {
 
     /// Accepts requests for `period`, until one pairs or `close` is called.
     pub fn open(&self, period: Duration) {
-        self.state.lock().unwrap().open_until = Some(Instant::now() + period);
+        let mut state = self.state.lock().unwrap();
+        state.open_until = Some(Instant::now() + period);
+        state.attempts.clear();
     }
 
     /// Stops accepting requests and refuses those still waiting.
@@ -203,6 +212,19 @@ impl Pairing {
             .iter()
             .filter(|waiting| waiting.decide.is_some())
             .map(|waiting| waiting.request.clone())
+            .collect()
+    }
+
+    /// Recent devices that asked while pairing was closed, deduplicated by key.
+    pub fn attempts(&self) -> Vec<Request> {
+        let mut state = self.state.lock().unwrap();
+        state
+            .attempts
+            .retain(|attempt| attempt.at.elapsed() < Duration::from_secs(60));
+        state
+            .attempts
+            .iter()
+            .map(|attempt| attempt.request.clone())
             .collect()
     }
 
@@ -291,6 +313,22 @@ impl Pairing {
     ) -> Result<(u64, oneshot::Receiver<Decision>, Instant), PairError> {
         let mut state = self.state.lock().unwrap();
         let Some(until) = state.open_until.filter(|_| state.is_open()) else {
+            state.attempts.retain(|attempt| {
+                attempt.request.client != client && attempt.at.elapsed() < Duration::from_secs(60)
+            });
+            if state.attempts.len() >= MAX_WAITING {
+                state.attempts.remove(0);
+            }
+            state.next_id += 1;
+            let id = state.next_id;
+            state.attempts.push(Attempt {
+                request: Request {
+                    id,
+                    name: name.into(),
+                    client,
+                },
+                at: Instant::now(),
+            });
             return Err(PairError::Closed);
         };
         // A client asks again when it lost its first request, or another of

@@ -48,8 +48,9 @@ export async function pair(
   secret: Uint8Array,
   name: string,
   code: string,
+  queued?: () => void,
 ): Promise<string> {
-  return (await pairRaw(url, secret, name, code)) as string;
+  return (await pairRaw(url, secret, name, code, queued)) as string;
 }
 
 /** Links to the machine at `url` whose fingerprint is `server`. */

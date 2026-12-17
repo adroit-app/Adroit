@@ -46,14 +46,24 @@ pub fn fingerprint_of(secret: &[u8]) -> Result<String, JsError> {
 /// with the code the page shows for its user to type on the machine; the
 /// promise holds the machine's fingerprint once both sides proved the code.
 #[wasm_bindgen]
-pub fn pair(url: String, secret: Vec<u8>, name: String, code: String) -> Promise {
+pub fn pair(
+    url: String,
+    secret: Vec<u8>,
+    name: String,
+    code: String,
+    queued: Option<js_sys::Function>,
+) -> Promise {
     future_to_promise(async move {
         let identity = identity(&secret)?;
         let code: PairingCode = code.parse().map_err(error)?;
         let (read, write) = browser_web_socket(&url).await.map_err(error)?;
-        let server = adroit_link::pair(read, write, &identity, &name, &code, || {})
-            .await
-            .map_err(error)?;
+        let server = adroit_link::pair(read, write, &identity, &name, &code, || {
+            if let Some(queued) = queued {
+                let _ = queued.call0(&JsValue::NULL);
+            }
+        })
+        .await
+        .map_err(error)?;
         Ok(server.to_string().into())
     })
 }

@@ -19,6 +19,27 @@ pub async fn answer(pairing: &Pairing, peers: &PeerFile, request: PairingRequest
             pairing.close();
             PairingReply::Done
         }
+        PairingRequest::Status => PairingReply::Status {
+            open: pairing.is_open(),
+            requests: pairing
+                .requests()
+                .into_iter()
+                .map(|request| Waiting {
+                    id: request.id,
+                    name: request.name,
+                    client: request.client.to_string(),
+                })
+                .collect(),
+            attempts: pairing
+                .attempts()
+                .into_iter()
+                .map(|request| Waiting {
+                    id: request.id,
+                    name: request.name,
+                    client: request.client.to_string(),
+                })
+                .collect(),
+        },
         PairingRequest::Waiting => PairingReply::Waiting {
             requests: pairing
                 .requests()

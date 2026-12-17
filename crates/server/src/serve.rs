@@ -452,7 +452,7 @@ async fn route(mut connection: Connection, shared: Arc<Shared>, origin: Origin) 
     }
 }
 
-async fn answer(stream: Stream, shared: &Arc<Shared>, origin: Origin) {
+async fn answer(stream: Stream, shared: &Arc<Shared>, _origin: Origin) {
     match stream.name() {
         "sessions" => answer_sessions(stream, shared).await,
         "profiles" => {
@@ -526,8 +526,8 @@ async fn answer(stream: Stream, shared: &Arc<Shared>, origin: Origin) {
             })
             .await;
         }
-        // Pairing admits devices, so only the machine's own user decides it.
-        "pairing" if origin == Origin::SameUser => {
+        // Only authenticated windows reach this router; agents have a separate entrance.
+        "pairing" => {
             answer_once(stream, async |request| {
                 let reply =
                     crate::pairing::answer(shared.server.pairing(), &shared.peers, request).await;

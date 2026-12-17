@@ -4,6 +4,8 @@
 
 import { generateCode, pair } from "@next-adroit/link";
 import { element } from "./dom.ts";
+import { pairingInstructions } from "./pair-screen.ts";
+import { pairWhenAccepted } from "./pairing-attempt.ts";
 import { icon } from "./icons.ts";
 import { linkAddress, type Machine } from "./machines.ts";
 
@@ -81,34 +83,26 @@ function addDialog(adding: MachineAdding): void {
     const code = generateCode();
     pairing = true;
     address.disabled = go.disabled = true;
-    told.replaceChildren(
-      element("p", {}, "On that machine, run the command below and type this code:"),
-      element("p", { className: "code" }, code),
-      element("pre", {}, "adroit-next pair"),
-    );
     void (async () => {
       const name = navigator.userAgent.includes("iPhone") ? "iPhone" : "browser";
-      for (;;) {
-        try {
-          const server = await pair(url, adding.secret, name, code);
-          if (!pairing) return;
-          shown.close();
-          adding.added({ server, address: url, name: new URL(url).hostname });
-          return;
-        } catch (error) {
-          if (!pairing) return;
-          // Asked again until the user pairs on the machine or gives up.
-          if (String(error).includes("not accepting pairing")) {
-            await new Promise((resolve) => setTimeout(resolve, 2000));
-            continue;
-          }
-          pairing = false;
-          address.disabled = go.disabled = false;
-          told.replaceChildren(
-            element("p", { className: "problem" }, `Could not pair: ${String(error)}`),
-          );
-          return;
-        }
+      try {
+        const server = await pairWhenAccepted(
+          (queued) => pair(url, adding.secret, name, code, queued),
+          (state) => {
+            if (pairing) told.replaceChildren(...pairingInstructions(code, state));
+          },
+          () => !pairing,
+        );
+        if (!pairing || server === undefined) return;
+        shown.close();
+        adding.added({ server, address: url, name: new URL(url).hostname });
+      } catch (error) {
+        if (!pairing) return;
+        pairing = false;
+        address.disabled = go.disabled = false;
+        told.replaceChildren(
+          element("p", { className: "problem" }, `Could not pair: ${String(error)}`),
+        );
       }
     })();
   });

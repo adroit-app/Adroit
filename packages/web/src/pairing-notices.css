@@ -1,0 +1,56 @@
+.pairing-notices {
+  min-width: 0;
+}
+.pairing-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--raised);
+  border-bottom: 1px solid var(--line);
+}
+.pairing-notice[hidden] {
+  display: none;
+}
+.pairing-notice > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pairing-review {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(var(--viewport-height, 100dvh) - 48px);
+  padding: 16px;
+  overflow: auto;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.pairing-review::backdrop {
+  background: #0006;
+}
+.pairing-review > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pairing-review h2 {
+  font-size: 16px;
+}
+@media (max-width: 640px) {
+  .pairing-notice {
+    flex-wrap: wrap;
+  }
+  .pairing-notice > span {
+    flex-basis: 100%;
+  }
+}
+@media (pointer: coarse) {
+  .pairing-notice .button,
+  .pairing-review button,
+  .pairing-review input {
+    min-height: 44px;
+  }
+}

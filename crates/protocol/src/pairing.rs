@@ -1,8 +1,8 @@
 //! The `pairing` stream: how this machine's user pairs other devices with
 //! it, and forgets them.
 //!
-//! Only a client of the server's own user, linked through the local socket,
-//! may open it; one from elsewhere has it reset. Like `sessions`, a client
+//! A paired window or the server's own user may open it; agent connections
+//! cannot. Like `sessions`, a client
 //! opens the stream for one request and the server answers once.
 //!
 //! A device that wants to pair shows a code and asks over Adroit Link while
@@ -23,6 +23,8 @@ pub enum PairingRequest {
     Close,
     /// The requests waiting for the user.
     Waiting,
+    /// Current acceptance state, waiting requests and recent closed attempts.
+    Status,
     /// Pairs the request `id` if its device shows `code`.
     Approve {
         id: u64,
@@ -43,6 +45,11 @@ pub enum PairingRequest {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum PairingReply {
     Done,
+    Status {
+        open: bool,
+        requests: Vec<Waiting>,
+        attempts: Vec<Waiting>,
+    },
     Waiting {
         requests: Vec<Waiting>,
     },
@@ -91,6 +98,23 @@ mod tests {
     fn reply(reply: PairingReply, wire: Value) {
         assert_eq!(serde_json::to_value(&reply).unwrap(), wire);
         assert_eq!(serde_json::from_value::<PairingReply>(wire).unwrap(), reply);
+    }
+
+    #[test]
+    fn a_window_reads_acceptance_and_closed_attempts() {
+        request(PairingRequest::Status, json!({"op":"status"}));
+        reply(
+            PairingReply::Status {
+                open: false,
+                requests: vec![],
+                attempts: vec![Waiting {
+                    id: 7,
+                    name: "phone".into(),
+                    client: "key".into(),
+                }],
+            },
+            json!({"op":"status", "open":false, "requests":[], "attempts":[{"id":7,"name":"phone","client":"key"}]}),
+        );
     }
 
     #[test]

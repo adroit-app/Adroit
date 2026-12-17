@@ -1,7 +1,7 @@
 // The machine's Accept connections page: allowing devices to pair with it,
 // approving each with the code it shows, and forgetting those paired, as
-// Adroit's Accept connections page does. Only the machine's own user may ask
-// this of it, so the page works only in the app on that machine.
+// Adroit's Accept connections page does. Any already authenticated window
+// can manage devices; agents cannot.
 
 import { element } from "./dom.ts";
 import {
@@ -27,6 +27,7 @@ export type PairingRequest =
   | { op: "open"; seconds: number }
   | { op: "close" }
   | { op: "waiting" }
+  | { op: "status" }
   | { op: "approve"; id: number; code: string }
   | { op: "reject"; id: number }
   | { op: "peers" }
@@ -34,6 +35,7 @@ export type PairingRequest =
 
 export type PairingReply =
   | { op: "done" }
+  | { op: "status"; open: boolean; requests: Waiting[]; attempts: Waiting[] }
   | { op: "waiting"; requests: Waiting[] }
   | { op: "paired"; client: string }
   | { op: "peers"; peers: Peer[] }
@@ -57,7 +59,7 @@ export function pairingProblem(reply: PairingReply | unknown, machine: string): 
     typeof reply.reason === "string"
   )
     return reply.reason;
-  return `Only ${machine}'s own user pairs devices with it: open these settings in the app on ${machine}, or run adroit-next pair there.`;
+  return `Could not read pairing on ${machine}. Reconnect to the machine and try again.`;
 }
 
 async function asking(ask: AskPairing, request: PairingRequest): Promise<PairingReply | Error> {
@@ -68,12 +70,6 @@ async function asking(ask: AskPairing, request: PairingRequest): Promise<Pairing
   }
 }
 
-// Until when each machine was last allowed to pair, so that a page shown again
-// finds it open: the machine does not say, and pairing is left to close by
-// itself rather than when a page goes, which a closed window cannot tell. A
-// request that comes meanwhile still pairs only with the code its device shows.
-const openUntils = new Map<string, number>();
-
 const short = (client: string) => (client.length > 16 ? `${client.slice(0, 16)}…` : client);
 
 export function pairingPage(machine: string, ask: AskPairing): HTMLElement {
@@ -82,7 +78,7 @@ export function pairingPage(machine: string, ask: AskPairing): HTMLElement {
   const peersGroup = element("div");
   const pairSaid = saidLine();
 
-  let openUntil = openUntils.get(machine) ?? 0;
+  let open = false;
   // Bumped whenever pairing opens or closes, so an answer to a request made
   // before that is dropped instead of drawing a state the machine left.
   let generation = 0;
@@ -94,15 +90,14 @@ export function pairingPage(machine: string, ask: AskPairing): HTMLElement {
   const approving = new Set<number>();
   const requestRows = element("div", { className: "settings-requests" });
 
-  const isOpen = () => Date.now() < openUntil;
+  const isOpen = () => open;
   const told = (text: string, wrong: boolean) => {
     pairSaid.classList.toggle("wrong", wrong);
     pairSaid.textContent = text;
   };
-  const shift = (open: boolean) => {
+  const shift = (next: boolean) => {
     generation += 1;
-    openUntil = open ? Date.now() + OPEN_SECONDS * 1000 : 0;
-    openUntils.set(machine, openUntil);
+    open = next;
     drawPair();
   };
   const dropRow = (id: number) => {
@@ -217,23 +212,15 @@ export function pairingPage(machine: string, ask: AskPairing): HTMLElement {
   const poll = async (at: number) => {
     timer = undefined;
     if (at !== generation || !body.isConnected) return;
-    // A page shown before this one may still have opened or closed it since.
-    const shared = openUntils.get(machine) ?? 0;
-    if (shared !== openUntil) {
-      generation += 1;
-      openUntil = shared;
-      drawPair();
-      return;
-    }
-    if (!isOpen()) {
-      shift(false);
-      return;
-    }
-    const reply = await asking(ask, { op: "waiting" });
+    const reply = await asking(ask, { op: "status" });
     if (at !== generation || !body.isConnected) return;
-    if (reply instanceof Error || reply.op !== "waiting") {
+    if (reply instanceof Error || reply.op !== "status") {
       told(pairingProblem(reply, machine), true);
     } else {
+      if (reply.open !== isOpen()) {
+        shift(reply.open);
+        return;
+      }
       const ids = new Set(reply.requests.map((request) => request.id));
       for (const id of [...rows.keys()]) if (!ids.has(id) && !approving.has(id)) dropRow(id);
       for (const request of reply.requests)
@@ -287,6 +274,7 @@ export function pairingPage(machine: string, ask: AskPairing): HTMLElement {
           ),
         ),
       );
+      timer = setTimeout(() => void poll(generation), POLL_MS);
       return;
     }
     drawEmpty();

@@ -33,6 +33,7 @@ import { type ContentView, content } from "./content.ts";
 import { ConversationCache } from "./conversation-cache.ts";
 import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
 import { noticeExtra, tappedNotice } from "./desktop-notice.ts";
+import { pairWhenAccepted } from "./pairing-attempt.ts";
 import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { ConversationWatch } from "./digest.ts";
 import { element } from "./dom.ts";
@@ -102,6 +103,7 @@ import {
   settingsPlace,
   settingsScreen,
 } from "./settings-page.ts";
+import { pairingNotices } from "./pairing-notices.ts";
 import type { PairingReply } from "./settings-pairing.ts";
 import {
   beSettingsWindow,
@@ -205,6 +207,7 @@ interface Place {
   tree: Sidebar;
   details: ReturnType<typeof machineView>;
   relayNotices?: ReturnType<typeof relayReview>;
+  pairingNotices?: ReturnType<typeof pairingNotices>;
   watch?: SessionsWatch;
   terminalWatch?: TerminalsWatch;
   work?: WorkWatch;
@@ -1268,6 +1271,13 @@ async function main(): Promise<void> {
   if (desktop) keysChanged = followMenu(desktop, runAction);
   const linked = (place: Place, made: Link) => {
     place.link = made;
+    place.pairingNotices?.close();
+    place.pairingNotices = pairingNotices(
+      place.name,
+      (request) => made.ask<PairingReply>("pairing", request),
+      () => document.visibilityState === "visible" && document.hasFocus(),
+    );
+    frame.element.insertBefore(place.pairingNotices.element, frame.element.children[1] ?? null);
     place.tree.linked();
     place.relayNotices?.close();
     place.relayNotices = relayReview((request) => relayReply(made.open("relays"), request));
@@ -1359,6 +1369,8 @@ async function main(): Promise<void> {
   const lost = (place: Place, reason: string) => {
     place.relayNotices?.close();
     place.relayNotices = undefined;
+    place.pairingNotices?.close();
+    place.pairingNotices = undefined;
     if (current() === place) picker?.close();
     place.link = undefined;
     place.tree.linked(reason);
@@ -1456,10 +1468,15 @@ async function pairDevice(given: string | undefined): Promise<Device> {
     const code = given ?? generateCode();
     let back = false;
     const goBack = served ? undefined : () => (back = true);
-    app.replaceChildren(pairScreen(given === undefined ? code : undefined, goBack));
+    const show = (state: import("./pairing-attempt.ts").PairingState) =>
+      app.replaceChildren(pairScreen(given === undefined ? code : undefined, goBack, state));
     let server: string | undefined;
     try {
-      server = await pairWhenAccepted(homeUrl, secret, name, code, () => back);
+      server = await pairWhenAccepted(
+        (queued) => pair(homeUrl, secret, name, code, queued),
+        show,
+        () => back,
+      );
     } catch (error) {
       if (served) throw error;
       problem = `Could not pair with ${homeUrl}: ${String(error)}`;
@@ -1473,27 +1490,6 @@ async function pairDevice(given: string | undefined): Promise<Device> {
     saveDevice(localStorage, device);
     return device;
   }
-}
-
-/** Pairs once the machine accepts the code, or gives nothing once `back()` holds. */
-async function pairWhenAccepted(
-  url: string,
-  secret: Uint8Array,
-  name: string,
-  code: string,
-  back: () => boolean,
-): Promise<string | undefined> {
-  while (!back()) {
-    try {
-      return await pair(url, secret, name, code);
-    } catch (error) {
-      // The user may open the page before pairing on the machine; the code
-      // stays up and the page asks again until they do.
-      if (!String(error).includes("not accepting pairing")) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-    }
-  }
-  return undefined;
 }
 
 async function showDraft(

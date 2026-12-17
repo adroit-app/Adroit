@@ -239,7 +239,7 @@ async fn forgetting_a_device_cuts_the_link_it_holds() {
 }
 
 #[tokio::test]
-async fn a_device_cannot_open_the_pairing_stream() {
+async fn a_paired_device_can_pair_another_device() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
     let address = start(&state).await;
@@ -264,7 +264,24 @@ async fn a_device_cannot_open_the_pairing_stream() {
     let opened =
         ask::<PairingReply>(&linked, "pairing", PairingRequest::Open { seconds: 60 }).await;
 
-    assert!(matches!(opened, Err(Error::Reset(_))));
+    assert_eq!(opened.unwrap(), PairingReply::Done);
+    let second = Identity::generate();
+    let code = PairingCode::generate();
+    let paired = ask_to_pair(address, second.clone(), code.clone());
+    let id = waiting(&linked).await;
+    assert!(matches!(
+        pairing(
+            &linked,
+            PairingRequest::Approve {
+                id,
+                code: code.to_string()
+            }
+        )
+        .await,
+        PairingReply::Paired { .. }
+    ));
+    paired.await.unwrap().unwrap();
+    assert!(link_over_tcp(address, &second, server).await.is_ok());
 }
 
 #[tokio::test]
