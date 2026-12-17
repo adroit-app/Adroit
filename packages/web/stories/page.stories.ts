@@ -1412,3 +1412,19 @@ export const PhoneWideMessages: StoryObj = {
       },
     ]),
 };
+
+export const SettingsMenu: StoryObj = {
+  render: () => {
+    location.hash = "#/settings";
+    return settings("general");
+  },
+};
+export const SettingsDetailsTouch: StoryObj = {
+  render: () => {
+    forgetPanel();
+    keepPanel(keptPanel());
+    return settings("details");
+  },
+};
+
+export const SettingsGeneralTouch: StoryObj = { render: () => settings("general") };

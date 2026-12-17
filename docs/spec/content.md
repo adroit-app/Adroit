@@ -92,6 +92,8 @@ or removing its machine removes its saved conversation copies too. A brief
 loss of the connection leaves the displayed conversation in place while the
 link reconnects; fresh history replaces the preview when it has caught up.
 
+On a phone, settings open as a category list, with a way back to the conversation. Components in the Details panel can be selected and placed by touch without dragging.
+
 Every settings page can be reached by touch without navigating the desktop
 sidebar. Dialogs stay within the visible safe area while typing.
 

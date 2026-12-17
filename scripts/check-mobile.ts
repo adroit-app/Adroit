@@ -105,8 +105,15 @@ try {
     );
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${base}?id=page--settings-details-panel&viewMode=story&globals=theme:light`);
+  await page.goto(`${base}?id=page--settings-details-touch&viewMode=story&globals=theme:light`);
   await page.locator('[data-key="card-usage"]').tap();
+  assert.equal(
+    await page.getByRole("combobox", { name: "Placed in" }).inputValue(),
+    "foot",
+    "tapping a placed component edits it without moving it out of the foot",
+  );
+  await page.getByRole("button", { name: "Take Usage out", exact: true }).tap();
+  await page.getByRole("button", { name: "Usage", exact: true }).tap();
   assert.equal(
     await page.locator('.dl-area[data-slot="0"] [data-key="slot-usage"]').count(),
     1,

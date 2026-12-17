@@ -283,27 +283,6 @@
     border-bottom: 1px solid var(--line);
     background: var(--panel);
   }
-  .settings-page-select {
-    width: 100%;
-    min-width: 0;
-    padding: 8px 12px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    color: var(--text);
-    background: var(--ground);
-  }
-  .settings-row-name {
-    display: block;
-  }
-  .settings-row-label:has(+ .settings-row-control input[type="checkbox"]) {
-    flex-basis: auto;
-  }
-  .settings-row:has(input[type="checkbox"]) {
-    flex-wrap: nowrap;
-  }
-  .settings-row-control {
-    max-width: 100%;
-  }
   :root input.switch,
   :root input.switch:checked {
     width: 44px;
@@ -347,5 +326,212 @@
   a,
   select {
     touch-action: manipulation;
+  }
+}
+
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  .settings-page .settings-compact-nav {
+    align-items: center;
+    justify-content: space-between;
+    min-height: 52px;
+    gap: 12px;
+    padding: 4px 16px;
+  }
+  .settings-back,
+  .settings-done {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    color: var(--text);
+    text-decoration: none;
+    font-size: 15px;
+  }
+  .settings-done {
+    margin-left: auto;
+    font-weight: 600;
+  }
+  .settings-index-title {
+    display: none;
+  }
+  .settings-page .settings-pane {
+    padding-inline: 16px;
+  }
+  .settings-page[data-index="true"] .settings-back,
+  .settings-page[data-index="true"] .settings-pane {
+    display: none;
+  }
+  .settings-page[data-index="true"] .settings-index-title {
+    display: block;
+    font-size: 20px;
+    font-weight: 600;
+  }
+  .settings-page[data-index="true"] .settings-nav {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    width: auto;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    padding: 16px;
+    border: 0;
+    gap: 4px;
+    background: var(--ground);
+  }
+  .settings-page .settings-nav-heading {
+    flex: none;
+    margin: 20px 8px 6px;
+    font-size: 13px;
+  }
+  .settings-page .settings-nav-heading:first-child {
+    margin-top: 0;
+  }
+  .settings-page .settings-nav-item {
+    min-height: 52px;
+    box-sizing: border-box;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    font-size: 15px;
+  }
+  .settings-page .settings-nav-item.sub {
+    padding-left: 36px;
+  }
+  .settings-page .settings-nav-label {
+    flex: 1;
+  }
+  .settings-page .settings-nav-chevron {
+    display: inline-flex;
+  }
+  .settings-page .settings-nav-spacer {
+    flex: none;
+    min-height: 12px;
+  }
+  .settings-page .settings-pane-head {
+    padding-top: 18px;
+  }
+  .settings-page .settings-kept {
+    font-size: 13px;
+    margin-bottom: 20px;
+  }
+  .settings-page .settings-section {
+    margin-bottom: 24px;
+  }
+  .settings-page .settings-row {
+    align-items: stretch;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 10px;
+    padding: 14px;
+  }
+  .settings-page .settings-row-label {
+    flex: none;
+  }
+  .settings-page .settings-row-name {
+    display: block;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .settings-page .settings-hint {
+    font-size: 13px;
+  }
+  .settings-page .settings-row-control {
+    margin-left: 0;
+    width: 100%;
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+  .settings-page .settings-row-control input:not([type="checkbox"]),
+  .settings-page .settings-row-control select,
+  .settings-page .settings-row-control textarea {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    font-size: 16px;
+  }
+  .settings-page .settings-row-control textarea {
+    min-height: 100px;
+  }
+  .settings-page .settings-row:has(> .settings-row-control > .switch) {
+    flex-direction: row;
+    align-items: center;
+  }
+  .settings-page .settings-row:has(> .settings-row-control > .switch) > .settings-row-label {
+    flex: 1;
+  }
+  .settings-page .settings-row-control:has(> .switch) {
+    width: auto;
+    flex: none;
+  }
+  .settings-page .profiles-save-row {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding: 10px 0;
+    background: var(--ground);
+    border-top: 1px solid var(--line);
+  }
+  .settings-page .dl-preview {
+    display: none;
+  }
+  .settings-page .dl-pane.preview-shown .dl-preview {
+    display: flex;
+  }
+  .settings-page .dl-preview-toggle {
+    display: inline-flex;
+  }
+  .settings-page .dl-lead {
+    display: none;
+  }
+  .settings-page .dl-lead-phone {
+    display: block;
+    flex-basis: 100%;
+    margin: 0;
+    font-size: 13px;
+  }
+  .settings-page .dl-top {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .settings-page .dl-restore {
+    margin-left: auto;
+  }
+  .settings-page .dl-tool {
+    min-width: 44px;
+    height: 44px;
+  }
+  .settings-page .dl-box-tools {
+    flex-wrap: wrap;
+  }
+  .settings-page .dl-option {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .settings-page .dl-option:has(select) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .settings-page .dl-option .settings-select {
+    max-width: none;
+    width: 100%;
+  }
+  .settings-page .dl-card {
+    min-height: 60px;
+    padding: 12px;
+    cursor: pointer;
+    box-sizing: border-box;
+  }
+  .settings-page .dl-card-title {
+    font-size: 14px;
+  }
+  .settings-page .dl-card-about {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .settings-page .dl-placeholder {
+    font-size: 13px;
   }
 }

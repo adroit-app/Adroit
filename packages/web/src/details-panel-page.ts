@@ -35,6 +35,7 @@ import {
   type Target,
   zoneAt,
 } from "./panel-layout.ts";
+import { NARROW_QUERY } from "./sides.ts";
 
 export interface PanelKeeping {
   read(): PanelLayout;
@@ -55,6 +56,7 @@ interface Dragging {
 }
 
 export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
+  const narrow = matchMedia(NARROW_QUERY);
   let tab = 0;
   let chosen: { slot: Slot; at: number } | undefined;
   const dnd: Dragging = {};
@@ -78,6 +80,20 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
     chosen = undefined;
     draw();
   });
+  const previewToggle = element(
+    "button",
+    {
+      type: "button",
+      className: "button dl-preview-toggle",
+      ariaExpanded: "false",
+    },
+    "Show preview",
+  );
+  previewToggle.addEventListener("click", () => {
+    const shown = pane.classList.toggle("preview-shown");
+    previewToggle.ariaExpanded = String(shown);
+    previewToggle.textContent = shown ? "Hide preview" : "Show preview";
+  });
   pane.append(
     element(
       "div",
@@ -87,6 +103,12 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
         { className: "settings-note dl-lead" },
         "Drag components from the list onto a tab or onto the foot, which shows under every tab; drag one placed to move it, or onto the right of another to put it beside that one. Click one to set how it shows. Sessions opened from now on are drawn so.",
       ),
+      element(
+        "p",
+        { className: "settings-note dl-lead-phone" },
+        "Tap a component to add or edit it. Choose its tab or Foot in its settings.",
+      ),
+      previewToggle,
       restore,
     ),
     element("div", { className: "dl-editor" }, preview, side),
@@ -348,7 +370,7 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
         element(
           "span",
           {},
-          "Click a component in the panel to set how it shows: folded or open, beside another, and where it is placed.",
+          "Choose a component to set how it shows: folded or open, beside another, and where it is placed.",
         ),
       );
     const { slot, at } = chosen;
@@ -479,7 +501,9 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
       {
         className: `dl-card${placed ? " placed" : ""}`,
         title: placed
-          ? "Placed already: drag it onto the panel to move it there"
+          ? narrow.matches
+            ? "Tap to edit this component"
+            : "Placed already: drag it onto the panel to move it there"
           : "Tap to add to the tab shown, or drag onto the panel",
         tabIndex: 0,
         role: "button",
@@ -504,13 +528,20 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
     view.addEventListener("mousedown", (event) => press({ component }, event));
     const addToTab = () => {
       const now = keeping.read();
+      const existing = placedAt(now, component);
+      if (narrow.matches && existing) {
+        if (existing.slot !== "foot") tab = existing.slot;
+        chosen = existing;
+        draw("options-head");
+        return;
+      }
       const put = dropped(
         now,
         { component },
         { slot: tab, at: slotComponents(now, tab)?.length ?? 0, beside: false },
       );
       chosen = put.chosen;
-      edit(put.layout);
+      edit(put.layout, narrow.matches ? "options-head" : undefined);
     };
     view.addEventListener("click", addToTab);
     view.addEventListener("keydown", (event) => {
@@ -522,7 +553,7 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
   };
 
   const press = (drag: Drag, event: MouseEvent) => {
-    if (event.button !== 0) return;
+    if (narrow.matches || event.button !== 0) return;
     dnd.pressed = { drag, x: event.clientX, y: event.clientY };
   };
 

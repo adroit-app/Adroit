@@ -35,6 +35,7 @@ export { type SettingsPlace, settingsPlace } from "./settings-nav.ts";
 
 export interface SettingsParts {
   machine: string;
+  done?: () => void;
   ask: AskSettings;
   profileAsk?: AskProfiles;
   profileKey?: string;
@@ -63,16 +64,42 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
   let shown = place;
   const address = (to: SettingsPlace) => parts.at?.(settingsHref(to)) ?? settingsHref(to);
   const nav = element("nav", { className: "settings-nav", ariaLabel: "Settings" });
-  const chooser = element("select", {
-    className: "settings-page-select",
-    ariaLabel: "Settings page",
-  });
-  chooser.addEventListener("change", () => {
-    location.hash = address(chooser.value as SettingsPlace);
-  });
-  const compact = element("div", { className: "settings-compact-nav" }, chooser);
+  const index = place === "general" && location.hash === (parts.at?.("#/settings") ?? "#/settings");
+  const back = element(
+    "a",
+    {
+      href: parts.at?.("#/settings") ?? "#/settings",
+      className: "settings-back",
+      ariaLabel: "Back to settings",
+    },
+    icon("chevron-left", 16),
+    "Settings",
+  );
+  const done = element(
+    "a",
+    {
+      href: parts.at?.("#/") ?? "#/",
+      className: "settings-done",
+      title: "Return to the conversation",
+    },
+    "Done",
+  );
+  if (parts.done)
+    done.addEventListener("click", (event) => {
+      event.preventDefault();
+      parts.done?.();
+    });
+  const compact = element(
+    "div",
+    { className: "settings-compact-nav" },
+    back,
+    element("span", { className: "settings-index-title" }, "Settings"),
+    done,
+  );
   const pane = element("main", { className: "settings-pane" });
-  frame.center.replaceChildren(element("div", { className: "settings-page" }, nav, compact, pane));
+  const screen = element("div", { className: "settings-page" }, compact, nav, pane);
+  screen.dataset.index = String(index);
+  frame.center.replaceChildren(screen);
   frame.describes(false);
   frame.crumbs([
     { icon: "device-desktop", text: parts.machine },
@@ -103,6 +130,9 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
           ]
         : []),
     );
+    const chevron = icon("chevron-right", 16);
+    chevron.classList.add("settings-nav-chevron");
+    link.append(chevron);
     if (on) link.ariaCurrent = "page";
     return link;
   };
@@ -114,17 +144,6 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
       extensions,
       details: true,
     });
-    chooser.replaceChildren(
-      ...model.groups.map((group) =>
-        element(
-          "optgroup",
-          { label: group.heading },
-          ...group.entries.map((entry) => element("option", { value: entry.place }, entry.label)),
-        ),
-      ),
-      element("option", { value: model.foot.place }, model.foot.label),
-    );
-    chooser.value = shown;
     nav.replaceChildren(
       ...model.groups.flatMap((group, at) => [
         element("p", { className: "settings-nav-heading" }, group.heading),

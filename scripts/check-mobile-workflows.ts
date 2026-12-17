@@ -87,14 +87,39 @@ try {
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
+  await open("page--settings-menu");
+  assert.equal(
+    await page.locator(".settings-nav").isVisible(),
+    true,
+    "phone settings must open as an accessible category list",
+  );
+  await page.getByRole("link", { name: "Appearance", exact: true }).click();
+  assert.ok(await page.evaluate(() => location.hash.endsWith("/settings/appearance")));
   await open("page--settings-general");
-  const chooser = page.getByRole("combobox", { name: "Settings page", exact: true });
-  if (!(await chooser.count()))
-    failures.push("phone settings need a directly accessible page chooser");
-  else {
-    await chooser.selectOption("appearance");
-    assert.ok(await page.evaluate(() => location.hash.endsWith("/settings/appearance")));
-  }
+  assert.equal(
+    await page.getByRole("link", { name: "Back to settings", exact: true }).isVisible(),
+    true,
+  );
+  assert.equal(await page.getByRole("link", { name: "Done", exact: true }).isVisible(), true);
+  const scratchField = page.getByRole("textbox", { name: "Scratch folder", exact: true });
+  const fieldBox = await scratchField.boundingBox();
+  assert.ok(fieldBox && fieldBox.width > 300, "phone setting fields must use the available width");
+  await open("page--settings-details-touch");
+  assert.equal(
+    await page.locator(".dl-preview").isVisible(),
+    false,
+    "phone layout settings must start with controls rather than a large preview",
+  );
+  await page.getByRole("button", { name: "Machine, placed", exact: true }).click();
+  const placedMachine = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("adroit.panel") ?? "{}"),
+  );
+  assert.ok(
+    placedMachine.foot?.some((entry: { component: string }) => entry.component === "machine"),
+    "tapping an existing component must edit it without moving it out of Foot",
+  );
+  await page.getByRole("button", { name: "Show preview", exact: true }).click();
+  assert.equal(await page.locator(".dl-preview").isVisible(), true);
   await open("page--settings-general");
   const toggle = page.locator("input.switch").first();
   const beforeToggle = await toggle.isChecked();

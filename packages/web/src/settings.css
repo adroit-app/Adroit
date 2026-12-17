@@ -368,3 +368,9 @@ input.switch:disabled {
 .settings-compact-nav {
   display: none;
 }
+
+.settings-nav-chevron,
+.dl-preview-toggle,
+.dl-lead-phone {
+  display: none;
+}

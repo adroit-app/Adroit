@@ -1114,6 +1114,7 @@ async function main(): Promise<void> {
         settingsOf = place.server;
         settingsShown = settings;
         settingsScreen(frame, settings, {
+          done: desktop && settingsWindow ? () => void getCurrentWindow().close() : undefined,
           machine: place.name,
           ask: (request) =>
             place.link
