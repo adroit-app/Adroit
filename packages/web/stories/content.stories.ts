@@ -60,6 +60,9 @@ export const TabsAndSplits: StoryObj = {
           focus() {
             view.focus();
           },
+          active(on) {
+            view.dataset.active = String(on);
+          },
         };
       },
     });
@@ -77,6 +80,16 @@ export const TabsAndSplits: StoryObj = {
       ["Reset layout", reset],
       ["Refresh layout", () => fixture.refresh()],
       ["Split beside", () => fixture.split("columns")],
+      [
+        "Show file in pane",
+        () => {
+          const center = frame.center.querySelector<HTMLElement>(
+            ".content-pane.focused .content-pane-body",
+          );
+          if (center)
+            fixture.become(center, { kind: "file", machine: "fixture", path: "another.ts" });
+        },
+      ],
       ["Widen", () => fixture.resize("columns", 0.05)],
       ["Move tab right", () => fixture.moveTab(1)],
       ["Show last tab", () => fixture.lastTab()],

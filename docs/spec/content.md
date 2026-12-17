@@ -68,7 +68,10 @@ is drawn without the machine it came from.
 
 On a phone, the conversation has the screen to itself. The tree and details
 open one at a time over it and can be dismissed by tapping outside them.
-Phone panel choices do not replace the desktop arrangement. A one-finger
+Phone panel choices do not replace the desktop arrangement. Split panes
+are shown one at a time on a phone, with a touch control to choose between
+them; returning to a wide window restores the split. Touch navigation
+chooses what to read without opening the input keyboard. A one-finger
 horizontal drag in the conversation does not pan it; vertical scrolling and
 two-finger zoom remain available.
 
@@ -81,3 +84,6 @@ machine's current history has arrived. Old permission requests are never
 replayed from the saved copy. Saving is bounded and optional: denied or full
 browser storage does not prevent a live conversation. Forgetting a session
 or removing its machine removes its saved conversation copies too.
+
+Every settings page can be reached by touch without navigating the desktop
+sidebar. Dialogs stay within the visible safe area while typing.

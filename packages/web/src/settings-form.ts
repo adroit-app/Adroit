@@ -27,13 +27,22 @@ export function settingRow(row: Row, ...controls: HTMLElement[]): HTMLElement {
   const [first] = controls;
   if (first && !first.ariaLabel && !(first instanceof HTMLButtonElement))
     first.ariaLabel = row.label;
+  const field =
+    first instanceof HTMLInputElement ||
+    first instanceof HTMLSelectElement ||
+    first instanceof HTMLTextAreaElement
+      ? first
+      : undefined;
+  if (field) field.id ||= `setting-${crypto.randomUUID()}`;
   return element(
     "div",
     { className: "settings-row" },
     element(
       "div",
       { className: "settings-row-label" },
-      element("div", { className: "settings-row-name" }, row.label),
+      field
+        ? element("label", { className: "settings-row-name", htmlFor: field.id }, row.label)
+        : element("div", { className: "settings-row-name" }, row.label),
       ...(row.hint ? [element("div", { className: "settings-hint" }, row.hint)] : []),
       ...(row.said ? [row.said] : []),
     ),

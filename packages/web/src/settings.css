@@ -364,3 +364,7 @@ input.switch:disabled {
     padding: 0 16px 24px;
   }
 }
+
+.settings-compact-nav {
+  display: none;
+}

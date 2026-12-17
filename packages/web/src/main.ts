@@ -341,20 +341,29 @@ async function main(): Promise<void> {
   let keysChanged: (() => void) | undefined;
   followKept(() => keysChanged?.());
   const frame = shell(localStorage, narrow);
-  // What a press in the tree shows, the focus stays in the tree for: the
-  // user is choosing there. A key that opens it takes the focus with it.
-  let choosingInTree = false;
+  // Navigation by touch chooses what to read without opening the keyboard.
+  // A direct prompt tap or a key can still enter the input.
+  let choosingAView = false;
   document.addEventListener(
     "pointerdown",
     (event) => {
-      choosingInTree = event.target instanceof Node && frame.sidebar.contains(event.target);
+      choosingAView =
+        (event.target instanceof Node && frame.sidebar.contains(event.target)) ||
+        (narrow.matches &&
+          event.pointerType === "touch" &&
+          !event
+            .composedPath()
+            .some(
+              (node) =>
+                node instanceof HTMLElement && node.matches("adroit-chat, .terminal-screen"),
+            ));
     },
     true,
   );
   document.addEventListener(
     "keydown",
     () => {
-      choosingInTree = false;
+      choosingAView = false;
     },
     true,
   );
@@ -512,7 +521,7 @@ async function main(): Promise<void> {
       markShownRead();
     },
     async mount(resource, pane, alive, shownFocused, signal) {
-      const focused = () => shownFocused() && !choosingInTree;
+      const focused = () => shownFocused() && !choosingAView;
       const place = places.get(resource.machine);
       if (!place) {
         failed(pane, "This machine is no longer in this window");
@@ -1069,7 +1078,7 @@ async function main(): Promise<void> {
             id: terminal ?? id ?? "",
           },
           false,
-          !choosingInTree,
+          !choosingAView,
         );
       } else if (settings !== undefined) {
         contents.hide();

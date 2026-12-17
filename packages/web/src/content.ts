@@ -40,6 +40,7 @@ import {
   serializeLayout,
   splitPane,
 } from "./layout.ts";
+import { NARROW_QUERY } from "./sides.ts";
 import { pointerDrag } from "./pointer-drag.ts";
 import type { SessionScreen } from "./session-screen.ts";
 import type { Crumb, Keep, Shell } from "./shell.ts";
@@ -97,6 +98,23 @@ export function content(frame: Shell, parts: ContentParts) {
     /* Storage may be unavailable. */
   }
   let shown = true;
+  const narrow = matchMedia(NARROW_QUERY);
+  const inputEvents = new AbortController();
+  let touchNavigation = false;
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      touchNavigation = event.pointerType === "touch";
+    },
+    { capture: true, signal: inputEvents.signal },
+  );
+  document.addEventListener(
+    "keydown",
+    () => {
+      touchNavigation = false;
+    },
+    { capture: true, signal: inputEvents.signal },
+  );
   const mounts = new Map<string, Mounted>();
   const previousPanes = new Map<string, string>();
   const nodes = new Map<string, HTMLElement>();
@@ -155,6 +173,13 @@ export function content(frame: Shell, parts: ContentParts) {
     arrows();
   }).observe(tabs);
   const controls = element("div", { className: "content-controls" });
+  const panePicker = element("select", {
+    className: "content-pane-picker",
+    ariaLabel: "Visible pane",
+    hidden: true,
+  });
+  let pickerOptions = "";
+  panePicker.addEventListener("change", () => focus(panePicker.value));
   const tree = element("div", { className: "content-tree" });
   const parking = element("div", { className: "content-parking", hidden: true });
   /** Where each view taken out to the parking was scrolled to, to scroll it back once shown. */
@@ -168,6 +193,7 @@ export function content(frame: Shell, parts: ContentParts) {
       element("div", { className: "content-tab-strip" }, tabs, back, forward),
       controls,
     ),
+    panePicker,
     tree,
   );
   root.append(parking);
@@ -181,7 +207,15 @@ export function content(frame: Shell, parts: ContentParts) {
     const pane = activePane(layout);
     const mounted = pane && mounts.get(pane.id);
     const visible = activeTab(layout);
-    const visibleIds = new Set(visible ? panes(visible.root).map((pane) => pane.id) : []);
+    const visibleIds = new Set(
+      narrow.matches
+        ? pane
+          ? [pane.id]
+          : []
+        : visible
+          ? panes(visible.root).map((pane) => pane.id)
+          : [],
+    );
     const owners = new Map<string, Mounted>();
     for (const one of mounts.values()) {
       if (visibleIds.has(one.pane.id))
@@ -228,7 +262,8 @@ export function content(frame: Shell, parts: ContentParts) {
     if (focus) {
       const pane = activePane(layout);
       const mounted = pane && mounts.get(pane.id);
-      if (mounted?.view?.focus) mounted.view.focus();
+      if (touchNavigation && narrow.matches) mounted?.center.focus({ preventScroll: true });
+      else if (mounted?.view?.focus) mounted.view.focus();
       else mounted?.center.focus();
     }
   };
@@ -462,7 +497,23 @@ export function content(frame: Shell, parts: ContentParts) {
       if (!layout.tabs.some((tab) => tab.id === id)) previousPanes.delete(id);
     const all = layout.tabs.flatMap((tab) => panes(tab.root));
     const wanted = new Set(all.map((pane) => pane.id));
-    const visible = new Set(active ? panes(active.root).map((pane) => pane.id) : []);
+    const choices = active ? panes(active.root) : [];
+    const focused = choices.find((pane) => pane.id === active?.focused) ?? choices[0];
+    const displayed = narrow.matches && focused ? focused : active?.root;
+    const visible = new Set(displayed ? panes(displayed).map((pane) => pane.id) : []);
+    panePicker.hidden = !narrow.matches || choices.length < 2;
+    const options = choices.map((pane, index) => [
+      pane.id,
+      `${index + 1}: ${parts.label(pane.resource)}`,
+    ]);
+    const signature = JSON.stringify(options);
+    if (signature !== pickerOptions) {
+      pickerOptions = signature;
+      panePicker.replaceChildren(
+        ...options.map(([value, label]) => element("option", { value: value ?? "" }, label ?? "")),
+      );
+    }
+    panePicker.value = focused?.id ?? "";
     for (const [id, one] of mounts)
       if (
         !wanted.has(id) ||
@@ -560,7 +611,7 @@ export function content(frame: Shell, parts: ContentParts) {
     }
     arrows();
     const used = new Set<string>();
-    if (active) drawNode(active.root, tree, used);
+    if (displayed) drawNode(displayed, tree, used);
     for (const [id, el] of nodes)
       if (!used.has(id)) {
         el.remove();
@@ -600,21 +651,23 @@ export function content(frame: Shell, parts: ContentParts) {
   };
   action("Split right", "layout-columns", () => split("columns"));
   action("Split below", "layout-rows", () => split("rows"));
-  action("Move pane to tab", "arrow-up-right", () => {
+  const toTab = () => {
     const pane = activePane(layout);
     if (pane) update(paneToTab(layout, pane.id, crypto.randomUUID()), true);
-  });
-  action("Merge previous tab", "arrow-bar-to-right", () => {
+  };
+  action("Move pane to tab", "arrow-up-right", toTab);
+  const mergePrevious = () => {
     const active = activeTab(layout);
     const target = layout.previous ?? layout.tabs.find((tab) => tab !== active)?.id;
     if (active && target) update(mergeTabs(layout, active.id, target, crypto.randomUUID()), true);
-  });
+  };
+  action("Merge previous tab", "arrow-bar-to-right", mergePrevious);
 
   const arrange = element(
     "button",
     {
       type: "button",
-      className: "content-action",
+      className: "content-action content-arrange",
       ariaLabel: "Arrange panes",
       title: "Arrange panes",
       ariaHasPopup: "menu",
@@ -630,7 +683,11 @@ export function content(frame: Shell, parts: ContentParts) {
       run: () => rearrange(action),
     });
     showContextMenu(at.right, at.bottom + 4, [
-      choice("Exchange panes", "exchange"),
+      { label: "Split right", run: () => split("columns") },
+      { label: "Split below", run: () => split("rows") },
+      { label: "Move pane to tab", run: toTab },
+      { label: "Merge previous tab", run: mergePrevious },
+      choice("Exchange panes", "exchange", true),
       choice("Rotate panes", "rotate"),
       choice("Keep only this pane", "only"),
       choice("Equal sizes", "equalize"),
@@ -654,6 +711,16 @@ export function content(frame: Shell, parts: ContentParts) {
         true,
       );
   }
+
+  const resized = () => {
+    const kept = [...mounts.values()]
+      .filter((one) => one.element.isConnected && one.element.parentElement !== parking)
+      .map((one) => ({ element: one.element, restore: keepScroll(one.element) }));
+    render();
+    for (const one of kept)
+      void one.restore(() => one.element.isConnected && one.element.parentElement !== parking);
+  };
+  narrow.addEventListener("change", resized);
 
   return {
     get layout() {
@@ -682,6 +749,8 @@ export function content(frame: Shell, parts: ContentParts) {
       for (const one of mounts.values()) one.view?.active?.(false);
     },
     disconnect() {
+      inputEvents.abort();
+      narrow.removeEventListener("change", resized);
       shown = false;
       for (const one of mounts.values()) {
         one.abort.abort();
