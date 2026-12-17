@@ -40,6 +40,8 @@ settings, on a picture of the panel: its tabs, each named and with an icon
 or none, the components each tab shows, and a foot shown under every tab.
 Usage and Machine are components of this layout, placed in the foot by
 default; they can be moved, folded or removed like the other components.
+Machine shows processor, graphics, memory and storage readings; readings
+that cannot be obtained are shown as unavailable.
 Components are placed by tapping their entry, dragging them onto the picture or with the keys,
 one beside another or under it, and each can start folded to its heading.
 The layout is kept in that browser, applies to sessions opened after it

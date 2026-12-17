@@ -72,6 +72,13 @@ try {
     );
     await page.waitForSelector('.details-panel-foot [data-component="usage"]');
     await page.waitForSelector('.details-panel-foot [data-component="machine"]');
+    for (const name of ["processor", "graphics", "memory", "storage"]) {
+      assert.equal(
+        await page.locator(`.details-machine .meter.${name}`).isVisible(),
+        true,
+        `the configured Machine component must show its ${name} reading`,
+      );
+    }
     assert.equal(
       await page.locator(".details-foot").isVisible(),
       false,
@@ -99,6 +106,13 @@ try {
     true,
     "terminals keep their machine meters",
   );
+  for (const name of ["processor", "graphics", "memory", "storage"]) {
+    assert.equal(
+      await page.locator(`.details-foot .meter.${name}`).isVisible(),
+      true,
+      `the machine footer must show its ${name} reading`,
+    );
+  }
   console.log("Details layout checks passed");
 } finally {
   await browser.close();
