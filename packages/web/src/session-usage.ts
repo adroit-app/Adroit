@@ -34,7 +34,8 @@ export function sessionUsage(
   const redraw = ticking(drawn, () => {
     const shown = sessionGauges(context, account, Date.now());
     drawn.hidden = shown.lines.every((line) => line.length === 0);
-    return gaugeLines(shown.lines, shown.link, `${agentLabel(agent)} usage settings`);
+    const named = agentLabel(agent);
+    return gaugeLines(shown.lines, shown.link, `${named} usage settings`, named);
   });
   const subject: Subject = { kind: "account", agent };
   let work: WorkWatch | undefined;

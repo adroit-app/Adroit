@@ -14,17 +14,27 @@ const CLOCK = 2_000;
 
 /**
  * The gauges of `lines`, those of a line beside each other, under a link to
- * `link`, the page that shows more of them, said to be `about`.
+ * `link`, the page that shows more of them, said to be `about`, and beside
+ * it `title`, the service whose they are.
  */
 export function gaugeLines(
   lines: readonly (readonly GaugeShown[])[],
   link?: string,
   about = "the usage page",
+  title?: string,
 ): HTMLElement[] {
   const shown = webLink(link);
   const drawn: HTMLElement[] = [];
-  if (shown !== undefined)
-    drawn.push(element("div", { className: "usage-header web-only" }, web(shown, about)));
+  if (shown !== undefined || title) {
+    drawn.push(
+      element(
+        "div",
+        { className: title ? "usage-header" : "usage-header web-only" },
+        ...(title ? [element("span", { className: "usage-title", title }, title)] : []),
+        ...(shown === undefined ? [] : [web(shown, about)]),
+      ),
+    );
+  }
   for (const line of lines.filter((one) => one.length > 0)) {
     const row = element("div", { className: "usage-gauge-line" }, ...line.map(gauge));
     row.style.setProperty("--beside", String(line.length));

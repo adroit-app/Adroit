@@ -33,10 +33,21 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 20px;
+  margin-bottom: -4px;
 }
 .usage-header.web-only {
   justify-content: flex-end;
-  margin-bottom: -4px;
+}
+.usage-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .usage-web {
   display: inline-flex;
