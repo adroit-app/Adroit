@@ -40,7 +40,7 @@ settings, on a picture of the panel: its tabs, each named and with an icon
 or none, the components each tab shows, and a foot shown under every tab.
 Usage and Machine are components of this layout, placed in the foot by
 default; they can be moved, folded or removed like the other components.
-Components are placed by dragging them onto the picture or with the keys,
+Components are placed by tapping their entry, dragging them onto the picture or with the keys,
 one beside another or under it, and each can start folded to its heading.
 The layout is kept in that browser, applies to sessions opened after it
 changes, and can be restored to Adroit's own. An arrangement kept by an
@@ -65,3 +65,12 @@ Appearance page shows that machine and when asked again there. A file that is
 not a theme, or takes the name of one of Adroit's, is named there and not
 offered. The browser keeps what it read, so a theme of one's own chosen there
 is drawn without the machine it came from.
+
+On a phone, the conversation has the screen to itself. The tree and details
+open one at a time over it and can be dismissed by tapping outside them.
+Phone panel choices do not replace the desktop arrangement. A one-finger
+horizontal drag in the conversation does not pan it; vertical scrolling and
+two-finger zoom remain available.
+
+In a browser or a home-screen app, controls stay clear of the device's
+safe areas and the on-screen keyboard. The page remains zoomable.

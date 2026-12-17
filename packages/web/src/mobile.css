@@ -1,0 +1,216 @@
+/* The shell owns device insets; nested panels must not add them again. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+.app {
+  height: var(--viewport-height, 100%);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+.panel-scrim {
+  display: none;
+}
+
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  html,
+  body {
+    overflow: clip;
+    max-width: 100%;
+    overscroll-behavior: none;
+  }
+  body {
+    position: fixed;
+    top: var(--viewport-top, 0px);
+    left: 0;
+    right: 0;
+    width: 100%;
+  }
+  #app,
+  .app {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+  .pair-page {
+    height: var(--viewport-height, 100%);
+    padding: max(24px, var(--safe-top)) max(16px, var(--safe-right)) max(24px, var(--safe-bottom))
+      max(16px, var(--safe-left));
+  }
+  .pair-card {
+    padding: 20px;
+  }
+  .header {
+    height: 52px;
+    gap: 4px;
+    padding-inline: 4px;
+  }
+  .header-crumbs {
+    flex: 1;
+  }
+  .header > .flex-spacer {
+    display: none;
+  }
+  .header-chip {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .chip-words,
+  .header-crumbs > :not(:last-child) {
+    display: none;
+  }
+  .pane-toggle,
+  .icon-button,
+  .content-action,
+  .content-pane-menu,
+  .content-pane-close,
+  .winbar-back,
+  .content-tabs-arrow {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .pane-toggle .icon svg {
+    width: 20px;
+    height: 20px;
+  }
+  .app-body {
+    padding: 0;
+  }
+  .panel-splitter {
+    display: none;
+  }
+  .panel-scrim:not([hidden]) {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    border: 0;
+    padding: 0;
+    background: var(--scrim);
+  }
+  .sidebar,
+  .details {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 5;
+    width: min(88%, 380px);
+    max-width: 100%;
+    box-shadow: 0 12px 40px var(--shadow);
+  }
+  .sidebar {
+    left: 0;
+    border-radius: 0 10px 10px 0;
+  }
+  .details {
+    right: 0;
+    border-radius: 10px 0 0 10px;
+  }
+  .sidebar-content,
+  .details-scroll,
+  .details-idle,
+  .settings-pane {
+    overscroll-behavior: contain;
+  }
+  .list-row {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .list-row-start {
+    opacity: 1;
+  }
+  .panel-tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 4px;
+  }
+  .panel-tab {
+    min-width: 44px;
+    height: 44px;
+    padding-inline: 12px;
+  }
+  .details-part-head {
+    min-height: 44px;
+    font-size: 12px;
+  }
+  .content-tab {
+    min-height: 44px;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .content-pane-strip {
+    min-height: 44px;
+  }
+  .content-controls {
+    gap: 0;
+  }
+  .content-header {
+    column-gap: 0;
+  }
+  .context-item,
+  .settings-nav-item {
+    min-height: 44px;
+  }
+  .context-menu {
+    max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 16px);
+    max-height: calc(var(--viewport-height, 100dvh) - var(--safe-top) - var(--safe-bottom) - 16px);
+    overflow: auto;
+  }
+  .settings-nav {
+    max-height: 120px;
+  }
+  adroit-chat {
+    --adroit-chat-font-scale: 1.2;
+    max-width: 100%;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+    touch-action: pan-y pinch-zoom;
+  }
+  .console-empty {
+    padding: 20px 16px;
+  }
+  .launch-form {
+    padding: 12px;
+    gap: 10px;
+  }
+  input:not([type="checkbox"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .settings-page .settings-row-control input:not([type="checkbox"]),
+  .settings-page .settings-row-control select,
+  .settings-page .settings-row-control textarea {
+    font-size: 16px;
+  }
+  dialog.folders,
+  dialog.view-dialog,
+  dialog.command-picker,
+  dialog.relay-review {
+    top: calc(
+      var(--viewport-top, 0px) +
+      var(--safe-top) +
+      (var(--viewport-height, 100dvh) - var(--safe-top) - var(--safe-bottom)) /
+      2
+    );
+    bottom: auto;
+    left: var(--safe-left);
+    right: var(--safe-right);
+    transform: translateY(-50%);
+    margin-block: 0;
+    margin-inline: auto;
+    max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 24px);
+    max-height: calc(var(--viewport-height, 100dvh) - var(--safe-top) - var(--safe-bottom) - 24px);
+  }
+}
+
+@media (pointer: coarse) {
+  button,
+  a,
+  select {
+    touch-action: manipulation;
+  }
+}

@@ -25,9 +25,7 @@ describe("toggled", () => {
   });
 });
 
-describe("onNarrow", () => {
-  it("keeps one side of two when the screen becomes narrow: the tree", () => {
-    expect(onNarrow({ sidebar: true, details: true })).toEqual({ sidebar: true, details: false });
-    expect(onNarrow({ sidebar: false, details: true })).toEqual({ sidebar: false, details: true });
-  });
+it("starts a narrow screen with the content uncovered", () => {
+  expect(onNarrow({ sidebar: true, details: true })).toEqual({ sidebar: false, details: false });
+  expect(onNarrow({ sidebar: false, details: true })).toEqual({ sidebar: false, details: false });
 });

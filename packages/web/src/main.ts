@@ -11,6 +11,7 @@ import {
 } from "@adroit-app/chat-ui/prompt-neovim";
 import "./page.css";
 import "./focus.css";
+import "./mobile.css";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Invoke, linkHome } from "@next-adroit/link/shell";
@@ -32,6 +33,7 @@ import type { ClipHolder } from "./file-operations.ts";
 import { fileView } from "./file-view.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FilePlaces, FileReply } from "./folders.ts";
+import { forgetAsked, forgetSession } from "./forget.ts";
 import { InitialPrompts } from "./initial-prompts.ts";
 import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
@@ -73,16 +75,15 @@ import {
   restartTold,
   type ServerReply,
 } from "./server.ts";
-import { forgetAsked, forgetSession } from "./forget.ts";
 import { namePrompts } from "./session-names.ts";
 import { readTarget } from "./session-reading.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
 import {
   keptChoices,
+  rememberAgentLabels,
   type Session,
   type SessionsReply,
   type SessionsWatch,
-  rememberAgentLabels,
   startAgents,
   watchSessions,
 } from "./sessions.ts";
@@ -103,6 +104,7 @@ import {
 } from "./settings-window.ts";
 import { type Shell, shell } from "./shell.ts";
 import { newSessionHref, type Sidebar, sidebar } from "./sidebar.ts";
+import { NARROW_QUERY } from "./sides.ts";
 import { status } from "./status-line.ts";
 import {
   keepTerminals,
@@ -116,6 +118,7 @@ import { readTimeline } from "./timeline.ts";
 import { machineName, standing, windowName } from "./tree-rows.ts";
 import { UnsettledPrompts } from "./unsettled.ts";
 import { showView } from "./view-dialog.ts";
+import { fitViewport } from "./viewport.ts";
 import { WaitingNotices } from "./waiting-notices.ts";
 import { WindowReadings } from "./window-readings.ts";
 import { followKeptZoom, keptNotify, zoomBy } from "./window-settings.ts";
@@ -159,7 +162,7 @@ const served = location.protocol === "http:" || location.protocol === "https:";
 let homeUrl = served ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}` : "";
 
 /** A screen too narrow for the sides beside the content shows one at a time. */
-const narrow = matchMedia("(max-width: 760px)");
+const narrow = matchMedia(NARROW_QUERY);
 
 /** How many times the page has moved, so a move overtaken draws nothing. */
 let moves = 0;
@@ -307,6 +310,7 @@ function showOn(place: Place): ShowView {
 const RESIZE_STEP = 0.05;
 
 async function main(): Promise<void> {
+  fitViewport(document.documentElement);
   await init();
   const given = pairingCode(location.hash);
   if (given !== undefined) history.replaceState(null, "", location.pathname + location.search);

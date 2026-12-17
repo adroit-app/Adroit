@@ -480,7 +480,7 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
         className: `dl-card${placed ? " placed" : ""}`,
         title: placed
           ? "Placed already: drag it onto the panel to move it there"
-          : "Drag onto the panel, or press Enter to add it to the tab shown",
+          : "Tap to add to the tab shown, or drag onto the panel",
         tabIndex: 0,
         role: "button",
         ariaLabel: `${info.title}${placed ? ", placed" : ""}`,
@@ -502,9 +502,7 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
     );
     view.dataset.key = `card-${component}`;
     view.addEventListener("mousedown", (event) => press({ component }, event));
-    view.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
+    const addToTab = () => {
       const now = keeping.read();
       const put = dropped(
         now,
@@ -513,6 +511,12 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
       );
       chosen = put.chosen;
       edit(put.layout);
+    };
+    view.addEventListener("click", addToTab);
+    view.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      addToTab();
     });
     return view;
   };

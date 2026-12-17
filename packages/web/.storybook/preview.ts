@@ -2,7 +2,11 @@ import type { Preview } from "@storybook/web-components-vite";
 import "@adroit-app/chat-ui";
 import "../src/page.css";
 import "../src/focus.css";
+import "../src/mobile.css";
 
+import { fitViewport } from "../src/viewport.ts";
+
+let releaseViewport = () => {};
 const preview: Preview = {
   globalTypes: {
     theme: {
@@ -22,6 +26,8 @@ const preview: Preview = {
   parameters: { layout: "fullscreen" },
   decorators: [
     (story, context) => {
+      releaseViewport();
+      releaseViewport = fitViewport(document.documentElement);
       // The page takes the theme from its root, as it would from the system.
       document.documentElement.dataset.theme = String(context.globals.theme);
       document.body.style.height = "100vh";

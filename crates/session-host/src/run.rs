@@ -665,7 +665,7 @@ pub async fn run(config: Config) -> io::Result<End> {
                         }
                         continue;
                     }
-                    let candidate = hub.checkpoint_candidate() && backlog.load(Ordering::Acquire) == 0;
+                    let candidate = checkpoint_quiescent(&hub, preparing.as_ref(), backlog.load(Ordering::Acquire));
                     let mut due = idle.observe(candidate, instant);
                     if preparing.as_ref().is_some_and(|preparation| preparation.fences.expired(instant)
                         || !candidate
@@ -786,6 +786,17 @@ pub async fn run(config: Config) -> io::Result<End> {
     // it gone may continue the agent's session elsewhere at once.
     running.stop().await;
     served
+}
+
+fn checkpoint_quiescent(
+    hub: &Hub,
+    preparing: Option<&crate::idle::Preparing>,
+    backlog: u64,
+) -> bool {
+    // Once fenced, the only queued write is our own checkpoint request;
+    // client input and agent activity cancel that preparation separately.
+    hub.checkpoint_candidate()
+        && (backlog == 0 || preparing.is_some_and(|preparing| preparing.requested.is_some()))
 }
 
 fn agent_update(
@@ -1067,6 +1078,35 @@ fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fenced_checkpoints_own_request_does_not_make_the_session_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = Log::open(dir.path().join("log"), u64::MAX).unwrap();
+        let mut hub = Hub::new(
+            log,
+            adroit_protocol::session::AcpRevision {
+                protocol: 2,
+                sdk: "test".into(),
+            },
+            "s1".into(),
+            serde_json::json!({}),
+        );
+        let state = |state| serde_json::json!({"method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"state_update","state":state,"background":[]}}});
+        hub.from_agent(state("idle"), 0).unwrap();
+        let mut preparing = crate::idle::Preparing::new(
+            17,
+            std::time::Instant::now() + std::time::Duration::from_secs(15),
+        );
+        assert!(!checkpoint_quiescent(&hub, None, 64));
+        assert!(!checkpoint_quiescent(&hub, Some(&preparing), 64));
+        preparing.requested = Some(("private-checkpoint".into(), hub.position()));
+        assert!(checkpoint_quiescent(&hub, Some(&preparing), 64));
+        assert!(checkpoint_quiescent(&hub, Some(&preparing), 0));
+        hub.from_agent(state("running"), 1).unwrap();
+        assert!(!checkpoint_quiescent(&hub, Some(&preparing), 64));
+        assert!(!checkpoint_quiescent(&hub, Some(&preparing), 0));
+    }
 
     #[test]
     fn agent_activity_between_ticks_starts_a_fresh_idle_period() {

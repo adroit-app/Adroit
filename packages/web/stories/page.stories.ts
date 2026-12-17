@@ -194,6 +194,7 @@ function session(
   stopped = false,
   title?: string,
   extra: Partial<Session> = {},
+  more: Parameters<typeof fakeConversation>[0] = [],
 ) {
   const frame = framed("s-wait", stopped, title, extra);
   FRAMES.set(frame.element, frame);
@@ -204,7 +205,9 @@ function session(
   const chat = document.createElement("adroit-chat");
   chat.theme = theme(context);
   const watched = new ConversationWatch((run) => queueMicrotask(run));
-  chat.connection = watched.tee(fakeConversation(tab === "overview" ? REPORTED : []));
+  chat.connection = watched.tee(
+    fakeConversation([...(tab === "overview" ? REPORTED : []), ...more]),
+  );
   const shown = SESSIONS[0];
   if (shown === undefined) throw new Error("no session to show");
   const displayed = {
@@ -1363,4 +1366,28 @@ export const RelayReview: StoryObj = {
     queueMicrotask(() => review.review(proposal.id));
     return root;
   },
+};
+
+export const PhoneWideMessages: StoryObj = {
+  render: (_, context) =>
+    session("overview", context, undefined, true, false, undefined, {}, [
+      {
+        sessionId: "s",
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          messageId: "m2",
+          content: {
+            type: "text",
+            text:
+              "\n\n" +
+              "long-token".repeat(80) +
+              "\n\n```text\n" +
+              "long-code".repeat(80) +
+              "\n```\n\n| Name | Value |\n| --- | --- |\n| Long | " +
+              "cell".repeat(80) +
+              " |\n",
+          },
+        },
+      },
+    ]),
 };

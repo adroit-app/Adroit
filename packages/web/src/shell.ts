@@ -3,11 +3,12 @@
 // panel of its own, the sides resizable and each able to be put away.
 
 import { element } from "./dom.ts";
-import { focusMode, type FocusMode } from "./focus-mode.ts";
+import { type FocusMode, focusMode } from "./focus-mode.ts";
 import { type IconName, icon } from "./icons.ts";
 import { keyGlyphs } from "./key-glyph.ts";
 import { type Action, type Area, hints, keysOf, sendKey } from "./keys.ts";
-import { onNarrow, type Side, toggled } from "./sides.ts";
+import { bindPhoneChatPan } from "./phone-chat-pan.ts";
+import { NARROW_QUERY, onNarrow, type Side, toggled } from "./sides.ts";
 import { modeTip, status } from "./status-line.ts";
 import type { SessionState } from "./tree-rows.ts";
 import type { MenuEntry } from "./window-menu.ts";
@@ -85,7 +86,7 @@ const MIN = 180;
 /** Whether the screen is narrow, and word when that changes; `matchMedia` gives one. */
 export type Narrow = Pick<MediaQueryList, "matches" | "addEventListener">;
 
-export function shell(keep?: Keep, narrow?: Narrow): Shell {
+export function shell(keep?: Keep, narrow: Narrow = matchMedia(NARROW_QUERY)): Shell {
   const crumbs = element("div", { className: "header-crumbs" });
   const chips = element("div", { className: "header-chips" });
   const toggles = {
@@ -114,9 +115,17 @@ export function shell(keep?: Keep, narrow?: Narrow): Shell {
   const idle = element("div", { className: "details-idle" });
   const foot = element("div", { className: "details-foot" });
   const details = element("aside", { className: "app-panel details" }, own, idle, foot);
+  const scrim = element("button", {
+    type: "button",
+    className: "panel-scrim",
+    ariaLabel: "Close side panel",
+    tabIndex: -1,
+    hidden: true,
+  });
   const body = element(
     "div",
     { className: "app-body" },
+    scrim,
     sidebar,
     splitter(sidebar, "sidebar", 1),
     center,
@@ -149,6 +158,7 @@ export function shell(keep?: Keep, narrow?: Narrow): Shell {
     element("span", { className: "flex-spacer" }),
     keyList,
   );
+  bindPhoneChatPan(center, narrow);
   center.tabIndex = -1;
   details.tabIndex = -1;
   const app = element("div", { className: "app" }, header, body, footer);
@@ -158,8 +168,13 @@ export function shell(keep?: Keep, narrow?: Narrow): Shell {
     sidebar: keep?.getItem("adroit.sidebar") !== "hidden",
     details: keep?.getItem("adroit.details") !== "hidden",
   };
-  narrow?.addEventListener("change", () => {
-    if (!narrow.matches) return;
+  let wideShown = { ...shown };
+  if (narrow.matches) shown = onNarrow(shown);
+  narrow.addEventListener("change", () => {
+    shown = narrow.matches ? onNarrow(shown) : { ...wideShown };
+    draw();
+  });
+  scrim.addEventListener("click", () => {
     shown = onNarrow(shown);
     draw();
   });
@@ -169,6 +184,7 @@ export function shell(keep?: Keep, narrow?: Narrow): Shell {
       toggles[side].classList.toggle("on", shown[side]);
       toggles[side].setAttribute("aria-pressed", String(shown[side]));
     }
+    scrim.hidden = !narrow.matches || (!shown.sidebar && !shown.details);
     own.hidden = !describing || selecting;
     idle.hidden = describing && !selecting;
     app.dispatchEvent(new Event("contentvisibilitychange"));
@@ -259,7 +275,10 @@ export function shell(keep?: Keep, narrow?: Narrow): Shell {
     toggle(side, on, remember = true) {
       shown = toggled(shown, side, on, narrow?.matches ?? false);
       // Only the side asked about: one a narrow screen put away stays as chosen.
-      if (remember) keep?.setItem(`adroit.${side}`, shown[side] ? "shown" : "hidden");
+      if (remember && !narrow.matches) {
+        wideShown = { ...shown };
+        keep?.setItem(`adroit.${side}`, shown[side] ? "shown" : "hidden");
+      }
       draw();
     },
     contentVisible() {

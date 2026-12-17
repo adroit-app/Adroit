@@ -4,6 +4,7 @@
 
 import { element } from "./dom.ts";
 import { shownKey } from "./shell.ts";
+import { safeViewport } from "./viewport.ts";
 
 export interface Choice {
   label: string;
@@ -85,9 +86,17 @@ export function showContextMenu(
   document.body.append(menu);
   // Kept inside the window, flipped back from the edge it would cross.
   const { width, height } = menu.getBoundingClientRect();
-  menu.style.left = `${Math.max(0, x + width > innerWidth ? x - width : x)}px`;
-  const top = above ? (y - height < 0 ? y : y - height) : y + height > innerHeight ? y - height : y;
-  menu.style.top = `${Math.max(0, top)}px`;
+  const bounds = safeViewport();
+  const left = x + width > bounds.right ? x - width : x;
+  menu.style.left = `${Math.max(bounds.left, Math.min(left, bounds.right - width))}px`;
+  const top = above
+    ? y - height < bounds.top
+      ? y
+      : y - height
+    : y + height > bounds.bottom
+      ? y - height
+      : y;
+  menu.style.top = `${Math.max(bounds.top, Math.min(top, bounds.bottom - height))}px`;
   addEventListener("pointerdown", outside, true);
   addEventListener("blur", close);
   items[0]?.focus();

@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { viewed } from "../src/added-view.ts";
+import { showContextMenu } from "../src/context-menu.ts";
 import { chooseFolder } from "../src/folder-dialog.ts";
 import { keyList } from "../src/key-list.ts";
 import { pairScreen } from "../src/pair-screen.ts";
+import { rowEntries } from "../src/row-menu.ts";
 import { showView } from "../src/view-dialog.ts";
 import { ROOT, SESSIONS } from "./machine.ts";
 
@@ -107,5 +109,24 @@ export const AnsweredView: StoryObj = {
       { label: "Start a session on it", act() {} },
     );
     return document.createElement("div");
+  },
+};
+
+export const PhoneSessionMenu: StoryObj = {
+  render: () => {
+    const button = document.createElement("button");
+    button.textContent = "Session menu";
+    button.addEventListener("click", () => {
+      showContextMenu(
+        0,
+        480,
+        rowEntries({ kind: "session", name: "Session", buttons: [] }).map((entry) => ({
+          label: entry.label,
+          apart: entry.apart,
+          run() {},
+        })),
+      );
+    });
+    return button;
   },
 };
