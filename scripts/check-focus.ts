@@ -1,0 +1,75 @@
+// Checks focus and editor notices against the published Neovim prompt input.
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { chromium } from "playwright";
+
+const browser = await chromium.launch({ args: ["--allow-file-access-from-files"] });
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await mkdir("dist/shots", { recursive: true });
+  const base = pathToFileURL(resolve("dist/storybook/iframe.html"));
+  await page.goto(`${base}?id=focus-mode--focused-editor&viewMode=story&globals=theme:light`);
+  await page.waitForSelector('[data-mode-ready="true"]');
+  const mode = async (expected: string) => {
+    await page.waitForFunction(
+      (expected) => document.querySelector(".mode-chip")?.textContent === expected,
+      expected,
+    );
+    assert.equal(await page.locator(".mode-chip").textContent(), expected);
+  };
+  const draw = (mode: string) =>
+    page.evaluate(
+      (mode) => window.dispatchEvent(new CustomEvent("fixture-mode", { detail: mode })),
+      mode,
+    );
+  await page.getByLabel("Prompt, edited in Neovim").focus();
+  for (const name of ["normal", "insert", "visual"]) {
+    await draw(name);
+    await mode(name.toUpperCase());
+    await page.screenshot({ path: `dist/shots/focus-${name}.png` });
+  }
+  await page.getByLabel("Fixture tree").focus();
+  await mode("TREE");
+  await draw("insert");
+  await mode("TREE");
+  await page.screenshot({ path: "dist/shots/focus-tree.png" });
+  await page.getByLabel("Fixture details").focus();
+  await mode("DETAILS");
+  await page.screenshot({ path: "dist/shots/focus-details.png" });
+  await page.getByLabel("Fixture conversation", { exact: true }).focus();
+  await mode("CHAT");
+  await page.screenshot({ path: "dist/shots/focus-chat.png" });
+  await page.getByLabel("Prompt, edited in Neovim").focus();
+  await mode("INSERT");
+  await page.evaluate(() => {
+    const channel = (
+      window as unknown as {
+        __STORYBOOK_ADDONS_CHANNEL__: { emit(name: string, value: unknown): void };
+      }
+    ).__STORYBOOK_ADDONS_CHANNEL__;
+    channel.emit("setCurrentStory", { storyId: "page--session-by-keys", viewMode: "story" });
+  });
+  await page.waitForSelector('[data-mode-ready="true"]', { state: "detached" });
+  await page.waitForSelector('.sidebar [data-key="session:s-wait"]');
+  await page.evaluate(() =>
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "b",
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  assert.equal(
+    await page.locator(".app").evaluate((app) => app.classList.contains("no-sidebar")),
+    true,
+    "a previous story must not consume the current story's keys",
+  );
+  console.log("Focused area and published Neovim mode checks passed");
+} finally {
+  await browser.close();
+}

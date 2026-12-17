@@ -19,6 +19,8 @@ export const PANEL_COMPONENTS = [
   "timeline",
   "correspondence",
   "added",
+  "usage",
+  "machine",
 ] as const;
 
 export type PanelComponent = (typeof PANEL_COMPONENTS)[number];
@@ -42,6 +44,20 @@ export interface ComponentInfo {
 }
 
 export const COMPONENTS: Readonly<Record<PanelComponent, ComponentInfo>> = {
+  usage: {
+    title: "Usage",
+    icon: "chart-bar",
+    about: "The session's context and its agent account's usage limits.",
+    kind: "Session",
+    fills: false,
+  },
+  machine: {
+    title: "Machine",
+    icon: "device-desktop",
+    about: "Processor and memory usage on the machine running the session.",
+    kind: "Session",
+    fills: false,
+  },
   facts: {
     title: "Facts",
     icon: "notes",
@@ -204,8 +220,10 @@ function shippedTab(name: string, overview: readonly PanelComponent[] = OVERVIEW
 }
 
 export function defaultLayout(): PanelLayout {
-  return { tabs: TABS.map((tab) => shippedTab(tab.name)), foot: [] };
+  return { tabs: TABS.map((tab) => shippedTab(tab.name)), foot: meterFoot() };
 }
+
+const meterFoot = () => [place("usage"), place("machine")];
 
 const KEY = "adroit.panel";
 
@@ -236,7 +254,11 @@ export function panelLayout(stored: string | null): PanelLayout {
     });
   }
   if (read.length === 0) return defaultLayout();
-  return { tabs: read, foot: placedList("foot" in kept ? kept.foot : undefined, seen) };
+  const foot = placedList("foot" in kept ? kept.foot : undefined, seen);
+  // These were fixed outside the saved layout before version 2.
+  if (!("version" in kept) || kept.version !== 2)
+    foot.push(...meterFoot().filter((one) => !seen.has(one.component)));
+  return { tabs: read, foot };
 }
 
 function placedList(kept: unknown, seen: Set<PanelComponent>): Placed[] {
@@ -283,7 +305,7 @@ function arrangedBefore(tabs: unknown, overview: unknown): PanelLayout {
       tabs,
       TABS.map((tab) => tab.name),
     ).map((name) => shippedTab(name, parts)),
-    foot: [],
+    foot: meterFoot(),
   };
 }
 
@@ -294,6 +316,7 @@ export function panelText(layout: PanelLayout): string {
     ...(one.folded ? { folded: true } : {}),
   });
   return JSON.stringify({
+    version: 2,
     tabs: layout.tabs.map((tab) => ({
       title: tab.title,
       icon: tab.icon,

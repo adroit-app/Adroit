@@ -16,6 +16,7 @@ import { fileTree } from "./file-tree.ts";
 import type { FileView } from "./file-view.ts";
 import type { FileReply } from "./folders.ts";
 import { keysIn } from "./keys.ts";
+import { machineStatus } from "./machine-status.ts";
 import { isOverviewPart, type OverviewView, overviewView } from "./overview.ts";
 import { keptPanel, type PanelComponent, shownLayout } from "./panel.ts";
 import type { ProcessSource } from "./processes.ts";
@@ -328,6 +329,18 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       return paused(made);
     }
     switch (component) {
+      case "usage":
+        return paused(closed(sessionUsage(session.agent, parts.work, parts.conversation)));
+      case "machine":
+        return paused(
+          closed(
+            machineStatus(
+              parts.work,
+              (...asked) => parts.run({ kind: "machine" }, ...asked),
+              parts.show,
+            ),
+          ),
+        );
       case "files":
         return fileTree(
           treeWatch(),
@@ -361,11 +374,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     (component !== "relays" || parts.relays !== undefined) &&
     (component !== "timeline" || parts.timeline !== undefined) &&
     (component !== "correspondence" || parts.correspondence !== undefined);
-  const usage = sessionUsage(session.agent, parts.work, parts.conversation);
-  frame.details.replaceChildren(
-    details(shownLayout(keptPanel(), has), make).element,
-    usage.element,
-  );
+  frame.details.replaceChildren(details(shownLayout(keptPanel(), has), make).element);
   frame.describes(true);
   return {
     rename: () => bar.rename(),
@@ -393,7 +402,6 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       unfollow?.();
       for (const one of overviews) one.hide();
       for (const one of closing) one.close();
-      usage.close();
       work?.close();
       treeWork?.close();
       view?.close();

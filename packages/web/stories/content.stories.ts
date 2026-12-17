@@ -9,6 +9,8 @@ import {
   serializeLayout,
 } from "../src/layout.ts";
 import { shell } from "../src/shell.ts";
+import { machineView } from "../src/machine-view.ts";
+import { ADDED } from "./machine.ts";
 
 const meta: Meta = { title: "Content" };
 export default meta;
@@ -102,6 +104,13 @@ export const TabsAndSplits: StoryObj = {
 export const TerminalInWindow: StoryObj = {
   render: () => {
     const frame = shell();
+    machineView(
+      frame,
+      "fixture",
+      async () => ({ op: "done" }),
+      () => {},
+      () => {},
+    ).update(ADDED);
     const terminal: Resource = { kind: "terminal", machine: "fixture", id: "terminal-a" };
     const fixture = content(frame, {
       keep: { getItem: () => null, setItem() {} },

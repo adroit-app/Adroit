@@ -79,6 +79,11 @@ shots *stories: playwright-pin storybook-build
 stamp-check:
     tmp=$(mktemp -d) && cp Cargo.toml Cargo.lock "$tmp" && perl scripts/stamp-version.pl 0.0.0-ci "$tmp"
 
+# Check the Details panel's geometry in a real browser, without a server.
+details-check: playwright-pin storybook-build
+    bun scripts/check-details.ts
+    bun scripts/check-focus.ts
+
 # The bundling settings are kept out of `tauri.conf.json`, as building the
 # app checks every program it bundles is there.
 # Bundle the desktop app, with the `adroit-next` it starts, into target/release/bundle.
@@ -100,7 +105,7 @@ ios *args: page
         sh -c 'test -d gen/apple || bun x tauri ios init --ci; bun x tauri ios build --target aarch64 --ci {{ args }}'
 
 # Everything CI runs.
-ci: install fmt-check lint typecheck test storybook-build stamp-check
+ci: install fmt-check lint typecheck test details-check stamp-check
 
 # Browser cdylibs and the iOS app are built for their own targets, not macOS.
 darwin: page

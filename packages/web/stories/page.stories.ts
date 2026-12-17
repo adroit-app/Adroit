@@ -612,9 +612,7 @@ export const SettingsDetailsPanel: StoryObj = {
       mouse(canvasElement.querySelector('.dl-area[data-slot="foot"]') ?? foot, "mousemove", 42, 42);
       mouse(canvasElement.querySelector(".dl-pane") ?? foot, "mouseup", 42, 42);
       if (
-        keptPanel()
-          .foot.map((one) => one.component)
-          .join() !== "images"
+        [...keptPanel().foot.map((one) => one.component)].sort().join() !== "images,machine,usage"
       )
         throw new Error(`the foot holds ${JSON.stringify(keptPanel().foot)}`);
       if (canvasElement.querySelector(".dl-options .dl-box-title")?.textContent !== "Images")

@@ -1,0 +1,108 @@
+import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { content } from "../src/content.ts";
+import type { Digest } from "../src/digest.ts";
+import { element } from "../src/dom.ts";
+import { createLayout, openResource } from "../src/layout.ts";
+import { sessionScreen } from "../src/session-screen.ts";
+import { shell } from "../src/shell.ts";
+import type { Tree } from "../src/timeline.ts";
+import { fakeFind, fakeWork, SESSIONS } from "./machine.ts";
+
+const meta: Meta = { title: "Details Layout" };
+export default meta;
+
+const digest: Digest = {
+  model: "Codex",
+  context: { used: 249000, size: 475000, share: 249000 / 475000, cost: null },
+  waiting: null,
+  prompts: [],
+  links: [],
+  images: [
+    {
+      id: "image",
+      mimeType: "image/png",
+      data: "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAYAAAChS3wfAAAAeklEQVR4nO3QMREAIBDAsDeJJvxhCGRkoEP2Xmftc382OkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAO0BcI4d4Rvv3uAAAAAASUVORK5CYII=",
+    },
+  ],
+  subagents: [],
+  background: [],
+};
+
+function goal(id: string): Tree {
+  return {
+    task: {
+      id,
+      parent: null,
+      title: `A goal with enough detail to scroll: ${id}`,
+      status: "in_progress",
+      weight: 1,
+      description: null,
+      note: null,
+    },
+    status: "in_progress",
+    progress: { completed: 0, in_progress: 1, blocked: 0, pending: 0 },
+    leaves: 1,
+    leaves_done: 0,
+    started_ms: Date.now() - 120000,
+    ended_ms: null,
+    history: [],
+    children: [],
+  };
+}
+
+function fixture(hiddenMeters = false): HTMLElement {
+  const frame = shell();
+  frame.element.dataset.detailsFixture = "true";
+  localStorage.setItem(
+    "adroit.panel",
+    JSON.stringify({
+      ...(hiddenMeters ? { version: 2 } : {}),
+      tabs: [
+        {
+          title: "Overview",
+          icon: null,
+          components: [{ component: "facts" }, { component: "timeline" }, { component: "images" }],
+        },
+      ],
+      foot: [],
+    }),
+  );
+  const session = SESSIONS[0];
+  if (!session) throw new Error("missing fixture session");
+  const panes = content(frame, {
+    key: "details-layout-fixture",
+    keep: { getItem: () => null, setItem() {} },
+    label: () => "Session",
+    selected() {},
+    async mount(_resource, pane) {
+      const screen = sessionScreen(pane, "fixture", {
+        session,
+        chat: element("div"),
+        conversation: (seen) => {
+          seen(digest);
+          return () => {};
+        },
+        timeline: async () => Array.from({ length: 8 }, (_, at) => goal(String(at))),
+        work: fakeWork,
+        find: fakeFind,
+        openFile: () => {
+          throw new Error("not opened");
+        },
+        run: async () => ({ op: "done" }),
+        show() {},
+      });
+      return { close: () => screen.close(), active: (on) => screen.active?.(on) };
+    },
+  });
+  panes.replace(
+    openResource(
+      createLayout(),
+      { kind: "session", machine: "fixture", id: session.id },
+      { tab: "t1", pane: "p1" },
+    ),
+  );
+  return frame.element;
+}
+
+export const MixedInPane: StoryObj = { render: () => fixture() };
+export const HiddenMeters: StoryObj = { render: () => fixture(true) };

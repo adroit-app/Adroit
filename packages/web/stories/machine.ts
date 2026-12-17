@@ -380,6 +380,8 @@ export function fakeWork(): WorkWatch {
         WORKTREE_ADDED.map((added) => [added.extension, { ...added, subject: worktree }]),
       );
     const account = sight.subjects?.find((subject) => subject.kind === "account");
+    if (sight.subjects?.some((subject) => subject.kind === "machine"))
+      work.added = new Map(ADDED.map((added) => [added.extension, added]));
     if (account !== undefined)
       work.added = new Map([
         [

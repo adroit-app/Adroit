@@ -3,6 +3,7 @@
 // panel of its own, the sides resizable and each able to be put away.
 
 import { element } from "./dom.ts";
+import { focusMode, type FocusMode } from "./focus-mode.ts";
 import { type IconName, icon } from "./icons.ts";
 import { keyGlyphs } from "./key-glyph.ts";
 import { type Action, type Area, hints, keysOf, sendKey } from "./keys.ts";
@@ -66,7 +67,7 @@ export interface Shell {
   /** The content is visible without a side panel or modal over it. */
   contentVisible(): boolean;
   /** Says at the foot where the keys are and what they do there, and the keys typed so far. */
-  keysAt(area: Area, pending?: string): void;
+  keysAt(area: Area, pending?: string, focused?: FocusMode): void;
   /**
    * What the bar of the window showing this says, where the content is shown
    * in a window of its own: how its view stands, its name, and what its menu
@@ -285,15 +286,11 @@ export function shell(keep?: Keep, narrow?: Narrow): Shell {
       selecting = on;
       draw();
     },
-    keysAt(area, pending) {
+    keysAt(area, pending, focused) {
       const [name, kind] =
         pending !== undefined
           ? [pending, "cmd"]
-          : area === "terminal"
-            ? ["TERMINAL", "insert"]
-            : area === "prompt"
-              ? ["INSERT", "insert"]
-              : ["NORMAL", "normal"];
+          : [(focused ?? focusMode(area)).name, (focused ?? focusMode(area)).kind];
       mode.textContent = name;
       mode.className = `mode-chip ${kind}`;
       mode.title = modeTip(name, MAC);

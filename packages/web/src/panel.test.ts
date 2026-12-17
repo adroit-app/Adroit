@@ -14,7 +14,10 @@ const titles = (layout: PanelLayout) => layout.tabs.map((tab) => tab.title);
 const names = (list: readonly { component: string }[]) => list.map((one) => one.component);
 
 describe("defaultLayout", () => {
-  it("gives the overview its parts and every other view a tab of its own, with nothing in the foot", () => {
+  it("places Usage and Machine in the configurable foot", () => {
+    expect(defaultLayout().foot.map((one) => one.component)).toEqual(["usage", "machine"]);
+  });
+  it("gives the overview its parts and every other view a tab of its own", () => {
     const layout = defaultLayout();
     expect(titles(layout)).toEqual([
       "Overview",
@@ -36,7 +39,7 @@ describe("defaultLayout", () => {
       "images",
     ]);
     expect(layout.tabs.every((tab) => tab.icon !== null)).toBe(true);
-    expect(layout.foot).toEqual([]);
+    expect(layout.foot).toEqual([place("usage"), place("machine")]);
   });
 
   it("places every component Adroit has exactly once", () => {
@@ -54,6 +57,14 @@ describe("defaultLayout", () => {
 });
 
 describe("panelLayout", () => {
+  it("moves previously fixed meters into an older layout's foot without changing its tabs", () => {
+    const old = { tabs: [{ title: "Mine", icon: null, components: [place("facts")] }], foot: [] };
+    const read = panelLayout(JSON.stringify(old));
+    expect(read.tabs).toEqual(old.tabs);
+    expect(read.foot.map((one) => one.component)).toEqual(["usage", "machine"]);
+    expect(panelLayout(panelText({ ...read, foot: [] })).foot).toEqual([]);
+  });
+
   it("is Adroit's own when nothing is kept, or what is kept does not read", () => {
     for (const stored of [null, "", "{", "[]", '{"tabs":3}', '{"tabs":[]}', '{"tabs":[{"x":1}]}']) {
       expect(panelLayout(stored)).toEqual(defaultLayout());
@@ -81,6 +92,7 @@ describe("panelLayout", () => {
       foot: [],
     });
     expect(JSON.parse(text)).toEqual({
+      version: 2,
       tabs: [{ title: "A", icon: null, components: [{ component: "files" }] }],
       foot: [],
     });
@@ -106,7 +118,11 @@ describe("panelLayout", () => {
     );
     expect(layout.tabs[0]?.icon).toBeNull();
     expect(layout.tabs[0]?.components).toEqual([place("files"), place("changes")]);
-    expect(layout.foot).toEqual([{ component: "facts", beside: false, folded: true }]);
+    expect(layout.foot).toEqual([
+      { component: "facts", beside: false, folded: true },
+      place("usage"),
+      place("machine"),
+    ]);
   });
 
   it("turns the arrangement kept before into tabs, the overview's parts in its own", () => {
@@ -145,7 +161,7 @@ describe("panelLayout", () => {
       "prompts",
       "images",
     ]);
-    expect(layout.foot).toEqual([]);
+    expect(layout.foot).toEqual([place("usage"), place("machine")]);
   });
 
   it("keeps the first tab of the arrangement kept before when it left them all out", () => {

@@ -1784,6 +1784,13 @@ details.view-section > :not(summary) {
 .details-idle[hidden] {
   display: none;
 }
+.content-pane-details {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
 .details-title {
   display: flex;
   align-items: center;
@@ -1801,6 +1808,9 @@ details.view-section > :not(summary) {
 }
 .details-foot {
   flex: none;
+}
+.details-own:not([hidden]):has(.details-panel) ~ .details-foot {
+  display: none;
 }
 .details-foot > .contributed {
   max-height: none;
@@ -2166,6 +2176,10 @@ kbd {
 .mode-chip.cmd {
   background: color-mix(in srgb, var(--coord, #9d79d6) 16%, transparent);
   color: var(--coord, #9d79d6);
+}
+.mode-chip.visual {
+  background: color-mix(in srgb, var(--wait) 16%, transparent);
+  color: var(--wait);
 }
 /* A narrow screen keeps the foot only to say what the window last did. */
 @media (max-width: 760px) {

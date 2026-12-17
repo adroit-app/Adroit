@@ -1,6 +1,7 @@
 // The page's keys: where they are, and what each action does there.
 
 import { showKeyList } from "./key-list.ts";
+import { focusMode, insideChat } from "./focus-mode.ts";
 import { pageFirst } from "./key-order.ts";
 import { type Action, type Area, Keys, keyName } from "./keys.ts";
 import type { Restarted } from "./server.ts";
@@ -47,6 +48,12 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
   const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
   const keys = new Keys();
   const where = () => areaOf(frame, deepActive());
+  const announce = (pending?: string) => {
+    const active = deepActive();
+    const editor = active?.closest<HTMLElement>(".neovim");
+    const area = where();
+    frame.keysAt(area, pending, focusMode(area, editor?.dataset.mode, insideChat(active)));
+  };
   const run = (action: Action, area: Area) => {
     if (
       action.startsWith("tab.") ||
@@ -171,7 +178,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
     if (pressed.pending !== undefined) {
       event.preventDefault();
       took.add(event);
-      frame.keysAt(area, pressed.pending);
+      announce(pressed.pending);
       return;
     }
     if (pressed.run !== undefined) {
@@ -180,7 +187,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       if (pressed.run === "keys.help" && event.repeat) return;
       run(pressed.run, area);
     }
-    frame.keysAt(where(), keys.repeating ? "REPEAT" : undefined);
+    announce(keys.repeating ? "REPEAT" : undefined);
   };
   // Any key but a further step ends repeating, before a view can take it.
   document.addEventListener(
@@ -190,7 +197,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       const name = keyName(event, mac, false);
       if (name === undefined || keys.continues(name, where())) return;
       keys.reset();
-      frame.keysAt(where());
+      announce();
     },
     { capture: true, signal: parts.signal },
   );
@@ -218,22 +225,70 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
   // The tree draws its rows afresh and gives the focus back to the same
   // row, which keeps the keys typed so far; any other move forgets them.
   let focused: string | undefined;
+  let editor: HTMLElement | undefined;
+  const focusRoots = new Set<ShadowRoot>();
+  const shadowFocusChanged = () => queueMicrotask(focusChanged);
+  const modes = new MutationObserver(() =>
+    announce(keys.pending ?? (keys.repeating ? "REPEAT" : undefined)),
+  );
+  parts.signal?.addEventListener(
+    "abort",
+    () => {
+      modes.disconnect();
+      for (const root of focusRoots) {
+        root.removeEventListener("focusin", shadowFocusChanged);
+        root.removeEventListener("focusout", shadowFocusChanged);
+      }
+      focusRoots.clear();
+    },
+    { once: true },
+  );
   const focusChanged = () => {
+    if (parts.signal?.aborted) return;
     const key = deepActive()?.dataset.key;
     // A step moves the focus itself, so only a key or a press ends repeating.
     if (key === undefined || key !== focused) keys.forgetTyped();
     focused = key;
     const active = deepActive();
+    // Focus moving inside one Chat can be retargeted to the same host and
+    // never reach the document. Hear those moves at each open shadow root.
+    const roots = new Set<ShadowRoot>();
+    if (active?.shadowRoot) roots.add(active.shadowRoot);
+    let node: Node | undefined = active;
+    while (node) {
+      const root = node.getRootNode();
+      if (!(root instanceof ShadowRoot)) break;
+      roots.add(root);
+      node = root.host;
+    }
+    for (const root of focusRoots)
+      if (!roots.has(root)) {
+        root.removeEventListener("focusin", shadowFocusChanged);
+        root.removeEventListener("focusout", shadowFocusChanged);
+        focusRoots.delete(root);
+      }
+    for (const root of roots)
+      if (!focusRoots.has(root)) {
+        root.addEventListener("focusin", shadowFocusChanged);
+        root.addEventListener("focusout", shadowFocusChanged);
+        focusRoots.add(root);
+      }
+    const next = active?.closest<HTMLElement>(".neovim") ?? undefined;
+    if (next !== editor) {
+      modes.disconnect();
+      editor = next;
+      if (editor) modes.observe(editor, { attributes: true, attributeFilter: ["data-mode"] });
+    }
     const holding = active && paneOf(frame, active);
     for (const pane of panes(frame)) pane.classList.toggle("focused", pane === holding);
-    frame.keysAt(where(), keys.pending ?? (keys.repeating ? "REPEAT" : undefined));
+    announce(keys.pending ?? (keys.repeating ? "REPEAT" : undefined));
   };
   document.addEventListener("focusin", focusChanged, { signal: parts.signal });
   document.addEventListener(
     "pointerdown",
     () => {
       keys.reset();
-      frame.keysAt(where());
+      announce();
     },
     { capture: true, signal: parts.signal },
   );
@@ -257,7 +312,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
   document.addEventListener("focusout", () => queueMicrotask(focusChanged), {
     signal: parts.signal,
   });
-  frame.keysAt(where());
+  focusChanged();
   return (action) => run(action, where());
 }
 

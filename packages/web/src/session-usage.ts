@@ -2,14 +2,14 @@
 // full its context is, and how much of its agent's account's limits is used.
 
 import type { Digest } from "./digest.ts";
+import type { DetailView } from "./details.ts";
 import { element } from "./dom.ts";
 import { accountGauges, sessionGauges } from "./gauges.ts";
 import { gaugeLines, ticking } from "./gauges-view.ts";
 import { agentLabel } from "./sessions.ts";
 import { addedAbout, type GaugesView, type Subject, type WorkWatch } from "./work.ts";
 
-export interface SessionUsage {
-  element: HTMLElement;
+export interface SessionUsage extends DetailView {
   /** Gives up the stream it watches the account on. */
   close(): void;
 }
@@ -27,6 +27,8 @@ export function sessionUsage(
     className: "details-usage",
     title: "Account limits and context utilization reported by the session's agent",
   });
+  const view = element("div", { className: "session-usage" }, drawn);
+  view.hidden = true;
   let context: Digest["context"] = null;
   let account: GaugesView | undefined;
   const redraw = ticking(drawn, () => {
@@ -35,21 +37,32 @@ export function sessionUsage(
     return gaugeLines(shown.lines, shown.link, `${agentLabel(agent)} usage settings`);
   });
   const subject: Subject = { kind: "account", agent };
-  const work = open();
-  work.watch((seen) => {
-    account = accountGauges(addedAbout(seen, subject));
-    redraw();
-  });
-  work.look({ subjects: [subject], client: "web" });
-  const stop = conversation?.((digest) => {
-    context = digest.context;
-    redraw();
-  });
+  let work: WorkWatch | undefined;
+  let stop: (() => void) | undefined;
+  const hide = () => {
+    view.hidden = true;
+    stop?.();
+    stop = undefined;
+    work?.close();
+    work = undefined;
+  };
   return {
-    element: drawn,
-    close() {
-      stop?.();
-      work.close();
+    element: view,
+    show() {
+      view.hidden = false;
+      if (work) return;
+      work = open();
+      work.watch((seen) => {
+        account = accountGauges(addedAbout(seen, subject));
+        redraw();
+      });
+      work.look({ subjects: [subject], client: "web" });
+      stop = conversation?.((digest) => {
+        context = digest.context;
+        redraw();
+      });
     },
+    hide,
+    close: hide,
   };
 }

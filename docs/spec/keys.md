@@ -1,5 +1,10 @@
 # Keys
 
+The footer names the area receiving keys. While a Neovim prompt has focus,
+it follows that editor's actual mode, including changes that leave focus
+in place. Moving to the tree, details or conversation replaces the editor's
+mode with the area that now receives the keys.
+
 The key list can be opened while working, including while writing a prompt
 or using a terminal. It shows the current bindings, their actions and where
 they apply, with the current area first. Closing it returns to the work
