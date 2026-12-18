@@ -4,6 +4,7 @@ import {
   restartServer,
   restartTerminalHost,
   restartTold,
+  serverBehind,
   serverStanding,
 } from "./server.ts";
 
@@ -63,4 +64,20 @@ it("says whether the machine restarted what it was asked to, and why not", () =>
   expect(restartTold("terminal_host", "linux", "it is not linked")).toBe(
     "The terminal host of linux was not restarted: it is not linked",
   );
+});
+
+it("tells a window its machine's server is older only when both builds are stamped", () => {
+  const about = (built?: number) => ({
+    op: "about" as const,
+    version: "0.0.0",
+    service: true,
+    ...(built === undefined ? {} : { built }),
+  });
+  expect(serverBehind(2000, about(1000), "studio")).toBe(
+    "The server of studio runs an older build than this window. Restart it to run the one installed now.",
+  );
+  expect(serverBehind(2000, about(2000), "studio")).toBeUndefined();
+  expect(serverBehind(2000, about(3000), "studio")).toBeUndefined();
+  expect(serverBehind(2000, about(), "studio")).toBeUndefined();
+  expect(serverBehind(undefined, about(1000), "studio")).toBeUndefined();
 });

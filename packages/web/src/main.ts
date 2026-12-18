@@ -85,7 +85,9 @@ import {
   restartTerminalHost,
   restartTold,
   type ServerReply,
+  serverBehind,
 } from "./server.ts";
+import { serverNotice } from "./server-notice.ts";
 import { namePrompts } from "./session-names.ts";
 import { readTarget } from "./session-reading.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
@@ -209,6 +211,7 @@ interface Place {
   details: ReturnType<typeof machineView>;
   relayNotices?: ReturnType<typeof relayReview>;
   pairingNotices?: ReturnType<typeof pairingNotices>;
+  serverNotice?: ReturnType<typeof serverNotice>;
   watch?: SessionsWatch;
   terminalWatch?: TerminalsWatch;
   work?: WorkWatch;
@@ -1302,6 +1305,19 @@ async function main(): Promise<void> {
     place.relayNotices?.close();
     place.relayNotices = relayReview((request) => relayReply(made.open("relays"), request));
     frame.element.insertBefore(place.relayNotices.element, frame.element.children[1] ?? null);
+    place.serverNotice?.close();
+    place.serverNotice = undefined;
+    void made.ask<ServerReply>("server", { op: "about" }).then(
+      (about) => {
+        if (about.op !== "about" || place.link !== made) return;
+        const told = serverBehind(__ADROIT_BUILT__ ?? undefined, about, place.name);
+        if (told === undefined) return;
+        place.serverNotice = serverNotice(told, () => restartOn(place, "server"));
+        frame.element.insertBefore(place.serverNotice.element, frame.element.children[1] ?? null);
+      },
+      () => {},
+    );
+
     if (place.server === home) banner.remove();
     void made.ask<SessionsReply>("sessions", { op: "agents" }).then(rememberAgentLabels, () => {});
     place.watch?.close();
@@ -1387,6 +1403,8 @@ async function main(): Promise<void> {
     if (current() === place) void route(true);
   };
   const lost = (place: Place, reason: string) => {
+    place.serverNotice?.close();
+    place.serverNotice = undefined;
     place.relayNotices?.close();
     place.relayNotices = undefined;
     place.pairingNotices?.close();

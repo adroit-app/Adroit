@@ -1,0 +1,26 @@
+.server-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--raised);
+  border-bottom: 1px solid var(--line);
+}
+.server-notice > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .server-notice {
+    flex-wrap: wrap;
+  }
+  .server-notice > span {
+    flex-basis: 100%;
+  }
+}
+@media (pointer: coarse) {
+  .server-notice .button {
+    min-height: 44px;
+  }
+}

@@ -1908,6 +1908,7 @@ async fn a_server_tells_what_runs_and_whether_its_service_manager_starts_it() {
         ServerReply::About {
             version: env!("CARGO_PKG_VERSION").into(),
             service: false,
+            built: option_env!("ADROIT_BUILT").and_then(|built| built.parse().ok()),
         }
     );
 }

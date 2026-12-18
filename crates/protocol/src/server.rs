@@ -27,6 +27,11 @@ pub enum ServerReply {
         version: String,
         /// Whether it runs as the user's service, which starts it again.
         service: bool,
+        /// When the program was built, in seconds since the epoch, for a
+        /// window built with it to tell whether the server is older; none
+        /// for a build that was not stamped.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        built: Option<u64>,
     },
     /// Sent before the server closes every link and starts again.
     Restarting,
@@ -55,10 +60,20 @@ mod tests {
         let about = ServerReply::About {
             version: "0.4.0".into(),
             service: true,
+            built: None,
         };
         assert_eq!(
             serde_json::to_value(&about).unwrap(),
             json!({"op": "about", "version": "0.4.0", "service": true})
+        );
+        let stamped = ServerReply::About {
+            version: "0.4.0".into(),
+            service: true,
+            built: Some(1_797_550_000),
+        };
+        assert_eq!(
+            serde_json::to_value(&stamped).unwrap(),
+            json!({"op": "about", "version": "0.4.0", "service": true, "built": 1_797_550_000})
         );
         assert_eq!(
             serde_json::to_value(ServerReply::Restarting).unwrap(),

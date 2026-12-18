@@ -2,6 +2,10 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+# When this run builds, stamped into the page and the server it builds so that a
+# window can tell its machine's server is older than it.
+built := env("ADROIT_BUILT", `date +%s`)
+
 # List the recipes.
 default:
     @just --list
@@ -40,7 +44,7 @@ wasm:
 
 # Build the browser page `adroit-next serve --page packages/web/dist` serves.
 page: wasm
-    bunx --bun vite build --config packages/web/vite.config.ts --logLevel warn
+    ADROIT_BUILT={{ built }} bunx --bun vite build --config packages/web/vite.config.ts --logLevel warn
 
 # Type-check the TypeScript packages and the configs.
 typecheck: wasm
@@ -97,7 +101,7 @@ app *args: page (bundle args)
 # `args` go to `tauri build`, such as `--bundles deb`.
 # Bundle the desktop app from the page already built.
 bundle *args:
-    cargo build --release --locked -p adroit-next
+    ADROIT_BUILT={{ built }} cargo build --release --locked -p adroit-next
     perl scripts/sidecar.pl target/release/adroit-next crates/desktop-app/binaries
     cd crates/desktop-app && bun x tauri build --config tauri.bundle.json {{ args }}
 

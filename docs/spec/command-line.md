@@ -210,3 +210,8 @@ A window shows the version of the program the machine's server runs, and
 can restart it too, as `restart` does, whether it runs as the service or in
 a terminal. A server started in a terminal goes on in the same process and
 terminal, running the program installed now.
+
+A window built together with its machine's server, as the desktop app and
+its `adroit-next` are, also knows when the server was built. When the server
+answering it was built before the window, the window says so and offers the
+restart, as happens when the app is updated while its server runs on.

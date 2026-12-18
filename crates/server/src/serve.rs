@@ -41,6 +41,11 @@ use adroit_sessions::blobs::{Blobs, Stored};
 use adroit_sessions::relay::{relay_with_sessions, socket_for};
 use adroit_sessions::sessions::Sessions;
 
+/// When this program was built, in seconds since the epoch, as the build that
+/// made it and the page beside it stamped them both (`just page`, `just
+/// bundle`); a window built at the same time compares its own with it.
+const BUILT: Option<&str> = option_env!("ADROIT_BUILT");
+
 /// How long a browser has to finish its WebSocket upgrade.
 const UPGRADE: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -477,6 +482,7 @@ async fn answer(stream: Stream, shared: &Arc<Shared>, _origin: Origin) {
                 ServerRequest::About => ServerReply::About {
                     version: env!("CARGO_PKG_VERSION").into(),
                     service: shared.service,
+                    built: BUILT.and_then(|built| built.parse().ok()),
                 },
                 ServerRequest::Restart => {
                     restarting.store(true, std::sync::atomic::Ordering::Relaxed);

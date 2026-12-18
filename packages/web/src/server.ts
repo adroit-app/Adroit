@@ -4,7 +4,7 @@
 import type { Asked } from "./machine-add.ts";
 
 export type ServerReply =
-  | { op: "about"; version: string; service: boolean }
+  | { op: "about"; version: string; service: boolean; built?: number }
   | { op: "restarting" }
   | { op: "terminal_host_restarted" }
   | { op: "refused"; reason: string };
@@ -71,4 +71,18 @@ export function restartTold(what: Restarted, machine: string, refused?: string):
   return what === "server"
     ? `The server of ${machine} is restarting`
     : `The terminal host of ${machine} restarted`;
+}
+
+/**
+ * What a window built at `page` says of `machine`'s server answering
+ * `about`, when that server was built before it. Builds without a stamp,
+ * such as those `cargo` and `vite` make on their own, are never compared.
+ */
+export function serverBehind(
+  page: number | undefined,
+  about: Extract<ServerReply, { op: "about" }>,
+  machine: string,
+): string | undefined {
+  if (page === undefined || about.built === undefined || about.built >= page) return undefined;
+  return `The server of ${machine} runs an older build than this window. Restart it to run the one installed now.`;
 }
