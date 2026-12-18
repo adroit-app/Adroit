@@ -23,8 +23,12 @@ it("keeps recent readable history when a full conversation exceeds the byte limi
   expect(new TextEncoder().encode(JSON.stringify(recent)).byteLength).toBeLessThanOrEqual(2048);
   expect(original.updates).toHaveLength(100);
 });
-it("skips one oversized update without losing the surrounding recent messages", () => {
+it("ends the saved part at an update too large to keep, so none is missing from it", () => {
   const original = replay(["Earlier", "huge".repeat(1000), "Latest"]);
   const recent = recentConversation(original, 600, 8);
-  expect(recent?.updates).toEqual([original.updates[0], original.updates[2]]);
+  expect(recent?.updates).toEqual([original.updates[2]]);
+});
+it("saves nothing when the latest update alone is too large to keep", () => {
+  const original = replay(["Earlier", "huge".repeat(1000)]);
+  expect(recentConversation(original, 600, 8)).toBeUndefined();
 });

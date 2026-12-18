@@ -1,6 +1,10 @@
 import type { SessionChat } from "@next-adroit/chat";
 import { afterEach, expect, it, vi } from "vitest";
-import { openCachedConversation, prepareConversationPreview } from "./cached-opening.ts";
+import {
+  openCachedConversation,
+  prepareConversationPreview,
+  resumeConversation,
+} from "./cached-opening.ts";
 
 afterEach(() => vi.useRealTimers());
 const connection = () =>
@@ -193,4 +197,49 @@ it("keeps a late preview eligible until the caller finishes rendering live histo
   });
   await Promise.resolve();
   expect(preview.settled).not.toHaveBeenCalled();
+});
+
+const saved = { sessionId: "s", through: 4, stopped: false, updates: [] };
+
+it("goes on from the saved conversation when there is one", async () => {
+  const live = connection();
+  const open = vi.fn(async () => live);
+
+  const opened = await resumeConversation(async () => saved, open);
+
+  expect(opened).toBe(live);
+  expect(open).toHaveBeenCalledExactlyOnceWith(saved);
+});
+
+it("opens the whole conversation when the host cannot go on from the saved one", async () => {
+  const live = connection();
+  const open = vi.fn(async (resume?: unknown) => {
+    if (resume) throw new Error("the host's log does not go on from the saved conversation");
+    return live;
+  });
+
+  const opened = await resumeConversation(async () => saved, open);
+
+  expect(opened).toBe(live);
+  expect(open).toHaveBeenLastCalledWith(undefined);
+});
+
+it("opens the whole conversation when nothing is saved or storage fails", async () => {
+  const open = vi.fn(async () => connection());
+
+  await resumeConversation(async () => undefined, open);
+  await resumeConversation(async () => Promise.reject(new Error("denied")), open);
+
+  expect(open.mock.calls).toEqual([[undefined], [undefined]]);
+});
+
+it("passes on any other failure to open", async () => {
+  const failure = new Error("the link is gone");
+
+  await expect(
+    resumeConversation(
+      async () => saved,
+      async () => Promise.reject(failure),
+    ),
+  ).rejects.toBe(failure);
 });

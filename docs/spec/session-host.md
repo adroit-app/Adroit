@@ -7,7 +7,9 @@ Adroit Link session stream keeps its ordinary envelopes.
 Client-visible JSON-RPC request ids are opaque and can differ from the ids
 the agent uses. A queued answer from an earlier host cannot answer a new
 question after restoration. Open questions remain answerable across a server
-reconnection while their host stays alive.
+reconnection while their host stays alive. A client that subscribes from a
+later entry is still sent, before it, every question no one has answered yet
+and the prompt queue as it last changed.
 
 ## Prompt queue
 

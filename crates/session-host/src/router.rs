@@ -154,6 +154,11 @@ impl Router {
     pub fn is_waiting(&self) -> bool {
         !self.open.is_empty()
     }
+
+    /// Whether `id` names one of the agent's requests no client has answered yet.
+    pub fn is_open(&self, id: &Value) -> bool {
+        self.open.contains_key(&key(id))
+    }
 }
 
 /// Protocol cancellation can be wrapped by an ACP successor envelope.

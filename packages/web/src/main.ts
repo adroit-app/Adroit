@@ -26,6 +26,7 @@ import {
   type Preview,
   prepareConversationPreview,
   replayWhileOpen,
+  resumeConversation,
 } from "./cached-opening.ts";
 import { machineHost, offerSessionPaths } from "./chat-host.ts";
 import { offerImagePicker, offerWindowRequests, shellHost } from "./chat-window.ts";
@@ -1777,10 +1778,17 @@ async function showSession(
     current,
     retry: () => location.reload(),
     open: () =>
-      sessionChat(
-        link.open(`session/${historyId}`),
-        linkBlobs(() => link.open("blob"), historyId),
-        { history: (read) => conversationCache.remember(place.server, historyId, read) },
+      resumeConversation(
+        () => conversationCache.get(place.server, historyId),
+        (resume) =>
+          sessionChat(
+            link.open(`session/${historyId}`),
+            linkBlobs(() => link.open("blob"), historyId),
+            {
+              history: (read) => conversationCache.remember(place.server, historyId, read),
+              resume,
+            },
+          ),
       ),
   }).finally(() => {
     waiting.close();

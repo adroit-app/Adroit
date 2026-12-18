@@ -8,11 +8,14 @@
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io;
 
-use adroit_protocol::session::{AcpRevision, SessionReply, SessionRequest};
+use adroit_protocol::session::{AcpRevision, Entry, SessionReply, SessionRequest};
 use serde_json::{Value, json};
 
 use crate::log::Log;
 use crate::router::{ClientId, Route, Router};
+
+/// acp-adapter's notice of what its queue holds; each one says all of it.
+const QUEUE_CHANGED: &str = "_acp-adapter/queue/changed";
 
 #[cfg(test)]
 #[path = "hub/timeline_tests.rs"]
@@ -662,6 +665,30 @@ impl Hub {
         self.router.is_waiting()
     }
 
+    /// What a client subscribing from `from` must still be told of the
+    /// entries before it: the agent's questions no one has answered, and the
+    /// queue as it last changed.
+    fn standing(&self, from: u64) -> Vec<Entry> {
+        let queue = self
+            .log
+            .before(from)
+            .filter(|entry| entry.acp.get("method").and_then(Value::as_str) == Some(QUEUE_CHANGED))
+            .last()
+            .map(|entry| entry.seq);
+        self.log
+            .before(from)
+            .filter(|entry| {
+                Some(entry.seq) == queue
+                    || (entry.acp.get("method").is_some()
+                        && entry
+                            .acp
+                            .get("id")
+                            .is_some_and(|id| self.router.is_open(id)))
+            })
+            .cloned()
+            .collect()
+    }
+
     fn subscribe(&mut self, client: ClientId, from: u64) -> Vec<Out> {
         let replay = self.log.since(from);
         let mut out = vec![Out::Client(
@@ -678,6 +705,11 @@ impl Hub {
         if let Some(first) = replay.truncated {
             out.push(Out::Client(client, SessionReply::Truncated { first }));
         }
+        out.extend(
+            self.standing(from)
+                .into_iter()
+                .map(|entry| Out::Client(client, SessionReply::Entry(entry))),
+        );
         out.extend(
             replay
                 .entries
@@ -705,7 +737,6 @@ impl Hub {
 
 #[cfg(test)]
 mod tests {
-    use adroit_protocol::session::Entry;
     use serde_json::json;
     use tempfile::TempDir;
 
@@ -1176,6 +1207,47 @@ mod tests {
                 Out::Client(client, entry(3, update(3))),
                 Out::Client(client, SessionReply::CaughtUp { last: 3 }),
             ]
+        );
+    }
+
+    #[test]
+    fn a_subscription_from_later_on_is_first_told_what_still_stands_from_before() {
+        let (mut hub, _dir) = hub(u64::MAX);
+        let queue = |n: u64| json!({"jsonrpc":"2.0","method":"_acp-adapter/queue/changed","params":{"n": n}});
+        let open = |out: Vec<Out>| match &out[..] {
+            [Out::Client(_, SessionReply::Entry(Entry { acp, .. })), ..] => acp["id"].clone(),
+            other => panic!("expected the question, got {other:?}"),
+        };
+        let (watcher, _) = subscribe(&mut hub, 1);
+        let answered = hub.from_agent(ask("a"), 0).unwrap();
+        let answered = open(answered);
+        hub.from_agent(queue(1), 0).unwrap();
+        let waiting = open(hub.from_agent(ask("b"), 0).unwrap());
+        hub.from_agent(queue(2), 0).unwrap();
+        acp(
+            &mut hub,
+            watcher,
+            json!({"jsonrpc":"2.0","id":answered,"result":{}}),
+        );
+        hub.from_agent(update(6), 0).unwrap();
+
+        let (client, out) = subscribe(&mut hub, 6);
+
+        let told: Vec<(u64, Value)> = out
+            .into_iter()
+            .filter_map(|out| match out {
+                Out::Client(to, SessionReply::Entry(entry)) if to == client => {
+                    Some((entry.seq, entry.acp))
+                }
+                _ => None,
+            })
+            .collect();
+        let mut question = ask("b");
+        question["id"] = waiting;
+        assert_eq!(
+            told,
+            vec![(3, question), (4, queue(2)), (6, update(6))],
+            "the open question and the latest queue come first, in log order"
         );
     }
 

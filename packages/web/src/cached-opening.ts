@@ -1,4 +1,4 @@
-import type { SessionChat } from "@next-adroit/chat";
+import { type ConversationReplay, resumeRefused, type SessionChat } from "@next-adroit/chat";
 import { cachedConversation } from "./cached-conversation.ts";
 import type { ConversationCache } from "./conversation-cache.ts";
 
@@ -157,5 +157,24 @@ export async function replayWhileOpen(
     return await Promise.race([connection.replayed().then(() => true), cancelled]);
   } finally {
     signal.removeEventListener("abort", stop);
+  }
+}
+
+/**
+ * Opens a conversation going on from its saved copy, so only what came after
+ * it is replayed; the whole of it when there is no copy or the host's log does
+ * not go on from it.
+ */
+export async function resumeConversation(
+  saved: () => Promise<ConversationReplay | undefined>,
+  open: (resume?: ConversationReplay) => Promise<SessionChat>,
+): Promise<SessionChat> {
+  const resume = await saved().catch(() => undefined);
+  if (!resume) return open(undefined);
+  try {
+    return await open(resume);
+  } catch (error) {
+    if (!resumeRefused(error)) throw error;
+    return open(undefined);
   }
 }

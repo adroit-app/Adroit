@@ -244,6 +244,15 @@ impl Log {
         Ok(())
     }
 
+    /// What the log still holds from before `from`, oldest first.
+    pub fn before(&self, from: u64) -> impl Iterator<Item = &Entry> {
+        self.entries
+            .iter()
+            .map(|(entry, _)| entry)
+            .chain(self.opening.iter().flatten())
+            .take_while(move |entry| entry.seq < from)
+    }
+
     /// Everything logged from `from` on.
     pub fn since(&self, from: u64) -> Replay {
         let all = || {

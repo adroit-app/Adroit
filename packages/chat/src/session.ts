@@ -58,6 +58,9 @@ const INITIALIZE = "adroit-initialize";
  */
 const PIECE = 1 << 20;
 
+/** The most images read at once: each read holds one of the link's streams, which are limited. */
+const READS_AT_ONCE = 4;
+
 /**
  * The session's images on its machine: a prompt's are stored there before it
  * is sent, and the prompt links to them, so the log holds no image's bytes.
@@ -100,12 +103,26 @@ export function unanswered(error: unknown): boolean {
 }
 
 /**
- * Subscribes to the session on `stream` from its first entry and resolves
- * once the host has said which session it holds and what the agent can do.
+ * Subscribes to the session on `stream` from its first entry, or from where
+ * `options.resume` ends, and resolves once the host has said which session it
+ * holds and what the agent can do.
  */
 export interface SessionChatOptions {
   /** Save lazily: a host can debounce copies of a long conversation. */
   history?(read: (maxUpdates?: number) => ConversationReplay): void;
+  /**
+   * A saved copy of the conversation to go on from: only what the host logged
+   * after it is asked for. Refused, with an error `resumeRefused` tells, when
+   * the host's log does not go on from where the copy ends.
+   */
+  resume?: ConversationReplay;
+}
+
+const RESUME_REFUSED = "the host's log does not go on from the saved conversation";
+
+/** Whether opening failed only because the saved copy could not be gone on from. */
+export function resumeRefused(error: unknown): boolean {
+  return error instanceof Error && error.message === RESUME_REFUSED;
 }
 
 export async function sessionChat(
@@ -124,6 +141,9 @@ class Session {
   readonly #shownUpdates = new WeakMap<UpdateSessionNotification, UpdateSessionNotification>();
   /** The images shown, by the URI the log links them by. */
   readonly #images = new Map<string, Promise<ContentBlock | undefined>>();
+  /** Image reads waiting for one of the few the link may carry at once. */
+  readonly #queued: Array<() => void> = [];
+  #reading = 0;
   /** The updates being told, so they reach the chat in the order the log has them. */
   #telling: Promise<void> = Promise.resolve();
   /** The updates gathered to be told together, while nothing has been chained after them. */
@@ -159,6 +179,13 @@ class Session {
     this.#stream = stream;
     this.#blobs = blobs;
     this.#options = options;
+    const resume = options.resume;
+    if (resume) {
+      for (const params of resume.updates)
+        this.#log.push({ jsonrpc: "2.0", method: "session/update", params });
+      this.#received = resume.through;
+      this.#cut = true;
+    }
   }
 
   async open(): Promise<SessionChat> {
@@ -179,8 +206,10 @@ class Session {
         }),
         failed,
       ]);
-      await this.#send({ op: "subscribe", from: 1 });
+      const resume = this.#options.resume;
+      await this.#send({ op: "subscribe", from: resume ? resume.through + 1 : 1 });
       this.#sessionId = await Promise.race([hello, failed]);
+      if (resume) await Promise.race([this.#resumed, failed]);
       return this.#connection(initialized as Initialized);
     } catch (error) {
       this.#close();
@@ -189,6 +218,11 @@ class Session {
   }
 
   #hello: (session: string) => void = () => {};
+  #resume: { resolve(): void; reject(error: Error): void } | undefined;
+  /** Settles once the host has told what follows a saved copy, or that nothing does. */
+  readonly #resumed = new Promise<void>((resolve, reject) => {
+    this.#resume = { resolve, reject };
+  });
   #failed: (error: Error) => void = () => {};
 
   #connection(initialized: Initialized): SessionChat {
@@ -349,8 +383,19 @@ class Session {
         return;
       case "truncated":
         this.#cut = true;
+        if (this.#options.resume) this.#refuse();
         return;
       case "caught_up":
+        if (this.#options.resume && !this.#caughtUp) {
+          if (
+            reply.last < this.#options.resume.through ||
+            this.#sessionId !== this.#options.resume.sessionId
+          ) {
+            this.#refuse();
+            return;
+          }
+          this.#resume?.resolve();
+        }
         this.#caughtUp = true;
         this.#historyChanged();
         for (const ready of this.#progress) ready();
@@ -369,6 +414,12 @@ class Session {
     }
   }
 
+  /** Gives up on going on from the saved copy: what it holds is not followed by what comes. */
+  #refuse(): void {
+    this.#resume?.reject(new Error(RESUME_REFUSED));
+    this.#close();
+  }
+
   #entry(message: Message): void {
     this.#log.push(message);
     const cancelled = cancelledRequest(message);
@@ -377,6 +428,7 @@ class Session {
       this.#asked.get(cancelled)?.abort();
       this.#asked.delete(cancelled);
     } else if (message.method === "session/update") {
+      this.#prefetch(message.params as UpdateSessionNotification);
       this.#update(message);
     } else if (message.method === "_acp-adapter/queue/changed") {
       this.#queueChanged(message.params as { prompts?: HeldPrompt[] });
@@ -486,6 +538,13 @@ class Session {
     });
   }
 
+  /** Starts reading the update's images now, so telling it later need not wait on each in turn. */
+  #prefetch(notification: UpdateSessionNotification): void {
+    const content = (notification.update as { content?: unknown }).content;
+    if (content === undefined) return;
+    for (const block of Array.isArray(content) ? content : [content]) void this.#image(block);
+  }
+
   #linksImage(notification: UpdateSessionNotification): boolean {
     const content = (notification.update as { content?: unknown }).content;
     if (content === undefined) return false;
@@ -548,6 +607,12 @@ class Session {
   }
 
   async #fetch(name: string, uri: string): Promise<ContentBlock | undefined> {
+    while (this.#reading >= READS_AT_ONCE) await new Promise<void>((go) => this.#queued.push(go));
+    if (this.#closed) {
+      this.#queued.shift()?.();
+      return undefined;
+    }
+    this.#reading += 1;
     try {
       const { mimeType, bytes } = await (this.#blobs as Blobs).get(name);
       return { type: "image", mimeType, data: toBase64(bytes), uri };
@@ -555,6 +620,9 @@ class Session {
       // Shown as the link it is: the image may have been removed.
       this.#images.delete(uri);
       return undefined;
+    } finally {
+      this.#reading -= 1;
+      this.#queued.shift()?.();
     }
   }
 

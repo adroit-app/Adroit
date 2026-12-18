@@ -84,8 +84,13 @@ safe areas and the on-screen keyboard. The page remains zoomable.
 
 Recently read conversations are saved in this browser. A bounded recent part
 is kept even when the full conversation is large. When reconnecting, a
-saved conversation is shown at once as a read-only preview until the
-machine's current history has arrived. Old permission requests are never
+saved conversation is shown at once as a read-only preview, and the live
+conversation goes on from it: only what the machine logged after the saved
+part is fetched, so the preview gives way as soon as that has arrived, and
+history older than the saved part is not shown. When the machine's log does
+not go on from the saved part, the whole history is fetched instead.
+Questions still waiting for an answer are asked again however long ago
+they came. Old permission requests are never
 replayed from the saved copy. Saving is bounded and optional: denied or full
 browser storage does not prevent a live conversation. Forgetting a session
 or removing its machine removes its saved conversation copies too. A brief

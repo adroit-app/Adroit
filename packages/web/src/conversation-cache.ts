@@ -307,7 +307,10 @@ function validReplay(value: unknown): value is ConversationReplay {
   );
 }
 
-/** A preview is a bounded tail; one large tool result must not discard the whole conversation. */
+/**
+ * A bounded tail of the conversation, unbroken: a conversation goes on from
+ * it, so an update too large to keep ends it rather than leaving a gap.
+ */
 export function recentConversation(
   replay: ConversationReplay,
   maxBytes: number,
@@ -325,7 +328,6 @@ export function recentConversation(
       const update = replay.updates[at];
       if (!update) continue;
       const added = size(update) + (updates.length > 0 ? 1 : 0);
-      if (added + size(recent) > maxBytes) continue;
       if (bytes + added > maxBytes) break;
       updates.push(update);
       bytes += added;
