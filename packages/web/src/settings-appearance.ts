@@ -1,10 +1,19 @@
 // The Appearance page: whether the page is light or dark, or as the system
 // is, and the named theme each draws in, Adroit's or one of the user's own
-// from the themes folder of the machine the settings are of.
+// from the themes folder of the machine the settings are of; and which images
+// Markdown is drawn with.
 
 import { element } from "./dom.ts";
 import type { AskSettings } from "./settings-fields.ts";
-import { action, choice, said as saidLine, settingGroup, settingRow } from "./settings-form.ts";
+import { keepMarkdownImages, keptMarkdownImages } from "./markdown-images.ts";
+import {
+  action,
+  choice,
+  said as saidLine,
+  settingGroup,
+  settingRow,
+  toggle,
+} from "./settings-form.ts";
 import { asked } from "./settings-general.ts";
 import {
   keepNamedTheme,
@@ -90,7 +99,30 @@ export function appearancePage(ask?: AskSettings, machine = "this machine"): HTM
       settingRow({ label: "Dark theme", hint: "The colours while the appearance is dark." }, dark),
       ...(ask ? [foldersRow(ask, machine, drawChoices)] : []),
     ),
+    markdownGroup(),
   ];
+}
+
+/** Which images Markdown is drawn with, in conversations and documents alike. */
+function markdownGroup(): HTMLElement {
+  const kept = () => keptMarkdownImages();
+  return settingGroup(
+    "Markdown",
+    settingRow(
+      {
+        label: "Local images",
+        hint: "For every machine. Images on the machine within a conversation's folder or the folder of a document shown, and within the machine's temporary folders, where agents keep what they make; none elsewhere.",
+      },
+      toggle(kept().local, (local) => keepMarkdownImages({ ...kept(), local })),
+    ),
+    settingRow(
+      {
+        label: "Web images",
+        hint: "Loading one tells its server that you read it.",
+      },
+      toggle(kept().web, (web) => keepMarkdownImages({ ...kept(), web })),
+    ),
+  );
 }
 
 /** The themes folder of the machine the settings are of, read when the page opens and again on asking. */

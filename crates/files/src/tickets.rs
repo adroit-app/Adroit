@@ -1,14 +1,16 @@
-//! The tickets through which a file opened to be shown is read: one per file
-//! opened, unguessable, and ended when the file is closed.
+//! The tickets through which what is opened to be shown is read: one per file
+//! or folder opened, unguessable, and ended when it is closed. A folder's
+//! ticket reads the files within it, as the images a Markdown document drawn
+//! from that folder names; never one outside it.
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::watch;
 
-/// The files open to be shown, by ticket.
+/// The files and folders open to be shown, by ticket.
 #[derive(Default)]
 pub struct Tickets {
     open: Mutex<HashMap<String, Entry>>,
@@ -16,18 +18,23 @@ pub struct Tickets {
 
 struct Entry {
     held: Held,
-    /// Dropped with the entry, which tells each [`Part`] of the file that
-    /// it was closed.
+    closed: watch::Receiver<()>,
+    /// Dropped with the entry, which tells each [`Part`] read through it
+    /// that it was closed.
     _closing: watch::Sender<()>,
 }
 
-/// What a ticket reads: the file as it was opened, whatever comes to lie at
-/// its path afterwards.
+/// What a ticket reads.
 #[derive(Clone)]
-struct Held {
-    file: Arc<File>,
-    mime_type: &'static str,
-    closed: watch::Receiver<()>,
+enum Held {
+    /// The file as it was opened, whatever comes to lie at its path
+    /// afterwards.
+    File {
+        file: Arc<File>,
+        mime_type: &'static str,
+    },
+    /// The files within the folders, every link in their paths followed.
+    Folder { roots: Vec<PathBuf> },
 }
 
 /// A file opened to be shown. Its ticket reads it until this is dropped.
@@ -46,7 +53,25 @@ impl Drop for Opened {
     }
 }
 
-/// Part of a file read through its ticket: `size` bytes from `start` of the
+/// A folder opened for the files within it to be shown. Its ticket reads
+/// them until this is dropped.
+pub struct OpenedFolder {
+    tickets: Arc<Tickets>,
+    pub ticket: String,
+    /// The folder, absolute and with no `.` or `..` in it.
+    pub path: PathBuf,
+    /// The other folders it reads within, each as it was named and, when
+    /// links lead elsewhere, as the disk has it.
+    pub also: Vec<PathBuf>,
+}
+
+impl Drop for OpenedFolder {
+    fn drop(&mut self) {
+        self.tickets.lock().remove(&self.ticket);
+    }
+}
+
+/// Part of a file read through a ticket: `size` bytes from `start` of the
 /// `total` the file holds.
 pub struct Part {
     pub mime_type: String,
@@ -62,30 +87,13 @@ pub struct Part {
 impl Tickets {
     /// Opens the file `path` to be shown. Reading the disk blocks.
     pub fn open(self: &Arc<Self>, path: impl AsRef<Path>) -> Result<Opened, String> {
-        let path = path.as_ref();
-        if !path.is_absolute() {
-            return Err(format!("{} is not an absolute path", path.display()));
-        }
-        let path = crate::normalize(path);
+        let path = absolute(path.as_ref())?;
         let (file, size) = regular(&path)?;
-        let ticket = {
-            let mut bytes = [0u8; 16];
-            getrandom::fill(&mut bytes).map_err(|e| format!("no ticket could be made: {e}"))?;
-            hex::encode(bytes)
-        };
         let mime_type = mime_type(&path);
-        let (closing, closed) = watch::channel(());
-        self.lock().insert(
-            ticket.clone(),
-            Entry {
-                held: Held {
-                    file: Arc::new(file),
-                    mime_type,
-                    closed,
-                },
-                _closing: closing,
-            },
-        );
+        let ticket = self.keep(Held::File {
+            file: Arc::new(file),
+            mime_type,
+        })?;
         Ok(Opened {
             tickets: self.clone(),
             ticket,
@@ -95,6 +103,52 @@ impl Tickets {
                 .unwrap_or_default(),
             mime_type: mime_type.into(),
             size,
+        })
+    }
+
+    /// Opens the folder `path` for the files within it to be shown. Reading
+    /// the disk blocks.
+    pub fn open_folder(self: &Arc<Self>, path: impl AsRef<Path>) -> Result<OpenedFolder, String> {
+        self.open_folder_with(path, [])
+    }
+
+    /// Opens the folder `path` for the files within it to be shown, and those
+    /// within each of `also` that is a folder. Reading the disk blocks.
+    pub fn open_folder_with(
+        self: &Arc<Self>,
+        path: impl AsRef<Path>,
+        also: impl IntoIterator<Item = PathBuf>,
+    ) -> Result<OpenedFolder, String> {
+        let path = absolute(path.as_ref())?;
+        let root = std::fs::canonicalize(&path)
+            .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
+        if !root.is_dir() {
+            return Err(format!("{} is not a folder", path.display()));
+        }
+        let mut roots = vec![root];
+        let mut named = Vec::new();
+        for other in also {
+            let Ok(other) = absolute(&other) else {
+                continue;
+            };
+            let Ok(real) = std::fs::canonicalize(&other) else {
+                continue;
+            };
+            if !real.is_dir() || roots.contains(&real) {
+                continue;
+            }
+            if real != other {
+                named.push(other);
+            }
+            named.push(real.clone());
+            roots.push(real);
+        }
+        let ticket = self.keep(Held::Folder { roots })?;
+        Ok(OpenedFolder {
+            tickets: self.clone(),
+            ticket,
+            path,
+            also: named,
         })
     }
 
@@ -108,13 +162,79 @@ impl Tickets {
         end: Option<u64>,
     ) -> Result<Part, String> {
         let ticket = ticket.into();
-        let held = self
-            .lock()
-            .get(&ticket)
-            .map(|entry| entry.held.clone())
-            .ok_or("no file is open under this ticket")?;
-        let total = held
-            .file
+        let (held, closed) = self.held(&ticket)?;
+        let Held::File { file, mime_type } = held else {
+            return Err("a folder's ticket reads only a file named within it".into());
+        };
+        self.part(ticket, file, mime_type, closed, start, end)
+    }
+
+    /// The bytes from `start` up to `end`, or to the end with none, of the
+    /// file `path` within the folder `ticket` opened, to be read with
+    /// [`Part::read`] while the folder stays open. A path that leads out of
+    /// the folder, through `..` or a link, is refused. Reading the disk
+    /// blocks.
+    pub fn read_in(
+        self: &Arc<Self>,
+        ticket: impl Into<String>,
+        path: impl AsRef<Path>,
+        start: u64,
+        end: Option<u64>,
+    ) -> Result<Part, String> {
+        let ticket = ticket.into();
+        let (held, closed) = self.held(&ticket)?;
+        let Held::Folder { roots } = held else {
+            return Err("a file's ticket reads only its own file".into());
+        };
+        let path = absolute(path.as_ref())?;
+        let real = std::fs::canonicalize(&path)
+            .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
+        if !roots.iter().any(|root| real.starts_with(root)) {
+            return Err(format!(
+                "{} is not within the folder opened",
+                path.display()
+            ));
+        }
+        let (file, _) = regular(&real)?;
+        self.part(ticket, Arc::new(file), mime_type(&real), closed, start, end)
+    }
+
+    /// Keeps `held` under a new ticket.
+    fn keep(&self, held: Held) -> Result<String, String> {
+        let ticket = {
+            let mut bytes = [0u8; 16];
+            getrandom::fill(&mut bytes).map_err(|e| format!("no ticket could be made: {e}"))?;
+            hex::encode(bytes)
+        };
+        let (closing, closed) = watch::channel(());
+        self.lock().insert(
+            ticket.clone(),
+            Entry {
+                held,
+                closed,
+                _closing: closing,
+            },
+        );
+        Ok(ticket)
+    }
+
+    fn held(&self, ticket: &str) -> Result<(Held, watch::Receiver<()>), String> {
+        self.lock()
+            .get(ticket)
+            .map(|entry| (entry.held.clone(), entry.closed.clone()))
+            .ok_or_else(|| "nothing is open under this ticket".into())
+    }
+
+    fn part(
+        self: &Arc<Self>,
+        ticket: String,
+        file: Arc<File>,
+        mime_type: &'static str,
+        closed: watch::Receiver<()>,
+        start: u64,
+        end: Option<u64>,
+    ) -> Result<Part, String> {
+        let total = file
             .metadata()
             .map_err(|e| format!("the file could not be read: {e}"))?
             .len();
@@ -123,14 +243,14 @@ impl Tickets {
             return Err(format!("the file holds {total} bytes, none from {start}"));
         }
         Ok(Part {
-            mime_type: held.mime_type.into(),
+            mime_type: mime_type.into(),
             start,
             size: end - start,
             total,
             tickets: self.clone(),
             ticket,
-            file: held.file,
-            closed: held.closed,
+            file,
+            closed,
         })
     }
 
@@ -139,6 +259,25 @@ impl Tickets {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+}
+
+/// The machine's temporary folders, where agents keep what they make to
+/// show: the system's, and `/tmp` beside it on Unix.
+pub fn temp_folders() -> Vec<PathBuf> {
+    let mut temp = vec![crate::normalize(std::env::temp_dir())];
+    #[cfg(unix)]
+    if !temp.contains(&PathBuf::from("/tmp")) {
+        temp.push("/tmp".into());
+    }
+    temp
+}
+
+/// `path` with no `.` or `..` in it, when it is absolute.
+fn absolute(path: &Path) -> Result<PathBuf, String> {
+    if !path.is_absolute() {
+        return Err(format!("{} is not an absolute path", path.display()));
+    }
+    Ok(crate::normalize(path))
 }
 
 impl Part {
@@ -370,6 +509,116 @@ mod tests {
         // SAFETY: `name` is a valid C string that outlives the call.
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         assert!(tickets().open(&pipe).is_err());
+    }
+
+    #[test]
+    fn a_folder_ticket_reads_the_files_within_its_folder_and_its_subfolders() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("assets")).unwrap();
+        std::fs::write(dir.path().join("assets/light.png"), b"light").unwrap();
+        let tickets = tickets();
+        let opened = tickets.open_folder(dir.path().join("docs/..")).unwrap();
+        assert_eq!(opened.path, crate::normalize(dir.path()));
+
+        let part = tickets
+            .read_in(&opened.ticket, dir.path().join("assets/light.png"), 0, None)
+            .unwrap();
+        assert_eq!((part.mime_type.as_str(), part.total), ("image/png", 5));
+        assert_eq!(read_all(part), b"light");
+    }
+
+    #[test]
+    fn a_folder_ticket_reads_nothing_outside_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("work")).unwrap();
+        std::fs::write(dir.path().join("secret"), b"secret").unwrap();
+        let tickets = tickets();
+        let opened = tickets.open_folder(dir.path().join("work")).unwrap();
+
+        let outside = dir.path().join("secret");
+        assert!(tickets.read_in(&opened.ticket, &outside, 0, None).is_err());
+        let climbing = dir.path().join("work/../secret");
+        assert!(tickets.read_in(&opened.ticket, &climbing, 0, None).is_err());
+        assert!(tickets.read_in(&opened.ticket, "secret", 0, None).is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, dir.path().join("work/link")).unwrap();
+            let linked = dir.path().join("work/link");
+            assert!(tickets.read_in(&opened.ticket, &linked, 0, None).is_err());
+        }
+    }
+
+    #[test]
+    fn a_folder_ticket_reads_within_the_other_folders_it_was_opened_with_too() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["work", "scratch", "elsewhere"] {
+            std::fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        std::fs::write(dir.path().join("scratch/shot.png"), b"shot").unwrap();
+        std::fs::write(dir.path().join("elsewhere/a.png"), b"a").unwrap();
+        let tickets = tickets();
+        let scratch = dir.path().join("scratch");
+        let missing = dir.path().join("missing");
+        let opened = tickets
+            .open_folder_with(dir.path().join("work"), [scratch.clone(), missing])
+            .unwrap();
+
+        let real = std::fs::canonicalize(&scratch).unwrap();
+        let mut told = vec![crate::normalize(&scratch)];
+        if real != told[0] {
+            told.push(real);
+        }
+        assert_eq!(opened.also, told);
+        let shot = dir.path().join("scratch/shot.png");
+        assert_eq!(
+            read_all(tickets.read_in(&opened.ticket, shot, 0, None).unwrap()),
+            b"shot"
+        );
+        let elsewhere = dir.path().join("elsewhere/a.png");
+        assert!(tickets.read_in(&opened.ticket, elsewhere, 0, None).is_err());
+    }
+
+    #[test]
+    fn the_temporary_folders_are_the_system_s_and_tmp() {
+        let temp = temp_folders();
+        assert!(temp.contains(&crate::normalize(std::env::temp_dir())));
+        #[cfg(unix)]
+        assert!(temp.contains(&PathBuf::from("/tmp")));
+    }
+
+    #[test]
+    fn a_folder_ticket_and_a_file_ticket_each_read_only_their_own_way() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), b"a").unwrap();
+        let tickets = tickets();
+        let folder = tickets.open_folder(dir.path()).unwrap();
+        let file = tickets.open(dir.path().join("a.txt")).unwrap();
+
+        assert!(tickets.read(&folder.ticket, 0, None).is_err());
+        let named = dir.path().join("a.txt");
+        assert!(tickets.read_in(&file.ticket, &named, 0, None).is_err());
+    }
+
+    #[test]
+    fn a_folder_ticket_reads_nothing_once_its_folder_is_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), b"a").unwrap();
+        let tickets = tickets();
+        let opened = tickets.open_folder(dir.path()).unwrap();
+        let ticket = opened.ticket.clone();
+        drop(opened);
+        let named = dir.path().join("a.txt");
+        assert!(tickets.read_in(&ticket, &named, 0, None).is_err());
+    }
+
+    #[test]
+    fn only_a_folder_at_an_absolute_path_is_opened_as_one() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), b"a").unwrap();
+        let tickets = tickets();
+        assert!(tickets.open_folder("work").is_err());
+        assert!(tickets.open_folder(dir.path().join("a.txt")).is_err());
+        assert!(tickets.open_folder(dir.path().join("missing")).is_err());
     }
 
     #[test]

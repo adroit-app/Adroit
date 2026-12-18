@@ -711,11 +711,19 @@ async fn answer_blob(mut stream: Stream, blobs: &Blobs, tickets: &Arc<Tickets>) 
             }
             send_bytes(stream, tokio::fs::File::from_std(file)).await;
         }
-        BlobRequest::Read { ticket, start, end } => {
+        BlobRequest::Read {
+            ticket,
+            path,
+            start,
+            end,
+        } => {
             let tickets = tickets.clone();
-            let part = tokio::task::spawn_blocking(move || tickets.read(ticket, start, end))
-                .await
-                .unwrap_or_else(|error| Err(error.to_string()));
+            let part = tokio::task::spawn_blocking(move || match path {
+                Some(path) => tickets.read_in(ticket, path, start, end),
+                None => tickets.read(ticket, start, end),
+            })
+            .await
+            .unwrap_or_else(|error| Err(error.to_string()));
             let part = match part {
                 Ok(part) => part,
                 Err(reason) => {
@@ -990,6 +998,35 @@ async fn answer_file(mut stream: Stream, shared: &Shared) {
                 return;
             }
             // The client closes the file by ending or resetting its side.
+            while let Ok(Some(_)) = stream.recv().await {}
+            drop(opened);
+        }
+        FileRequest::OpenFolder { path, temp } => {
+            let tickets = tickets.clone();
+            let also = if temp {
+                adroit_files::temp_folders()
+            } else {
+                Vec::new()
+            };
+            let opened = tokio::task::spawn_blocking(move || tickets.open_folder_with(path, also))
+                .await
+                .unwrap_or_else(|error| Err(error.to_string()));
+            let opened = match opened {
+                Ok(opened) => opened,
+                Err(reason) => {
+                    send(&stream, &FileReply::Refused { reason }).await;
+                    stream.finish();
+                    return;
+                }
+            };
+            let reply = FileReply::OpenedFolder {
+                ticket: opened.ticket.clone(),
+                path: opened.path.display().to_string(),
+            };
+            if !send(&stream, &reply).await {
+                return;
+            }
+            // The client closes the folder by ending or resetting its side.
             while let Ok(Some(_)) = stream.recv().await {}
             drop(opened);
         }

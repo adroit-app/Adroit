@@ -22,9 +22,12 @@ pub enum BlobRequest {
     /// Reads back the image `session` holds under `name`.
     Get { session: String, name: String },
     /// Reads the bytes from `start` up to `end`, or to the end of the file
-    /// with none, of the file `ticket` opened on a `file` stream.
+    /// with none, of the file `ticket` opened on a `file` stream; or, for a
+    /// folder's ticket, of the file `path` within that folder.
     Read {
         ticket: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
         #[serde(default)]
         start: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -127,6 +130,7 @@ mod tests {
         round_trip_request(
             BlobRequest::Read {
                 ticket: "t1".into(),
+                path: None,
                 start: 10,
                 end: Some(20),
             },
@@ -136,9 +140,19 @@ mod tests {
             serde_json::from_value::<BlobRequest>(json!({"op": "read", "ticket": "t1"})).unwrap(),
             BlobRequest::Read {
                 ticket: "t1".into(),
+                path: None,
                 start: 0,
                 end: None,
             }
+        );
+        round_trip_request(
+            BlobRequest::Read {
+                ticket: "t1".into(),
+                path: Some("/src/docs/a.png".into()),
+                start: 0,
+                end: None,
+            },
+            json!({"op": "read", "ticket": "t1", "path": "/src/docs/a.png", "start": 0}),
         );
         round_trip_reply(
             BlobReply::Part {

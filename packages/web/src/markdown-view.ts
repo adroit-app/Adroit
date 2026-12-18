@@ -2,8 +2,12 @@
 // the element it is in and finds Arto's stylesheet only inside a Chat's shadow
 // root, so the page adopts the same sheet itself.
 
-import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import { type MarkdownHost, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import embed from "@arto-app/markdown/bundles/embed.css?inline";
+
+import { folderImages } from "./folder-images.ts";
+import { keptMarkdownImages, markdownPolicy } from "./markdown-images.ts";
+import type { ByteChannel } from "./opened.ts";
 
 let adopted = false;
 
@@ -23,14 +27,33 @@ export function pageTheme(): "light" | "dark" {
 }
 
 /** `source` drawn as the Chat draws Markdown, with no HTML of its own run. */
-export function drawnMarkdown(source: string): HTMLElement {
+export function drawnMarkdown(source: string): HTMLElement & { host: MarkdownHost } {
   adoptSheet();
-  const view = document.createElement("adroit-markdown");
-  Object.assign(view, {
+  const host: MarkdownHost = { basePath: "/" };
+  return Object.assign(document.createElement("adroit-markdown"), {
     source,
-    policy: SAFE_MARKDOWN,
-    host: { basePath: "/" },
+    policy: { ...SAFE_MARKDOWN, ...markdownPolicy(keptMarkdownImages()) },
+    host,
     theme: pageTheme(),
   });
-  return view;
+}
+
+/**
+ * The document `source` read from the file `path` on the machine whose
+ * streams `open` opens, drawn as {@link drawnMarkdown} draws it, with the
+ * images within `folder` it names read through that folder's ticket until it
+ * is closed.
+ */
+export function drawnDocument(
+  source: string,
+  path: string,
+  folder: string,
+  open: (name: string) => ByteChannel,
+): { element: HTMLElement; close(): void } {
+  const view = drawnMarkdown(source);
+  const images = folderImages(open, folder, (files) => {
+    view.host = { ...view.host, files };
+  });
+  view.host = { basePath: path, files: images.files };
+  return { element: view, close: () => images.close() };
 }

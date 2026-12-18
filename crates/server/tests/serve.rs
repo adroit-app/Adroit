@@ -574,9 +574,20 @@ async fn read_ticket(
     start: u64,
     end: Option<u64>,
 ) -> (BlobReply, Vec<u8>) {
+    read_through(connection, ticket, None, start, end).await
+}
+
+async fn read_through(
+    connection: &Connection,
+    ticket: &str,
+    path: Option<String>,
+    start: u64,
+    end: Option<u64>,
+) -> (BlobReply, Vec<u8>) {
     let mut stream = connection.open("blob").unwrap();
     let request = BlobRequest::Read {
         ticket: ticket.into(),
+        path,
         start,
         end,
     };
@@ -646,6 +657,84 @@ async fn a_file_opened_on_the_file_stream_is_read_through_its_ticket_until_it_is
     assert_eq!(recv(&mut open).await.unwrap(), None);
     let (reply, _) = read_ticket(&connection, &ticket, 0, None).await;
     assert!(matches!(reply, BlobReply::Refused { .. }), "{reply:?}");
+}
+
+#[tokio::test]
+async fn a_folder_opened_on_the_file_stream_reads_only_the_files_within_it_until_it_is_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(work.join("assets")).unwrap();
+    std::fs::write(work.join("assets/light.png"), b"light").unwrap();
+    std::fs::write(dir.path().join("secret"), b"secret").unwrap();
+
+    let mut open = connection.open("file").unwrap();
+    let request = FileRequest::OpenFolder {
+        path: work.join("assets/..").display().to_string(),
+        temp: false,
+    };
+    open.send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    let reply: FileReply =
+        serde_json::from_slice(&recv(&mut open).await.unwrap().unwrap()).unwrap();
+    let FileReply::OpenedFolder { ticket, path } = reply else {
+        panic!("expected the folder opened, got {reply:?}");
+    };
+    assert_eq!(path, work.display().to_string());
+
+    let image = Some(work.join("assets/light.png").display().to_string());
+    let (reply, bytes) = read_through(&connection, &ticket, image.clone(), 0, None).await;
+    assert_eq!(
+        reply,
+        BlobReply::Part {
+            mime_type: "image/png".into(),
+            start: 0,
+            size: 5,
+            total: 5
+        }
+    );
+    assert_eq!(bytes, b"light");
+    let secret = Some(work.join("../secret").display().to_string());
+    let (reply, _) = read_through(&connection, &ticket, secret, 0, None).await;
+    assert!(matches!(reply, BlobReply::Refused { .. }), "{reply:?}");
+
+    open.finish();
+    assert_eq!(recv(&mut open).await.unwrap(), None);
+    let (reply, _) = read_through(&connection, &ticket, image, 0, None).await;
+    assert!(matches!(reply, BlobReply::Refused { .. }), "{reply:?}");
+}
+
+#[tokio::test]
+async fn a_folder_opened_with_the_temporary_folders_reads_within_them_too() {
+    // The test's own folder lies within the system's temporary folder.
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(dir.path().join("shot.png"), b"shot").unwrap();
+
+    let mut open = connection.open("file").unwrap();
+    let request = FileRequest::OpenFolder {
+        path: work.display().to_string(),
+        temp: true,
+    };
+    open.send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    let reply: FileReply =
+        serde_json::from_slice(&recv(&mut open).await.unwrap().unwrap()).unwrap();
+    let FileReply::OpenedFolder { ticket, .. } = reply else {
+        panic!("expected the folder opened, got {reply:?}");
+    };
+
+    let shot = Some(dir.path().join("shot.png").display().to_string());
+    let (_, bytes) = read_through(&connection, &ticket, shot, 0, None).await;
+    assert_eq!(bytes, b"shot");
 }
 
 async fn recv_work(stream: &mut adroit_link::Stream) -> WorkMessage {

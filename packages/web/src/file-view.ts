@@ -3,7 +3,7 @@
 
 import { icon } from "./icons.ts";
 import { keepLinksInView, readable } from "./markdown.ts";
-import { drawnMarkdown } from "./markdown-view.ts";
+import { drawnDocument } from "./markdown-view.ts";
 import { type ByteChannel, dataUrl, decodeText, openFile, shownAs, TEXT_SHOWN } from "./opened.ts";
 
 export interface FileView {
@@ -12,11 +12,16 @@ export interface FileView {
   close(): void;
 }
 
-/** A view of the file `path`, opened on the streams `open` opens; `closed` is told when its close button is pressed. */
+/**
+ * A view of the file `path`, opened on the streams `open` opens; `closed` is
+ * told when its close button is pressed. Markdown is drawn with the images
+ * within `folder` it names, the file's own folder unless said.
+ */
 export function fileView(
   open: (name: string) => ByteChannel,
   path: string,
   closed: () => void,
+  folder = path.slice(0, path.lastIndexOf("/")) || "/",
 ): FileView {
   const element = document.createElement("section");
   element.className = "file-view";
@@ -43,6 +48,7 @@ export function fileView(
   // opening or being read.
   const closing = new AbortController();
   let url: string | undefined;
+  let shownDocument: { close(): void } | undefined;
   const shown = async () => {
     const file = await openFile(open, path, closing.signal);
     const gone = () => closing.signal.aborted;
@@ -61,7 +67,9 @@ export function fileView(
           ? [note(`Only the first ${size(TEXT_SHOWN)} of ${size(file.size)} shown`)]
           : [];
       if (as === "text") return content.replaceChildren(pre, ...cut);
-      const drawn = drawnMarkdown(readable(text));
+      const markdown = drawnDocument(readable(text), path, folder, open);
+      shownDocument = markdown;
+      const drawn = markdown.element;
       drawn.className = "markdown";
       const source = Object.assign(document.createElement("button"), {
         type: "button",
@@ -123,6 +131,7 @@ export function fileView(
         }
       }
       content.replaceChildren();
+      shownDocument?.close();
       if (url !== undefined) URL.revokeObjectURL(url);
     },
   };

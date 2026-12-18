@@ -101,3 +101,12 @@ Short conversation connections do not flash a waiting page. Longer waits
 show a quiet opening notice; a saved conversation remains readable with
 reconnection status at its foot. A ready live conversation does not wait
 for browser storage before it is shown.
+
+Markdown in conversations and in documents shown leaves out images until the
+browser's settings allow them, local images and web images each on its own.
+Local images allowed, a conversation shows those within its session's folder,
+and a document those within its session's folder when it lies there, else
+within its own folder; either also shows those within the machine's temporary
+folders, where agents keep what they make to show. Any other image, reached
+through a link or otherwise, stays left out. The choice is kept in that browser
+and applies to what is shown at once.

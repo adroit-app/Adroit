@@ -26,6 +26,16 @@ pub enum FileRequest {
     /// Opens the file `path` to be shown: its contents are then read on
     /// `blob` streams through the ticket the answer carries, never by path.
     Open { path: String },
+    /// Opens the folder `path` for the files within it to be shown, as the
+    /// images a Markdown document drawn from that folder names: each is read
+    /// on `blob` streams through the ticket the answer carries and its path.
+    /// With `temp`, the ticket reads the files within the machine's
+    /// temporary folders too, where agents keep what they make to show.
+    OpenFolder {
+        path: String,
+        #[serde(default)]
+        temp: bool,
+    },
     /// Creates a new relative name below a chosen existing folder.
     Create {
         folder: String,
@@ -151,6 +161,13 @@ pub enum FileReply {
         /// Its type, as its name says.
         mime_type: String,
         size: u64,
+    },
+    /// The folder opened: `ticket` reads the files within it until the
+    /// stream ends.
+    OpenedFolder {
+        ticket: String,
+        /// The folder, absolute and with no `.` or `..` in it.
+        path: String,
     },
     /// The repositories ghq keeps, by path; none when ghq is not installed.
     Repositories {
@@ -399,6 +416,42 @@ mod tests {
             })
             .unwrap(),
             json!({"op": "opened", "ticket": "t1", "name": "a.png", "mime_type": "image/png", "size": 42})
+        );
+    }
+
+    #[test]
+    fn opening_a_folder_is_answered_with_a_ticket_and_the_folder_as_it_lies() {
+        assert_eq!(
+            serde_json::from_value::<FileRequest>(
+                json!({"op": "open_folder", "path": "/src/./docs"})
+            )
+            .unwrap(),
+            FileRequest::OpenFolder {
+                path: "/src/./docs".into(),
+                temp: false,
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(FileReply::OpenedFolder {
+                ticket: "t1".into(),
+                path: "/src/docs".into(),
+            })
+            .unwrap(),
+            json!({"op": "opened_folder", "ticket": "t1", "path": "/src/docs"})
+        );
+    }
+
+    #[test]
+    fn a_folder_may_be_opened_with_the_temporary_folders() {
+        assert_eq!(
+            serde_json::from_value::<FileRequest>(
+                json!({"op": "open_folder", "path": "/src", "temp": true})
+            )
+            .unwrap(),
+            FileRequest::OpenFolder {
+                path: "/src".into(),
+                temp: true,
+            }
         );
     }
 }

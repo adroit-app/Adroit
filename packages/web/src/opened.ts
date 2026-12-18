@@ -71,23 +71,8 @@ export async function openFile(
     async read(start, end) {
       const stream = opening("blob");
       try {
-        await stream.sendJson({ op: "read", ticket, start, end });
-        stream.finish();
-        const part = await stream.recvJson<BlobReply>();
-        if (part?.op !== "part")
-          throw new Error(part?.reason ?? "the blob stream ended with no answer");
-        if (part.start !== start || part.size > end - start)
-          throw new Error("the machine sent another part of the file than asked");
-        const bytes = new Uint8Array(part.size);
-        let at = 0;
-        for (;;) {
-          const piece = await stream.recv();
-          if (piece === undefined) break;
-          if (at + piece.length > bytes.length) throw new Error("more of the file came than said");
-          bytes.set(piece, at);
-          at += piece.length;
-        }
-        if (at !== bytes.length) throw new Error(`${at} of ${bytes.length} bytes of the file came`);
+        const { bytes } = await readPart(stream, { ticket, start, end });
+        if (bytes === undefined) throw new Error("the file was not read");
         return bytes;
       } finally {
         stream.close();
@@ -96,6 +81,43 @@ export async function openFile(
     },
     close,
   };
+}
+
+/** What a `blob` stream reads through a ticket: its file, or a file within its folder at `path`. */
+export interface PartAsked {
+  ticket: string;
+  path?: string;
+  start: number;
+  end: number;
+}
+
+/**
+ * The part `asked` names, read on `stream`; its bytes are left unread when
+ * `wanted` turns the part down by its size.
+ */
+export async function readPart(
+  stream: ByteChannel,
+  asked: PartAsked,
+  wanted: (total: number) => boolean = () => true,
+): Promise<{ total: number; bytes: Uint8Array<ArrayBuffer> | undefined }> {
+  await stream.sendJson({ op: "read", ...asked });
+  stream.finish();
+  const part = await stream.recvJson<BlobReply>();
+  if (part?.op !== "part") throw new Error(part?.reason ?? "the blob stream ended with no answer");
+  if (part.start !== asked.start || part.size > asked.end - asked.start)
+    throw new Error("the machine sent another part of the file than asked");
+  if (!wanted(part.total)) return { total: part.total, bytes: undefined };
+  const bytes = new Uint8Array(part.size);
+  let at = 0;
+  for (;;) {
+    const piece = await stream.recv();
+    if (piece === undefined) break;
+    if (at + piece.length > bytes.length) throw new Error("more of the file came than said");
+    bytes.set(piece, at);
+    at += piece.length;
+  }
+  if (at !== bytes.length) throw new Error(`${at} of ${bytes.length} bytes of the file came`);
+  return { total: part.total, bytes };
 }
 
 /**
