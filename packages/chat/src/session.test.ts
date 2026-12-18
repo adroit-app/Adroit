@@ -6,6 +6,7 @@ import type {
 } from "@adroit-app/chat-core";
 import { ChatController } from "@adroit-app/chat-core";
 import { assert, describe, expect, it } from "vitest";
+import type { ConversationReplay } from "./replay.ts";
 import { type Blobs, type Channel, resumeRefused, sessionChat, unanswered } from "./session.ts";
 
 /** A session stream whose host's side the test plays. */
@@ -1020,6 +1021,7 @@ it("exposes saved history only after a complete replay and never includes old qu
     through: 2,
     stopped: false,
     updates: [update(1, "Saved").acp.params],
+    seqs: [1],
   });
   stream.reply(update(3, " latest"));
   await settle();
@@ -1152,5 +1154,200 @@ describe("resuming from a saved copy of the conversation", () => {
       (error: unknown) => error,
     );
     expect(resumeRefused(error)).toBe(true);
+  });
+});
+
+describe("history older than what the chat was told", () => {
+  const said = (text: string): UpdateSessionNotification =>
+    update(0, text).acp.params as UpdateSessionNotification;
+
+  async function resumedFrom(stream: FakeStream, copy: ConversationReplay) {
+    const histories: Array<() => ConversationReplay> = [];
+    const chat = sessionChat(stream, undefined, {
+      resume: copy,
+      history: (read) => histories.push(read),
+    });
+    stream.reply(hello);
+    while (!stream.acp().some((m) => m.method === "initialize")) await settle();
+    stream.reply(initialized(), { op: "caught_up", last: copy.through });
+    return { connection: await chat, histories };
+  }
+
+  const earlierAsked = (stream: FakeStream) =>
+    stream.sent.filter((m) => (m as { op: string }).op === "earlier");
+
+  it("is asked of the host from before the oldest update held, and told in log order", async () => {
+    const stream = new FakeStream();
+    const { connection } = await resumedFrom(stream, {
+      sessionId: "s1",
+      through: 9,
+      stopped: false,
+      updates: [said("eight"), said("nine")],
+      seqs: [8, 9],
+    });
+
+    const asked = connection.earlier?.();
+    while (earlierAsked(stream).length === 0) await settle();
+    stream.reply({
+      op: "earlier",
+      entries: [update(5, "five").acp, ask(6, "q").acp, update(7, "seven").acp].map((acp, at) => ({
+        seq: 5 + at,
+        at: 0,
+        acp,
+      })),
+      more: true,
+    });
+    const told = await asked;
+
+    expect(earlierAsked(stream)[0]).toMatchObject({ op: "earlier", before: 8 });
+    expect(told?.more).toBe(true);
+    expect(
+      told?.updates.map((one) => (one.update as { content: { text: string } }).content.text),
+    ).toEqual(["five", "seven"]);
+  });
+
+  it("goes on from the oldest entry the last answer held", async () => {
+    const stream = new FakeStream();
+    const { connection } = await resumedFrom(stream, {
+      sessionId: "s1",
+      through: 9,
+      stopped: false,
+      updates: [said("nine")],
+      seqs: [9],
+    });
+    const first = connection.earlier?.();
+    while (earlierAsked(stream).length === 0) await settle();
+    stream.reply({
+      op: "earlier",
+      entries: [{ ...update(7, "seven") }].map(({ seq, at, acp }) => ({ seq, at, acp })),
+      more: true,
+    });
+    await first;
+
+    const second = connection.earlier?.();
+    while (earlierAsked(stream).length < 2) await settle();
+    stream.reply({ op: "earlier", entries: [], more: false });
+
+    expect(earlierAsked(stream)[1]).toMatchObject({ before: 7 });
+    expect(await second).toEqual({ updates: [], more: false });
+  });
+
+  it("asks again past a run that holds no update", async () => {
+    const stream = new FakeStream();
+    const { connection } = await resumedFrom(stream, {
+      sessionId: "s1",
+      through: 9,
+      stopped: false,
+      updates: [said("nine")],
+      seqs: [9],
+    });
+    const told = connection.earlier?.();
+    while (earlierAsked(stream).length === 0) await settle();
+    stream.reply({ op: "earlier", entries: [{ seq: 8, at: 0, acp: ask(8, "q").acp }], more: true });
+    while (earlierAsked(stream).length < 2) await settle();
+    stream.reply({
+      op: "earlier",
+      entries: [{ seq: 4, at: 0, acp: update(4, "four").acp }],
+      more: false,
+    });
+
+    expect(earlierAsked(stream)[1]).toMatchObject({ before: 8 });
+    expect((await told)?.updates).toHaveLength(1);
+    expect((await told)?.more).toBe(false);
+  });
+
+  it("is told without the marker that ends a replay", async () => {
+    const stream = new FakeStream();
+    const { connection } = await resumedFrom(stream, {
+      sessionId: "s1",
+      through: 9,
+      stopped: false,
+      updates: [said("nine")],
+      seqs: [9],
+    });
+    const told = connection.earlier?.();
+    while (earlierAsked(stream).length === 0) await settle();
+    const complete = {
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: { sessionId: "s1", update: { sessionUpdate: "replay_complete" } },
+    };
+    stream.reply({
+      op: "earlier",
+      entries: [
+        { seq: 3, at: 0, acp: complete },
+        { seq: 4, at: 0, acp: update(4, "four").acp },
+      ],
+      more: false,
+    });
+
+    expect((await told)?.updates.map((one) => one.update.sessionUpdate)).toEqual([
+      "agent_message_chunk",
+    ]);
+  });
+
+  it("is told to a chat that connects later, and kept with the saved copy", async () => {
+    const stream = new FakeStream();
+    const { connection, histories } = await resumedFrom(stream, {
+      sessionId: "s1",
+      through: 9,
+      stopped: false,
+      updates: [said("nine")],
+      seqs: [9],
+    });
+    const told = connection.earlier?.();
+    while (earlierAsked(stream).length === 0) await settle();
+    stream.reply({
+      op: "earlier",
+      entries: [{ seq: 4, at: 0, acp: update(4, "four").acp }],
+      more: false,
+    });
+    await told;
+
+    const { client, said: heard } = recorder();
+    connection.connect(client);
+    await connection.replayed();
+    expect(heard).toEqual(["four", "nine"]);
+    expect(histories.at(-1)?.().seqs).toEqual([4, 9]);
+  });
+
+  it("is nothing when the saved copy does not say where its updates lie in the log", async () => {
+    const stream = new FakeStream();
+    const { connection } = await resumedFrom(stream, {
+      sessionId: "s1",
+      through: 9,
+      stopped: false,
+      updates: [said("nine")],
+    });
+
+    expect(await connection.earlier?.()).toEqual({ updates: [], more: false });
+    expect(earlierAsked(stream)).toEqual([]);
+  });
+
+  it("is nothing when the whole log was told from its first entry", async () => {
+    const stream = new FakeStream();
+    const connection = await opened(stream);
+    stream.reply(update(1, "one"), { op: "caught_up", last: 1 });
+    await connection.replayed();
+
+    expect(await connection.earlier?.()).toEqual({ updates: [], more: false });
+    expect(earlierAsked(stream)).toEqual([]);
+  });
+});
+
+describe("the saved copy of a conversation", () => {
+  it("says where each update lies in the log", async () => {
+    const stream = new FakeStream();
+    const histories: Array<() => ConversationReplay> = [];
+    const chat = sessionChat(stream, undefined, { history: (read) => histories.push(read) });
+    stream.reply(hello);
+    while (!stream.acp().some((m) => m.method === "initialize")) await settle();
+    stream.reply(initialized(), update(1, "one"), ask(2, "q"), update(3, "three"), {
+      op: "caught_up",
+      last: 3,
+    });
+    await (await chat).replayed();
+
+    expect(histories.at(-1)?.().seqs).toEqual([1, 3]);
   });
 });

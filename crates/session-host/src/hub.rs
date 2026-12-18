@@ -8,7 +8,7 @@
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io;
 
-use adroit_protocol::session::{AcpRevision, Entry, SessionReply, SessionRequest};
+use adroit_protocol::session::{self, AcpRevision, Entry, SessionReply, SessionRequest};
 use serde_json::{Value, json};
 
 use crate::log::Log;
@@ -226,6 +226,10 @@ impl Hub {
                     last: self.log.last(),
                     activity: Some(self.activity()),
                 },
+            )]),
+            SessionRequest::Earlier { before, most } => Ok(vec![Out::Client(
+                client,
+                session::earlier(self.log.before(before), before, most),
             )]),
             // Host-private grants and commands must never enter client replies
             // or the conversation log.
@@ -1248,6 +1252,45 @@ mod tests {
             told,
             vec![(3, question), (4, queue(2)), (6, update(6))],
             "the open question and the latest queue come first, in log order"
+        );
+    }
+
+    #[test]
+    fn earlier_entries_are_told_to_the_client_that_asked_alone_without_subscribing_it() {
+        let (mut hub, _dir) = hub(u64::MAX);
+        for n in 1..=4 {
+            hub.from_agent(update(n), 0).unwrap();
+        }
+        let client = hub.connect();
+
+        let out = hub
+            .from_client(client, SessionRequest::Earlier { before: 4, most: 2 }, 0)
+            .unwrap();
+
+        assert_eq!(
+            out,
+            vec![Out::Client(
+                client,
+                SessionReply::Earlier {
+                    entries: vec![
+                        Entry {
+                            seq: 2,
+                            at: 0,
+                            acp: update(2)
+                        },
+                        Entry {
+                            seq: 3,
+                            at: 0,
+                            acp: update(3)
+                        },
+                    ],
+                    more: true,
+                }
+            )]
+        );
+        assert!(
+            hub.from_agent(update(5), 0).unwrap().is_empty(),
+            "asking for earlier entries subscribes no one"
         );
     }
 

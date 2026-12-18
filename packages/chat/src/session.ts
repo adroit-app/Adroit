@@ -10,6 +10,7 @@ import type {
   CreateElicitationRequest,
   Delivering,
   DeliveryOutcome,
+  EarlierHistory,
   PromptDelivery,
   PromptResponse,
   RequestPermissionRequest,
@@ -43,7 +44,15 @@ type Reply =
   | { op: "truncated"; first: number }
   | { op: "caught_up"; last: number }
   | { op: "acp"; acp: Message }
-  | { op: "already_answered"; id: unknown };
+  | { op: "already_answered"; id: unknown }
+  | { op: "earlier"; entries: Entry[]; more: boolean };
+
+/** An entry of the session's log, as the host numbers it. */
+interface Entry {
+  seq: number;
+  at: number;
+  acp: Message;
+}
 
 /** The agent's requests the chat answers; any other is the agent's alone. */
 const QUESTIONS = new Set(["session/request_permission", "elicitation/create"]);
@@ -57,6 +66,9 @@ const INITIALIZE = "adroit-initialize";
  * prompt with images may be longer.
  */
 const PIECE = 1 << 20;
+
+/** The most entries asked for at once when the reader reaches back past what is held. */
+const EARLIER_RUN = 200;
 
 /** The most images read at once: each read holds one of the link's streams, which are limited. */
 const READS_AT_ONCE = 4;
@@ -152,6 +164,16 @@ class Session {
   #readOnly = false;
   /** Every entry so far, so a chat that connects later is told all of it. */
   readonly #log: Message[] = [];
+  /** Where each of `#log` lies in the host's log; 0 where a saved copy did not say. */
+  readonly #seqs: number[] = [];
+  /**
+   * The first entry of the host's log held, so what is older is asked from
+   * before it; null where a saved copy did not say.
+   */
+  #oldest: number | null = 1;
+  #earlierAnswer:
+    | { resolve(answer: { entries: Entry[]; more: boolean }): void; reject(error: Error): void }
+    | undefined;
   /** The host let the start of the log go before telling it. */
   #cut = false;
   /** The agent's questions no one has answered, by id. */
@@ -181,10 +203,46 @@ class Session {
     this.#options = options;
     const resume = options.resume;
     if (resume) {
-      for (const params of resume.updates)
+      resume.updates.forEach((params, at) => {
         this.#log.push({ jsonrpc: "2.0", method: "session/update", params });
+        this.#seqs.push(resume.seqs?.[at] ?? 0);
+      });
       this.#received = resume.through;
       this.#cut = true;
+      this.#oldest = resume.seqs ? (resume.seqs[0] ?? resume.through + 1) : null;
+    }
+  }
+
+  /** The updates logged before those held, told a run at a time as the reader reaches them. */
+  async #earlier(): Promise<EarlierHistory> {
+    for (;;) {
+      const before = this.#oldest;
+      if (before === null || before <= 1) return { updates: [], more: false };
+      const answer = await new Promise<{ entries: Entry[]; more: boolean }>((resolve, reject) => {
+        this.#earlierAnswer = { resolve, reject };
+        this.#send({ op: "earlier", before, most: EARLIER_RUN }).catch(reject);
+      });
+      this.#oldest = answer.more ? (answer.entries[0]?.seq ?? 1) : 1;
+      const run = answer.entries.filter(
+        (entry) =>
+          entry.acp.method === "session/update" &&
+          (entry.acp.params as UpdateSessionNotification).update.sessionUpdate !==
+            "replay_complete",
+      );
+      for (const entry of run) this.#prefetch(entry.acp.params as UpdateSessionNotification);
+      const updates = await Promise.all(
+        run.map(async (entry) => {
+          const update = entry.acp.params as UpdateSessionNotification;
+          if (!this.#linksImage(update)) return update;
+          const shown = await this.#shown(update);
+          this.#shownUpdates.set(update, shown);
+          return shown;
+        }),
+      );
+      this.#log.unshift(...run.map((entry) => entry.acp));
+      this.#seqs.unshift(...run.map((entry) => entry.seq));
+      this.#historyChanged();
+      if (updates.length > 0 || this.#oldest <= 1) return { updates, more: this.#oldest > 1 };
     }
   }
 
@@ -323,6 +381,7 @@ class Session {
             },
           }
         : {}),
+      earlier: () => this.#earlier(),
       connect: (client) => this.#connect(client),
       close: () => this.#close(),
     };
@@ -375,7 +434,7 @@ class Session {
         this.#hello(reply.session);
         return;
       case "entry":
-        this.#entry(reply.acp);
+        this.#entry(reply.acp, reply.seq);
         this.#received = Math.max(this.#received, reply.seq);
         this.#historyChanged();
         for (const ready of this.#progress) ready();
@@ -384,6 +443,10 @@ class Session {
       case "truncated":
         this.#cut = true;
         if (this.#options.resume) this.#refuse();
+        return;
+      case "earlier":
+        this.#earlierAnswer?.resolve(reply);
+        this.#earlierAnswer = undefined;
         return;
       case "caught_up":
         if (this.#options.resume && !this.#caughtUp) {
@@ -420,8 +483,9 @@ class Session {
     this.#close();
   }
 
-  #entry(message: Message): void {
+  #entry(message: Message, seq: number): void {
     this.#log.push(message);
+    this.#seqs.push(seq);
     const cancelled = cancelledRequest(message);
     if (cancelled !== undefined) {
       this.#open.delete(cancelled);
@@ -449,17 +513,21 @@ class Session {
     try {
       this.#options.history?.((maxUpdates = Number.POSITIVE_INFINITY) => {
         const updates: UpdateSessionNotification[] = [];
+        const seqs: number[] = [];
         for (let at = this.#log.length - 1; at >= 0 && updates.length < maxUpdates; at--) {
           const message = this.#log[at];
           if (message?.method !== "session/update") continue;
           const update = message.params as UpdateSessionNotification;
           updates.push(this.#shownUpdates.get(update) ?? update);
+          seqs.push(this.#seqs[at] ?? 0);
         }
+        const placed = seqs.every((seq) => seq > 0);
         return {
           sessionId: this.#sessionId,
           through: this.#received,
           stopped: this.#readOnly,
           updates: updates.reverse(),
+          ...(placed ? { seqs: seqs.reverse() } : {}),
         };
       });
     } catch {
@@ -702,6 +770,8 @@ class Session {
     }
     this.#waiting.clear();
     this.#client?.closed?.(error);
+    this.#earlierAnswer?.reject(new Error(error ?? "the session ended"));
+    this.#earlierAnswer = undefined;
     this.#stream.close();
   }
 

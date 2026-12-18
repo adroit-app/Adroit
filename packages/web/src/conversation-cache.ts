@@ -297,6 +297,10 @@ function validReplay(value: unknown): value is ConversationReplay {
     (replay.through ?? -1) >= 0 &&
     typeof replay.stopped === "boolean" &&
     Array.isArray(replay.updates) &&
+    (replay.seqs === undefined ||
+      (Array.isArray(replay.seqs) &&
+        replay.seqs.length === replay.updates.length &&
+        replay.seqs.every((seq) => Number.isSafeInteger(seq) && seq > 0))) &&
     replay.updates.every(
       (update) =>
         update &&
@@ -317,8 +321,10 @@ export function recentConversation(
   maxUpdates: number,
 ): ConversationReplay | undefined {
   if (!validReplay(replay)) return;
-  const recent: ConversationReplay = { ...replay, updates: [] };
+  const { seqs, ...rest } = replay;
+  const recent: ConversationReplay = { ...rest, updates: [], ...(seqs ? { seqs: [] } : {}) };
   const updates: ConversationReplay["updates"][number][] = [];
+  const kept: number[] = [];
   const size = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
   try {
     let bytes = size(recent);
@@ -327,13 +333,20 @@ export function recentConversation(
     for (let at = replay.updates.length - 1; at >= first; at--) {
       const update = replay.updates[at];
       if (!update) continue;
-      const added = size(update) + (updates.length > 0 ? 1 : 0);
+      const seq = seqs?.[at];
+      const added =
+        size(update) + (seq === undefined ? 0 : size(seq)) + (updates.length > 0 ? 2 : 0);
       if (bytes + added > maxBytes) break;
       updates.push(update);
+      if (seq !== undefined) kept.push(seq);
       bytes += added;
     }
     if (replay.updates.length > 0 && updates.length === 0) return;
-    return { ...recent, updates: updates.reverse() };
+    return {
+      ...recent,
+      updates: updates.reverse(),
+      ...(seqs ? { seqs: kept.reverse() } : {}),
+    };
   } catch {
     return;
   }

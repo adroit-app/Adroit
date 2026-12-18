@@ -20,7 +20,7 @@
     "packages/chat": {
       "name": "@next-adroit/chat",
       "dependencies": {
-        "@adroit-app/chat-core": "0.17.1",
+        "@adroit-app/chat-core": "0.18.0",
       },
     },
     "packages/link": {
@@ -32,8 +32,8 @@
     "packages/web": {
       "name": "@next-adroit/web",
       "dependencies": {
-        "@adroit-app/chat-core": "0.17.1",
-        "@adroit-app/chat-ui": "0.17.1",
+        "@adroit-app/chat-core": "0.18.0",
+        "@adroit-app/chat-ui": "0.18.0",
         "@arto-app/markdown": "0.50.1",
         "@next-adroit/chat": "workspace:*",
         "@next-adroit/link": "workspace:*",
@@ -45,9 +45,9 @@
     },
   },
   "packages": {
-    "@adroit-app/chat-core": ["@adroit-app/chat-core@0.17.1", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.12.1" } }, "sha512-qXPRX35qWbqrzQu8UaPzaF/JiWyJt4WMLVHxLD9Vl9yaKTeBY6EmieiBenhvaAY53Yz8BVUfF6lyXZALdwgbvg=="],
+    "@adroit-app/chat-core": ["@adroit-app/chat-core@0.18.0", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.12.1" } }, "sha512-CvDXV0aQLvk8WrtSwr5gjmfJMSxxYvlWeP2L7MT4w+uJShovMKpwN4ID1TlHc+IMTkfW4xUwY/8M7doL/OnnXw=="],
 
-    "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.17.1", "", { "dependencies": { "@adroit-app/chat-core": "0.17.1", "@agentclientprotocol/sdk": "^2.12.1", "@arto-app/markdown": "^0.50.2", "@tabler/icons": "^3.55.0", "lit": "^3.3.3" } }, "sha512-wzodXh2KlD226pxixJnMAkLgwxNLOgiBQe9kJu/Kz/H6fKdDRU4ibWcWA4sLTOAXvBy0kGw1tgDOWcC9NJa8/w=="],
+    "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.18.0", "", { "dependencies": { "@adroit-app/chat-core": "0.18.0", "@agentclientprotocol/sdk": "^2.12.1", "@arto-app/markdown": "^0.50.2", "@tabler/icons": "^3.55.0", "lit": "^3.3.3" } }, "sha512-xgZ7iaUkxm4ZxSHMBvDi+SQYod+R/dYI7KFMDP/BPTfDHbP5YZwJWlFylXcBoFzSGXESL2k4lReQRKwyfekyuQ=="],
 
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.12.1", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-STHv/LxeTJaJyZkEsz0HxMxNY3Vmqflh4IZiJcmn/1XdzVRtV8Mte5AKbyNycK4eNav8/B20ThkzVxi2E8jmEg=="],
 

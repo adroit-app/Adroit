@@ -6,6 +6,8 @@ export interface ConversationReplay {
   through: number;
   stopped: boolean;
   updates: readonly UpdateSessionNotification[];
+  /** Where each of `updates` lies in the session's log, so what is older can be asked for. */
+  seqs?: readonly number[];
 }
 
 export function replayConversation(replay: ConversationReplay): ChatConnection {

@@ -78,6 +78,9 @@ pub(crate) async fn sleeping_replies(
             replies.push(SessionReply::CaughtUp { last });
             replies
         }
+        SessionRequest::Earlier { before, most } => {
+            vec![adroit_protocol::session::earlier(&entries, *before, *most)]
+        }
         SessionRequest::Acp { acp } if acp["method"] == "initialize" => acp
             .get("id")
             .map(|id| {
@@ -295,6 +298,13 @@ async fn replay_with(
                         send(&stream, &SessionReply::Entry(entry.clone())).await?;
                     }
                     send(&stream, &SessionReply::CaughtUp { last }).await?;
+                }
+                SessionRequest::Earlier { before, most } => {
+                    send(
+                        &stream,
+                        &adroit_protocol::session::earlier(&entries, before, most),
+                    )
+                    .await?
                 }
                 SessionRequest::Status => {
                     send(

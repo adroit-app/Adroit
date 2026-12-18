@@ -32,3 +32,11 @@ it("saves nothing when the latest update alone is too large to keep", () => {
   const original = replay(["Earlier", "huge".repeat(1000)]);
   expect(recentConversation(original, 600, 8)).toBeUndefined();
 });
+it("keeps where each kept update lies in the log", () => {
+  const original = { ...replay(["a", "huge".repeat(1000), "b", "c"]), seqs: [3, 5, 8, 9] };
+  const recent = recentConversation(original, 600, 8);
+  expect(recent?.seqs).toEqual([8, 9]);
+});
+it("refuses a copy whose places do not match its updates", () => {
+  expect(recentConversation({ ...replay(["a", "b"]), seqs: [1] }, 600, 8)).toBeUndefined();
+});

@@ -60,6 +60,9 @@ pub enum SessionRequest {
     /// Whether the agent waits on the user, answered at once and needing no
     /// subscription: what a list of sessions shows of each.
     Status,
+    /// The latest `most` entries logged before `before`, answered at once and
+    /// needing no subscription: history older than what a client holds.
+    Earlier { before: u64, most: u32 },
 }
 
 /// What a session host says on a session's stream.
@@ -124,6 +127,40 @@ pub enum SessionReply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         activity: Option<crate::sessions::SessionActivity>,
     },
+    /// The answer to `earlier`, oldest first, and whether the log still holds
+    /// anything older than them.
+    Earlier {
+        entries: Vec<Entry>,
+        more: bool,
+    },
+}
+
+/// The most entries one `earlier` is answered with, however many it asks for.
+pub const MOST_EARLIER: u32 = 512;
+
+/// The answer to `earlier` from `log`, oldest first: of the entries before
+/// `before`, the latest `most`.
+pub fn earlier<'a>(
+    log: impl IntoIterator<Item = &'a Entry>,
+    before: u64,
+    most: u32,
+) -> SessionReply {
+    let most = most.min(MOST_EARLIER) as usize;
+    let mut entries = std::collections::VecDeque::with_capacity(most.min(1024));
+    let mut more = false;
+    for entry in log.into_iter().take_while(|entry| entry.seq < before) {
+        if entries.len() == most {
+            more = true;
+            entries.pop_front();
+        }
+        if most > 0 {
+            entries.push_back(entry.clone());
+        }
+    }
+    SessionReply::Earlier {
+        entries: entries.into(),
+        more,
+    }
 }
 
 /// `envelope` as a session stream carries it: its JSON and a newline.
@@ -197,6 +234,52 @@ mod tests {
             },
             json!({"op": "status", "waiting": true, "last": 9}),
         );
+    }
+
+    #[test]
+    fn earlier_entries_are_asked_without_subscribing_and_say_whether_more_are_older() {
+        round_trip_request(
+            SessionRequest::Earlier {
+                before: 40,
+                most: 2,
+            },
+            json!({"op": "earlier", "before": 40, "most": 2}),
+        );
+        let entry = Entry {
+            seq: 38,
+            at: 0,
+            acp: json!({}),
+        };
+        round_trip_reply(
+            SessionReply::Earlier {
+                entries: vec![entry],
+                more: true,
+            },
+            json!({"op": "earlier", "entries": [{"seq": 38, "at": 0, "acp": {}}], "more": true}),
+        );
+    }
+
+    #[test]
+    fn earlier_tells_the_latest_entries_before_the_one_named_and_whether_any_is_older() {
+        let log: Vec<Entry> = (3..=9)
+            .map(|seq| Entry {
+                seq,
+                at: 0,
+                acp: json!(seq),
+            })
+            .collect();
+        let seqs = |reply: SessionReply| match reply {
+            SessionReply::Earlier { entries, more } => (
+                entries.iter().map(|entry| entry.seq).collect::<Vec<_>>(),
+                more,
+            ),
+            other => panic!("expected earlier, got {other:?}"),
+        };
+
+        assert_eq!(seqs(earlier(&log, 8, 2)), (vec![6, 7], true));
+        assert_eq!(seqs(earlier(&log, 5, 2)), (vec![3, 4], false));
+        assert_eq!(seqs(earlier(&log, 3, 2)), (vec![], false));
+        assert_eq!(seqs(earlier(&log, 99, 100)), ((3..=9).collect(), false));
     }
 
     #[test]

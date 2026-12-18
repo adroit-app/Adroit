@@ -467,12 +467,12 @@ pub async fn run(config: Config) -> io::Result<End> {
                         hub.disconnect(client);
                         continue;
                     }
-                    if !matches!(request, SessionRequest::Status | SessionRequest::Subscribe { .. } | SessionRequest::Stop)
+                    if !matches!(request, SessionRequest::Status | SessionRequest::Earlier { .. } | SessionRequest::Subscribe { .. } | SessionRequest::Stop)
                         && !native::input(&mut native, &mut clients, client)? {
                         hub.disconnect(client);
                         continue;
                     }
-                    if !matches!(request, SessionRequest::Status) {
+                    if !matches!(request, SessionRequest::Status | SessionRequest::Earlier { .. }) {
                         idle.input();
                         resume_input(&mut preparing, &mut clients)?;
                     }
@@ -568,13 +568,13 @@ pub async fn run(config: Config) -> io::Result<End> {
                         continue;
                     }
                     capabilities.accepted = Some(delivery);
-                    if !matches!(request, SessionRequest::Status | SessionRequest::Subscribe { .. } | SessionRequest::Stop)
+                    if !matches!(request, SessionRequest::Status | SessionRequest::Earlier { .. } | SessionRequest::Subscribe { .. } | SessionRequest::Stop)
                         && !native::input(&mut native, &mut clients, client)? {
                         managed.remove(&client);
                         hub.disconnect(client);
                         continue;
                     }
-                    if !matches!(request, SessionRequest::Status) {
+                    if !matches!(request, SessionRequest::Status | SessionRequest::Earlier { .. }) {
                         idle.input();
                         resume_input(&mut preparing, &mut clients)?;
                     }
