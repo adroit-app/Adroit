@@ -64,13 +64,18 @@ export function restartAsked(what: Restarted, machine: string): Asked {
       };
 }
 
-/** What the window says once `machine` answered, `refused` saying why it did not restart `what`. */
-export function restartTold(what: Restarted, machine: string, refused?: string): string {
+/**
+ * What the window says once `machine` answered, `refused` saying why it did not
+ * restart `what`. A server that will restart has no result yet to say.
+ */
+export function restartTold(
+  what: Restarted,
+  machine: string,
+  refused?: string,
+): string | undefined {
   const named = what === "server" ? "server" : "terminal host";
   if (refused !== undefined) return `The ${named} of ${machine} was not restarted: ${refused}`;
-  return what === "server"
-    ? `The server of ${machine} is restarting`
-    : `The terminal host of ${machine} restarted`;
+  return what === "server" ? undefined : `The terminal host of ${machine} restarted`;
 }
 
 /**

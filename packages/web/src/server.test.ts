@@ -59,11 +59,17 @@ it("asks before a restart, saying what goes on and what ends", () => {
 });
 
 it("says whether the machine restarted what it was asked to, and why not", () => {
-  expect(restartTold("server", "linux")).toBe("The server of linux is restarting");
+  expect(restartTold("server", "linux", "busy")).toBe(
+    "The server of linux was not restarted: busy",
+  );
   expect(restartTold("terminal_host", "linux")).toBe("The terminal host of linux restarted");
   expect(restartTold("terminal_host", "linux", "it is not linked")).toBe(
     "The terminal host of linux was not restarted: it is not linked",
   );
+});
+
+it("says no result of a server still restarting", () => {
+  expect(restartTold("server", "linux")).toBeUndefined();
 });
 
 it("tells a window its machine's server is older only when both builds are stamped", () => {

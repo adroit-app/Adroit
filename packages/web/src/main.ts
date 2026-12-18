@@ -216,6 +216,8 @@ interface Place {
   relayNotices?: ReturnType<typeof relayReview>;
   pairingNotices?: ReturnType<typeof pairingNotices>;
   serverNotice?: ReturnType<typeof serverNotice>;
+  /** Its server said it restarts, and the window has not linked to it again. */
+  restarting?: boolean;
   watch?: SessionsWatch;
   terminalWatch?: TerminalsWatch;
   work?: WorkWatch;
@@ -947,16 +949,30 @@ async function main(): Promise<void> {
   });
   // The desktop's page holds no key to pair with, so only a browser adds a machine.
   frame.sidebar.append(trees, ...(desktop ? [] : [adding.element]));
+  const drawRestarting = () =>
+    frame.restarting(
+      [...places.values()].filter((place) => place.restarting).map((place) => place.name),
+    );
   const restartOn = (place: Place, what: Restarted) => {
+    const tell = (refused?: string) => {
+      const told = restartTold(what, place.name, refused);
+      if (told !== undefined) status.say(told);
+    };
     askDialog(restartAsked(what, place.name), () => {
       const link = place.link;
       if (!link) {
-        status.say(restartTold(what, place.name, "it is not linked"));
+        tell("it is not linked");
         return;
       }
       const asked: AskServer = (request) => link.ask<ServerReply>("server", request);
-      void (what === "server" ? restartServer(asked) : restartTerminalHost(asked)).then((refused) =>
-        status.say(restartTold(what, place.name, refused)),
+      void (what === "server" ? restartServer(asked) : restartTerminalHost(asked)).then(
+        (refused) => {
+          if (what === "server" && refused === undefined) {
+            place.restarting = true;
+            drawRestarting();
+          }
+          tell(refused);
+        },
       );
     });
   };
@@ -1010,6 +1026,7 @@ async function main(): Promise<void> {
                 renameDialog(place.name, (name) => {
                   renameMachine(localStorage, place.server, name);
                   place.name = name;
+                  drawRestarting();
                   place.tree.rename(name);
                   place.details.rename(name);
                 });
@@ -1298,6 +1315,8 @@ async function main(): Promise<void> {
   if (desktop) keysChanged = followMenu(desktop, runAction);
   const linked = (place: Place, made: Link) => {
     place.link = made;
+    place.restarting = false;
+    drawRestarting();
     place.pairingNotices?.close();
     place.pairingNotices = pairingNotices(
       place.name,

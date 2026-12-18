@@ -56,6 +56,8 @@ export interface Shell {
   crumbs(parts: Crumb[]): void;
   /** Says how many sessions wait on the user, and how many are working. */
   standing(counts: { waiting: number; working: number }): void;
+  /** Says in the header which machines' servers are restarting, until none is named. */
+  restarting(machines: readonly string[]): void;
   /**
    * Shows a side, or puts it away; `undefined` turns it over. What the user
    * chose is remembered; what the page does for a narrow screen is not.
@@ -89,6 +91,7 @@ export type Narrow = Pick<MediaQueryList, "matches" | "addEventListener">;
 export function shell(keep?: Keep, narrow: Narrow = matchMedia(NARROW_QUERY)): Shell {
   const crumbs = element("div", { className: "header-crumbs" });
   const chips = element("div", { className: "header-chips" });
+  const restarts = element("div", { className: "header-chips header-restarts", role: "status" });
   const toggles = {
     sidebar: paneToggle("layout-sidebar", "Show or hide the tree", "tree.toggle"),
     details: paneToggle("layout-sidebar-right", "Show or hide the details", "details.toggle"),
@@ -105,6 +108,7 @@ export function shell(keep?: Keep, narrow: Narrow = matchMedia(NARROW_QUERY)): S
     toggles.sidebar,
     crumbs,
     element("span", { className: "flex-spacer" }),
+    restarts,
     chips,
     settings,
     toggles.details,
@@ -271,6 +275,24 @@ export function shell(keep?: Keep, narrow: Narrow = matchMedia(NARROW_QUERY)): S
             element("span", { className: "chip-words" }, " working"),
           ),
         );
+    },
+    restarting(machines) {
+      restarts.replaceChildren();
+      const [first] = machines;
+      if (first === undefined) return;
+      restarts.append(
+        element(
+          "span",
+          { className: "header-chip", title: `Restarting the server of ${machines.join(", ")}` },
+          glyph("run", 12),
+          "Restarting",
+          element(
+            "span",
+            { className: "header-chip-name" },
+            machines.length === 1 ? first : `${machines.length} servers`,
+          ),
+        ),
+      );
     },
     toggle(side, on, remember = true) {
       shown = toggled(shown, side, on, narrow?.matches ?? false);

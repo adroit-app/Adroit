@@ -56,6 +56,9 @@
     gap: 4px;
     padding-inline: 6px;
   }
+  .header-chip-name {
+    max-width: 10ch;
+  }
   .chip-words,
   .header-crumbs > :not(:last-child) {
     display: none;

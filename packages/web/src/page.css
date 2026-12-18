@@ -271,6 +271,18 @@ a:hover {
   font-size: 12px;
   white-space: nowrap;
 }
+.header-restarts,
+.header-restarts > .header-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.header-chip-name {
+  min-width: 0;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .header-chip.wait {
   background: var(--wait-tint-soft);
   color: var(--wait);
