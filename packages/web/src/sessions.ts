@@ -22,6 +22,8 @@ export interface Session {
     | "failed"
     | "released";
   completed?: number;
+  /** Work its agent started goes on in the background. */
+  background?: boolean;
   unread?: boolean;
   cwd: string;
   /** The git repository the session works in, by its main worktree, or else its directory. */

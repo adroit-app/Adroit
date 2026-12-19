@@ -424,6 +424,14 @@ export const IdleSession: StoryObj = {
       waiting: false,
     }),
 };
+export const BackgroundSession: StoryObj = {
+  render: (_, context) =>
+    session("overview", context, undefined, false, false, "Waiting on a background build", {
+      state: "idle",
+      waiting: false,
+      background: true,
+    }),
+};
 export const SleepingSession: StoryObj = {
   render: (_, context) =>
     session("overview", context, undefined, false, true, "Ready to wake on the next prompt", {

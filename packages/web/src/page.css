@@ -514,6 +514,9 @@ button.list-row:hover {
 .state-glyph.run {
   color: var(--run);
 }
+.state-glyph.background {
+  color: var(--text-2);
+}
 .state-glyph.done {
   color: var(--done);
 }
@@ -525,6 +528,7 @@ button.list-row:hover {
   color: var(--fail);
 }
 .state-glyph.run .icon-loader svg,
+.state-glyph.background .icon-loader svg,
 .state-glyph.start .icon-loader svg {
   animation: spin 1.8s linear infinite;
 }
@@ -534,7 +538,8 @@ button.list-row:hover {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .state-glyph.run .icon-loader svg {
+  .state-glyph.run .icon-loader svg,
+  .state-glyph.background .icon-loader svg {
     animation: none;
   }
 }
@@ -2375,6 +2380,7 @@ kbd {
 .state-badge.run {
   color: var(--run);
 }
+.state-badge.background,
 .state-badge.idle,
 .state-badge.moved {
   color: var(--text-2);

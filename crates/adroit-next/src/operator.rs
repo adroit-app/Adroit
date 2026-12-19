@@ -431,6 +431,7 @@ mod tests {
             code: None,
             state: None,
             completed: 0,
+            background: false,
             unread: false,
             id: "s1".into(),
             cwd: "/work".into(),

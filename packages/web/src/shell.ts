@@ -383,6 +383,7 @@ export function glyph(state: SessionState, size = 14): HTMLElement {
 const GLYPHS: Record<SessionState, [IconName, string]> = {
   wait: ["bell", "Waiting on you"],
   run: ["loader", "Working"],
+  background: ["loader", "Running in background"],
   idle: ["circle", "Idle"],
   sleep: ["moon", "Sleeping; send a prompt to wake"],
   stopped: ["circle", "Stopped"],

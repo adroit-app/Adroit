@@ -16,6 +16,7 @@ impl Activity {
             status: SessionActivity {
                 state: SessionState::Idle,
                 completed: 0,
+                background: false,
             },
         }
     }
@@ -39,6 +40,9 @@ impl Activity {
         if update["sessionUpdate"] != "state_update" {
             return;
         }
+        self.status.background = update["background"]
+            .as_array()
+            .is_some_and(|work| !work.is_empty());
         self.quiescent = update["state"] == "idle"
             && update["background"].as_array().is_some_and(Vec::is_empty)
             && update["stopReason"] != "error"
@@ -93,6 +97,21 @@ mod tests {
         activity.received(&json!({"method":"session/update","params":{"sessionId":"root","update":{"sessionUpdate":"state_update","state":"idle","stopReason":"error"}}}), 3);
         assert_eq!(activity.status().state, SessionState::Failed);
         assert_eq!(activity.status().completed, 3);
+    }
+    #[test]
+    fn work_left_in_the_background_is_told_until_the_agent_reports_it_gone() {
+        let mut activity = Activity::new("root".into());
+        for (session, background, left) in [
+            ("root", Value::Null, false),
+            ("child", json!([{"type":"_vendor/work"}]), false),
+            ("root", json!([{"type":"_vendor/work"}]), true),
+            ("child", json!([]), true),
+            ("root", json!([]), false),
+        ] {
+            activity.received(&json!({"method":"session/update","params":{"sessionId":session,"update":{"sessionUpdate":"state_update","state":"idle","background":background}}}), 1);
+            assert_eq!(activity.status().background, left, "{session} {background}");
+            assert_eq!(activity.status().state, SessionState::Idle);
+        }
     }
     #[test]
     fn only_an_explicit_root_idle_with_no_background_work_can_be_checkpointed() {

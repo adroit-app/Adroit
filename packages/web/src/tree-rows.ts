@@ -6,10 +6,11 @@ import { agentLabel, type Session, sessionTree, worktreeName } from "./sessions.
 import type { Crumb } from "./shell.ts";
 import { type Terminal, terminalName } from "./terminals.ts";
 
-/** How a session stands, as Adroit marks it: waiting on the user, working, stopped, or moved on to be continued elsewhere. */
+/** How a session stands, as Adroit marks it: waiting on the user, working, idle with work left in the background, stopped, or moved on to be continued elsewhere. */
 export type SessionState =
   | "wait"
   | "run"
+  | "background"
   | "idle"
   | "sleep"
   | "moved"
@@ -93,7 +94,8 @@ export function sessionState(session: Session): SessionState {
     case "waiting":
       return "wait";
     case "idle":
-      return session.unread ? "done" : "idle";
+      if (session.unread) return "done";
+      return session.background ? "background" : "idle";
     case "sleeping":
       return session.unread ? "done" : "sleep";
     case "stopped":

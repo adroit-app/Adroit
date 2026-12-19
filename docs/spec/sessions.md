@@ -56,7 +56,9 @@ names the conversation's latest session, while an older session's full id
 still opens that older record.
 
 The tree distinguishes starting a host, working on a turn, waiting for the
-user, idle, sleeping, failed and stopped conversations. A host lost unexpectedly is
+user, idle, sleeping, failed and stopped conversations. A conversation whose
+agent ended its turn but left work running in the background is shown apart
+from an idle one, where the agent reports such work. A host lost unexpectedly is
 shown as interrupted and can be continued from the agent's record.
 
 A completed turn is marked unread in each window until that window shows

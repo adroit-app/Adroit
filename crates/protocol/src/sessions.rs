@@ -272,6 +272,10 @@ pub enum SessionState {
 pub struct SessionActivity {
     pub state: SessionState,
     pub completed: u64,
+    /// Whether work the agent started goes on in the background, which an
+    /// idle agent can leave behind its turn.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub background: bool,
 }
 
 /// A session as the machine keeps it.
@@ -293,6 +297,10 @@ pub struct Session {
     pub state: Option<SessionState>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub completed: u64,
+    /// Whether work its agent started goes on in the background. Never so
+    /// for a session that is not running.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub background: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unread: bool,
     /// The directory it works in.
@@ -354,6 +362,7 @@ mod tests {
                 code: None,
                 state: None,
                 completed: 0,
+                background: false,
                 unread: false,
                 cwd: "/src/adroit".into(),
                 workspace: "/src/adroit".into(),
@@ -375,6 +384,20 @@ mod tests {
             json!({"root":"/data/scratch", "directory":"/data/scratch/repo", "temporary":false});
         let parsed: Session = serde_json::from_value(wire.clone()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), wire);
+    }
+
+    #[test]
+    fn work_left_in_the_background_is_told_beside_the_state() {
+        let (_, mut wire) = session();
+        wire["state"] = json!("idle");
+        wire["background"] = json!(true);
+        let parsed: Session = serde_json::from_value(wire.clone()).unwrap();
+        assert!(parsed.background);
+        assert_eq!(serde_json::to_value(parsed).unwrap(), wire);
+
+        let older: SessionActivity =
+            serde_json::from_value(json!({"state": "idle", "completed": 3})).unwrap();
+        assert!(!older.background);
     }
 
     #[test]

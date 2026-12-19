@@ -1556,6 +1556,7 @@ fn session(
         code,
         state: Some(state),
         completed: activity.as_ref().map_or(0, |activity| activity.completed),
+        background: status.is_some() && activity.is_some_and(|activity| activity.background),
         unread: false,
         id: record.id,
         workspace: place.workspace.display().to_string(),
@@ -2255,6 +2256,25 @@ mod tests {
         save(11);
         sessions.seen("s", "a", 7).await.unwrap();
         assert!(sessions.list_for(Some("a")).await.unwrap()[0].unread);
+    }
+
+    #[tokio::test]
+    async fn a_running_session_tells_of_work_left_in_the_background_and_an_ended_one_does_not() {
+        let (sessions, dir) = sessions(fake_host());
+        let left = serde_json::json!({"hello":{"session":"kept"},"activity":{"state":"idle","completed":7,"background":true}}).to_string();
+        let running = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+        stopped(&sessions, "ended", SystemTime::now());
+        for id in [running.id.as_str(), "ended"] {
+            std::fs::write(sessions.dir.join(format!("{id}.host.json")), &left).unwrap();
+        }
+        let listed = sessions.list().await.unwrap();
+        let told = |id: &str| listed.iter().find(|one| one.id == id).unwrap().background;
+        assert!(told(&running.id));
+        assert!(!told("ended"));
+        sessions.release(&running.id).await.unwrap();
     }
 
     #[tokio::test]

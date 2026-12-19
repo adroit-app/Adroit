@@ -553,7 +553,8 @@ async fn a_client_s_initialize_is_answered_with_what_the_agent_answered_the_host
             last: 0,
             activity: Some(adroit_protocol::sessions::SessionActivity {
                 state: adroit_protocol::sessions::SessionState::Idle,
-                completed: 0
+                completed: 0,
+                background: false,
             }),
         }
     );

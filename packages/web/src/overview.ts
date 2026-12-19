@@ -21,6 +21,7 @@ export interface Fact {
 const STATES: Readonly<Record<SessionState, string>> = {
   wait: "Waiting on you",
   run: "Working",
+  background: "Running in background",
   idle: "Idle",
   sleep: "Sleeping",
   stopped: "Stopped",

@@ -447,6 +447,15 @@ describe("reported session activity", () => {
   });
 });
 
+it("tells an idle agent that left work running in the background from one with nothing to do", () => {
+  const left = { running: true, state: "idle", background: true } as const;
+  expect(sessionState(session(left))).toBe("background");
+  expect(sessionState(session({ ...left, unread: true }))).toBe("done");
+  expect(sessionState(session({ ...left, state: "working" }))).toBe("run");
+  expect(sessionState(session({ ...left, waiting: true }))).toBe("wait");
+  expect(standing([session(left)])).toEqual({ waiting: 0, working: 0 });
+});
+
 it("distinguishes a sleeping conversation from a stop and keeps unread completion visible", () => {
   expect(sessionState(session({ running: false, state: "sleeping" }))).toBe("sleep");
   expect(sessionState(session({ running: false, state: "sleeping", unread: true }))).toBe("done");

@@ -599,6 +599,7 @@ pub(crate) mod tests {
             code: None,
             state: None,
             completed: 0,
+            background: false,
             unread: false,
             id: id.into(),
             cwd: format!("/src/{id}"),
