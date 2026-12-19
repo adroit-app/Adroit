@@ -44,6 +44,9 @@ another machine is opened and shared from what the conversation shows of
 it, never from a file of the same path on the app's machine, and is not
 shown in the file manager.
 
+An image listed in a session's details opens on its own over the window, as
+one clicked in the conversation does, and offers the same.
+
 In a browser, images are chosen with the page's own file input, copying uses
 the page's clipboard, and an image is offered to the share sheet only where
 the browser has one.

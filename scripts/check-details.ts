@@ -68,6 +68,27 @@ try {
       { own: "none", chevrons: 1 },
       "a task must fold with the panel's chevron, not the browser's triangle",
     );
+    const goals = await page.evaluate(() =>
+      [...document.querySelectorAll(".timeline-tree")].map((tree) => ({
+        tasks: [...tree.querySelectorAll(".timeline-task-title")].map((title) => title.textContent),
+        said: [...tree.querySelectorAll<HTMLElement>(".timeline-goal-facts p")]
+          .filter((line) => line.checkVisibility())
+          .map((line) => line.textContent),
+      })),
+    );
+    assert.deepEqual(
+      goals[0],
+      {
+        tasks: ["The step of 7"],
+        said: ["Keep the old hosts working.", "One host is left to check."],
+      },
+      "a goal must say its purpose and result unopened, and list only its steps",
+    );
+    assert.deepEqual(
+      goals[7],
+      { tasks: ["The step of 0"], said: [] },
+      "a goal with nothing said of it must list only its steps",
+    );
     const spacing = await page.evaluate(() => {
       const part = document.querySelector('[data-component="timeline"]');
       const head = part?.querySelector(".details-part-head");
@@ -167,6 +188,58 @@ try {
     assert.ok(part.empty < 40, `${part.component} must be only as tall as what it lists`);
   assert.ok(room.left > 100, "the room short lists leave must stay under the last of them");
   await page.locator(".details").screenshot({ path: "dist/shots/details-short-lists.png" });
+  await page.goto(`${base}?id=details-layout--several-images&viewMode=story`);
+  const thumbs = page.getByRole("button", { name: /^Show image/ });
+  await thumbs.last().waitFor();
+  const second = await page.locator(".details-list-thumb").last().getAttribute("src");
+  const first = await page.locator(".details-list-thumb").first().getAttribute("src");
+  await thumbs.last().click();
+  const preview = page.getByRole("dialog", { name: "Image" });
+  const seen = preview.locator(".canvas img");
+  await seen.waitFor();
+  assert.equal(await seen.getAttribute("src"), second, "the image clicked must be the one shown");
+  assert.ok(
+    await preview.getByRole("button", { name: "More" }).isVisible(),
+    "the preview must offer what the conversation's own does with an image",
+  );
+  await page.screenshot({ path: "dist/shots/details-image-preview.png" });
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForFunction(
+    (src) =>
+      document
+        .querySelector("adroit-image-viewer")
+        ?.shadowRoot?.querySelector(".canvas img")
+        ?.getAttribute("src") === src,
+    first,
+    { timeout: 5000 },
+  );
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await thumbs.first().focus();
+  await page.keyboard.press("Enter");
+  await preview.waitFor();
+  await page.mouse.click(5, 5);
+  await preview.waitFor({ state: "detached" });
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(`${base}?id=details-layout--several-images&viewMode=story`);
+    // The details are folded away on a phone until asked for; the preview is what is checked.
+    await page.locator(".details-list-open").first().dispatchEvent("click");
+    const close = preview.getByRole("button", { name: "Close" });
+    await close.waitFor();
+    const edges = await preview.locator("adroit-image-viewer").evaluate((viewer) => ({
+      viewer: viewer.getBoundingClientRect().right,
+      close: viewer.shadowRoot?.querySelector(".close")?.getBoundingClientRect().right ?? Infinity,
+    }));
+    assert.ok(
+      edges.close <= edges.viewer,
+      `the preview's buttons must all be in reach on a phone ${width}px wide`,
+    );
+    await page.screenshot({ path: `dist/shots/details-image-preview-${width}.png` });
+    await close.click();
+    await preview.waitFor({ state: "detached" });
+  }
+  await page.setViewportSize({ width: 1100, height: 2000 });
   await page.goto(`${base}?id=details-layout--mixed-in-pane&viewMode=story`);
   await page.waitForSelector(".content-pane-details .timeline-tree");
   const settings = await page.context().newPage();

@@ -3,6 +3,7 @@
 // worktree in the details, over how full its context is and its account's limits.
 
 import { type SessionConfigOption, settingPicks } from "@adroit-app/chat-core";
+import type { ImageActions } from "@adroit-app/chat-ui";
 import type { ShowView } from "./added-view.ts";
 import { changesView } from "./changes-view.ts";
 import type { ImportedPage, Page } from "./correspondence.ts";
@@ -15,6 +16,7 @@ import type { EntryOperations } from "./file-operations.ts";
 import { fileTree } from "./file-tree.ts";
 import type { FileView } from "./file-view.ts";
 import type { FileReply } from "./folders.ts";
+import { showImage } from "./image-preview.ts";
 import { keysIn } from "./keys.ts";
 import { machineStatus } from "./machine-status.ts";
 import { isOverviewPart, type OverviewView, overviewView } from "./overview.ts";
@@ -60,6 +62,7 @@ export interface SessionParts {
    */
   chat: HTMLElement & {
     sessionTitle?: string;
+    imageActions?: ImageActions | null;
     controller?: {
       state: { configOptions: readonly SessionConfigOption[] };
       subscribe(listener: () => void): () => void;
@@ -335,7 +338,9 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   };
   const make = (component: PanelComponent): DetailView => {
     if (isOverviewPart(component)) {
-      const made = overviewView(session, digest, parts.processes, [component]);
+      const made = overviewView(session, digest, parts.processes, [component], (image, images) =>
+        showImage(image, images, parts.chat.imageActions ?? null),
+      );
       overviews.push(made);
       stopDigest ??= parts.conversation?.((read) => {
         digest = read;

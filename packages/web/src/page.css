@@ -785,7 +785,8 @@ adroit-chat {
   gap: 16px;
 }
 .pair-card {
-  padding: 24px;
+  padding: calc(24px + var(--safe-top, 0px)) calc(24px + var(--safe-right, 0px))
+    calc(24px + var(--safe-bottom, 0px)) calc(24px + var(--safe-left, 0px));
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -2330,6 +2331,41 @@ kbd {
   flex-wrap: wrap;
   gap: 6px;
 }
+.details-list-open {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  cursor: zoom-in;
+}
+.details-list-open:focus-visible {
+  outline: 2px solid var(--run);
+  outline-offset: 1px;
+}
+dialog.image-preview {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: calc(24px + var(--safe-top, 0px)) calc(24px + var(--safe-right, 0px))
+    calc(24px + var(--safe-bottom, 0px)) calc(24px + var(--safe-left, 0px));
+  border: 0;
+  background: none;
+  cursor: zoom-out;
+}
+dialog.image-preview::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+}
+dialog.image-preview adroit-image-viewer {
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+  box-sizing: border-box;
+  cursor: default;
+}
 .details-list-thumb {
   display: block;
   max-width: 72px;
@@ -3322,6 +3358,15 @@ body.pointer-dragging {
   padding: 3px 0 3px 12px;
   font-size: 12px;
 }
+.timeline-goal-facts {
+  margin-bottom: 8px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.timeline-goal-facts p {
+  margin: 0 0 4px;
+}
+.timeline-goal-facts p,
 .timeline-task-facts p {
   white-space: pre-wrap;
   line-height: 1.6;

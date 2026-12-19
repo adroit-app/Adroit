@@ -10,8 +10,9 @@ reminder to record multi-step work there. This reminder is separate from the
 user's message and stops once a plan exists.
 
 In a session's Timeline details, each goal shows its weighted progress,
-completed leaf tasks and elapsed time. A completed goal folds by default;
-the user's explicit choice to unfold it survives updates. Opening a task
+completed leaf tasks and elapsed time, and, while unfolded, its purpose and
+result where the agent recorded them. A completed goal folds by default;
+the user's explicit choice to unfold it survives updates. Opening a step
 shows its purpose, result, weight and changes, newest first, including the
 completed share before and after each change. A finished goal's elapsed time
 stops at completion.

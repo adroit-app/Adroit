@@ -1,7 +1,7 @@
 // A session's overview in the details, as Adroit gives one: how it stands,
 // its agent, when it started, where it works, and what its conversation holds.
 
-import { tokens } from "@adroit-app/chat-core";
+import { type OpenImage, tokens } from "@adroit-app/chat-core";
 import type { DetailView } from "./details.ts";
 import type { Digest } from "./digest.ts";
 import { element } from "./dom.ts";
@@ -98,6 +98,9 @@ export function isOverviewPart(name: string): name is OverviewPart {
   return (OVERVIEW_PARTS as readonly string[]).includes(name);
 }
 
+/** Shows `image` on its own, beside the `images` it is listed with. */
+export type OpenImages = (image: OpenImage, images: readonly OpenImage[]) => void;
+
 type ListedPart = Exclude<OverviewPart, "facts" | "processes">;
 
 /** Whether the overview lists the session's processes: only a running session has them. */
@@ -110,6 +113,7 @@ export function overviewView(
   digest?: Digest,
   processes?: ProcessSource,
   placed: readonly OverviewPart[] = OVERVIEW_PARTS,
+  openImage: OpenImages = () => {},
 ): OverviewView {
   const facts = element("dl", { className: "details-facts" });
   const running =
@@ -149,7 +153,7 @@ export function overviewView(
         ),
       ]),
     );
-    const lists = read ? digestLists(read) : undefined;
+    const lists = read ? digestLists(read, openImage) : undefined;
     for (const [name, slot] of slots) {
       if (name === "facts" || name === "processes") continue;
       slot.replaceChildren(...(lists?.[name as ListedPart] ?? []));
@@ -181,7 +185,10 @@ export function overviewView(
   };
 }
 
-function digestLists(digest: Digest): Record<ListedPart, HTMLElement[]> {
+function digestLists(digest: Digest, openImage: OpenImages): Record<ListedPart, HTMLElement[]> {
+  const images = digest.images
+    .filter((image) => SHOWN_IMAGE.test(image.mimeType))
+    .map(({ mimeType, data }): OpenImage => ({ mimeType, data, source: "message" }));
   const list = (title: string, items: HTMLElement[], className = "details-list-items") =>
     items.length === 0
       ? []
@@ -224,19 +231,19 @@ function digestLists(digest: Digest): Record<ListedPart, HTMLElement[]> {
     ),
     images: list(
       "Images",
-      digest.images
-        .filter((image) => SHOWN_IMAGE.test(image.mimeType))
-        .map((image) =>
-          element(
-            "li",
-            { className: "details-list-image" },
-            element("img", {
-              className: "details-list-thumb",
-              src: `data:${image.mimeType};base64,${image.data}`,
-              alt: "",
-            }),
-          ),
-        ),
+      images.map((image, at) => {
+        const open = element(
+          "button",
+          { type: "button", className: "details-list-open", ariaLabel: `Show image ${at + 1}` },
+          element("img", {
+            className: "details-list-thumb",
+            src: `data:${image.mimeType};base64,${image.data}`,
+            alt: "",
+          }),
+        );
+        open.addEventListener("click", () => openImage(image, images));
+        return element("li", { className: "details-list-image" }, open);
+      }),
       "details-list-items images",
     ),
   };

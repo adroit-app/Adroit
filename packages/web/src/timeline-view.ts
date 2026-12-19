@@ -34,6 +34,9 @@ function progress(value: Progress, title: string): HTMLElement {
   return bar;
 }
 
+const said = ({ task }: Tree): HTMLElement[] =>
+  [task.description, task.note].flatMap((text) => (text ? [element("p", {}, text)] : []));
+
 export function timelineView(read: () => Promise<Tree[]>): DetailView & { close(): void } {
   const list = element("div", { className: "timeline-list" });
   const problem = element("p", { className: "problem", role: "status" });
@@ -55,11 +58,7 @@ export function timelineView(read: () => Promise<Tree[]>): DetailView & { close(
       "summary",
       {},
       element("span", { className: "timeline-chevron" }, icon("chevron-down", 12)),
-      element(
-        "span",
-        { className: "timeline-task-title" },
-        depth === 0 ? "Goal details" : tree.task.title,
-      ),
+      element("span", { className: "timeline-task-title" }, tree.task.title),
       element("span", { className: `timeline-state ${tree.status}` }, WORDS[tree.status]),
     );
     summary.dataset.timelineFocus = `task:${tree.task.id}`;
@@ -68,9 +67,8 @@ export function timelineView(read: () => Promise<Tree[]>): DetailView & { close(
       if (details.isConnected) taskDetails.set(tree.task.id, details.open);
     });
     const facts = element("div", { className: "timeline-task-facts" });
-    if (tree.task.description) facts.append(element("p", {}, tree.task.description));
-    if (tree.task.note) facts.append(element("p", {}, tree.task.note));
     facts.append(
+      ...said(tree),
       element(
         "p",
         { className: "note" },
@@ -102,7 +100,7 @@ export function timelineView(read: () => Promise<Tree[]>): DetailView & { close(
     facts.append(history);
     details.append(facts);
     row.append(details);
-    if (depth > 0) row.append(progress(tree.progress, tree.task.title));
+    row.append(progress(tree.progress, tree.task.title));
     return row;
   };
 
@@ -131,7 +129,13 @@ export function timelineView(read: () => Promise<Tree[]>): DetailView & { close(
       });
       const clock = element("span", { className: "timeline-elapsed" }, elapsed(tree, Date.now()));
       clocks.push({ element: clock, tree });
-      const body = element("div", { className: "timeline-tasks", hidden: !open }, ...rows(tree, 0));
+      const facts = said(tree);
+      const body = element(
+        "div",
+        { className: "timeline-tasks", hidden: !open },
+        ...(facts.length ? [element("div", { className: "timeline-goal-facts" }, ...facts)] : []),
+        ...tree.children.flatMap((child) => rows(child, 0)),
+      );
       const card = element(
         "article",
         { className: "timeline-tree" },
