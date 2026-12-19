@@ -566,7 +566,7 @@ function running(every: Running): HTMLElement[] {
 function runningOf(every: Running): HTMLElement[] {
   return COUNTED.filter(([kind]) => every[kind] > 0).map(([kind, mark, one, many]) => {
     const count = every[kind];
-    return countOf(mark, count, `${count} ${count === 1 ? one : many} running`);
+    return countOf(mark, count, `${count} ${count === 1 ? one : many} open`);
   });
 }
 

@@ -73,6 +73,7 @@ describe("treeRows", () => {
       [
         session({ id: "on", code: "k7f3", running: true }),
         session({ id: "asleep", state: "sleeping" }),
+        session({ id: "ended", state: "stopped" }),
         session({ id: "fixing", worktree: "/src/app/fix", running: true }),
       ],
       {
@@ -86,10 +87,10 @@ describe("treeRows", () => {
       },
     );
     expect(rows.find((row) => row.kind === "workspace")).toMatchObject({
-      running: { sessions: 2, terminals: 1, editors: 1 },
+      running: { sessions: 3, terminals: 1, editors: 1 },
     });
     expect(rows.filter((row) => row.kind === "group")).toMatchObject([
-      { name: "Sessions", count: 3, running: { sessions: 2, terminals: 0, editors: 1 } },
+      { name: "Sessions", count: 4, running: { sessions: 3, terminals: 0, editors: 1 } },
       { name: "Editors", depth: 4, running: { sessions: 0, terminals: 0, editors: 1 } },
       { name: "Terminals", count: 2, running: { sessions: 0, terminals: 1, editors: 0 } },
       { name: "Editors", depth: 2, running: { sessions: 0, terminals: 0, editors: 1 } },

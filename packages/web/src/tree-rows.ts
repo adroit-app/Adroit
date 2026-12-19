@@ -615,9 +615,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         open: treeOpen,
         running: runningIn(all),
         closable: closable(all.sessions, all.terminals),
-        vacant:
-          !sessions.some((session) => session.running) &&
-          !terminals.some(({ terminal }) => terminal.running),
+        vacant: sessions.every(hasEnded) && !terminals.some(({ terminal }) => terminal.running),
       });
       if (!treeOpen) continue;
       filesGroup(4, scope, worktree);
@@ -628,22 +626,15 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
 }
 
 function runningIn(all: { sessions: readonly Session[]; terminals: readonly Terminal[] }): Running {
-  const terminals = all.terminals.filter((one) => one.running);
-  const editors = terminals.filter((one) => one.editor !== undefined).length;
-  return {
-    sessions: all.sessions.filter((one) => one.running).length,
-    terminals: terminals.length - editors,
-    editors,
-  };
+  const { sessions, terminals, editors } = closable(all.sessions, all.terminals);
+  return { sessions: sessions.length, terminals: terminals.length, editors: editors.length };
 }
 
 /** What of `sessions` and `terminals` can be closed. */
 export function closable(sessions: readonly Session[], terminals: readonly Terminal[]): Closable {
   const running = terminals.filter((one) => one.running);
   return {
-    sessions: sessions
-      .filter((one) => one.running || one.state === "sleeping")
-      .map((one) => one.id),
+    sessions: sessions.filter((one) => !hasEnded(one)).map((one) => one.id),
     terminals: running.filter((one) => one.editor === undefined).map((one) => one.id),
     editors: running.filter((one) => one.editor !== undefined).map((one) => one.id),
   };
