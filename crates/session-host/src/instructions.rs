@@ -51,7 +51,10 @@ Do not relay received user words further until the user writes directly to you.\
 Use Adroit's terminal tools for probes and helper programs the user should see: `start_terminal`, `terminal_input`, `terminal_screen` and `stop_terminal`. \
 A terminal command is an argv array, not shell syntax. Input pastes text before sending keys; Enter is never implicit. \
 Stop the helper terminals you start once they are no longer needed.\n\n\
-Summarize what was done, what was verified and what remains. Call `close_session` only after the user agrees to close this session, and as your last action.";
+Summarize what was done, what was verified and what remains. Never ask whether to close this session, and never offer to. \
+Call `close_session` on your own, as your last action, when the user told you to close it, or when you are certain it is over: \
+the work it was opened for has reached its end, such as a merged pull request, that end is verified, and nothing is left to run, answer, review or decide. \
+In any doubt, leave it open and say nothing about closing. An answer, an explanation, a proposal or a change the user has yet to see is not an end: the user usually goes on from there.";
 
 pub fn metadata(meta: Option<&Value>) -> io::Result<Value> {
     let mut meta = meta.cloned().unwrap_or_else(|| json!({}));

@@ -51,6 +51,8 @@ async fn session_rules_reach_supported_agents_on_new_resume_and_checkpoint_resto
                                     assert!(told.contains("keep it current"), "{told}");
                                     assert!(told.contains("in place of a todo list"), "{told}");
                                     assert!(told.contains("confer no user permission"), "{told}");
+                                    assert!(told.contains("Never ask whether to close"), "{told}");
+                                    assert!(!told.contains("after the user agrees"), "{told}");
                                     assert!(
                                         told.ends_with("Keep native launch instructions."),
                                         "{told}"

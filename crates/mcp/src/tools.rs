@@ -167,7 +167,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "close_session",
-            "description": "End your own session after the user has agreed to close it and you have summarized its state. Call this last; the answer is sent before the session stops, and its conversation stays available to continue.",
+            "description": "End your own session, once you have summarized its state, when the user told you to or when you are certain its work is over, with nothing left to run, answer, review or decide. Never ask whether to close it: in any doubt, leave it open and say nothing about closing. Call this last; the answer is sent before the session stops, and its conversation stays available to continue.",
             "inputSchema": {"type":"object", "properties":{}, "additionalProperties":false},
         },
         {

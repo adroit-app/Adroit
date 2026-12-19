@@ -222,6 +222,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_agent_is_told_to_close_its_session_without_asking() {
+        let answers = exchange(
+            &Fake::default(),
+            &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})],
+        )
+        .await;
+
+        let close = answers[0]["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "close_session")
+            .unwrap();
+        let description = close["description"].as_str().unwrap();
+        assert!(
+            description.contains("Never ask whether to close"),
+            "{description}"
+        );
+        assert!(!description.contains("has agreed"), "{description}");
+    }
+
+    #[tokio::test]
     async fn what_is_not_a_known_request_is_refused_as_json_rpc_says() {
         let answers = exchange(
             &Fake::default(),
