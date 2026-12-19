@@ -243,6 +243,18 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
     },
     { signal: parts.signal },
   );
+  // WebKit goes back in the history on a Backspace nothing took, leaving
+  // what is shown.
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Backspace" || event.ctrlKey || event.altKey || event.metaKey) return;
+      const active = deepActive();
+      if (active === undefined || active instanceof HTMLSelectElement || !writes(active))
+        event.preventDefault();
+    },
+    { signal: parts.signal },
+  );
   // The tree draws its rows afresh and gives the focus back to the same
   // row, which keeps the keys typed so far; any other move forgets them.
   let focused: string | undefined;

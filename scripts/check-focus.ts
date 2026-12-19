@@ -71,6 +71,41 @@ try {
     true,
     "a previous story must not consume the current story's keys",
   );
+
+  await page.goto(`${base}?id=tree--workspaces&viewMode=story&globals=theme:light`);
+  const leftToBrowser = (key: string) =>
+    page.evaluate(
+      (key) =>
+        new Promise<boolean>((done) => {
+          const heard = (event: KeyboardEvent) => {
+            if (event.key !== key) return;
+            removeEventListener("keydown", heard);
+            done(!event.defaultPrevented);
+          };
+          addEventListener("keydown", heard);
+          (window as unknown as { heardKey?: boolean }).heardKey = true;
+        }),
+      key,
+    );
+  const pressed = async (key: string) => {
+    await page.evaluate(() => {
+      delete (window as unknown as { heardKey?: boolean }).heardKey;
+    });
+    const left = leftToBrowser(key.split("+").at(-1) ?? key);
+    await page.waitForFunction(
+      () => (window as unknown as { heardKey?: boolean }).heardKey === true,
+    );
+    await page.keyboard.press(key);
+    return left;
+  };
+  await page.locator('.sidebar [data-key="session:c8wd"]').focus();
+  for (const key of ["Backspace", "Shift+Backspace"])
+    assert.equal(await pressed(key), false, `${key} on a row must not go through the history`);
+  const filter = page.locator(".filter-field-input");
+  await page.keyboard.press("/");
+  await page.keyboard.type("map");
+  assert.equal(await pressed("Backspace"), true, "Backspace must stay the text's own");
+  assert.equal(await filter.inputValue(), "ma");
   console.log("Focused area and published Neovim mode checks passed");
 } finally {
   await browser.close();
