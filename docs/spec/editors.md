@@ -3,13 +3,14 @@
 A file opened from the tree opens in an editor when it is text that can be
 edited, and in a viewer otherwise. An editor opens a file, never a folder.
 
-## Adroit's own
+## Monaco
 
-Every window has Adroit's own editor, in the desktop app, a browser and on a
+Every window has an editor of its own, Monaco, in the desktop app, a browser and on a
 phone, for a file of any machine it lists. It opens as a tab, can be split and
 moved as other views are, and colours the languages it knows. Completion and
 checking are off until the user turns them on, language by language, in the
-settings. On a device used by touch it is plain text.
+settings, which offer them while files open in Monaco. On a device used by
+touch it is plain text.
 
 A file is written when the user saves it. One that something else changed since
 it was opened is not written over until the user says so. Closing the last view
@@ -22,7 +23,7 @@ The desktop app also offers the editors found on the computer it runs on:
 Neovim, Helix, Emacs and one whose command the user names, each
 [provided by an extension](extension.md). They run in a terminal there, with
 the user's own configuration, whichever machine the file is on. Which editor
-files open in is chosen in the settings; until then it is Adroit's own. Where
+files open in is chosen in the settings; until then it is Monaco. Where
 there are several, a file's menu offers the others.
 
 A file of another machine is opened as a copy, and each save is carried back to

@@ -318,7 +318,7 @@ const HINTS: Readonly<Record<Place, string>> = {
   details: "The panel on the right.",
   files: "A folder's files and directories in the details, before the details' bindings.",
   prompt: "A prompt or another text being written.",
-  editor: "A file written in Adroit's own editor.",
+  editor: "A file written in Monaco.",
   terminal: "A terminal, before it takes the key.",
 };
 

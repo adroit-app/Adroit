@@ -53,6 +53,11 @@ still be written by hand there.
 The keys that stop a session, pressed on one already stopped, offer to forget
 it, which the user confirms. Holding them down only stops it.
 
+A confirmation is answered from the keyboard alone: the first letter of what
+it offers to do, such as `f` for Forget, does it, and Escape cancels. Its
+buttons name these keys. A key still held from before the question was asked
+does not say yes.
+
 A row of the tree has a context menu offering what its keys and its own
 buttons do there, and copying its name or its path. A machine's, a workspace's
 and a worktree's is behind a button on the row too. The menu names the keys

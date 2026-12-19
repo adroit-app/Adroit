@@ -35,7 +35,7 @@ pub fn settings_open(
     app.state::<Carrier>().came(LABEL);
     WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("index.html".into()))
         .title(title)
-        .inner_size(820.0, 580.0)
+        .inner_size(1080.0, 760.0)
         .min_inner_size(640.0, 420.0)
         .maximizable(false)
         .build()

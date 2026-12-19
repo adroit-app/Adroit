@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { closeAsked } from "../src/close-all.ts";
 import { element } from "../src/dom.ts";
 import { forgetAsked } from "../src/forget.ts";
-import { askDialog } from "../src/machine-add.ts";
+import { askDialog, environmentDialog } from "../src/machine-add.ts";
 import { bindKeys, type Row } from "../src/page-keys.ts";
 import { openFolderLabel } from "../src/row-menu.ts";
 import { bindRowMenu } from "../src/row-menu-dom.ts";
@@ -75,7 +75,7 @@ const TERMINALS: Terminal[] = [
   terminal("t2", APP, { title: "npm run dev", worktree: TREE }),
   terminal("t3", MAP),
   terminal("e1", APP, { title: "cart.ts", editor: "Helix", worktree: TREE }),
-  terminal("e3", `${SRC}/recipe-box`, { title: "notes.md", editor: "Adroit" }),
+  terminal("e3", `${SRC}/recipe-box`, { title: "notes.md", editor: "Monaco" }),
   terminal("e2", MAP, { title: "tiles.sql", editor: "Emacs" }),
   terminal("t4", MAP, { title: "npm start" }),
 ];
@@ -341,4 +341,20 @@ export const EveryEnvironmentMenu: StoryObj = {
 /** Environments under one another: the last offers another. */
 export const SeveralEnvironments: StoryObj = {
   render: () => page(420, ["Default", "Work"]).frame.element,
+};
+
+/** Adding an environment under an id its machine has already. */
+export const AddingAnEnvironment: StoryObj = {
+  render: () => page(420, ["workstation"]).frame.element,
+  play: async () => {
+    environmentDialog("workstation", ["work"], async () => undefined);
+    const form = document.querySelector<HTMLFormElement>("dialog[open] .dialog-form");
+    const [name, id] = form?.querySelectorAll("input") ?? [];
+    if (!form || !name || !id) throw new Error("the dialog asks for no name and id");
+    name.value = "Work";
+    name.dispatchEvent(new Event("input"));
+    if (id.value !== "work") throw new Error(`the id offered is ${id.value}`);
+    form.requestSubmit();
+    if (!form.querySelector(".problem")) throw new Error("an id taken was not refused");
+  },
 };

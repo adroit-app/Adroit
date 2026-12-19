@@ -48,7 +48,7 @@ export type EditingReply =
   | { op: "refused"; reason: string };
 
 /** Adroit's own editor, which every window has. */
-export const OWN: Editor = { id: "adroit", name: "Adroit" };
+export const OWN: Editor = { id: "adroit", name: "Monaco" };
 
 const KEY = "adroit.editor";
 

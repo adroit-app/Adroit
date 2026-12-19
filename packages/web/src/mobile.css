@@ -325,6 +325,9 @@
 }
 
 @media (pointer: coarse) {
+  .answer-key {
+    display: none;
+  }
   button,
   a,
   select {

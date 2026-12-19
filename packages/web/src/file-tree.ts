@@ -1,6 +1,7 @@
 // A tree of a folder's files, kept up to date on the `work` stream: each
 // folder the user opens is added to the sight, and closing it takes it out.
 
+import { answerByKeys } from "./answer-keys.ts";
 import { element as dom } from "./dom.ts";
 import {
   type CreateEntry,
@@ -387,16 +388,9 @@ export function fileTree(
         void then().finally(close);
       });
       cancel.addEventListener("click", close);
-      asking.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-      });
-      asking.replaceChildren(
-        dom("p", { className: "file-create-destination" }, question),
-        dom("div", { className: "file-create-actions" }, go, cancel),
-      );
+      const actions = dom("div", { className: "file-create-actions" }, go, cancel);
+      answerByKeys(actions, go, cancel);
+      asking.replaceChildren(dom("p", { className: "file-create-destination" }, question), actions);
       asking.hidden = false;
       go.focus();
     };

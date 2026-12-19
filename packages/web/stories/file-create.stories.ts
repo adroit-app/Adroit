@@ -331,7 +331,11 @@ export const MarkCopyPasteAndTrash: StoryObj = {
     const asking = state.element.querySelector(".file-ask") as HTMLElement;
     expect(within(asking).getByText("Move seed.txt to the trash?")).toBeVisible();
     expect(state.operations).toHaveLength(1);
-    await userEvent.click(within(asking).getByRole("button", { name: "Trash" }));
+    await userEvent.keyboard("{Escape}");
+    expect(asking.hidden).toBe(true);
+    expect(state.operations).toHaveLength(1);
+    await userEvent.click(canvas.getByRole("button", { name: "Trash" }));
+    await userEvent.keyboard("t");
     await waitFor(() => expect(state.operations).toContainEqual(["trash", [seed]]));
     await waitFor(() => expect(asking.hidden).toBe(true));
     complete(state);

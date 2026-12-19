@@ -1907,18 +1907,47 @@ dialog.view-dialog h2 {
   overflow: auto;
   font-size: 13px;
 }
-/* A dialog's one question, its field under it at the dialog's width. */
+/* A dialog that asks for a name or an address, no wider than what is typed. */
+dialog.view-dialog:has(> .dialog-form) {
+  width: min(440px, 92vw);
+  padding: 20px;
+  gap: 18px;
+}
+.dialog-form {
+  display: grid;
+  gap: 16px;
+  min-height: 0;
+  overflow: auto;
+}
 .dialog-field {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
-.dialog-field + .dialog-field {
-  margin-top: 10px;
+.dialog-label {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.dialog-hint {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.dialog-told {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+.dialog-told:empty {
+  display: none;
 }
 .view-buttons {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+.dialog-form > .view-buttons {
+  margin-top: 4px;
 }
 .view-close,
 .view-action {
@@ -2190,6 +2219,11 @@ kbd {
   padding: 0 5px;
   line-height: 16px;
   display: inline-block;
+}
+
+/* The key that clicks a confirmation's button, named on it. */
+.answer-key {
+  margin-inline-start: 6px;
 }
 
 /* The foot of the page, as Adroit's: where the keys are, and what they do there. */

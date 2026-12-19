@@ -531,7 +531,7 @@ const DOES: Readonly<Record<Action, string>> = {
   "details.tab 9": "Show the details' ninth tab",
   "settings.open": "Open Settings",
   "shell.open": "Open a terminal in the folder selected or shown",
-  "editor.save": "Save the file written in Adroit's own editor",
+  "editor.save": "Save the file written in Monaco",
   "session.stop":
     "Stop the session, keeping its conversation; forget one already stopped, after asking",
   "session.forget":

@@ -687,9 +687,9 @@ const OWN_THEME = [
   "foreground = #c8ccd4",
 ].join("\n");
 
-function settings(place: SettingsPlace) {
+function settings(place: SettingsPlace, more: Partial<Parameters<typeof settingsScreen>[2]> = {}) {
   const frame = framed(undefined);
-  settingsScreen(frame, place, { machine: "mac-studio", ask: ASK_SETTINGS });
+  settingsScreen(frame, place, { machine: "mac-studio", ask: ASK_SETTINGS, ...more });
   return frame.element;
 }
 
@@ -841,6 +841,10 @@ export const SettingsGeneral: StoryObj = {
 };
 export const SettingsAppearance: StoryObj = { render: () => settings("appearance") };
 export const SettingsEditor: StoryObj = { render: () => settings("editor") };
+export const SettingsEditorOfTheApp: StoryObj = {
+  render: () =>
+    settings("editor", { editors: async () => [{ id: "adroit.neovim", name: "Neovim" }] }),
+};
 export const SettingsWindow: StoryObj = { render: () => settings("window") };
 export const SettingsAbout: StoryObj = { render: () => settings("about") };
 

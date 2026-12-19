@@ -3,6 +3,7 @@
 // the file kept at once.
 
 import "./keys-editor.css";
+import { answerByKeys } from "./answer-keys.ts";
 import { element } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { keepKeys, keptKeys } from "./kept-keys.ts";
@@ -194,12 +195,7 @@ export function keysEditor(store: KeyStore = KEPT): HTMLElement {
       ),
       element("div", { className: "binding-actions" }, yes, no),
     );
-    box.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      no.click();
-    });
+    answerByKeys(box, yes, no);
     return box;
   }
 

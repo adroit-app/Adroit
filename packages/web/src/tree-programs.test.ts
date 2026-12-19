@@ -63,8 +63,8 @@ describe("the programs the tree lists", () => {
       ],
     );
     expect(listed.get("home")).toMatchObject([
-      { title: "README.md", editor: "Adroit", worktree: "/w/app" },
-      { title: "hosts", editor: "Adroit", workspace: "/etc" },
+      { title: "README.md", editor: "Monaco", worktree: "/w/app" },
+      { title: "hosts", editor: "Monaco", workspace: "/etc" },
     ]);
   });
 });
