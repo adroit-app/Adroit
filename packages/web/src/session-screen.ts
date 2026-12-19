@@ -36,6 +36,7 @@ import { resumePicks, resumeValues, type StartValue } from "./resume-picks.ts";
 import { sessionUsage } from "./session-usage.ts";
 import { agentLabel, type Session } from "./sessions.ts";
 import { glyph, type Shell, type Winbar, type WinbarHandle } from "./shell.ts";
+import { SignInRequired } from "./sign-in.ts";
 import type { Tree as TimelineTree } from "./timeline.ts";
 import { timelineView } from "./timeline-view.ts";
 import { sessionCrumbs, sessionState, windowName } from "./tree-rows.ts";
@@ -99,6 +100,8 @@ export interface SessionParts {
   /** Continues the agent's record in a running session. */
   /** Continues the stopped session, its new agent starting with `values`. */
   resume?(values: StartValue[]): Promise<void>;
+  /** Opens the sign-in continuing the session waits for. */
+  signIn?(): Promise<unknown>;
   rename?(title: string): Promise<void>;
   /** The conversation tab became visible. */
   shown?(): void;
@@ -133,6 +136,10 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   const problem = element("p", { className: "problem session-problem", role: "status" });
   const failed = (error: unknown) => {
     problem.textContent = error instanceof Error ? error.message : String(error);
+    if (!(error instanceof SignInRequired) || !parts.signIn) return;
+    const signIn = element("button", { type: "button", className: "button" }, "Sign in");
+    signIn.addEventListener("click", () => void parts.signIn?.().catch(failed));
+    problem.append(" ", signIn);
   };
   let acting = false;
   /** Stops or continues the session, one at a time. */

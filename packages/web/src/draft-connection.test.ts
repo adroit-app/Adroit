@@ -1,4 +1,5 @@
 import type { ContentBlock } from "@adroit-app/chat-core";
+import { ChatController } from "@adroit-app/chat-core";
 import { describe, expect, it } from "vitest";
 import { draftConnection } from "./draft-connection.ts";
 
@@ -23,6 +24,27 @@ describe("a draft's connection", () => {
     await expect(connection.prompt({ prompt, idempotencyKey: "k" })).rejects.toThrow(
       "Choose a project before creating a worktree",
     );
+  });
+
+  it("asks for a sign-in when the start waits for one, and sends the same prompt after it", async () => {
+    const started: ContentBlock[][] = [];
+    const connection = draftConnection(
+      async (sent) => {
+        started.push(sent);
+        return started.length === 1 ? { signIn: "Claude Code is not signed in" } : undefined;
+      },
+      { methods: [{ id: "terminal", name: "Sign in", type: "terminal" }], async authenticate() {} },
+    );
+    const controller = new ChatController(connection);
+
+    controller.send(prompt);
+    await expect.poll(() => controller.state.signIn).not.toBeNull();
+    expect(controller.auth?.methods).toHaveLength(1);
+
+    await controller.signIn("terminal");
+    expect(controller.state.signIn).toBeNull();
+    controller.retrySignedOut();
+    await expect.poll(() => started).toEqual([prompt, prompt]);
   });
 
   it("starts one session however many prompts are sent while it starts", async () => {

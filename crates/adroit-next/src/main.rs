@@ -1432,7 +1432,13 @@ fn run(command: Command) -> Result<(), String> {
                         mcp_servers,
                     },
                 ))
-                .map_err(|e| e.to_string())
+                .map_err(|e| {
+                    if adroit_session_host::handshake::needs_sign_in(&e) {
+                        eprintln!("adroit-next: {e}");
+                        std::process::exit(adroit_protocol::session::host::SIGN_IN_REQUIRED.into());
+                    }
+                    e.to_string()
+                })
                 .and_then(|end| match end {
                     adroit_session_host::run::End::Ended => Ok(()),
                     adroit_session_host::run::End::Sleeping => {

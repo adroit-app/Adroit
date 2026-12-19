@@ -48,6 +48,28 @@ pub async fn open_with_startup(
     open_inner(to, from, cwd, resume, mcp, startup).await
 }
 
+/// ACP's code for a request refused until the user signs in.
+const AUTH_REQUIRED: i64 = -32000;
+
+/// Why the agent opened no session: the user must sign in first.
+#[derive(Debug)]
+pub struct SignInRequired(String);
+
+impl std::fmt::Display for SignInRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for SignInRequired {}
+
+/// Whether `error` is the agent asking for a sign-in.
+pub fn needs_sign_in(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|error| error.is::<SignInRequired>())
+}
+
 /// The session the host opened.
 #[derive(Debug, PartialEq)]
 pub struct Opened {
@@ -434,9 +456,12 @@ async fn ask(
                     .into_iter()
                     .find_map(Value::as_str)
                     .map_or_else(|| error.to_string(), String::from);
-                return Err(io::Error::other(format!(
-                    "the agent refused {method}: {reason}"
-                )));
+                let said = format!("the agent refused {method}: {reason}");
+                return Err(if error["code"] == AUTH_REQUIRED {
+                    io::Error::other(SignInRequired(said))
+                } else {
+                    io::Error::other(said)
+                });
             }
             return Ok(message.get("result").cloned().unwrap_or(Value::Null));
         }
@@ -692,6 +717,19 @@ mod tests {
         .unwrap_err();
 
         assert!(error.to_string().contains("signed out"), "{error}");
+        assert!(needs_sign_in(&error));
+    }
+
+    #[tokio::test]
+    async fn a_session_refused_for_another_reason_asks_for_no_sign_in() {
+        let error = open_with(|request| match request["method"].as_str() {
+            Some("initialize") => vec![result(request, json!({}))],
+            _ => vec![json!({"jsonrpc": "2.0", "id": request["id"], "error": {"code": -32603, "message": "signed out"}})],
+        })
+        .await
+        .unwrap_err();
+
+        assert!(!needs_sign_in(&error));
     }
 
     #[tokio::test]

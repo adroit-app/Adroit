@@ -172,7 +172,13 @@ async fn a_device_the_user_approves_links_over_tcp_until_it_is_forgotten() {
     let list: SessionsReply = ask(&linked, "sessions", SessionsRequest::List)
         .await
         .unwrap();
-    assert_eq!(list, SessionsReply::Sessions { sessions: vec![] });
+    assert_eq!(
+        list,
+        SessionsReply::Sessions {
+            sessions: vec![],
+            folders: vec![]
+        }
+    );
     let PairingReply::Peers { peers } = pairing(&operator, PairingRequest::Peers).await else {
         panic!("expected the peers");
     };
@@ -361,7 +367,13 @@ async fn a_paired_device_links_over_a_web_socket_as_a_browser_does() {
     let list: SessionsReply = ask(&linked, "sessions", SessionsRequest::List)
         .await
         .unwrap();
-    assert_eq!(list, SessionsReply::Sessions { sessions: vec![] });
+    assert_eq!(
+        list,
+        SessionsReply::Sessions {
+            sessions: vec![],
+            folders: vec![]
+        }
+    );
 }
 
 #[tokio::test]

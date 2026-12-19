@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { workedSessions } from "./sessions.ts";
 import {
   completing,
   completions,
@@ -36,6 +37,20 @@ describe("recentFolders", () => {
       ),
     ).toEqual([
       { path: "/w/a", agent: "claude" },
+      { path: "/w/b", agent: "claude" },
+    ]);
+  });
+
+  it("offers the folders of forgotten sessions among the others by when they started", () => {
+    const folders = [
+      { path: "/w/gone", workspace: "/w/gone", agent: "codex", started: 2, hidden: true },
+      { path: "/w/a", workspace: "/w/a", agent: "codex", started: 1 },
+    ];
+    expect(
+      recentFolders([session("/w/a", 3), session("/w/b", 1), ...workedSessions(folders)], null),
+    ).toEqual([
+      { path: "/w/a", agent: "claude" },
+      { path: "/w/gone", agent: "codex" },
       { path: "/w/b", agent: "claude" },
     ]);
   });

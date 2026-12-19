@@ -312,7 +312,7 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
             let mut every = tokio::time::interval(CHANGES_EVERY);
             loop {
                 every.tick().await;
-                if let SessionsReply::Sessions { sessions } =
+                if let SessionsReply::Sessions { sessions, .. } =
                     shared.sessions.answer(SessionsRequest::List).await
                 {
                     let _ = shared.changes.observe(&sessions, crate::mcp::now_ms());

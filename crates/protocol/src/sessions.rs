@@ -93,6 +93,10 @@ pub enum SessionsRequest {
     /// Lets an ended session go: listed no longer, and its log gone. Its
     /// agent's own record stays, for a new session to resume.
     Forget { id: String },
+    /// Takes the workspace `path`, where no session works any more, out of
+    /// the tree. It stays among the folders offered to start in, and is in
+    /// the tree again once a session starts there.
+    HideFolder { path: String },
     /// Sets a user name, or lets the agent name it again when empty.
     Rename { id: String, title: String },
     /// The processes the running session's agent started.
@@ -169,6 +173,13 @@ pub enum SessionsReply {
     },
     Sessions {
         sessions: Vec<Session>,
+        /// The folders sessions worked in, kept beyond the sessions
+        /// themselves, the latest first.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        folders: Vec<WorkedFolder>,
+    },
+    FolderHidden {
+        path: String,
     },
     Started {
         session: Session,
@@ -220,10 +231,30 @@ pub enum SessionsReply {
         id: String,
         pid: u32,
     },
+    /// The agent opens no session until the user signs in to its account.
+    SignInRequired {
+        reason: String,
+    },
     /// The request was not carried out, and why, in words for the user.
     Refused {
         reason: String,
     },
+}
+
+/// A folder a session worked in: its project, when it worked in a worktree of
+/// its own, as that is where another one starts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkedFolder {
+    pub path: String,
+    /// The workspace the tree lists it under.
+    pub workspace: String,
+    /// The agent that started there last.
+    pub agent: String,
+    /// When a session last started there, in milliseconds since the Unix epoch.
+    pub started: u64,
+    /// Whether the user took its workspace out of the tree.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 /// A process a session's agent started.
@@ -313,6 +344,10 @@ pub struct Session {
     pub worktree: String,
     /// The name of the agent it runs, as the machine's settings give it.
     pub agent: String,
+    /// The revision of the agent's profile it runs with, which the profile
+    /// may have moved on from since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_revision: Option<String>,
     /// When it started, in milliseconds since the Unix epoch.
     pub started: u64,
     /// Whether its session host is running, so its stream can be opened.
@@ -356,6 +391,7 @@ mod tests {
         (
             Session {
                 reveal_from: None,
+                profile_revision: None,
                 scratch: None,
                 id: "s1".into(),
                 title: None,
@@ -398,6 +434,41 @@ mod tests {
         let older: SessionActivity =
             serde_json::from_value(json!({"state": "idle", "completed": 3})).unwrap();
         assert!(!older.background);
+    }
+
+    #[test]
+    fn a_folder_worked_in_is_told_beside_the_sessions_and_can_be_hidden() {
+        round_trip_reply(
+            SessionsReply::Sessions {
+                sessions: vec![],
+                folders: vec![WorkedFolder {
+                    path: "/src/app/api".into(),
+                    workspace: "/src/app".into(),
+                    agent: "claude".into(),
+                    started: 7,
+                    hidden: true,
+                }],
+            },
+            json!({"op": "sessions", "sessions": [], "folders": [
+                {"path": "/src/app/api", "workspace": "/src/app", "agent": "claude", "started": 7, "hidden": true}
+            ]}),
+        );
+        round_trip_request(
+            SessionsRequest::HideFolder {
+                path: "/src/app".into(),
+            },
+            json!({"op": "hide_folder", "path": "/src/app"}),
+        );
+    }
+
+    #[test]
+    fn a_start_that_needs_a_sign_in_is_told_apart_from_one_refused() {
+        round_trip_reply(
+            SessionsReply::SignInRequired {
+                reason: "signed out".into(),
+            },
+            json!({"op": "sign_in_required", "reason": "signed out"}),
+        );
     }
 
     #[test]
@@ -578,6 +649,7 @@ mod tests {
         round_trip_reply(
             SessionsReply::Sessions {
                 sessions: vec![session],
+                folders: vec![],
             },
             json!({"op": "sessions", "sessions": [wire]}),
         );
@@ -730,6 +802,7 @@ mod tests {
         round_trip_reply(
             SessionsReply::Sessions {
                 sessions: vec![session],
+                folders: vec![],
             },
             json!({"op": "sessions", "sessions": [wire]}),
         );

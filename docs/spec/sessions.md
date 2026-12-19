@@ -7,6 +7,10 @@ to old permission requests. A stopped session can be forgotten, after the
 user confirms: it leaves the tree and its log is deleted, while its agent's
 own record stays for a new session to resume.
 
+A workspace stays in the tree once its last session is forgotten, so work can
+start there again, until the user takes it out. It returns when a session
+starts there. Its folder is offered to start in either way, while it exists.
+
 A running session lists the processes its agent started, such as shells
 and servers, and any of them can be asked to end. The agent itself ends
 only with its session, and a process is never stopped for another that
@@ -156,6 +160,12 @@ draft, saying why, to send again once what it starts from is changed.
 The window shows the first prompt as sent from the moment it is sent until the
 agent takes it in, while the agent starts and after its conversation opens. One
 the agent refuses stays in the conversation, saying why, to send again.
+
+When an agent needs its account signed in, whether as a session starts, as a
+stopped one is continued or during a turn, the window offers to sign in
+rather than only saying it failed. The sign-in runs in a terminal, as
+[a profile's](profiles.md) does, and the prompt that waited for it can then
+be sent again.
 
 Where a draft starts is chosen under its "Starts in" field: scratch, the
 folders the machine's sessions started in lately, and, once a path is typed,

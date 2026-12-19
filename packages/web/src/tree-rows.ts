@@ -2,7 +2,13 @@
 // sessions in the workspace's own folder under a heading, then its worktrees
 // with the sessions in each. A session holds the terminals opened from it.
 
-import { agentLabel, type Session, sessionTree, worktreeName } from "./sessions.ts";
+import {
+  agentLabel,
+  type Session,
+  sessionTree,
+  type WorkedFolder,
+  worktreeName,
+} from "./sessions.ts";
 import type { Crumb } from "./shell.ts";
 import { type Terminal, terminalName } from "./terminals.ts";
 
@@ -32,6 +38,8 @@ export type TreeRow =
       scratch?: boolean;
       /** Where its buttons start a terminal. */
       startTerminal?: string;
+      /** Nothing is in it any more: it is kept as sessions worked there, until the user takes it out. */
+      left?: boolean;
     }
   | {
       kind: "group";
@@ -88,6 +96,8 @@ export interface TreeOptions {
   /** The keys of the rows the user turned from how they start, open or folded. */
   turned?: ReadonlySet<string>;
   terminals?: readonly Terminal[];
+  /** The folders sessions worked in, whose workspaces stay once nothing is in them. */
+  folders?: readonly WorkedFolder[];
 }
 
 export function sessionState(session: Session): SessionState {
@@ -307,6 +317,24 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
     if (!workspace.worktrees.some((group) => group.worktree === terminal.worktree))
       workspace.worktrees.push({ worktree: terminal.worktree, sessions: [] });
   }
+  const occupied = new Set([
+    ...sessions.filter((one) => !one.scratch).map((one) => one.workspace),
+    // One opened from a conversation is listed under it, wherever it works.
+    ...(options.terminals ?? [])
+      .filter((one) => !one.scratch && !(one.session !== undefined && codes.has(one.session)))
+      .map((one) => one.workspace),
+  ]);
+  const left = new Set(
+    (options.folders ?? [])
+      .filter(
+        (one) =>
+          !one.hidden &&
+          !occupied.has(one.workspace) &&
+          one.workspace.toLowerCase().includes(words),
+      )
+      .map((one) => one.workspace),
+  );
+  for (const workspace of left) grouped.push({ workspace, worktrees: [] });
   grouped.sort((a, b) => Number(Boolean(a.scratch)) - Number(Boolean(b.scratch)));
   for (const { workspace, worktrees, scratch: marked } of grouped) {
     const scratch = Boolean(marked);
@@ -326,6 +354,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
       key,
       name: scratch ? "Scratch" : baseName(workspace),
       ...(scratch ? { scratch: true } : {}),
+      ...(!scratch && left.has(workspace) ? { left: true } : {}),
       path: workspace,
       open: opened,
       startTerminal: scratch ? "" : workspace,

@@ -171,6 +171,56 @@ async fn next(stream: &mut adroit_link::Stream) -> Vec<u8> {
 }
 
 #[tokio::test]
+async fn a_client_whose_agent_needs_a_sign_in_is_told_so_rather_than_of_a_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../session-host/tests/fake-agent.pl");
+    let settings = dir.path().join("settings.toml");
+    std::fs::write(
+        &settings,
+        format!(
+            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, \"refuse\"]\n",
+            agent.display().to_string()
+        ),
+    )
+    .unwrap();
+    let _server = adroit_next(&[
+        "serve",
+        "--no-listen",
+        "--no-listen-web",
+        "--state",
+        state.to_str().unwrap(),
+        "--settings",
+        settings.to_str().unwrap(),
+    ]);
+    let connection = link(&state).await;
+    let mut sessions = connection.open("sessions").unwrap();
+    sessions
+        .send(
+            serde_json::to_vec(&SessionsRequest::Start {
+                options_cwd: None,
+                profile_revision: None,
+                config_options: Vec::new(),
+                cwd: dir.path().display().to_string(),
+                agent: "fake".into(),
+                resume: None,
+                worktree: None,
+                from: None,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    let reply: SessionsReply = serde_json::from_slice(&next(&mut sessions).await).unwrap();
+
+    let SessionsReply::SignInRequired { reason } = reply else {
+        panic!("expected a sign-in to be asked for, got {reply:?}");
+    };
+    assert!(reason.contains("no session for you"), "{reason}");
+}
+
+#[tokio::test]
 async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it() {
     let dir = tempfile::tempdir().unwrap();
     let state = common::seeded(dir.path());
@@ -658,7 +708,7 @@ async fn a_stopped_session_is_listed_as_not_running() {
 
     let mut running = true;
     for _ in 0..250 {
-        let SessionsReply::Sessions { sessions } = ask(SessionsRequest::List).await else {
+        let SessionsReply::Sessions { sessions, .. } = ask(SessionsRequest::List).await else {
             panic!("expected the list");
         };
         running = sessions[0].running;
@@ -715,7 +765,7 @@ async fn a_session_whose_agent_asks_for_permission_is_listed_as_waiting_until_an
         serde_json::from_slice(&next(&mut stream).await).unwrap()
     };
     let waiting = async || -> bool {
-        let SessionsReply::Sessions { sessions } = ask(SessionsRequest::List).await else {
+        let SessionsReply::Sessions { sessions, .. } = ask(SessionsRequest::List).await else {
             panic!("expected the list");
         };
         sessions[0].waiting
@@ -838,7 +888,7 @@ async fn a_session_host_runs_from_a_copy_that_outlives_a_restart_while_stale_cop
         .send(serde_json::to_vec(&SessionsRequest::List).unwrap())
         .await
         .unwrap();
-    let SessionsReply::Sessions { sessions } =
+    let SessionsReply::Sessions { sessions, .. } =
         serde_json::from_slice(&next(&mut stream).await).unwrap()
     else {
         panic!("expected the list");
@@ -1199,7 +1249,7 @@ async fn sleep_and_wake(reopen: bool, stop: bool) {
     }
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let SessionsReply::Sessions { sessions } = ask(SessionsRequest::List).await else {
+            let SessionsReply::Sessions { sessions, .. } = ask(SessionsRequest::List).await else {
                 panic!("expected sessions");
             };
             assert_eq!(sessions.len(), 1);
@@ -1218,7 +1268,7 @@ async fn sleep_and_wake(reopen: bool, stop: bool) {
             break;
         }
     }
-    let SessionsReply::Sessions { sessions } = ask(SessionsRequest::List).await else {
+    let SessionsReply::Sessions { sessions, .. } = ask(SessionsRequest::List).await else {
         panic!("expected sessions");
     };
     assert_eq!(
@@ -1231,7 +1281,8 @@ async fn sleep_and_wake(reopen: bool, stop: bool) {
         stream.send(SessionRequest::Stop).await;
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let SessionsReply::Sessions { sessions } = ask(SessionsRequest::List).await else {
+                let SessionsReply::Sessions { sessions, .. } = ask(SessionsRequest::List).await
+                else {
                     panic!("expected sessions");
                 };
                 if sessions[0].state == Some(adroit_protocol::sessions::SessionState::Stopped) {
@@ -1288,7 +1339,7 @@ async fn sleep_and_wake(reopen: bool, stop: bool) {
                 break;
             }
         }
-        let SessionsReply::Sessions { sessions } = ask(SessionsRequest::List).await else {
+        let SessionsReply::Sessions { sessions, .. } = ask(SessionsRequest::List).await else {
             panic!("expected sessions");
         };
         assert_eq!(
@@ -1333,7 +1384,7 @@ async fn sleep_and_wake(reopen: bool, stop: bool) {
             break;
         }
     }
-    let SessionsReply::Sessions { sessions } = ask(SessionsRequest::List).await else {
+    let SessionsReply::Sessions { sessions, .. } = ask(SessionsRequest::List).await else {
         panic!("expected sessions");
     };
     assert_eq!(sessions.len(), 1);

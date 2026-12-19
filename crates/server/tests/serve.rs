@@ -255,7 +255,9 @@ async fn a_client_starts_a_session_then_finds_it_in_the_list() {
     assert_eq!(
         ask(&connection, SessionsRequest::List).await,
         SessionsReply::Sessions {
-            sessions: vec![session]
+            // Work in the temporary folder is not a project to come back to.
+            folders: vec![],
+            sessions: vec![session],
         }
     );
 }
@@ -275,7 +277,7 @@ async fn a_sessions_request_that_does_not_read_is_reset() {
 
 async fn next_list(stream: &mut adroit_link::Stream) -> Vec<adroit_protocol::sessions::Session> {
     let message = recv(stream).await.unwrap().expect("the watch goes on");
-    let SessionsReply::Sessions { sessions } = serde_json::from_slice(&message).unwrap() else {
+    let SessionsReply::Sessions { sessions, .. } = serde_json::from_slice(&message).unwrap() else {
         panic!("expected the list");
     };
     sessions

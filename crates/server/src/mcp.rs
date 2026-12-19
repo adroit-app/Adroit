@@ -307,7 +307,7 @@ impl Adroit for Machine {
             None => None,
         };
         let listed = match ask_sessions(&self.shared, SessionsRequest::List).await? {
-            SessionsReply::Sessions { sessions } => sessions,
+            SessionsReply::Sessions { sessions, .. } => sessions,
             _ => return Err("the server answered something other than the sessions".into()),
         };
         if wanted_dir.is_none() && wanted_repo.is_none() {

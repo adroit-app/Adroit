@@ -101,6 +101,20 @@ describe("terminals in the work tree", () => {
     expect(under(new Set(["sessions:/repo"]))).toEqual(["new", "/repo/fix", "term"]);
     expect(under(new Set(["worktrees:/repo"]))).toEqual(["old"]);
   });
+  it("keeps a workspace without sessions whose terminal is listed under another's session", () => {
+    const rows = treeRows([session({ code: "k7f3" })], {
+      machine: "Local",
+      filter: "",
+      folders: [{ path: "/left", workspace: "/left", agent: "claude", started: 1 }],
+      terminals: [{ ...terminal, session: "k7f3", workspace: "/left", worktree: "/left" }],
+    });
+    expect(
+      rows.flatMap((row) => (row.kind === "workspace" ? [[row.path, row.left ?? false]] : [])),
+    ).toEqual([
+      ["/repo", false],
+      ["/left", true],
+    ]);
+  });
   it("lists a terminal by its folder once the session it was opened from is gone", () => {
     const rows = treeRows([], {
       machine: "Local",

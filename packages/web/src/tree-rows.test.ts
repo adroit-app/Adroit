@@ -120,6 +120,51 @@ describe("treeRows", () => {
         .map((row) => row.id),
     ).toEqual(["inner-term"]);
   });
+  describe("a workspace whose sessions are all forgotten", () => {
+    const worked = (path: string, more: { workspace?: string; hidden?: boolean } = {}) => ({
+      path,
+      workspace: path,
+      agent: "claude",
+      started: 1,
+      ...more,
+    });
+    const workspaces = (
+      folders: ReturnType<typeof worked>[],
+      more: Partial<Parameters<typeof treeRows>[1]> = {},
+      sessions: Session[] = [],
+    ) =>
+      treeRows(sessions, { machine: "mac", filter: "", folders, terminals: [], ...more }).flatMap(
+        (row) => (row.kind === "workspace" ? [{ path: row.path, left: row.left ?? false }] : []),
+      );
+
+    it("stays in the tree after those with work, once however many folders it had", () => {
+      expect(
+        workspaces([worked("/src/old"), worked("/src/old/api", { workspace: "/src/old" })], {}, [
+          session({}),
+        ]),
+      ).toEqual([
+        { path: "/src/app", left: false },
+        { path: "/src/old", left: true },
+      ]);
+    });
+
+    it("is not one that can be taken out while a session is there, though a filter hides it", () => {
+      expect(workspaces([worked("/src/app")], {}, [session({})])).toEqual([
+        { path: "/src/app", left: false },
+      ]);
+      const linked = session({ cwd: FIX, worktree: FIX, workspace: "/src/app" });
+      expect(workspaces([worked("/src/app")], { filter: "nothing" }, [linked])).toEqual([]);
+    });
+
+    it("is gone once the user takes it out, and found by its path", () => {
+      expect(workspaces([worked("/src/old", { hidden: true })])).toEqual([]);
+      expect(
+        workspaces([worked("/src/old"), worked("/src/new")], { filter: "NEW" }).map(
+          (row) => row.path,
+        ),
+      ).toEqual(["/src/new"]);
+    });
+  });
   it("gathers scratch work after projects without changing repository identities", () => {
     const root = "/data/shared";
     const nested = session({

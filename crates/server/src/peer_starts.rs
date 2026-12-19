@@ -18,7 +18,7 @@ impl PeerStarts {
     pub(super) fn apply(&self, mut reply: SessionsReply) -> SessionsReply {
         let hints = self.0.lock().expect("peer openings");
         match &mut reply {
-            SessionsReply::Sessions { sessions } => {
+            SessionsReply::Sessions { sessions, .. } => {
                 for session in sessions {
                     session.reveal_from = hints.get(&session.id).cloned();
                 }

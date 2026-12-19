@@ -3,6 +3,11 @@
 use super::SessionRequest;
 use serde::{Deserialize, Serialize};
 
+/// The status a host exits with when its agent opens no session until the
+/// user signs in, so whoever started it can offer that rather than only say
+/// the start failed.
+pub const SIGN_IN_REQUIRED: u8 = 77;
+
 pub const VERSION: u32 = 1;
 /// A private reply starts with a record separator; ordinary JSON envelopes do not.
 pub const CONTROL: u8 = 0x1e;

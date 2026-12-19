@@ -69,7 +69,7 @@ pub(crate) async fn start(sessions: &Sessions, launch: &Launch) -> Result<Sessio
     };
     match configured.answer(request).await {
         SessionsReply::Started { session } => Ok(session),
-        SessionsReply::Refused { reason } => Err(reason),
+        SessionsReply::Refused { reason } | SessionsReply::SignInRequired { reason } => Err(reason),
         _ => Err("the sessions answered something other than the session started".into()),
     }
 }

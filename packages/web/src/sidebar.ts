@@ -5,7 +5,7 @@
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
 import { keysOf } from "./keys.ts";
-import type { Session } from "./sessions.ts";
+import type { Session, WorkedFolder } from "./sessions.ts";
 import { glyph, shownKey } from "./shell.ts";
 import type { Terminal } from "./terminals.ts";
 import { baseName, sessionState, type TreeRow, treeRows, when } from "./tree-rows.ts";
@@ -18,6 +18,7 @@ export interface Sidebar {
     shown: string | undefined,
     terminals?: readonly Terminal[],
     shownTerminal?: string,
+    folders?: readonly WorkedFolder[],
   ): void;
   error(reason?: string): void;
   /** Says whether the machine is linked; why not, when it is not. */
@@ -39,6 +40,8 @@ export interface SidebarMachine {
   rename?(): void;
   /** Asks to remove it, for a machine the window added. */
   remove?(): void;
+  /** Takes the workspace `path`, which nothing is in any more, out of the tree. */
+  hideFolder?(path: string): void;
 }
 
 /** Opens a terminal, from the conversation `session` names when there is one. */
@@ -158,8 +161,15 @@ export function sidebar(
   let shown: string | undefined;
   let terminals: readonly Terminal[] = [];
   let shownTerminal: string | undefined;
+  let folders: readonly WorkedFolder[] = [];
   const draw = () => {
-    const listed = treeRows(sessions, { machine: name, filter: input.value, turned, terminals });
+    const listed = treeRows(sessions, {
+      machine: name,
+      filter: input.value,
+      turned,
+      terminals,
+      folders,
+    });
     const folded = listed[0]?.kind === "environment" && !listed[0].open;
     const made = listed.map((row) =>
       drawRow(
@@ -172,12 +182,14 @@ export function sidebar(
         open,
       ),
     );
-    if (!folded && ((sessions.length === 0 && terminals.length === 0) || made.length === 1))
+    if (!folded && made.length === 1)
       made.push(
         element(
           "div",
           { className: "list-row dim vacant-note" },
-          sessions.length === 0 && terminals.length === 0 ? "No work yet" : "No work matches",
+          sessions.length === 0 && terminals.length === 0 && folders.length === 0
+            ? "No work yet"
+            : "No work matches",
         ),
       );
     // Every row is drawn afresh, so the one with the focus is found again by its key.
@@ -216,11 +228,12 @@ export function sidebar(
       name = next;
       draw();
     },
-    update(listed, current, listedTerminals = [], currentTerminal) {
+    update(listed, current, listedTerminals = [], currentTerminal, worked = []) {
       sessions = listed;
       shown = current;
       terminals = listedTerminals;
       shownTerminal = currentTerminal;
+      folders = worked;
       draw();
     },
   };
@@ -323,6 +336,10 @@ function drawRow(
       if (row.startTerminal !== undefined) {
         drawn.dataset.terminalCwd = row.startTerminal;
         drawn.append(...terminalStarts(row.startTerminal, openTerminal));
+      }
+      if (row.left && place.hideFolder) {
+        const { hideFolder } = place;
+        drawn.append(action("x", "Remove from the tree", () => hideFolder(row.path)));
       }
       break;
     case "group":

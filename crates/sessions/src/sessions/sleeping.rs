@@ -190,6 +190,11 @@ impl Sessions {
 
     /// Restores a parked conversation in place, with a fresh launch credential.
     pub async fn wake(&self, id: &str) -> Result<Session, String> {
+        self.wake_or_refuse(id).await.map_err(String::from)
+    }
+
+    /// `wake`, saying apart a refusal that waits for a sign-in.
+    pub(super) async fn wake_or_refuse(&self, id: &str) -> Result<Session, Refusal> {
         let sessions = self.clone();
         let id = id.to_string();
         // A stream reset drops its waiter, never startup supervision or rollback.
@@ -198,7 +203,7 @@ impl Sessions {
             .map_err(|error| format!("the wake operation failed: {error}"))?
     }
 
-    async fn wake_inner(&self, id: &str) -> Result<Session, String> {
+    async fn wake_inner(&self, id: &str) -> Result<Session, Refusal> {
         let id = self.resolve(id)?;
         if crate::relay::socket_for(&self.dir, &format!("session/{id}")).is_none() {
             return Err("invalid session id".into());
@@ -301,8 +306,10 @@ impl Sessions {
                     self.groups().as_ref(),
                 ));
             }
-            write_record(&path, &old)
-                .map_err(|e| format!("{error}; the sleeping record could not be restored: {e}"))?;
+            write_record(&path, &old).map_err(|e| {
+                let reason = error.reason.as_str();
+                format!("{reason}; the sleeping record could not be restored: {e}")
+            })?;
             remove(&self.dir, &id, "waking.json").map_err(|e| e.to_string())?;
             return Err(error);
         }

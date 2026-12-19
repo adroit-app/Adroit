@@ -6,10 +6,11 @@ import type { ContentBlock } from "@adroit-app/chat-core";
 import type { AdroitChat } from "@adroit-app/chat-ui";
 import { type StartupControl, startupControls, startupValues } from "@next-adroit/chat";
 import { element } from "./dom.ts";
-import { draftConnection } from "./draft-connection.ts";
+import { draftConnection, type StartRefused } from "./draft-connection.ts";
 import { icon } from "./icons.ts";
 import { reasonOf } from "./reason.ts";
 import { SEND_KEY, type Shell } from "./shell.ts";
+import type { SignIn } from "./sign-in.ts";
 import {
   type FolderOption,
   folderOptions,
@@ -89,7 +90,9 @@ export interface DraftParts {
   /** What the "Starts in" field offers under it besides scratch. */
   folders?: DraftFolders;
   /** Starts the session; a refusal's reason, if it was refused. */
-  start(choice: DraftChoice): Promise<string | undefined>;
+  start(choice: DraftChoice): Promise<StartRefused | undefined>;
+  /** Signing in to the account of the agent `agent` gives. */
+  signIn?(agent: () => string): SignIn;
   /** Sets the Chat the prompt is written in up as a session's; what it returns lets it go. */
   prepare?(chat: AdroitChat): () => void;
 }
@@ -258,7 +261,9 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   chat.className = "draft-chat";
   chat.append(empty);
   const letGo = parts.prepare?.(chat);
-  chat.connection = draftConnection((prompt) => started(prompt));
+  const signIn = parts.signIn?.(() => agent.value);
+  if (signIn) chat.terminalSignIn = () => signIn.open();
+  chat.connection = draftConnection((prompt) => started(prompt), signIn?.auth);
   if (parts.prompt) chat.draft = parts.prompt;
   frame.center.replaceChildren(element("div", { className: "console draft" }, chat));
   frame.describes(false);
@@ -598,7 +603,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     if (chosen !== null) place(chosen);
   });
   let starting = 0;
-  async function started(prompt: ContentBlock[]): Promise<string | undefined> {
+  async function started(prompt: ContentBlock[]): Promise<StartRefused | undefined> {
     starting++;
     try {
       return await start(prompt);
@@ -606,7 +611,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
       starting--;
     }
   }
-  async function start(prompt: ContentBlock[]): Promise<string | undefined> {
+  async function start(prompt: ContentBlock[]): Promise<StartRefused | undefined> {
     if (revisionDirty) await loadOptions();
     while (loadingOptions) await optionsRead;
     let chosenBase: Fetched | undefined;

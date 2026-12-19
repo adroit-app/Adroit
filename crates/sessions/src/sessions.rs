@@ -25,6 +25,7 @@ use tokio::process::Command;
 
 use adroit_chat::Agent;
 
+use crate::refusal::Refusal;
 use crate::worktrees::Worktrees;
 
 mod native;
@@ -286,13 +287,13 @@ impl Sessions {
                 };
                 match started {
                     Ok(session) => SessionsReply::Started { session },
-                    Err(reason) => SessionsReply::Refused { reason },
+                    Err(refusal) => refusal.into(),
                 }
             }
             SessionsRequest::Resume { id, config_options } => {
                 match self.resume(&id, &config_options).await {
                     Ok(session) => SessionsReply::Started { session },
-                    Err(reason) => SessionsReply::Refused { reason },
+                    Err(refusal) => refusal.into(),
                 }
             }
             SessionsRequest::Agents => match self.configured() {
@@ -347,6 +348,12 @@ impl Sessions {
                 Ok(id) => SessionsReply::Forgotten { id },
                 Err(reason) => SessionsReply::Refused { reason },
             },
+            SessionsRequest::HideFolder { path } => match crate::folders::hide(&self.dir, &path) {
+                Ok(()) => SessionsReply::FolderHidden { path },
+                Err(error) => SessionsReply::Refused {
+                    reason: format!("the folder could not be taken out of the tree: {error}"),
+                },
+            },
             SessionsRequest::Stop { id } => match self.end(&id, false).await {
                 Ok(_) => SessionsReply::Stopped { id },
                 Err(reason) => SessionsReply::Refused { reason },
@@ -368,7 +375,11 @@ impl Sessions {
 
     async fn listing(&self, viewer: Option<&str>) -> SessionsReply {
         match self.list_for(viewer).await {
-            Ok(sessions) => SessionsReply::Sessions { sessions },
+            Ok(sessions) => SessionsReply::Sessions {
+                sessions,
+                // Folders that do not read must not hide the sessions.
+                folders: crate::folders::list(&self.dir).unwrap_or_default(),
+            },
             Err(error) => SessionsReply::Refused {
                 reason: format!("the sessions could not be read: {error}"),
             },
@@ -562,15 +573,15 @@ impl Sessions {
             meta: startup.meta,
         };
         match worktree {
-            Some(name) => {
-                self.start_in_worktree_selected(cwd, name, from, agent, None, initial)
-                    .await
-            }
+            Some(name) => self
+                .start_in_worktree_selected(cwd, name, from, agent, None, initial)
+                .await
+                .map_err(String::from),
             None if from.is_some() => Err("a base revision needs a new worktree".into()),
-            None => {
-                self.start_named(cwd, agent, None, None, None, initial)
-                    .await
-            }
+            None => self
+                .start_named(cwd, agent, None, None, None, initial)
+                .await
+                .map_err(String::from),
         }
     }
 
@@ -597,9 +608,10 @@ impl Sessions {
             },
         )
         .await
+        .map_err(String::from)
     }
 
-    async fn resume(&self, id: &str, values: &[serde_json::Value]) -> Result<Session, String> {
+    async fn resume(&self, id: &str, values: &[serde_json::Value]) -> Result<Session, Refusal> {
         let resolved = self.resolve(id)?;
         let id = resolved.as_str();
         if crate::relay::socket_for(&self.dir, &format!("session/{id}")).is_none() {
@@ -615,7 +627,7 @@ impl Sessions {
             if !values.is_empty() {
                 return Err("a sleeping session wakes with the settings it had".into());
             }
-            return self.wake(id).await;
+            return self.wake_or_refuse(id).await;
         }
         let metadata = std::fs::read(self.dir.join(format!("{id}.host.json")))
             .ok()
@@ -652,7 +664,7 @@ impl Sessions {
         name_source: Option<&str>,
         launch: Option<&Agent>,
         options: Initial<'_>,
-    ) -> Result<Session, String> {
+    ) -> Result<Session, Refusal> {
         if let Some(meta) = options.meta {
             crate::startup::metadata_bytes(meta)?;
         }
@@ -752,7 +764,7 @@ impl Sessions {
                             );
                         }
                         drop(guard);
-                        return self.wake(&record.id).await;
+                        return self.wake_or_refuse(&record.id).await;
                     }
                 }
                 native::before_launch(&self.dir, agent, resume)
@@ -846,8 +858,9 @@ impl Sessions {
             Some((profile_identity.as_str(), &hosted)),
         ) {
             let _ = self.end(&record.id, false).await;
-            return Err(format!("the session code could not be kept: {error}"));
+            return Err(format!("the session code could not be kept: {error}").into());
         }
+        self.remember(&record);
         let status = status(&self.socket(&record.id)).await;
         let code =
             crate::codes::lookup(&self.dir, &record.id).map_err(|error| error.to_string())?;
@@ -900,6 +913,7 @@ impl Sessions {
             },
         )
         .await
+        .map_err(String::from)
     }
 
     async fn start_in_worktree_selected(
@@ -910,9 +924,9 @@ impl Sessions {
         agent: &str,
         resume: Option<&str>,
         options: Initial<'_>,
-    ) -> Result<Session, String> {
+    ) -> Result<Session, Refusal> {
         if !Path::new(cwd).is_absolute() {
-            return Err(format!("{cwd} is not an absolute path"));
+            return Err(format!("{cwd} is not an absolute path").into());
         }
         let worktree = self.worktrees.create(cwd, name, from).await?;
         let started = self
@@ -983,7 +997,7 @@ impl Sessions {
         resume: Option<&str>,
         checkpoint: Option<(&Path, &str)>,
         options: &[serde_json::Value],
-    ) -> Result<(), String> {
+    ) -> Result<(), Refusal> {
         let file = |ext: &str| self.dir.join(format!("{}.{ext}", record.id));
         let failed = |e: io::Error| format!("the session could not be started: {e}");
         record.host_started = Some(now());
@@ -1068,7 +1082,7 @@ impl Sessions {
                 end_group(pid);
             }
             let _ = child.kill().await;
-            return Err(failed(e));
+            return Err(failed(e).into());
         }
         // A host that ended before reading its startup says why below.
         if let Err(error) = write_startup(&mut child, startup).await
@@ -1078,7 +1092,7 @@ impl Sessions {
                 end_group(pid);
             }
             let _ = child.kill().await;
-            return Err(failed(error));
+            return Err(failed(error).into());
         }
 
         let deadline = tokio::time::Instant::now()
@@ -1101,10 +1115,14 @@ impl Sessions {
                 }
                 let said = std::fs::read_to_string(file("err")).unwrap_or_default();
                 let said = said.trim();
-                return Err(if said.is_empty() {
-                    format!("the session host ended at once ({status})")
-                } else {
-                    format!("the session host ended at once: {said}")
+                return Err(Refusal {
+                    sign_in: status.code()
+                        == Some(adroit_protocol::session::host::SIGN_IN_REQUIRED.into()),
+                    reason: if said.is_empty() {
+                        format!("the session host ended at once ({status})")
+                    } else {
+                        format!("the session host ended at once: {said}")
+                    },
                 });
             }
             if tokio::time::Instant::now() >= deadline {
@@ -1373,6 +1391,7 @@ impl Sessions {
             {
                 continue;
             }
+            self.remember(&record);
             self.forget(&record.id);
             removed.push(record.id);
         }
@@ -1414,6 +1433,7 @@ impl Sessions {
         if native::keeps_source(&self.dir, &record.id).map_err(|error| error.to_string())? {
             return Err("its conversation goes on in its agent's own interface".into());
         }
+        self.remember(&record);
         self.forget(&record.id);
         Ok(record.id)
     }
@@ -1449,6 +1469,19 @@ impl Sessions {
                 Err(e) => e.kind() == io::ErrorKind::NotFound,
             },
         )
+    }
+
+    /// Keeps the folder `record` worked in to start in again. Kept as it
+    /// starts, as a worktree gone later no longer says whose it was, and as
+    /// it is forgotten, for one started before folders were kept.
+    fn remember(&self, record: &Record) {
+        let scratch = self
+            .groups()
+            .is_some_and(|groups| groups.place(Path::new(&record.cwd)).is_some());
+        if !scratch {
+            // Only an offer is lost, which must not fail what the user asked.
+            let _ = crate::folders::remember(&self.dir, &record.cwd, &record.agent, record.started);
+        }
     }
 
     /// Removes every file of the session `id`, its images too.
@@ -1562,6 +1595,10 @@ fn session(
         workspace: place.workspace.display().to_string(),
         worktree: place.worktree.display().to_string(),
         cwd: record.cwd,
+        profile_revision: record
+            .launch
+            .as_ref()
+            .map(|launch| crate::profiles::revision(&record.agent, launch)),
         agent: record.agent,
         started: record.started,
         running: status.is_some(),
@@ -2528,6 +2565,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_start_whose_agent_waits_for_a_sign_in_says_so() {
+        let signed_out = vec![
+            "perl".into(),
+            "-e".into(),
+            "print STDERR qq(signed out\\n); exit 77".into(),
+            "--".into(),
+        ];
+        let (sessions, dir) = sessions(signed_out);
+
+        let reply = sessions
+            .answer(SessionsRequest::Start {
+                cwd: workspace(&dir),
+                agent: "claude".into(),
+                resume: None,
+                worktree: None,
+                from: None,
+                config_options: vec![],
+                options_cwd: None,
+                profile_revision: None,
+            })
+            .await;
+
+        let SessionsReply::SignInRequired { reason } = reply else {
+            panic!("{reply:?}");
+        };
+        assert!(reason.contains("signed out"), "{reason}");
+    }
+
+    #[tokio::test]
+    async fn a_folder_outlives_the_last_session_that_worked_in_it() {
+        let (sessions, dir) = sessions(fake_host());
+        let cwd = workspace(&dir);
+        stopped(&sessions, "old", SystemTime::now() - 40 * DAY);
+        let path = sessions.dir.join("old.json");
+        let mut record: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        record["cwd"] = cwd.clone().into();
+        std::fs::write(&path, record.to_string()).unwrap();
+
+        let reply = sessions
+            .answer(SessionsRequest::Forget { id: "old".into() })
+            .await;
+        assert_eq!(reply, SessionsReply::Forgotten { id: "old".into() });
+
+        let SessionsReply::Sessions {
+            sessions: listed,
+            folders,
+        } = sessions.answer(SessionsRequest::List).await
+        else {
+            panic!("no list");
+        };
+        assert_eq!(listed, []);
+        assert_eq!(folders[0].path, cwd);
+        assert!(!folders[0].hidden);
+
+        sessions
+            .answer(SessionsRequest::HideFolder { path: cwd.clone() })
+            .await;
+        let SessionsReply::Sessions { folders, .. } = sessions.answer(SessionsRequest::List).await
+        else {
+            panic!("no list");
+        };
+        assert_eq!(folders[0].path, cwd);
+        assert!(folders[0].hidden);
+    }
+
+    #[tokio::test]
     async fn requests_on_the_stream_are_answered_with_the_same_outcomes() {
         let (sessions, dir) = sessions(fake_host());
         let cwd = workspace(&dir);
@@ -2550,7 +2654,14 @@ mod tests {
         assert_eq!(
             sessions.answer(SessionsRequest::List).await,
             SessionsReply::Sessions {
-                sessions: vec![session]
+                folders: vec![adroit_protocol::sessions::WorkedFolder {
+                    path: session.cwd.clone(),
+                    workspace: session.workspace.clone(),
+                    agent: session.agent.clone(),
+                    started: session.started,
+                    hidden: false,
+                }],
+                sessions: vec![session],
             }
         );
         let refused = sessions
@@ -3076,6 +3187,55 @@ mod tests {
             "a refused continue must leave the session asleep"
         );
     }
+    #[tokio::test]
+    async fn continuing_a_sleeping_session_whose_account_signed_out_asks_for_a_sign_in() {
+        let (mut sessions, dir) = sessions(fake_host());
+        let old = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+        parked(&sessions, &old).await;
+        let signed_out = [
+            "perl",
+            "-e",
+            "print STDERR qq(signed out\\n); exit 77",
+            "--",
+        ];
+        sessions.host = signed_out.map(String::from).into();
+
+        let answer = sessions
+            .answer(SessionsRequest::Resume {
+                id: old.id.clone(),
+                config_options: vec![],
+            })
+            .await;
+
+        let asleep = sessions.is_sleeping(&old.id);
+        let _ = sessions.end(&old.id, false).await;
+        assert!(
+            matches!(&answer, SessionsReply::SignInRequired { reason } if reason.contains("signed out")),
+            "{answer:?}"
+        );
+        assert!(asleep, "it can be continued once signed in");
+    }
+
+    #[tokio::test]
+    async fn a_session_names_the_revision_of_the_profile_it_started_with() {
+        let (mut sessions, dir) = sessions(fake_host());
+        let started_with = crate::profiles::revision("claude", &sessions.agents["claude"]);
+        let old = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+        let edited = serde_json::json!({"id": "claude", "kind": "acp", "command": ["another"]});
+        sessions.agents.insert("claude".into(), agent(edited));
+
+        let listed = sessions.list().await.unwrap();
+        sessions.end(&old.id, false).await.unwrap();
+
+        assert_eq!(listed[0].profile_revision.as_ref(), Some(&started_with));
+    }
+
     #[tokio::test]
     async fn a_worktree_that_moved_since_its_options_were_read_is_taken_back_without_starting() {
         let (mut sessions, dir) = sessions(fake_host());

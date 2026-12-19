@@ -125,7 +125,7 @@ async fn ask(connection: &Connection, request: SessionsRequest) -> Result<Sessio
 
 async fn listed(connection: &Connection) -> Result<Vec<Session>, String> {
     match ask(connection, SessionsRequest::List).await? {
-        SessionsReply::Sessions { sessions } => Ok(sessions),
+        SessionsReply::Sessions { sessions, .. } => Ok(sessions),
         _ => Err("the server answered something other than the sessions".into()),
     }
 }
