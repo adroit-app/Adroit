@@ -1,11 +1,24 @@
 // What a new session's draft gives the Chat it is written in: no session yet,
-// and a prompt that starts one.
+// the settings one would start with, and a prompt that starts it.
 
-import type { ChatConnection, ContentBlock } from "@adroit-app/chat-core";
+import type {
+  ChatClient,
+  ChatConnection,
+  ContentBlock,
+  SessionConfigOption,
+} from "@adroit-app/chat-core";
+import { startupValues, withStartupValue } from "@next-adroit/chat";
 import { SignInRequired } from "./sign-in.ts";
 
 /** Why a start was refused: in words, or that it waits for a sign-in, as the agent says it. */
 export type StartRefused = string | { signIn: string };
+
+export interface DraftConnection extends ChatConnection {
+  /** Offers the settings the agent would start with, in place of those offered and picked before. */
+  offer(options: SessionConfigOption[]): void;
+  /** The settings picked away from those offered, as ACP values to start the session with. */
+  picked(): unknown[];
+}
 
 /**
  * A connection whose prompt starts the session with it; `start` says why when
@@ -15,11 +28,31 @@ export type StartRefused = string | { signIn: string };
 export function draftConnection(
   start: (prompt: ContentBlock[]) => Promise<StartRefused | undefined>,
   auth?: ChatConnection["auth"],
-): ChatConnection {
+): DraftConnection {
   // The Chat sends while a prompt is still being sent; only the first may start one.
   let starting = false;
+  let offered: SessionConfigOption[] = [];
+  let options: SessionConfigOption[] = [];
+  let client: ChatClient | undefined;
   return {
     sessionId: "",
+    get configOptions() {
+      return options;
+    },
+    offer(next) {
+      offered = next;
+      options = next;
+      client?.sessionUpdate({
+        sessionId: "",
+        update: { sessionUpdate: "config_option_update", configOptions: next },
+      });
+    },
+    picked: () => startupValues(offered, options),
+    async setConfigOption(configId, value) {
+      if (starting) throw new Error("The session is already starting");
+      options = withStartupValue(options, configId, value);
+      return options;
+    },
     ...(auth ? { auth } : {}),
     // Images are offered before the agent says whether it takes them: an
     // agent that does not refuses the first prompt once it has started.
@@ -37,6 +70,11 @@ export function draftConnection(
       return { messageId: idempotencyKey };
     },
     async cancel() {},
-    connect: () => () => {},
+    connect(to) {
+      client = to;
+      return () => {
+        if (client === to) client = undefined;
+      };
+    },
   };
 }

@@ -1,10 +1,11 @@
 // A new session before it starts, as Adroit drafts one: where it starts and
 // with which agent in a card, and its first prompt written below in the
-// Chat's own composer; sending the prompt starts it.
+// Chat's own composer, which picks its settings as a session's does; sending
+// the prompt starts it.
 
 import type { ContentBlock } from "@adroit-app/chat-core";
 import type { AdroitChat } from "@adroit-app/chat-ui";
-import { type StartupControl, startupControls, startupValues } from "@next-adroit/chat";
+import { startupOptions } from "@next-adroit/chat";
 import { element } from "./dom.ts";
 import { draftConnection, type StartRefused } from "./draft-connection.ts";
 import { icon } from "./icons.ts";
@@ -204,7 +205,6 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
       : undefined;
   updateBase();
   const resume = element("select", { className: "launch-input", ariaLabel: "Continues" });
-  const optionFields = element("div", { className: "launch-option-fields" });
   const optionStatus = element("span", { className: "launch-option-status", role: "status" });
   const retryOptions = element(
     "button",
@@ -235,7 +235,6 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     baseFields,
     label("Continues"),
     resume,
-    optionFields,
     optionStatus,
     retryOptions,
   );
@@ -263,7 +262,8 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   const letGo = parts.prepare?.(chat);
   const signIn = parts.signIn?.(() => agent.value);
   if (signIn) chat.terminalSignIn = () => signIn.open();
-  chat.connection = draftConnection((prompt) => started(prompt), signIn?.auth);
+  const connection = draftConnection((prompt) => started(prompt), signIn?.auth);
+  chat.connection = connection;
   if (parts.prompt) chat.draft = parts.prompt;
   frame.center.replaceChildren(element("div", { className: "console draft" }, chat));
   frame.describes(false);
@@ -278,16 +278,12 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   let loadingOptions = false;
   let optionsEpoch = 0;
   let revisionDirty = false;
-  let controls: StartupControl[] = [];
   let optionsCwd: string | undefined;
-  const changes = new Map<string, string | boolean>();
   const readOptions = async (): Promise<void> => {
     revisionDirty = false;
     const epoch = ++optionsEpoch;
-    controls = [];
+    connection.offer([]);
     optionsCwd = undefined;
-    changes.clear();
-    optionFields.replaceChildren();
     retryOptions.hidden = true;
     loadingOptions = false;
     let chosenBase: Fetched | undefined;
@@ -314,38 +310,8 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
         keptChoices.find((one) => one.id === resume.value)?.profileRevision,
       );
       if (epoch !== optionsEpoch) return;
-      controls = startupControls(read.options);
+      connection.offer(startupOptions(read.options));
       optionsCwd = read.cwd;
-      for (const control of controls) {
-        if (typeof control.value === "boolean") {
-          const input = element("input", {
-            type: "checkbox",
-            ariaLabel: control.name,
-            checked: control.value,
-          });
-          input.addEventListener("change", () => changes.set(control.id, input.checked));
-          optionFields.append(label(control.name), input);
-        } else {
-          const input = element("select", { className: "launch-input", ariaLabel: control.name });
-          let group: HTMLOptGroupElement | undefined;
-          for (const choice of control.choices ?? []) {
-            const option = element("option", { value: choice.value }, choice.name);
-            if (choice.group) {
-              if (!group || group.label !== choice.group) {
-                group = element("optgroup", { label: choice.group });
-                input.append(group);
-              }
-              group.append(option);
-            } else {
-              group = undefined;
-              input.append(option);
-            }
-          }
-          input.value = control.value;
-          input.addEventListener("change", () => changes.set(control.id, input.value));
-          optionFields.append(label(control.name), input);
-        }
-      }
       optionStatus.textContent = "";
     } catch (error) {
       if (epoch !== optionsEpoch) return;
@@ -380,10 +346,8 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     revisionDirty = true;
     ++optionsEpoch;
     loadingOptions = false;
-    controls = [];
-    changes.clear();
+    connection.offer([]);
     optionsCwd = undefined;
-    optionFields.replaceChildren();
     optionStatus.textContent = "";
     retryOptions.hidden = true;
   });
@@ -629,7 +593,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
         ...(resume.value === "" ? {} : { resume: resume.value }),
         ...(kept?.profileRevision === undefined ? {} : { profileRevision: kept.profileRevision }),
         prompt,
-        configOptions: startupValues(controls, changes),
+        configOptions: connection.picked(),
         optionsCwd,
         from: chosenBase,
       })

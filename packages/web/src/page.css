@@ -2019,9 +2019,6 @@ dialog.view-dialog h2 {
   text-align: left;
   line-height: normal;
 }
-.launch-option-fields {
-  display: contents;
-}
 .launch-option-status {
   grid-column: 1 / -1;
   color: var(--text-3);

@@ -100,6 +100,67 @@ export const Start: StoryObj = {
   },
 };
 
+/** A start whose model is picked beside the prompt, where a session's is. */
+export const StartSettings: StoryObj = {
+  render: () => {
+    const frame = framed(undefined);
+    const select = (configId: string, name: string, category: string, values: string[]) => ({
+      configId,
+      name,
+      category,
+      type: "select",
+      currentValue: values[0],
+      options: values.map((value) => ({ value, name: value })),
+    });
+    draftScreen(frame, {
+      focus: false,
+      machine: "mac-studio",
+      agents: [{ id: "claude", label: "Claude Code" }],
+      cwd: "/Users/me/src/next-Adroit",
+      kept: async () => [],
+      options: async (_agent, cwd) => ({
+        cwd,
+        options: {
+          configOptions: [
+            select("model", "Model", "model", ["Opus", "Sonnet"]),
+            select("effort", "Effort", "thought_level", ["High", "Low"]),
+            select("mode", "Mode", "mode", ["Ask first", "Plan"]),
+          ],
+        },
+      }),
+      choose: async () => null,
+      start: async ({ configOptions }) => `Asked to start with ${JSON.stringify(configOptions)}`,
+    });
+    return frame.element;
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat");
+    if (!chat) throw new Error("no chat to pick in");
+    const pick = (id: string) =>
+      chat.renderRoot.querySelector(`.composer-pick[data-config-id="${id}"]`);
+    await waitFor(() => {
+      for (const id of ["model", "effort", "mode"]) expect(pick(id)).toBeTruthy();
+    });
+    expect(canvasElement.querySelector('.launch-form [aria-label="Model"]')).toBeNull();
+    pick("model")?.querySelector("button")?.click();
+    await waitFor(() => expect(pick("model")?.querySelector('[role="option"]')).toBeTruthy());
+    const sonnet = [
+      ...(pick("model")?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
+    ].find((one) => one.textContent?.includes("Sonnet"));
+    sonnet?.click();
+    await waitFor(() => expect(pick("model")?.textContent).toContain("Sonnet"));
+    chat.controller?.send([{ type: "text", text: "Fix the login" }]);
+    await waitFor(() =>
+      expect(JSON.stringify(chat.controller?.state)).toContain(
+        JSON.stringify(JSON.stringify([{ configId: "model", type: "id", value: "Sonnet" }])).slice(
+          1,
+          -1,
+        ),
+      ),
+    );
+  },
+};
+
 export const StartResuming: StoryObj = {
   render: () => {
     const frame = framed(undefined);

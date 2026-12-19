@@ -1,4 +1,4 @@
-import type { ContentBlock } from "@adroit-app/chat-core";
+import type { ContentBlock, SessionConfigOption } from "@adroit-app/chat-core";
 import { ChatController } from "@adroit-app/chat-core";
 import { describe, expect, it } from "vitest";
 import { draftConnection } from "./draft-connection.ts";
@@ -78,5 +78,48 @@ describe("a draft's connection", () => {
 
   it("takes images, since the agent is not asked before it starts", () => {
     expect(draftConnection(async () => undefined).promptCapabilities?.image).toBe(true);
+  });
+
+  const model = (currentValue: string): SessionConfigOption => ({
+    configId: "model",
+    name: "Model",
+    category: "model",
+    type: "select",
+    currentValue,
+    options: [
+      { value: "large", name: "Large" },
+      { value: "small", name: "Small" },
+    ],
+  });
+
+  it("offers the agent's settings in the composer, whenever they are read", () => {
+    const connection = draftConnection(async () => undefined);
+    const controller = new ChatController(connection);
+    expect(controller.state.configOptions).toEqual([]);
+    connection.offer([model("large")]);
+    expect(controller.state.configOptions).toEqual([model("large")]);
+    // The Chat connects anew when it is moved in the page.
+    controller.dispose();
+    expect(new ChatController(connection).state.configOptions).toEqual([model("large")]);
+  });
+
+  it("holds what is picked until other settings are offered", async () => {
+    const connection = draftConnection(async () => undefined);
+    const controller = new ChatController(connection);
+    connection.offer([model("large")]);
+    controller.setConfigOption("model", "small");
+    await expect.poll(() => controller.state.configOptions).toEqual([model("small")]);
+    expect(connection.picked()).toEqual([{ configId: "model", type: "id", value: "small" }]);
+    connection.offer([]);
+    expect(controller.state.configOptions).toEqual([]);
+    expect(connection.picked()).toEqual([]);
+  });
+
+  it("refuses a change once the session is starting, which would not reach it", async () => {
+    const connection = draftConnection(() => new Promise(() => {}));
+    connection.offer([model("large")]);
+    void connection.prompt({ prompt, idempotencyKey: "k" });
+    await expect(connection.setConfigOption?.("model", "small")).rejects.toThrow("starting");
+    expect(connection.picked()).toEqual([]);
   });
 });

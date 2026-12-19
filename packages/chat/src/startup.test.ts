@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { startupControls, startupValues } from "./startup.ts";
+import { startupOptions, startupValues, withStartupValue } from "./startup.ts";
 
 const snapshot = {
   configOptions: [
@@ -24,37 +24,31 @@ const snapshot = {
 };
 
 describe("startup choices", () => {
-  it("uses the agent's order, names and grouped choices without requiring categories", () => {
-    expect(startupControls(snapshot)).toEqual([
-      {
-        id: "native-model",
-        name: "Engine",
-        value: "large",
-        choices: [
-          { value: "large", name: "Large", group: "Native" },
-          { value: "small", name: "Small", group: "Native" },
-        ],
-      },
-      { id: "native-toggle", name: "Fast", value: false },
-    ]);
-    expect(startupControls(null)).toEqual([]);
+  it("keeps the options as the agent wrote and ordered them, without kinds it does not know", () => {
+    expect(startupOptions(snapshot)).toEqual(snapshot.configOptions.slice(0, 2));
+    expect(
+      startupOptions({ configOptions: [null, { configId: "broken", type: "select" }] }),
+    ).toEqual([]);
+    expect(startupOptions(null)).toEqual([]);
   });
 
-  it("sends only changed, supported values in the agent's order", () => {
-    const changes = new Map<string, string | boolean>([
-      ["native-toggle", true],
-      ["native-model", "small"],
-      ["future", "invented"],
-    ]);
-    expect(startupValues(startupControls(snapshot), changes)).toEqual([
+  it("sends only changed values, in the agent's order", () => {
+    const offered = startupOptions(snapshot);
+    const toggled = withStartupValue(offered, "native-toggle", true);
+    const picked = withStartupValue(toggled, "native-model", "small");
+    expect(startupValues(offered, picked)).toEqual([
       { configId: "native-model", type: "id", value: "small" },
       { configId: "native-toggle", type: "boolean", value: true },
     ]);
-    expect(startupValues(startupControls(snapshot), new Map([["native-model", "large"]]))).toEqual(
-      [],
-    );
-    expect(
-      startupValues(startupControls(snapshot), new Map([["native-model", "not-offered"]])),
-    ).toEqual([]);
+    expect(startupValues(offered, withStartupValue(picked, "native-model", "large"))).toEqual([
+      { configId: "native-toggle", type: "boolean", value: true },
+    ]);
+  });
+
+  it("refuses a value the agent does not offer", () => {
+    const offered = startupOptions(snapshot);
+    expect(() => withStartupValue(offered, "native-model", "not-offered")).toThrow();
+    expect(() => withStartupValue(offered, "native-toggle", "true")).toThrow();
+    expect(() => withStartupValue(offered, "future", "invented")).toThrow();
   });
 });

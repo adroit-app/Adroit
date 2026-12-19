@@ -174,8 +174,9 @@ folders used lately; a session in a worktree of its own offers its project.
 Any other folder is typed or chosen.
 
 A draft offers the startup settings its agent reports for the chosen folder
-and conversation, including model and permission choices when available. An
-agent that does not offer startup options remains usable with its own defaults.
+and conversation, such as model, effort and mode, beside its first prompt,
+where a running session's are changed. An agent that does not offer startup
+options remains usable with its own defaults.
 Reading the choices creates neither a conversation nor the working folder.
 Changing the agent, folder or retained conversation replaces the choices;
 answers for an earlier selection cannot change the current draft.
