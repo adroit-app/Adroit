@@ -3,6 +3,7 @@ import {
   agentLabel,
   firstLineName,
   hasEnded,
+  keepSessions,
   keptChoices,
   openingChanged,
   type Session,
@@ -142,6 +143,40 @@ describe("watching the sessions", () => {
     expect(seen).toEqual([]);
     expect(stream.closed).toBe(true);
     await expect(watch.ended).resolves.toBeNull();
+  });
+});
+
+describe("keeping the sessions listed", () => {
+  it("watches again after a refusal, so what changed since is told", async () => {
+    const streams = [new FakeStream(), new FakeStream()];
+    const opened: FakeStream[] = [];
+    const seen: string[][] = [];
+    const issues: (string | undefined)[] = [];
+    const watch = keepSessions(
+      () => {
+        const stream = streams.shift() ?? new FakeStream();
+        opened.push(stream);
+        return stream;
+      },
+      (sessions) => seen.push(sessions.map((one) => one.id)),
+      (reason) => issues.push(reason),
+      "viewer",
+      async () => {},
+    );
+    opened[0]?.reply({ op: "sessions", sessions: [session("a", 1), session("b", 2)] });
+    opened[0]?.reply({ op: "refused", reason: "the sessions could not be read" });
+    await tick();
+    opened[1]?.reply({ op: "sessions", sessions: [session("a", 1)] });
+    await tick();
+
+    expect(opened[1]?.sent).toEqual([{ op: "watch", viewer: "viewer" }]);
+    expect(seen).toEqual([["b", "a"], ["a"]]);
+    expect(issues).toEqual([undefined, "the sessions could not be read", undefined]);
+
+    watch.close();
+    await tick();
+    expect(opened).toHaveLength(2);
+    expect(opened[1]?.closed).toBe(true);
   });
 });
 

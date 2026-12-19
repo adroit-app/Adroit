@@ -1635,9 +1635,15 @@ async fn statuses(dir: &Path) -> io::Result<Vec<(Record, Option<HostStatus>)>> {
         if path.extension().is_none_or(|ext| ext != "json") {
             continue;
         }
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            // Forgotten since the folder was read.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
         // A record being written, or written by something else, is not a
         // session the list can show.
-        let Ok(record) = serde_json::from_slice::<Record>(&std::fs::read(&path)?) else {
+        let Ok(record) = serde_json::from_slice::<Record>(&bytes) else {
             continue;
         };
         records.push(record);
@@ -2866,6 +2872,24 @@ mod tests {
             .map(|session| session.id)
             .collect();
         assert_eq!(left, ["a3", "other"]);
+    }
+
+    #[tokio::test]
+    async fn a_record_gone_while_the_list_is_read_leaves_the_others_listed() {
+        let (sessions, _dir) = sessions(fake_host());
+        stopped(&sessions, "kept", SystemTime::now());
+        // The folder still names it, and reading it finds nothing, as when a
+        // session is forgotten between the two.
+        std::os::unix::fs::symlink("gone", sessions.dir.join("forgotten.json")).unwrap();
+
+        let left: Vec<_> = sessions
+            .list()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|session| session.id)
+            .collect();
+        assert_eq!(left, ["kept"]);
     }
 
     #[tokio::test]

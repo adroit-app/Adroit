@@ -3,6 +3,7 @@
 
 import type { DraftAgent, DraftKept } from "./draft.ts";
 import type { ScratchPlace } from "./folders.ts";
+import { keepWatch } from "./kept-watch.ts";
 import type { SessionProcess } from "./processes.ts";
 
 export interface Session {
@@ -146,6 +147,30 @@ export function watchSessions(
     },
     ended,
   };
+}
+
+/** Keeps the machine's sessions told as `watchSessions` does, even when a watch is refused. */
+export function keepSessions(
+  open: () => JsonChannel,
+  seen: (sessions: Session[], folders: WorkedFolder[]) => void,
+  issue: (reason?: string) => void,
+  viewer?: string,
+  wait?: (ms: number, signal: AbortSignal) => Promise<void>,
+): SessionsWatch {
+  return keepWatch(
+    (arrived) =>
+      watchSessions(
+        open(),
+        (listed, folders) => {
+          arrived();
+          seen(listed, folders);
+        },
+        viewer,
+      ),
+    issue,
+    "The session list ended; linking it again",
+    wait,
+  );
 }
 
 /**

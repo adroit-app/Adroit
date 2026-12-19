@@ -1,5 +1,6 @@
 // The machine's `terminals` stream, independent of each terminal attachment.
 import type { ScratchPlace } from "./folders.ts";
+import { keepWatch } from "./kept-watch.ts";
 import type { JsonChannel } from "./sessions.ts";
 
 export interface Terminal {
@@ -82,53 +83,16 @@ export function keepTerminals(
   open: () => JsonChannel,
   seen: (terminals: Terminal[]) => void,
   issue: (reason?: string) => void,
-  wait: (ms: number, signal: AbortSignal) => Promise<void> = retryAfter,
+  wait?: (ms: number, signal: AbortSignal) => Promise<void>,
 ): TerminalsWatch {
-  const abort = new AbortController();
-  let current: TerminalsWatch | undefined;
-  const ended = (async () => {
-    let delay = 500;
-    while (!abort.signal.aborted) {
-      let reason: string | null;
-      try {
-        current = watchTerminals(open(), (listed) => {
-          delay = 500;
-          issue();
-          seen(listed);
-        });
-        reason = await current.ended;
-      } catch (error) {
-        reason = error instanceof Error ? error.message : String(error);
-      }
-      current = undefined;
-      if (abort.signal.aborted) break;
-      issue(reason ?? "The terminal list ended; linking it again");
-      await wait(delay, abort.signal);
-      delay = Math.min(5000, delay * 2);
-    }
-    return null;
-  })();
-  return {
-    ended,
-    close() {
-      abort.abort();
-      current?.close();
-    },
-  };
-}
-
-function retryAfter(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
-    const timer = setTimeout(done, ms);
-    function done() {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", done);
-      resolve();
-    }
-    signal.addEventListener("abort", done, { once: true });
-  });
+  return keepWatch(
+    (arrived) =>
+      watchTerminals(open(), (listed) => {
+        arrived();
+        seen(listed);
+      }),
+    issue,
+    "The terminal list ended; linking it again",
+    wait,
+  );
 }
