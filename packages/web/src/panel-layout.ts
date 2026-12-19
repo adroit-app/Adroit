@@ -55,8 +55,14 @@ function take(list: Placed[], at: number): Placed | undefined {
   return taken;
 }
 
+let lastId = -1;
+
 export function addTab(layout: PanelLayout, title = "New tab"): PanelLayout {
-  return { ...layout, tabs: [...layout.tabs, { title, icon: null, components: [] }] };
+  // Not the next after the highest: a tab removed just before would give its
+  // id to this one, which a window yet to take the layout up would mistake for it.
+  const id = Math.max(Date.now(), lastId + 1, ...layout.tabs.map((tab) => tab.id + 1));
+  lastId = id;
+  return { ...layout, tabs: [...layout.tabs, { id, title, icon: null, components: [] }] };
 }
 
 /** `layout` without the tab at `at`, unless it is the only one. */

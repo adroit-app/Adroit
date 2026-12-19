@@ -3,6 +3,7 @@ import { content } from "../src/content.ts";
 import type { Digest } from "../src/digest.ts";
 import { element } from "../src/dom.ts";
 import { createLayout, openResource } from "../src/layout.ts";
+import type { PanelComponent } from "../src/panel.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { shell } from "../src/shell.ts";
 import type { Tree } from "../src/timeline.ts";
@@ -50,7 +51,10 @@ function goal(id: string): Tree {
   };
 }
 
-function fixture(hiddenMeters = false): HTMLElement {
+function fixture(
+  hiddenMeters = false,
+  components: PanelComponent[] = ["facts", "timeline", "images"],
+): HTMLElement {
   const frame = shell();
   frame.element.dataset.detailsFixture = "true";
   localStorage.setItem(
@@ -61,7 +65,7 @@ function fixture(hiddenMeters = false): HTMLElement {
         {
           title: "Overview",
           icon: null,
-          components: [{ component: "facts" }, { component: "timeline" }, { component: "images" }],
+          components: components.map((component) => ({ component })),
         },
       ],
       foot: [],
@@ -83,6 +87,13 @@ function fixture(hiddenMeters = false): HTMLElement {
           return () => {};
         },
         timeline: async () => Array.from({ length: 8 }, (_, at) => goal(String(at))),
+        requests: async () => ({
+          settings: { enabled: true, requests: true },
+          opened_by: null,
+          requesters: [],
+        }),
+        relays: async () => ({ proposals: [], next: null, pending: 0 }),
+        correspondence: async () => ({ messages: [], next: null }),
         work: fakeWork,
         find: fakeFind,
         openFile: () => {
@@ -101,8 +112,16 @@ function fixture(hiddenMeters = false): HTMLElement {
       { tab: "t1", pane: "p1" },
     ),
   );
+  frame.element.addEventListener("fixture-content", (event) => {
+    if (!(event instanceof CustomEvent)) return;
+    if (event.detail) panes.show();
+    else panes.hide();
+  });
   return frame.element;
 }
 
 export const MixedInPane: StoryObj = { render: () => fixture() };
 export const HiddenMeters: StoryObj = { render: () => fixture(true) };
+export const ShortLists: StoryObj = {
+  render: () => fixture(true, ["requests", "relays", "correspondence", "added", "images"]),
+};

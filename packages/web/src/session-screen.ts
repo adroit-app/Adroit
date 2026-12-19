@@ -7,7 +7,7 @@ import type { ShowView } from "./added-view.ts";
 import { changesView } from "./changes-view.ts";
 import type { ImportedPage, Page } from "./correspondence.ts";
 import { correspondenceView } from "./correspondence-view.ts";
-import { type DetailView, details } from "./details.ts";
+import { type DetailView, type Details, details } from "./details.ts";
 import type { Digest } from "./digest.ts";
 import { element } from "./dom.ts";
 import type { CreateEntry } from "./file-creation.ts";
@@ -18,7 +18,15 @@ import type { FileReply } from "./folders.ts";
 import { keysIn } from "./keys.ts";
 import { machineStatus } from "./machine-status.ts";
 import { isOverviewPart, type OverviewView, overviewView } from "./overview.ts";
-import { keptPanel, type PanelComponent, shownLayout } from "./panel.ts";
+import {
+  followKeptPanel,
+  keptPanel,
+  type PanelComponent,
+  type PanelLayout,
+  panelText,
+  shownLayout,
+  tabAfter,
+} from "./panel.ts";
 import type { ProcessSource } from "./processes.ts";
 import type { RelayPage } from "./relays.ts";
 import { relaysView } from "./relays-view.ts";
@@ -374,13 +382,37 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     (component !== "relays" || parts.relays !== undefined) &&
     (component !== "timeline" || parts.timeline !== undefined) &&
     (component !== "correspondence" || parts.correspondence !== undefined);
-  frame.details.replaceChildren(details(shownLayout(keptPanel(), has), make).element);
+  let panel: { layout: PanelLayout; details: Details } | undefined;
+  // Kept from one layout to the next, so that what is typed or opened in a
+  // view outlasts a change around it.
+  const views = new Map<PanelComponent, DetailView>();
+  const viewOf = (component: PanelComponent): DetailView => {
+    const view = views.get(component) ?? make(component);
+    views.set(component, view);
+    return view;
+  };
+  /** Draws the panel in the kept layout, unless it is drawn so already; says whether it drew. */
+  const drawPanel = (): boolean => {
+    const layout = shownLayout(keptPanel(), has);
+    if (panel && panelText(panel.layout) === panelText(layout)) return false;
+    const chosen = panel ? tabAfter(panel.layout, panel.details.chosen(), layout) : 0;
+    for (const one of views.values()) one.hide();
+    panel = { layout, details: details(layout, viewOf, chosen) };
+    frame.details.replaceChildren(panel.details.element);
+    return true;
+  };
+  drawPanel();
+  // Put aside, it reads nothing: it takes the layout up when it comes back.
+  const unfollowPanel = followKeptPanel(() => {
+    if (active) drawPanel();
+  });
   frame.describes(true);
   return {
     rename: () => bar.rename(),
     active(on) {
       if (on === active) return;
       active = on;
+      if (on && drawPanel()) return;
       for (const one of pausing) {
         if (!on) {
           one.wasShown = !one.view.element.hidden;
@@ -396,10 +428,11 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       for (const one of overviews) one.update(next);
     },
     close() {
-      stopDigest?.();
+      unfollowPanel();
       parts.chat.removeEventListener("title-change", titled);
       parts.chat.removeEventListener("controller-change", follow);
       unfollow?.();
+      stopDigest?.();
       for (const one of overviews) one.hide();
       for (const one of closing) one.close();
       work?.close();

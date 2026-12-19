@@ -126,35 +126,35 @@ export const COMPONENTS: Readonly<Record<PanelComponent, ComponentInfo>> = {
     icon: "inbox",
     about: "Whether the session takes work other sessions ask of it.",
     kind: "Between sessions",
-    fills: true,
+    fills: false,
   },
   relays: {
     title: "Relays",
     icon: "arrow-forward-up",
     about: "What one session proposed to say to another, and what you decided.",
     kind: "Between sessions",
-    fills: true,
+    fills: false,
   },
   timeline: {
     title: "Timeline",
     icon: "list-check",
     about: "The session's task plan and how it was revised.",
     kind: "Between sessions",
-    fills: true,
+    fills: false,
   },
   correspondence: {
     title: "Correspondence",
     icon: "message",
     about: "The messages the session exchanged with other sessions.",
     kind: "Between sessions",
-    fills: true,
+    fills: false,
   },
   added: {
     title: "Extensions",
     icon: "puzzle",
     about: "What the extensions add about the session's worktree.",
     kind: "Extensions",
-    fills: true,
+    fills: false,
   },
 };
 
@@ -172,6 +172,8 @@ export interface Placed {
 }
 
 export interface PanelTab {
+  /** Its own among the layout's tabs, whatever it is renamed to or wherever it is moved. */
+  id: number;
   title: string;
   icon: IconName | null;
   components: Placed[];
@@ -212,15 +214,19 @@ const TABS: readonly { name: string; title: string; icon: IconName }[] = [
   { name: "added", title: "Extensions", icon: "puzzle" },
 ];
 
-function shippedTab(name: string, overview: readonly PanelComponent[] = OVERVIEW): PanelTab {
+function shippedTab(
+  name: string,
+  id: number,
+  overview: readonly PanelComponent[] = OVERVIEW,
+): PanelTab {
   const tab = TABS.find((one) => one.name === name) ?? TABS[0];
   const components =
     name === "overview" ? overview.map(place) : isComponent(name) ? [place(name)] : [];
-  return { title: tab?.title ?? name, icon: tab?.icon ?? null, components };
+  return { id, title: tab?.title ?? name, icon: tab?.icon ?? null, components };
 }
 
 export function defaultLayout(): PanelLayout {
-  return { tabs: TABS.map((tab) => shippedTab(tab.name)), foot: meterFoot() };
+  return { tabs: TABS.map((tab, at) => shippedTab(tab.name, at)), foot: meterFoot() };
 }
 
 const meterFoot = () => [place("usage"), place("machine")];
@@ -241,24 +247,44 @@ export function panelLayout(stored: string | null): PanelLayout {
   if (tabs.every((one) => typeof one === "object" && one !== null && "name" in one))
     return arrangedBefore(tabs, "overview" in kept ? kept.overview : undefined);
   const seen = new Set<PanelComponent>();
-  const read: PanelTab[] = [];
+  const ids = new Set<number>();
+  const read: (Omit<PanelTab, "id"> & { id: number | undefined })[] = [];
   for (const tab of tabs) {
     if (typeof tab !== "object" || tab === null) continue;
     const title = "title" in tab ? tab.title : undefined;
     if (typeof title !== "string") continue;
     const icon = "icon" in tab ? tab.icon : undefined;
+    const id = "id" in tab && Number.isSafeInteger(tab.id) ? Number(tab.id) : undefined;
     read.push({
+      id: id === undefined || ids.has(id) ? undefined : id,
       title,
       icon: typeof icon === "string" && isIconName(icon) ? icon : null,
       components: placedList("components" in tab ? tab.components : undefined, seen),
     });
+    if (id !== undefined) ids.add(id);
   }
   if (read.length === 0) return defaultLayout();
   const foot = placedList("foot" in kept ? kept.foot : undefined, seen);
   // These were fixed outside the saved layout before version 2.
   if (!("version" in kept) || kept.version !== 2)
     foot.push(...meterFoot().filter((one) => !seen.has(one.component)));
-  return { tabs: read, foot };
+  return { tabs: identified(read, ids), foot };
+}
+
+/**
+ * `tabs`, those kept without an id given the lowest free ones in order, so
+ * that every window reading the same text gives them the same.
+ */
+function identified(
+  tabs: readonly (Omit<PanelTab, "id"> & { id: number | undefined })[],
+  taken: ReadonlySet<number>,
+): PanelTab[] {
+  let next = 0;
+  return tabs.map((tab) => {
+    if (tab.id !== undefined) return { ...tab, id: tab.id };
+    while (taken.has(next)) next++;
+    return { ...tab, id: next++ };
+  });
 }
 
 function placedList(kept: unknown, seen: Set<PanelComponent>): Placed[] {
@@ -304,7 +330,7 @@ function arrangedBefore(tabs: unknown, overview: unknown): PanelLayout {
     tabs: shownNames(
       tabs,
       TABS.map((tab) => tab.name),
-    ).map((name) => shippedTab(name, parts)),
+    ).map((name, at) => shippedTab(name, at, parts)),
     foot: meterFoot(),
   };
 }
@@ -318,6 +344,7 @@ export function panelText(layout: PanelLayout): string {
   return JSON.stringify({
     version: 2,
     tabs: layout.tabs.map((tab) => ({
+      id: tab.id,
       title: tab.title,
       icon: tab.icon,
       components: tab.components.map(written),
@@ -359,6 +386,12 @@ export function shownLayout(
   };
 }
 
+/** Where the tab at `at` in `before` stands in `after`, or the tab in its place when it is gone. */
+export function tabAfter(before: PanelLayout, at: number, after: PanelLayout): number {
+  const now = after.tabs.findIndex((tab) => tab.id === before.tabs[at]?.id);
+  return now >= 0 ? now : Math.max(0, Math.min(at, after.tabs.length - 1));
+}
+
 export function keptPanel(): PanelLayout {
   return panelLayout(localStorage.getItem(KEY));
 }
@@ -369,4 +402,13 @@ export function keepPanel(layout: PanelLayout): void {
 
 export function forgetPanel(): void {
   localStorage.removeItem(KEY);
+}
+
+/** Calls `changed` when another window keeps a layout; returns a function that stops it. */
+export function followKeptPanel(changed: () => void): () => void {
+  const stored = (event: StorageEvent) => {
+    if (event.key === KEY || event.key === null) changed();
+  };
+  addEventListener("storage", stored);
+  return () => removeEventListener("storage", stored);
 }

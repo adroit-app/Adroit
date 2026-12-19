@@ -25,6 +25,7 @@ export interface Details {
   element: HTMLElement;
   /** Shows the tab at `at`. */
   choose(at: number): void;
+  chosen(): number;
 }
 
 /** The bar of a panel's tabs: each its icon, and its name while chosen or when it has no icon. */
@@ -117,6 +118,7 @@ export function detailPart(
       const said = body.querySelector(".details-list-title")?.textContent ?? "";
       count.textContent = /\((\d+)\)$/.exec(said)?.[1] ?? "";
     };
+    counted();
     if (typeof MutationObserver !== "undefined")
       new MutationObserver(counted).observe(body, {
         childList: true,
@@ -176,7 +178,9 @@ export function details(
     bar.append(button);
   }
   const foot = layout.foot.length === 0 ? undefined : area("details-panel-foot", layout.foot, make);
+  let shownAt = 0;
   const choose = (at: number) => {
+    shownAt = at;
     for (const [index, tab] of layout.tabs.entries()) {
       const on = index === at;
       buttons[index]?.classList.toggle("active", on);
@@ -200,5 +204,5 @@ export function details(
     for (const part of foot.parts) part.sight(true);
   }
   choose(Math.min(chosen, layout.tabs.length - 1));
-  return { element: panel, choose };
+  return { element: panel, choose, chosen: () => shownAt };
 }

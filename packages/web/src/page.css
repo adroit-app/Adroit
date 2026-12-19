@@ -1955,11 +1955,6 @@ dialog.view-dialog h2 {
 }
 
 /* What extensions add about a session's worktree, in a tab of its own. */
-.worktree-added {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
 .worktree-added > .contributed {
   max-height: none;
   overflow: visible;
@@ -3292,6 +3287,20 @@ body.pointer-dragging {
   cursor: pointer;
   font-size: 12px;
   line-height: 1.5;
+  list-style: none;
+}
+.timeline-task summary::-webkit-details-marker {
+  display: none;
+}
+.timeline-chevron {
+  display: inline-flex;
+  margin-right: 5px;
+  color: var(--text-3);
+  vertical-align: -2px;
+  transition: transform 0.12s;
+}
+.timeline-task details:not([open]) > summary > .timeline-chevron {
+  transform: rotate(-90deg);
 }
 .timeline-task-title {
   margin-right: 8px;

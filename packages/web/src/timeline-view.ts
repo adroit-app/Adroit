@@ -2,6 +2,7 @@
 
 import type { DetailView } from "./details.ts";
 import { element } from "./dom.ts";
+import { icon } from "./icons.ts";
 import { elapsed, type Progress, type Status, type Tree } from "./timeline.ts";
 
 const WORDS: Readonly<Record<Status, string>> = {
@@ -53,6 +54,7 @@ export function timelineView(read: () => Promise<Tree[]>): DetailView & { close(
     const summary = element(
       "summary",
       {},
+      element("span", { className: "timeline-chevron" }, icon("chevron-down", 12)),
       element(
         "span",
         { className: "timeline-task-title" },

@@ -684,11 +684,13 @@ export const SessionWithArrangedDetails: StoryObj = {
     keepPanel({
       tabs: [
         {
+          id: 0,
           title: "Work",
           icon: "git-branch",
           components: [place("files"), { component: "changes", beside: true, folded: false }],
         },
         {
+          id: 1,
           title: "Talk",
           icon: null,
           components: [place("prompts"), { component: "links", beside: false, folded: true }],

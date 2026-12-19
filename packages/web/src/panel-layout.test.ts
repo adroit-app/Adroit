@@ -23,8 +23,8 @@ const beside = (component: Placed["component"]): Placed => ({
 
 const start = (): PanelLayout => ({
   tabs: [
-    { title: "One", icon: "files", components: [place("files"), place("changes")] },
-    { title: "Two", icon: null, components: [place("facts")] },
+    { id: 4, title: "One", icon: "files", components: [place("files"), place("changes")] },
+    { id: 2, title: "Two", icon: null, components: [place("facts")] },
   ],
   foot: [place("links")],
 });
@@ -34,7 +34,14 @@ const names = (list: readonly Placed[] | undefined) => (list ?? []).map((one) =>
 describe("tabs", () => {
   it("adds an empty tab after the others, named and without an icon", () => {
     const layout = addTab(start());
-    expect(layout.tabs[2]).toEqual({ title: "New tab", icon: null, components: [] });
+    expect(layout.tabs[2]).toMatchObject({ title: "New tab", icon: null, components: [] });
+  });
+
+  it("never gives a new tab the id of another, a removed one's included", () => {
+    const once = addTab(start());
+    const again = addTab(removeTab(once, 2));
+    const ids = [...once.tabs, ...again.tabs.slice(2)].map((tab) => tab.id);
+    expect(new Set(ids).size).toBe(4);
   });
 
   it("removes a tab, but never the last one", () => {
@@ -59,7 +66,7 @@ describe("tabs", () => {
 describe("components", () => {
   it("removes one; the one beside it then starts the line", () => {
     const layout: PanelLayout = {
-      tabs: [{ title: "A", icon: null, components: [place("files"), beside("changes")] }],
+      tabs: [{ id: 0, title: "A", icon: null, components: [place("files"), beside("changes")] }],
       foot: [],
     };
     expect(removeComponent(layout, 0, 0).tabs[0]?.components).toEqual([place("changes")]);
@@ -69,6 +76,7 @@ describe("components", () => {
     const layout: PanelLayout = {
       tabs: [
         {
+          id: 0,
           title: "A",
           icon: null,
           components: [place("files"), beside("changes"), beside("facts")],

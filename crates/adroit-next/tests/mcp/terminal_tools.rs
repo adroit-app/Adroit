@@ -3,6 +3,7 @@ use adroit_term::{Host, Start};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 struct TerminalHostGuard(Host);
 
@@ -42,8 +43,14 @@ async fn terminal_fixture_stops_its_daemon_even_when_assertions_unwind() {
             .spawn()
             .unwrap(),
     );
-    wait_for(|| socket.exists(), "the fixture terminal host").await;
     let host = Host::new(&socket);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !host.answers().await {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the fixture terminal host never answered");
     host.start(Start {
         command: vec![
             "perl".into(),

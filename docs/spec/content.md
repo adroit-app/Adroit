@@ -52,8 +52,9 @@ Machine shows processor, graphics, memory and storage readings; readings
 that cannot be obtained are shown as unavailable.
 Components are placed by tapping their entry, dragging them onto the picture or with the keys,
 one beside another or under it, and each can start folded to its heading.
-The layout is kept in that browser, applies to sessions opened after it
-changes, and can be restored to Adroit's own. An arrangement kept by an
+The layout is kept in that browser and can be restored to Adroit's own. A
+change applies at once to the sessions open in every window of that browser,
+and each panel keeps its chosen tab while the layout still has it. An arrangement kept by an
 earlier version is read as the same tabs. A component a session does not
 have is skipped, as is a tab left with nothing it has, and the panel keeps
 its first tab when it would keep none. Previously fixed meters move into

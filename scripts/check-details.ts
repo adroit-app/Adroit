@@ -7,9 +7,9 @@ import { chromium } from "playwright";
 
 const browser = await chromium.launch({ args: ["--allow-file-access-from-files"] });
 try {
-  const page = await browser.newPage();
+  const page = await (await browser.newContext()).newPage();
   await mkdir("dist/shots", { recursive: true });
-  for (const height of [700, 1500]) {
+  for (const height of [700, 1500, 2000]) {
     await page.setViewportSize({ width: 1100, height });
     const base = pathToFileURL(resolve("dist/storybook/iframe.html"));
     await page.goto(`${base}?id=details-layout--mixed-in-pane&viewMode=story&globals=theme:light`);
@@ -49,6 +49,24 @@ try {
     assert.ok(
       boxes.timeline.bottom <= boxes.images.top + 1,
       "timeline and images must have separate layout boxes",
+    );
+    assert.ok(
+      Math.abs(boxes.timeline.bottom - boxes.tree.bottom) <= 1,
+      "the timeline must be as tall as its tasks, whatever room the tab has left",
+    );
+    // Found and read in one go, as each reading of the plan draws the tasks afresh.
+    const mark = await page.evaluate(() => {
+      const summary = document.querySelector(".timeline-task summary");
+      if (!summary) throw new Error("no task in the timeline");
+      return {
+        own: getComputedStyle(summary).listStyleType,
+        chevrons: summary.querySelectorAll(".timeline-chevron svg").length,
+      };
+    });
+    assert.deepEqual(
+      mark,
+      { own: "none", chevrons: 1 },
+      "a task must fold with the panel's chevron, not the browser's triangle",
     );
     const image = page.locator(".details-list-thumb");
     assert.ok(
@@ -99,6 +117,98 @@ try {
     );
   }
   const base = pathToFileURL(resolve("dist/storybook/iframe.html"));
+  await page.goto(`${base}?id=details-layout--short-lists&viewMode=story`);
+  for (const text of ["No words have been proposed", "No correspondence yet"])
+    await page.getByText(text).waitFor();
+  await page.locator(".details-list-thumb").waitFor();
+  const room = await page.evaluate(() => {
+    const area = document.querySelector(".content-pane-details .details-scroll");
+    const parts = [...(area?.querySelectorAll<HTMLElement>(".details-part") ?? [])];
+    return {
+      left:
+        (area?.getBoundingClientRect().bottom ?? 0) -
+        Math.max(...parts.map((part) => part.getBoundingClientRect().bottom)),
+      parts: parts.map((part) => {
+        const body = part.querySelector(".details-part-body");
+        const content = document.createRange();
+        content.selectNodeContents(body?.firstElementChild ?? part);
+        return {
+          component: part.dataset.component,
+          empty:
+            (body?.getBoundingClientRect().bottom ?? 0) - content.getBoundingClientRect().bottom,
+        };
+      }),
+    };
+  });
+  console.log(JSON.stringify(room));
+  assert.equal(room.parts.length, 5);
+  for (const part of room.parts)
+    assert.ok(part.empty < 40, `${part.component} must be only as tall as what it lists`);
+  assert.ok(room.left > 100, "the room short lists leave must stay under the last of them");
+  await page.locator(".details").screenshot({ path: "dist/shots/details-short-lists.png" });
+  await page.goto(`${base}?id=details-layout--mixed-in-pane&viewMode=story`);
+  await page.waitForSelector(".content-pane-details .timeline-tree");
+  const settings = await page.context().newPage();
+  await settings.goto(`${base}`);
+  const tab = (id: number, title: string, ...components: string[]) => ({
+    id,
+    title,
+    icon: null,
+    components: components.map((component) => ({ component })),
+  });
+  const keep = (...tabs: ReturnType<typeof tab>[]) =>
+    settings.evaluate(
+      (text) => localStorage.setItem("adroit.panel", text),
+      JSON.stringify({ version: 2, tabs, foot: [] }),
+    );
+  const panel = page.locator(".content-pane-details .details-panel");
+  await keep(tab(0, "First", "images"), tab(1, "Second", "timeline"));
+  await panel.locator(".panel-tab", { hasText: "Second" }).click();
+  await panel.locator(".timeline-tree").first().waitFor();
+  assert.equal(
+    await panel.locator('[data-component="machine"]').count(),
+    0,
+    "a component removed in another window must leave the open panel",
+  );
+  await keep(tab(1, "Renamed", "facts"), tab(0, "Second", "images"));
+  await panel.locator('[data-component="facts"]').waitFor();
+  assert.equal(
+    await panel.locator(".panel-tab.active").textContent(),
+    "Renamed",
+    "the chosen tab must stay chosen when it is renamed and moved",
+  );
+  await keep(tab(1, "Asks", "requests", "images"));
+  const sender = panel.getByLabel("Sender conversation code");
+  await sender.fill("k7f3");
+  await keep(tab(1, "Requests", "images", "requests"));
+  await panel.locator('.details-part:last-child[data-component="requests"]').waitFor();
+  assert.equal(
+    await sender.inputValue(),
+    "k7f3",
+    "what was being typed in a component must outlast a change around it",
+  );
+  assert.equal(
+    (await panel.locator('[data-component="images"] .details-part-count').textContent()) ?? "",
+    "1",
+    "a component drawn again must still say how many it lists",
+  );
+  const shows = (on: boolean) =>
+    page.evaluate(
+      (on) =>
+        document
+          .querySelector("[data-details-fixture]")
+          ?.dispatchEvent(new CustomEvent("fixture-content", { detail: on })),
+      on,
+    );
+  await shows(false);
+  // Kept by the session's own window, which gets no storage event.
+  await page.evaluate(
+    (text) => localStorage.setItem("adroit.panel", text),
+    JSON.stringify({ version: 2, tabs: [tab(2, "Only", "timeline")], foot: [] }),
+  );
+  await shows(true);
+  await panel.locator('[data-component="timeline"]').waitFor();
+  await settings.close();
   await page.goto(`${base}?id=content--terminal-in-window&viewMode=story`);
   await page.waitForSelector(".details-foot .meter", { state: "attached" });
   assert.equal(
