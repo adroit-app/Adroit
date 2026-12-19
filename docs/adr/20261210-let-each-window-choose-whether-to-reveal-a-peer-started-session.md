@@ -1,6 +1,6 @@
 # Let each window choose whether to reveal a peer-started session
 
-Status: Accepted
+Status: Superseded by 20261219-open-a-peer-started-session-only-when-the-user-does.md.
 
 ## Context
 

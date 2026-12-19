@@ -99,6 +99,7 @@ export class TerminalView {
   focus(): void {
     if (this.#closed) return;
     this.#focusRequested = true;
+    this.#dropLeftComposition();
     if (!this.#input.disabled) this.#input.focus({ preventScroll: true });
   }
   resizeEnabled(on: boolean): void {
@@ -198,7 +199,10 @@ export class TerminalView {
           signal.addEventListener("abort", cancel, { once: true });
         }),
     });
-    this.#observer = new ResizeObserver(() => this.#resize());
+    this.#observer = new ResizeObserver(() => {
+      this.#dropLeftComposition();
+      this.#resize();
+    });
     this.#observer.observe(this.element);
     this.element.dataset.state = "connected";
     this.#resize();
@@ -306,6 +310,16 @@ export class TerminalView {
     if (text) this.#send(textInput("key_bytes", text));
     this.#input.value = "";
     this.#preedit.hidden = true;
+  }
+  /**
+   * A browser can take focus from a composition without ending it, as when the
+   * view is moved in the page. While the window alone is inactive the input
+   * stays the active element, and its composition goes on when it returns.
+   */
+  #dropLeftComposition(): void {
+    if (!this.#composing || document.activeElement === this.#input) return;
+    this.#composing = false;
+    this.#commit("");
   }
   #release(): void {
     for (const input of this.#held.values())
@@ -617,6 +631,8 @@ export class TerminalView {
     this.#input.addEventListener(
       "blur",
       () => {
+        // Some browsers end the composition only after the blur, with its text.
+        setTimeout(() => this.#dropLeftComposition(), 0);
         this.#release();
         this.#releasePointers();
         this.#send({ type: "focus_change", focused: false });

@@ -8,7 +8,6 @@ mod launch;
 mod mcp;
 pub mod page;
 pub mod pairing;
-mod peer_starts;
 pub mod places;
 pub mod profiles;
 mod relays;

@@ -46,6 +46,17 @@ function outline(rows: readonly TreeRow[]): string[] {
 const FIX = "/src/app/.claude/worktrees/fix";
 
 describe("treeRows", () => {
+  it("shows a conversation stopped and continued once", () => {
+    const rows = treeRows(
+      [
+        session({ id: "continued", code: "k5m6", started: 2, running: true }),
+        session({ id: "stopped", code: "k5m6", started: 1 }),
+      ],
+      { machine: "here", filter: "" },
+    );
+    expect(rows.flatMap((row) => (row.kind === "session" ? [row.id] : []))).toEqual(["continued"]);
+  });
+
   it("keeps a scratch repository's outside linked worktree in its own project group", () => {
     const root = "/data/scratch";
     const inside = session({

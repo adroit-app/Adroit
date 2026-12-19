@@ -6,6 +6,7 @@ import {
   agentLabel,
   type Session,
   sessionTree,
+  withoutContinued,
   type WorkedFolder,
   worktreeName,
 } from "./sessions.ts";
@@ -189,7 +190,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
   const turned = options.turned ?? new Set<string>();
   // While filtering, everything found is shown.
   const open = (key: string, first: boolean) => words !== "" || first !== turned.has(key);
-  const placed = sessions
+  const placed = withoutContinued(sessions)
     .filter((session) => !(session.scratch?.temporary && !session.running))
     .map((session) =>
       session.scratch

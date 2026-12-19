@@ -37,7 +37,8 @@ Each open view sends its keyboard input, committed composition text, paste
 and size to the same program. Text can be selected and copied from its
 screen. Adroit's pane navigation remains available while input is in the
 terminal. The terminal host owns terminal modes and escape-sequence handling;
-the page receives felis frames and sends felis input frames.
+the page receives felis frames and sends felis input frames. An input method's
+unfinished text does not stay on the terminal once its view is left.
 
 When a program requests mouse input, clicks, drags and wheel actions reach
 it through felis. Holding Shift leaves text selection and copying with the

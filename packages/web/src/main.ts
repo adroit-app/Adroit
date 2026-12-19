@@ -69,6 +69,7 @@ import { InitialPrompts, joinFirst } from "./initial-prompts.ts";
 import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
 import type { Action } from "./keys.ts";
+import { panes, type Resource, resourceKey } from "./layout.ts";
 import { keepLinked } from "./linked.ts";
 import {
   addMachinePrompt,
@@ -100,7 +101,6 @@ import { bindKeys } from "./page-keys.ts";
 import { addressScreen, pairScreen } from "./pair-screen.ts";
 import { pairWhenAccepted } from "./pairing-attempt.ts";
 import { pairingNotices } from "./pairing-notices.ts";
-import { PeerStarts } from "./peer-starts.ts";
 import { showPicker } from "./picker-dialog.ts";
 import { askProfiles } from "./profiles.ts";
 import { bindPromptDraft, PromptDrafts } from "./prompt-drafts.ts";
@@ -132,6 +132,7 @@ import {
   startAgents,
   type WorkedFolder,
   watchSessions,
+  withoutContinued,
   workedSessions,
 } from "./sessions.ts";
 import { askSettings } from "./settings.ts";
@@ -671,6 +672,14 @@ async function main(): Promise<void> {
               machine: place.key,
               id: session.id,
             }),
+          (session) => {
+            const continued: Resource = { kind: "session", machine: place.key, id: session.id };
+            const open = contents.layout.tabs
+              .flatMap((tab) => panes(tab.root))
+              .some((one) => resourceKey(one.resource) === resourceKey(continued));
+            if (!open) contents.become(pane.center, continued);
+            else if (focused()) contents.open(continued);
+          },
           (id) => place.relayNotices?.review(id),
           (session) => forgetOn(place, session),
           signInOn,
@@ -840,7 +849,7 @@ async function main(): Promise<void> {
     const operation = ++pickerOperation;
     picker?.close();
     picker = showPicker({
-      sessions: () => place.sessions,
+      sessions: () => withoutContinued(place.sessions),
       folders: async () => {
         const offered = await machinePlaces(linked);
         return {
@@ -1099,14 +1108,19 @@ async function main(): Promise<void> {
       void forgetSession(
         (request) => link.ask<SessionsReply>("sessions", request),
         session.id,
-      ).then((refused) => {
-        if (refused !== undefined) {
-          status.failed("The session was not forgotten", refused);
+      ).then((answer) => {
+        if ("refused" in answer) {
+          status.failed("The session was not forgotten", answer.refused);
           return;
         }
-        void conversationCache.remove(place.key, session.id);
+        for (const id of answer.forgotten) void conversationCache.remove(place.key, id);
         contents.prune(
-          (one) => !(one.kind === "session" && one.machine === place.key && one.id === session.id),
+          (one) =>
+            !(
+              one.kind === "session" &&
+              one.machine === place.key &&
+              answer.forgotten.includes(one.id)
+            ),
         );
       });
     });
@@ -1672,19 +1686,10 @@ async function main(): Promise<void> {
     frame.element.insertBefore(place.relayNotices.element, frame.element.children[1] ?? null);
     void made.ask<SessionsReply>("sessions", { op: "agents" }).then(rememberAgentLabels, () => {});
     place.watch?.close();
-    const peerStarts = new PeerStarts();
     const watch = watchSessions(
       made.open("sessions"),
       (listed, folders) => {
         place.folders = folders;
-        const reveal = peerStarts.observe(
-          listed,
-          listed.find((session) => session.id === shownId(place))?.code,
-          document.visibilityState === "visible" &&
-            document.hasFocus() &&
-            frame.contentVisible() &&
-            !document.querySelector("dialog[open]"),
-        );
         place.listed = true;
         // Positions are let go only once every machine has said what it keeps,
         // so one listing first does not drop another's.
@@ -1719,7 +1724,6 @@ async function main(): Promise<void> {
         });
         contents.refresh();
         markShownRead();
-        for (const id of reveal) contents.open({ kind: "session", machine: place.key, id });
       },
       viewer,
     );
@@ -2088,6 +2092,7 @@ async function showSession(
   focused: () => boolean,
   showFile: (path: string) => void,
   retarget: (session: Session) => void,
+  become: (session: Session) => void,
   reviewRelay: (id: string) => void,
   forget: (session: Session) => void,
   signInOn: SignInOn,
@@ -2362,8 +2367,7 @@ async function showSession(
       });
       if (reply.op === "sign_in_required") throw new SignInRequired(reply.reason);
       if (reply.op === "refused") throw new Error(reply.reason);
-      if (reply.op === "started" && current() && focused())
-        location.hash = on(place, `#/session/${encodeURIComponent(reply.session.id)}`);
+      if (reply.op === "started" && current()) become(reply.session);
     },
   });
   preview?.mount(frame.center);

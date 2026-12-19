@@ -9,8 +9,40 @@ import {
   sessionTree,
   startAgents,
   watchSessions,
+  withoutContinued,
   worktreeName,
 } from "./sessions.ts";
+
+describe("a conversation continued in a later session", () => {
+  const stopped = { id: "a", code: "k5m6", started: 1, running: false };
+  const continued = { id: "b", code: "k5m6", started: 2, running: true };
+  const ids = (listed: { id: string }[]) => listed.map((one) => one.id);
+
+  it("is listed once, as its latest session, in either order", () => {
+    expect(ids(withoutContinued([continued, stopped]))).toEqual(["b"]);
+    expect(ids(withoutContinued([stopped, continued]))).toEqual(["b"]);
+  });
+
+  it("stays listed once the latest has stopped too", () => {
+    expect(ids(withoutContinued([stopped, { ...continued, running: false }]))).toEqual(["b"]);
+  });
+
+  it("never hides a session that runs, nor those of other or unknown conversations", () => {
+    const running = { ...stopped, running: true };
+    const other = { id: "c", code: "w2x3", started: 0, running: false };
+    const uncoded = [
+      { id: "d", started: 0, running: false },
+      { id: "e", started: 1, running: false },
+    ];
+    expect(ids(withoutContinued([running, continued, other, ...uncoded]))).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+    ]);
+  });
+});
 
 class FakeStream {
   readonly sent: unknown[] = [];

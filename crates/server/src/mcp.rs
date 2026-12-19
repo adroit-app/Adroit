@@ -371,7 +371,6 @@ impl Adroit for Machine {
             worktree,
             name,
             base,
-            background,
         } = choices;
         if !self.preferences()?.enabled {
             return Err("starting sessions through MCP is disabled in delegation settings".into());
@@ -387,7 +386,6 @@ impl Adroit for Machine {
             name: name.map(str::to_string),
         };
         let opener = self.shared.sessions.party(&self.own)?;
-        let reveal_from = (!background).then(|| opener.code.clone());
         let session = crate::launch::start(&self.shared.sessions, &launch).await?;
         let code = self.shared.sessions.conversation_code(&session.id)?;
         let store = self.shared.correspondence.clone();
@@ -406,11 +404,7 @@ impl Adroit for Machine {
                 )
             })?;
         crate::launch::settle(&self.shared.sessions, &session, &launch).await?;
-        let started = self.shared.sessions.party(&session.id).map_err(|_|format!("the session {} started, but its public identity could not be read; no first prompt was sent",session.id))?;
-        if let Some(parent) = reveal_from {
-            self.shared.peer_starts.record(&session.id, &parent);
-        }
-        Ok(started)
+        self.shared.sessions.party(&session.id).map_err(|_|format!("the session {} started, but its public identity could not be read; no first prompt was sent",session.id))
     }
 
     async fn prompt(&self, id: &str, text: &str) -> Result<(), String> {

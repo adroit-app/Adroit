@@ -26,7 +26,6 @@ pub struct StartSession<'a> {
     pub worktree: Option<&'a str>,
     pub name: Option<&'a str>,
     pub base: Option<&'a str>,
-    pub background: bool,
 }
 
 /// What the tools ask of the machine. Errors are told to the agent as they
@@ -108,7 +107,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "start_session",
-            "description": "Start a new Adroit session and send it a first prompt. It works beside this one, shown to the user in Adroit; it does not answer to you.",
+            "description": "Start a new Adroit session and send it a first prompt. It works beside this one, listed in Adroit without opening in the user's window; it does not answer to you.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -121,7 +120,6 @@ pub fn tools() -> Value {
                     "worktree": {"type": "string", "description": "A name for a new worktree of the folder's repository to work in, instead of the folder itself."},
                     "name": {"type": "string", "description": "A short initial name for the new session."},
                     "base": {"type": "string", "description": "The revision for the new worktree, in its version-control provider's syntax. Requires worktree."},
-                    "background": {"type":"boolean", "default":false, "description":"List it without opening it in the user's current window. Otherwise a window showing this conversation may open the new session."},
                 },
                 "required": ["prompt"],
             },
@@ -252,11 +250,6 @@ pub async fn call(
         }
         "start_session" => {
             let prompt = text(arguments, "prompt")?;
-            let background = match arguments.get("background") {
-                None => false,
-                Some(Value::Bool(background)) => *background,
-                Some(_) => return Err("`background` is a boolean".into()),
-            };
             let agent = optional(arguments, "agent")?;
             let profile = optional(arguments, "profile")?;
             let cwd = match optional(arguments, "cwd")? {
@@ -282,7 +275,6 @@ pub async fn call(
                     worktree: optional(arguments, "worktree")?,
                     name: optional(arguments, "name")?,
                     base: optional(arguments, "base")?,
-                    background,
                 })
                 .await?;
             let id = &started.session;
@@ -489,7 +481,6 @@ pub(crate) mod tests {
                 worktree,
                 name,
                 base,
-                background,
             } = choices;
             let agent = agent.unwrap_or("default");
             let mut description = format!("start {cwd} {agent} {worktree:?}");
@@ -504,9 +495,6 @@ pub(crate) mod tests {
             }
             if name.is_some() || base.is_some() {
                 description.push_str(&format!(" name={name:?} base={base:?}"));
-            }
-            if background {
-                description.push_str(" background");
             }
             self.asked.borrow_mut().push(description);
             Ok(Party {
@@ -593,7 +581,6 @@ pub(crate) mod tests {
 
     pub(crate) fn session(id: &str, running: bool, waiting: bool) -> Session {
         Session {
-            reveal_from: None,
             profile_revision: None,
             scratch: None,
             title: None,
@@ -792,22 +779,6 @@ pub(crate) mod tests {
                 "prompt new Use work"
             ]
         );
-    }
-
-    #[tokio::test]
-    async fn a_background_session_start_is_explicit_and_wrong_types_start_nothing() {
-        let fake = Fake::default();
-        run(&fake, "start_session", json!({"cwd":"/src/project", "agent":"claude", "prompt":"Work quietly", "background":true})).await.unwrap();
-        assert_eq!(
-            *fake.asked.borrow(),
-            [
-                "start /src/project claude None background",
-                "prompt new Work quietly"
-            ]
-        );
-        let invalid = Fake::default();
-        assert!(run(&invalid, "start_session", json!({"cwd":"/src/project", "agent":"claude", "prompt":"Must not start", "background":"true"})).await.is_err());
-        assert!(invalid.asked.borrow().is_empty());
     }
 
     #[tokio::test]

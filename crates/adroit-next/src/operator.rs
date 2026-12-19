@@ -428,7 +428,6 @@ mod tests {
 
     fn session(running: bool, waiting: bool) -> Session {
         Session {
-            reveal_from: None,
             profile_revision: None,
             scratch: None,
             title: None,

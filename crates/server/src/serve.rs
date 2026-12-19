@@ -147,7 +147,6 @@ impl Served {
 
 /// What the streams of one environment are served with.
 pub(super) struct Shared {
-    pub(super) peer_starts: crate::peer_starts::PeerStarts,
     pub(super) requests: Option<Arc<dyn crate::requests::Preferences>>,
     pub(super) correspondence: Arc<adroit_delegation::Store>,
     scratch: Arc<crate::scratch::Scratch>,
@@ -421,7 +420,6 @@ async fn open_shared(
         .in_environment(id, variables.clone())
         .with_grouping(scratch.clone());
     let shared = Arc::new(Shared {
-        peer_starts: Default::default(),
         requests: opening.requests,
         scratch: scratch.clone(),
         correspondence: Arc::new(adroit_delegation::Store::open(&state.join("delegation"))?),
@@ -711,9 +709,7 @@ async fn answer_sessions(mut stream: Stream, shared: &Shared) {
     if !matches!(request, SessionsRequest::Watch { .. }) {
         send(
             &stream,
-            &shared.peer_starts.apply(
-                answer_session_action(request, sessions, &shared.terminals, &shared.changes).await,
-            ),
+            &answer_session_action(request, sessions, &shared.terminals, &shared.changes).await,
         )
         .await;
         stream.finish();
@@ -722,12 +718,7 @@ async fn answer_sessions(mut stream: Stream, shared: &Shared) {
     // Polled rather than told: whether a host waits, and whether it still
     // runs, is known only to the host, and a host can end with no word to
     // the server.
-    watch(stream, || async {
-        shared
-            .peer_starts
-            .apply(sessions.answer(request.clone()).await)
-    })
-    .await;
+    watch(stream, || sessions.answer(request.clone())).await;
 }
 
 async fn answer_session_action(

@@ -16,14 +16,20 @@ export function forgetAsked(name: string): Asked {
   };
 }
 
-/** Forgets the session `id`; why not, when its machine did not say it had. */
-export async function forgetSession(ask: AskSessions, id: string): Promise<string | undefined> {
+/**
+ * Forgets the session `id`: every session that went with it, or why none did,
+ * when its machine did not say it had.
+ */
+export async function forgetSession(
+  ask: AskSessions,
+  id: string,
+): Promise<{ forgotten: string[] } | { refused: string }> {
   let reply: SessionsReply;
   try {
     reply = await ask({ op: "forget", id });
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return { refused: error instanceof Error ? error.message : String(error) };
   }
-  if (reply.op === "forgotten") return undefined;
-  return reply.op === "refused" ? reply.reason : `the machine answered ${reply.op}`;
+  if (reply.op === "forgotten") return { forgotten: [id, ...(reply.earlier ?? [])] };
+  return { refused: reply.op === "refused" ? reply.reason : `the machine answered ${reply.op}` };
 }

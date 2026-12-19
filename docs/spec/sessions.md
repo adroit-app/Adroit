@@ -26,8 +26,12 @@ of its host](chat-host.md) say.
 
 A stopped conversation can be continued from the agent's own record, in a
 new running session with the same agent and working folder. The cached
-conversation of the stopped session stays available. Continuing a cached
-conversation uses the agent program and launch settings it started with,
+conversation of the stopped session stays available by its full id. The tree
+and the command picker show the conversation once, as its latest session, and
+the view it was continued from shows that session in its place. Forgetting a
+session also forgets the ended ones its conversation went on from.
+
+Continuing a cached conversation uses the agent program and launch settings it started with,
 even if the machine's named agent configuration has since changed or been
 removed. Older cached sessions without saved launch settings use the
 machine's current agent configuration.
@@ -198,13 +202,6 @@ owning version-control provider's syntax. An invalid base refuses the start
 and keeps the draft; it never falls back to the current work.
 A start that supplies a base without asking for a new worktree is refused
 before creating a session.
-
-A session in the public `sessions` list may carry `reveal_from`, the stable
-code of the conversation that offered it for attention. This is an invitation
-to a window already showing that conversation, not a command to change its
-selection. It belongs to the current server's lifetime; it is not restored
-with the conversation. Windows keep their selected tabs when reconnecting
-or reloading instead of replaying old invitations.
 
 A prompt a window sent as its link failed is neither lost nor sent twice.
 Once the window links again, a prompt the session took stays in its

@@ -6,7 +6,6 @@ import type { ScratchPlace } from "./folders.ts";
 import type { SessionProcess } from "./processes.ts";
 
 export interface Session {
-  reveal_from?: string;
   scratch?: ScratchPlace;
   id: string;
   title?: string;
@@ -78,7 +77,7 @@ export type SessionsReply =
   | { op: "folder_hidden"; path: string }
   | { op: "started"; session: Session }
   | { op: "stopped"; id: string }
-  | { op: "forgotten"; id: string }
+  | { op: "forgotten"; id: string; earlier?: string[] }
   | { op: "renamed"; session: Session }
   | { op: "seen"; id: string }
   | { op: "agents"; agents: string[]; labels?: Record<string, string> }
@@ -139,6 +138,29 @@ export function watchSessions(
     },
     ended,
   };
+}
+
+/**
+ * `sessions` without those that ended and whose conversation goes on in a
+ * later one, which its machine gives the same code.
+ */
+export function withoutContinued<One extends Pick<Session, "id" | "code" | "started" | "running">>(
+  sessions: readonly One[],
+): One[] {
+  const latest = new Map<string, One>();
+  for (const one of sessions) {
+    if (one.code === undefined) continue;
+    const other = latest.get(one.code);
+    if (
+      !other ||
+      one.started > other.started ||
+      (one.started === other.started && one.id > other.id)
+    )
+      latest.set(one.code, one);
+  }
+  return sessions.filter(
+    (one) => one.running || one.code === undefined || latest.get(one.code) === one,
+  );
 }
 
 const labels = new Map<string, string>();
