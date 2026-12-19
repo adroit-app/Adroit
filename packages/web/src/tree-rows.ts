@@ -154,6 +154,10 @@ export interface TreeOptions {
   filter: string;
   /** Whether each row the user opened or folded is open, by its key; the rest are as they start. */
   turned?: ReadonlyMap<string, boolean>;
+  /** What the user opened or folded of what the filter found, which starts open whatever `turned` says. */
+  narrowed?: ReadonlyMap<string, boolean>;
+  /** Whether the rows the user neither opened nor folded are open, but for the folders in the files. */
+  unfolded?: boolean;
   terminals?: readonly Terminal[];
   /** The folders sessions worked in, whose workspaces stay once nothing is in them. */
   folders?: readonly WorkedFolder[];
@@ -269,8 +273,9 @@ function findsTerminal(terminal: Terminal, words: string): boolean {
 export function treeRows(sessions: readonly Session[], options: TreeOptions): TreeRow[] {
   const words = options.filter.trim().toLowerCase();
   const turned = options.turned ?? new Map<string, boolean>();
-  // While filtering, everything found is shown.
-  const open = (key: string, first: boolean) => words !== "" || (turned.get(key) ?? first);
+  const unfolded = options.unfolded === true;
+  const open = (key: string, first: boolean) =>
+    words === "" ? (turned.get(key) ?? (unfolded || first)) : (options.narrowed?.get(key) ?? true);
   const placed = withoutContinued(sessions)
     .filter((session) => !(session.scratch?.temporary && !session.running))
     .map((session) =>
@@ -505,7 +510,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
     // The filter finds work, not files.
     if (options.files === undefined || root === "" || words !== "" || !shows("files")) return;
     const key = `files:${scope}${root}`;
-    const opened = turned.get(key) ?? false;
+    const opened = open(key, false);
     rows.push({ kind: "group", depth, key, name: "Files", count: 0, open: opened, root });
     if (!opened) return;
     for (const { note, ...entry } of fileRows(root, openFolders(root, turned), options.files))

@@ -122,6 +122,81 @@ try {
     "a worktree's menu shows without pointing at it",
   );
   await page.screenshot({ path: "dist/shots/tree-terminals.png" });
+
+  await page.goto(`${base}?id=tree--starting-width&viewMode=story&globals=theme:light`);
+  const workspace = page.locator('[data-key="workspace:/Users/me/src/weather-map"]');
+  await workspace.waitFor();
+  const files = page.locator('[data-key="files:/Users/me/src/bookshop"]');
+  const redraw = (part: string) =>
+    page.evaluate(
+      (label) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`)?.click(),
+      part,
+    );
+  for (const expected of ["false", "true"]) {
+    await workspace.hover();
+    await page.mouse.down();
+    await redraw(expected === "false" ? "Hide files" : "Show files");
+    await page.mouse.up();
+    assert.equal(
+      await workspace.getAttribute("aria-expanded"),
+      expected,
+      "a press turns the row though the tree changes before it is let go",
+    );
+    // What changed during the press is drawn once it is over.
+    await files.waitFor({ state: expected === "false" ? "detached" : "attached", timeout: 2000 });
+  }
+  await workspace.hover();
+  await page.mouse.down();
+  await redraw("Hide files");
+  await page.mouse.move(1000, 600);
+  await page.mouse.up();
+  await files.waitFor({ state: "detached", timeout: 2000 });
+  assert.equal(
+    await workspace.getAttribute("aria-expanded"),
+    "true",
+    "a press let go elsewhere turns nothing",
+  );
+
+  await redraw("Show files");
+  await files.waitFor({ state: "attached", timeout: 2000 });
+  await workspace.hover();
+  await page.mouse.down();
+  await redraw("Hide files");
+  assert.equal(await files.count(), 1, "nothing is drawn during a press");
+  await page.evaluate(() => dispatchEvent(new Event("blur")));
+  await files.waitFor({ state: "detached", timeout: 2000 });
+  await page.mouse.move(1000, 600);
+  await page.mouse.up();
+
+  const filter = page.getByPlaceholder("Filter");
+  const opened = (one: typeof workspace) => one.getAttribute("aria-expanded");
+  await filter.fill("weather");
+  await workspace.click();
+  assert.equal(await opened(workspace), "false", "a click folds a row while filtering");
+  await workspace.click();
+  assert.equal(await opened(workspace), "true", "a click opens it again while filtering");
+  await workspace.click();
+  await filter.fill("weather-map");
+  assert.equal(await opened(workspace), "true", "another filter shows everything it finds");
+  await workspace.click();
+  await filter.fill("");
+  assert.equal(await opened(workspace), "true", "what is folded while filtering is so then alone");
+
+  await redraw("Show files");
+  const all = async (label: string) => {
+    await page.getByLabel("More for every environment").click();
+    await page.getByText(label, { exact: true }).click();
+  };
+  const closed = page.locator(
+    '.list-rows:not(.sidebar-inbox) > [aria-expanded="false"]:not([data-kind="directory"])',
+  );
+  assert.notEqual(await closed.count(), 0);
+  await all("Unfold all");
+  assert.equal(await closed.count(), 0, "everything in the workspaces is unfolded with them");
+  assert.notEqual(await page.locator('[data-kind="directory"]').count(), 0);
+  await all("Fold all");
+  assert.equal(await opened(workspace), "false", "every workspace folds");
+  assert.equal(await page.locator('[data-kind="group"]').count(), 0);
   console.log("Opening from the tree checks passed");
 } finally {
   await browser.close();

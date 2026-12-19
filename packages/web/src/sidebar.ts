@@ -18,6 +18,7 @@ import {
   type Part,
   type Running,
   sessionState,
+  type TreeOptions,
   type TreeRow,
   treeRows,
   when,
@@ -32,7 +33,7 @@ export interface Sidebar {
   filter(words: string): void;
   /** Hides the parts `hidden` of every workspace, and shows the rest. */
   hide(hidden: ReadonlySet<Part>): void;
-  /** Opens or folds every workspace. */
+  /** Opens everything but the folders in the files, or folds every workspace. */
   fold(open: boolean): void;
   /** Opens the workspace at the path `workspace`. */
   unfold(workspace: string): void;
@@ -150,8 +151,34 @@ export function sidebar(
   for (const part of [panel, inbox]) {
     part.addEventListener("mousedown", pressed);
     part.addEventListener("click", clicked);
+    part.addEventListener("pointerdown", (event) => {
+      if (event.button === 0) hold();
+    });
   }
+  // A browser gives no click for a row replaced between its press and its
+  // release, so what changes meanwhile is drawn once the press is over.
+  let held: AbortController | undefined;
+  let stale = false;
+  const hold = () => {
+    held?.abort();
+    const press = new AbortController();
+    held = press;
+    // The click comes right after the release, and needs the row still.
+    const over = () =>
+      setTimeout(() => {
+        if (held !== press) return;
+        press.abort();
+        held = undefined;
+        if (stale) paint();
+      });
+    for (const end of ["pointerup", "pointercancel"])
+      addEventListener(end, over, { capture: true, signal: press.signal });
+    // A window left during the press may never hear of its release.
+    addEventListener("blur", over, { signal: press.signal });
+  };
   const turned = new Map<string, boolean>();
+  const narrowed = new Map<string, boolean>();
+  let unfolded = false;
   let sessions: readonly Session[] = [];
   let shown: string | undefined;
   let terminals: readonly Terminal[] = [];
@@ -161,11 +188,12 @@ export function sidebar(
   let addEnvironment: (() => void) | undefined;
   let words = "";
   let hidden: ReadonlySet<Part> = new Set();
-  const list = (filter: string, as: ReadonlyMap<string, boolean>) =>
+  const filtering = () => words.trim() !== "";
+  const list = (as: Pick<TreeOptions, "turned" | "narrowed" | "unfolded">) =>
     treeRows(sessions, {
       machine: headed.name,
-      filter,
-      turned: as,
+      filter: words,
+      ...as,
       terminals,
       folders,
       hidden,
@@ -187,7 +215,12 @@ export function sidebar(
     place.looks(next);
   };
   const draw = () => {
-    const listed = list(words, turned);
+    if (held) stale = true;
+    else paint();
+  };
+  const paint = () => {
+    stale = false;
+    const listed = list({ turned, narrowed, unfolded });
     const folded = listed[0]?.kind === "environment" && !listed[0].open;
     const made = listed.map((row) =>
       drawRow(
@@ -205,10 +238,10 @@ export function sidebar(
         element(
           "div",
           { className: "list-row dim vacant-note" },
-          words.trim() === "" ? "No work yet" : "No work matches",
+          filtering() ? "No work matches" : "No work yet",
         ),
       );
-    if (addEnvironment && words.trim() === "") made.push(environmentOffer(addEnvironment));
+    if (addEnvironment && !filtering()) made.push(environmentOffer(addEnvironment));
     // Every row is drawn afresh, so the one with the focus is found again by its key.
     const active = document.activeElement;
     const focusedIn = active instanceof HTMLElement && inbox.contains(active) ? inbox : rows;
@@ -222,26 +255,34 @@ export function sidebar(
       focusedIn.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
   };
   const turn = (key: string, opened: boolean) => {
-    turned.set(key, opened);
-    draw();
+    (filtering() ? narrowed : turned).set(key, opened);
+    paint();
   };
   return {
     element: panel,
     waiting: inbox,
     filter(next) {
+      // Another filter shows everything it finds.
+      if (next.trim() !== words.trim()) narrowed.clear();
       words = next;
-      draw();
+      paint();
     },
     hide(next) {
       hidden = next;
       draw();
     },
     fold(opened) {
-      for (const row of list("", new Map()))
-        if (row.kind === "workspace") turned.set(row.key, opened);
+      const kept = filtering() ? narrowed : turned;
+      if (opened) for (const [key, open] of kept) if (!open) kept.delete(key);
+      if (!opened)
+        for (const row of list({})) if (row.kind === "workspace") kept.set(row.key, false);
+      if (!filtering()) unfolded = opened;
+      paint();
+    },
+    unfold(workspace) {
+      for (const kept of [turned, narrowed]) kept.set(`workspace:${workspace}`, true);
       draw();
     },
-    unfold: (workspace) => turn(`workspace:${workspace}`, true),
     closable: () => closable(sessions, terminals),
     error(reason) {
       listError.textContent = reason ?? "";

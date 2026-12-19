@@ -430,6 +430,43 @@ describe("treeRows", () => {
     ]);
   });
 
+  it("folds what the user folded of what the filter finds", () => {
+    const rows = (filter: string) =>
+      outline(
+        treeRows([session({ id: "a" })], {
+          machine: "mac",
+          filter,
+          narrowed: folded("workspace:/src/app"),
+        }),
+      );
+    expect(rows("app")).toEqual(["environment mac -", "  workspace app +"]);
+    expect(rows("")).toContain("    group Sessions (1) -");
+  });
+  it("opens everything not folded by the user but the folders in the files", () => {
+    const rows = treeRows([session({ id: "a" })], {
+      machine: "mac",
+      filter: "",
+      unfolded: true,
+      turned: folded("sessions:/src/app"),
+      worktrees: new Map([["/src/app", [{ path: FIX, name: "fix" }]]]),
+      files: new Map([
+        [
+          "/src/app",
+          { state: "listed", truncated: false, entries: [{ name: "docs", directory: true }] },
+        ],
+        [FIX, { state: "listed", truncated: false, entries: [] }],
+      ]),
+    });
+    expect(outline(rows).slice(0, 7)).toEqual([
+      "environment mac -",
+      "  workspace app -",
+      "    group Files (0) -",
+      "      file docs +",
+      "    group Sessions (1) +",
+      "    group Worktrees (1) -",
+      "      worktree fix -",
+    ]);
+  });
   it("keeps only what the filter finds, everything open, with the places it is in", () => {
     const rows = treeRows(
       [
