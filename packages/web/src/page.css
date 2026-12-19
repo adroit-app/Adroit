@@ -1911,6 +1911,9 @@ dialog.view-dialog h2 {
   display: grid;
   gap: 8px;
 }
+.dialog-field + .dialog-field {
+  margin-top: 10px;
+}
 .view-buttons {
   display: flex;
   justify-content: flex-end;

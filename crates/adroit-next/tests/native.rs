@@ -193,6 +193,7 @@ fn sessions_in(dir: &Path) -> Sessions {
         .into(),
         max_entry: 1 << 20,
         worktrees: Arc::new(NoWorktrees),
+        surroundings: None,
     }
 }
 

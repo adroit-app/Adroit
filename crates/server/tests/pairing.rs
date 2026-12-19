@@ -10,6 +10,7 @@ use adroit_link::{
 };
 use adroit_protocol::pairing::{PairingReply, PairingRequest};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
+use adroit_server::environments::Opening;
 use adroit_server::serve::{Config, serve};
 use tokio::net::{TcpStream, UnixStream};
 
@@ -24,25 +25,29 @@ async fn start_with_web(state: &Path) -> (SocketAddr, SocketAddr) {
     let web = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addresses = (tcp.local_addr().unwrap(), web.local_addr().unwrap());
     tokio::spawn(serve(Config {
-        default_profile: None,
-        profile_source: None,
-        profile_settings: None,
+        default: Opening {
+            default_profile: None,
+            variables: None,
+            profile_source: None,
+            profile_settings: None,
+            host: vec![],
+            agents: Default::default(),
+            max_entry: adroit_session_host::run::MAX_ENTRY,
+            sessions_kept: std::time::Duration::from_secs(30 * 24 * 60 * 60),
+            extensions: Vec::new(),
+            keep_settings: None,
+            places: None,
+            requests: None,
+            scratch: Some(state.join("scratch")),
+        },
+        environments: None,
         state: state.to_path_buf(),
-        host: vec![],
         terminal_host: vec![],
-        agents: Default::default(),
-        max_entry: adroit_session_host::run::MAX_ENTRY,
-        sessions_kept: std::time::Duration::from_secs(30 * 24 * 60 * 60),
         link: Default::default(),
         tcp: Some(tcp),
         web: Some(web),
         page: None,
-        extensions: Vec::new(),
-        keep_settings: None,
-        places: None,
         service: false,
-        requests: None,
-        scratch: Some(state.join("scratch")),
     }));
     for _ in 0..250 {
         if state.join(local::SOCKET_FILE).exists() {

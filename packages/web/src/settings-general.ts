@@ -3,6 +3,7 @@
 // settings file as soon as it is made.
 
 import { element } from "./dom.ts";
+import { DEFAULT } from "./environments.ts";
 import type { MachineChange, MachineSettings, SettingsReply } from "./settings.ts";
 import type { AskSettings } from "./settings-fields.ts";
 import {
@@ -23,14 +24,25 @@ export function folderLines(text: string): string[] {
     .filter((line) => line !== "");
 }
 
-export function generalPage(machine: string, ask: AskSettings): HTMLElement {
+/** Where scratch sessions run while the settings name no folder, in the environment `id`. */
+export function scratchByDefault(id = DEFAULT): string {
+  const own = id === DEFAULT ? "" : `environments/${id}/`;
+  return `~/.local/share/adroit-next/${own}scratch`;
+}
+
+/** Whether the settings of the environment `id` say if the page is served: the machine reads it from the default one's alone. */
+export function offersPage(id = DEFAULT): boolean {
+  return id === DEFAULT;
+}
+
+export function generalPage(machine: string, ask: AskSettings, environment?: string): HTMLElement {
   const body = element("div", { className: "settings-general" }, settingsNote("Reading…"));
   void asked(ask, { op: "machine" }).then((reply) => {
     if (reply.op !== "machine") {
       body.replaceChildren(problem(reply));
       return;
     }
-    body.replaceChildren(...rows(machine, reply.settings, ask));
+    body.replaceChildren(...rows(machine, reply.settings, ask, environment));
   });
   return body;
 }
@@ -59,7 +71,12 @@ export function keeper(ask: AskSettings) {
   };
 }
 
-function rows(machine: string, now: MachineSettings, ask: AskSettings): HTMLElement[] {
+function rows(
+  machine: string,
+  now: MachineSettings,
+  ask: AskSettings,
+  environment: string | undefined,
+): HTMLElement[] {
   const keep = keeper(ask);
 
   const awakeSaid = saidLine();
@@ -80,7 +97,7 @@ function rows(machine: string, now: MachineSettings, ask: AskSettings): HTMLElem
   let scratchKept = now.scratch_dir;
   const scratch = textField({
     value: now.scratch_dir,
-    placeholder: "~/.local/share/adroit-next/scratch",
+    placeholder: scratchByDefault(environment),
     mono: true,
     changed: (value) => {
       const dir = value.trim();
@@ -126,14 +143,18 @@ function rows(machine: string, now: MachineSettings, ask: AskSettings): HTMLElem
         },
         awake,
       ),
-      settingRow(
-        {
-          label: "Serve the web page",
-          hint: `Adroit in a browser: on ${machine} itself, and on other machines over the HTTPS address tailscale serve gives it. Takes effect at once; a browser still has to be paired.`,
-          said: pageSaid,
-        },
-        page,
-      ),
+      ...(offersPage(environment)
+        ? [
+            settingRow(
+              {
+                label: "Serve the web page",
+                hint: `Adroit in a browser: on ${machine} itself, and on other machines over the HTTPS address tailscale serve gives it. Takes effect at once; a browser still has to be paired.`,
+                said: pageSaid,
+              },
+              page,
+            ),
+          ]
+        : []),
     ),
     settingGroup(
       "Starting sessions",

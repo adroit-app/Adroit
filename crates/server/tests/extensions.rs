@@ -12,6 +12,7 @@ use adroit_protocol::extension::{
     SettingsRequest, ThemeFile,
 };
 use adroit_protocol::work::{Sight, WorkChange, WorkMessage};
+use adroit_server::environments::Opening;
 use adroit_server::serve::{Config, serve};
 use adroit_server::settings::KeepSettings;
 use serde_json::{Value, json};
@@ -116,25 +117,29 @@ async fn start(dir: &Path) -> Connection {
 async fn start_keeping(dir: &Path, keep_settings: Option<Arc<dyn KeepSettings>>) -> Connection {
     let state = dir.join("state");
     tokio::spawn(serve(Config {
-        default_profile: None,
-        profile_source: None,
-        profile_settings: None,
+        default: Opening {
+            default_profile: None,
+            variables: None,
+            profile_source: None,
+            profile_settings: None,
+            host: vec![],
+            agents: Default::default(),
+            max_entry: 1 << 20,
+            sessions_kept: Duration::from_secs(60),
+            extensions: vec![fake(&dir.join("log"))],
+            keep_settings,
+            places: None,
+            requests: None,
+            scratch: Some(state.join("scratch")),
+        },
+        environments: None,
         state: state.clone(),
-        host: vec![],
         terminal_host: vec![],
-        agents: Default::default(),
-        max_entry: 1 << 20,
-        sessions_kept: Duration::from_secs(60),
         link: Default::default(),
         tcp: None,
         web: None,
         page: None,
-        extensions: vec![fake(&dir.join("log"))],
-        keep_settings,
-        places: None,
         service: false,
-        requests: None,
-        scratch: Some(state.join("scratch")),
     }));
     let socket = state.join(local::SOCKET_FILE);
     for _ in 0..250 {

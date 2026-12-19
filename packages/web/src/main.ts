@@ -45,6 +45,24 @@ import { type FolderImages, folderImages } from "./folder-images.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import type { FilePlaces, FileReply } from "./folders.ts";
 import { completing, completions, recentFolders } from "./start-folders.ts";
+import {
+  DEFAULT,
+  type Environment,
+  type EnvironmentsReply,
+  type EnvironmentsRequest,
+  environmentKey,
+  forgetGone,
+  HIDDEN,
+  hideEnvironment,
+  keepTold,
+  type Listed,
+  listedHere,
+  machineOf,
+  NAMES,
+  nameHere,
+  toldLast,
+} from "./environments.ts";
+import { watchEnvironments } from "./environments-watch.ts";
 import { forgetAsked, forgetSession } from "./forget.ts";
 import { firstPromptPreview, showFirst } from "./first-prompt-preview.ts";
 import { InitialPrompts, joinFirst } from "./initial-prompts.ts";
@@ -52,7 +70,15 @@ import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
 import type { Action } from "./keys.ts";
 import { keepLinked } from "./linked.ts";
-import { addMachinePrompt, askDialog, removeDialog, renameDialog } from "./machine-add.ts";
+import {
+  addMachinePrompt,
+  askDialog,
+  deleteAsked,
+  environmentDialog,
+  hideAsked,
+  removeDialog,
+  renameDialog,
+} from "./machine-add.ts";
 import { machineView } from "./machine-view.ts";
 import { keptMarkdownImages, markdownPolicy } from "./markdown-images.ts";
 import {
@@ -81,6 +107,7 @@ import { bindPromptDraft, PromptDrafts } from "./prompt-drafts.ts";
 import { relayReview } from "./relay-review.ts";
 import { noteTerminalInput, relayReply } from "./relays.ts";
 import { requestPolicy } from "./requests.ts";
+import type { EnvironmentChange } from "./row-menu.ts";
 import { bindRowMenu } from "./row-menu-dom.ts";
 import {
   type AskServer,
@@ -202,14 +229,43 @@ const firstPrompts = new InitialPrompts();
 /** The route to the start screen, where `offered` is taken. */
 const NEW = "#/new";
 
-/** One machine in this window: its link, and what it last told. */
-interface Place {
+/** One machine in this window: its one link, and the environments it holds. */
+interface Held {
   /** The fingerprint of the machine's key. */
   server: string;
   name: string;
+  url: string;
+  /** Whether it is the page's own. */
+  home: boolean;
+  link?: Link;
+  /** The environments it told it holds, last. */
+  told: Environment[];
+  /** Whether it has told them, or that it cannot, since the page opened. */
+  asked: boolean;
+  /** Those listed here, in the tree's order. */
+  places: Place[];
+  watch?: { close(): void };
+  pairingNotices?: ReturnType<typeof pairingNotices>;
+  serverNotice?: ReturnType<typeof serverNotice>;
+  /** Its server said it restarts, and the window has not linked to it again. */
+  restarting?: boolean;
+}
+
+/** One environment of a machine in this window, and what it last told. */
+interface Place {
+  /** What the page knows it by: the machine's fingerprint, with its id unless it is the default one. */
+  key: string;
+  id: string;
+  machine: Held;
+  /** What heads it in the tree. */
+  heading: string;
+  /** What it is called elsewhere: with its machine's name, where that has several. */
+  name: string;
+  /** Why the machine cannot use it, while it cannot. */
+  problem?: string;
   /** What its prompt drafts are kept under. */
   drafts: string;
-  url: string;
+  /** The machine's link, its streams opened in this environment. */
   link?: Link;
   sessions: Session[];
   /** The folders sessions worked in, kept once the sessions are forgotten. */
@@ -220,10 +276,6 @@ interface Place {
   tree: Sidebar;
   details: ReturnType<typeof machineView>;
   relayNotices?: ReturnType<typeof relayReview>;
-  pairingNotices?: ReturnType<typeof pairingNotices>;
-  serverNotice?: ReturnType<typeof serverNotice>;
-  /** Its server said it restarts, and the window has not linked to it again. */
-  restarting?: boolean;
   watch?: SessionsWatch;
   terminalWatch?: TerminalsWatch;
   work?: WorkWatch;
@@ -239,17 +291,27 @@ type SignInOn = (
 
 /** The fingerprint of the machine that served the page. */
 let home = "";
+const machines = new Map<string, Held>();
 const places = new Map<string, Place>();
 
-/** The machine the page's address is on, and the place there. */
+/** Every environment listed, in the tree's order. */
+function everyPlace(): Place[] {
+  return [...machines.values()].flatMap((machine) => machine.places);
+}
+
+/** The environment the page's address is in, and the place there. */
 function here(): { place: Place | undefined; hash: string } {
   const { machine, hash } = routed(location.hash, home);
   return { place: places.get(machine), hash };
 }
 
-/** `hash`, a place on `place`'s machine, as the page's address. */
+function hereKey(): string {
+  return routed(location.hash, home).machine;
+}
+
+/** `hash`, a place in `place`, as the page's address. */
 function on(place: Place, hash: string): string {
-  return at(place.server, home, hash);
+  return at(place.key, home, hash);
 }
 
 /** The session the page shows on `place`, if it is there. */
@@ -267,7 +329,7 @@ function shownTerminal(place?: Place): string | undefined {
 }
 
 function everySession(): Session[] {
-  return [...places.values()].flatMap((place) => place.sessions);
+  return everyPlace().flatMap((place) => place.sessions);
 }
 
 const waitingNotices = new WeakMap<Place, WaitingNotices>();
@@ -277,9 +339,8 @@ const notifiers = new Map<string, Notifier>();
 
 /** What elects, among the windows watching `place`'s machine, the one that tells. */
 function notifierOf(place: Place): Notifier {
-  const made =
-    notifiers.get(place.server) ?? new Notifier(localStorage, navigator.locks, place.server);
-  notifiers.set(place.server, made);
+  const made = notifiers.get(place.key) ?? new Notifier(localStorage, navigator.locks, place.key);
+  notifiers.set(place.key, made);
   return made;
 }
 
@@ -304,7 +365,7 @@ function tellWaiting(place: Place): void {
         ...(desktop
           ? {
               extra: noticeExtra(
-                { machine: place.server, session: one.session },
+                { machine: place.key, session: one.session },
                 getCurrentWindow().label,
               ),
             }
@@ -564,7 +625,7 @@ async function main(): Promise<void> {
           ? prepareConversationPreview({
               parent: pane.center,
               cache: conversationCache,
-              machine: place.server,
+              machine: place.key,
               session: resource.id,
               current: alive,
               retry: () => location.reload(),
@@ -602,11 +663,11 @@ async function main(): Promise<void> {
           current,
           markShownRead,
           focused,
-          (path) => contents.open({ kind: "file", machine: place.server, path }),
+          (path) => contents.open({ kind: "file", machine: place.key, path }),
           (session) =>
             contents.retarget(pane.center, {
               kind: "session",
-              machine: place.server,
+              machine: place.key,
               id: session.id,
             }),
           (id) => place.relayNotices?.review(id),
@@ -671,7 +732,7 @@ async function main(): Promise<void> {
         (session) =>
           contents.become(pane.center, {
             kind: "session",
-            machine: place.server,
+            machine: place.key,
             id: session.id,
           }),
         signInOn,
@@ -752,7 +813,7 @@ async function main(): Promise<void> {
   let pickerOperation = 0;
   const scratchDraft = (place: Place) => {
     contents.each((resource, view) => {
-      if (resource.kind === "draft" && resource.id === NEW && resource.machine === place.server)
+      if (resource.kind === "draft" && resource.id === NEW && resource.machine === place.key)
         view.draft?.scratch();
     });
     location.hash = on(place, newSessionHref());
@@ -768,7 +829,7 @@ async function main(): Promise<void> {
     // On a narrow screen the tree would cover it, as routing would put it away.
     if (narrow.matches) frame.toggle("sidebar", false, false);
     contents.each((resource, view) => {
-      if (resource.kind === "draft" && resource.id === NEW && resource.machine === place.server)
+      if (resource.kind === "draft" && resource.id === NEW && resource.machine === place.key)
         view.draft?.resume();
     });
   };
@@ -946,11 +1007,20 @@ async function main(): Promise<void> {
   const joinListed = () => {
     if (settingsWindow) return;
     for (const machine of loadMachines(localStorage))
-      if (!places.has(machine.server)) join(machine);
+      if (!machines.has(machine.server)) join(machine);
+  };
+  /** Draws the Removed settings again, where they are shown, as what they list changed. */
+  const showRemoved = () => {
+    if (settingsPlace(here().hash) === "removed") void route();
+  };
+  const listAgain = () => {
+    for (const machine of machines.values()) list(machine);
   };
   // A machine restored, or paired with, in another window of this browser is listed here too.
   addEventListener("storage", (event) => {
     if (event.key === MACHINES) joinListed();
+    if (event.key === HIDDEN || event.key === NAMES) listAgain();
+    showRemoved();
   });
   const select = (row: Element | null) => {
     const machine = row?.closest(".list-row.environment")?.closest<HTMLElement>("[data-machine]")
@@ -977,14 +1047,14 @@ async function main(): Promise<void> {
         if (!served) {
           homeUrl = machine.address;
           saveDevice(localStorage, { ...device, address: machine.address });
-          const kept = places.get(home);
+          const kept = machines.get(home);
           if (kept) kept.url = machine.address;
         }
         return;
       }
       addMachine(localStorage, machine);
       void conversationCache.allowMachine(machine.server);
-      const kept = places.get(machine.server);
+      const kept = machines.get(machine.server);
       if (kept) kept.url = machine.address;
       else join(machine);
     },
@@ -993,15 +1063,15 @@ async function main(): Promise<void> {
   frame.sidebar.append(trees, ...(desktop ? [] : [adding.element]));
   const drawRestarting = () =>
     frame.restarting(
-      [...places.values()].filter((place) => place.restarting).map((place) => place.name),
+      [...machines.values()].filter((machine) => machine.restarting).map((machine) => machine.name),
     );
-  const restartOn = (place: Place, what: Restarted) => {
+  const restartOn = (machine: Held, what: Restarted) => {
     const tell = (refused?: string) => {
-      const told = restartTold(what, place.name, refused);
+      const told = restartTold(what, machine.name, refused);
       if (told !== undefined) status.say(told);
     };
-    askDialog(restartAsked(what, place.name), () => {
-      const link = place.link;
+    askDialog(restartAsked(what, machine.name), () => {
+      const link = machine.link;
       if (!link) {
         tell("it is not linked");
         return;
@@ -1010,7 +1080,7 @@ async function main(): Promise<void> {
       void (what === "server" ? restartServer(asked) : restartTerminalHost(asked)).then(
         (refused) => {
           if (what === "server" && refused === undefined) {
-            place.restarting = true;
+            machine.restarting = true;
             drawRestarting();
           }
           tell(refused);
@@ -1033,34 +1103,81 @@ async function main(): Promise<void> {
           status.failed("The session was not forgotten", refused);
           return;
         }
-        void conversationCache.remove(place.server, session.id);
+        void conversationCache.remove(place.key, session.id);
         contents.prune(
-          (one) =>
-            !(one.kind === "session" && one.machine === place.server && one.id === session.id),
+          (one) => !(one.kind === "session" && one.machine === place.key && one.id === session.id),
         );
       });
     });
   };
-  const join = (machine: Machine & { home?: boolean }) => {
-    const runOnMachine: RunCommand = async (extension, id, argument) => {
+  const join = (added: Machine & { home?: boolean }) => {
+    const machine: Held = {
+      server: added.server,
+      name: added.name,
+      url: added.address,
+      home: added.home === true,
+      told: toldLast(localStorage, added.server),
+      asked: false,
+      places: [],
+    };
+    machines.set(machine.server, machine);
+    list(machine);
+    void keepLinked({
+      connect: () =>
+        machine.home && desktop
+          ? linkHome(desktop)
+          : connect(machine.url, device.secret, machine.server),
+      linked: (made) => linkedMachine(machine, made),
+      lost: (reason) => lostMachine(machine, reason),
+      failed: (reason) => {
+        for (const place of machine.places) place.tree.linked(place.problem ?? reason);
+      },
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    });
+  };
+  const renameOn = (machine: Held) =>
+    renameDialog(machine.name, (name) => {
+      renameMachine(localStorage, machine.server, name);
+      machine.name = name;
+      drawRestarting();
+      list(machine);
+    });
+  const removeOn = (machine: Held) =>
+    removeDialog(machine.name, () => {
+      removeMachine(localStorage, machine.server);
+      // Every view and link of it goes with the page it was in.
+      void Promise.all(
+        machine.places.map((place) => conversationCache.removeMachine(place.key)),
+      ).finally(() => location.replace(location.pathname + location.search));
+    });
+  /** Puts an environment of `machine` in the window. */
+  const enter = (machine: Held, listed: Listed): Place => {
+    const { id, key } = listed;
+    const runOnMachine: RunCommand = async (extension, command, argument) => {
       if (!place.link) return { op: "refused", reason: `${place.name} is not linked` };
-      return runCommand(place.link.open("command"), extension, id, { kind: "machine" }, argument);
+      return runCommand(
+        place.link.open("command"),
+        extension,
+        command,
+        { kind: "machine" },
+        argument,
+      );
     };
     const details = machineView(
       frame,
-      machine.name,
+      listed.title,
       runOnMachine,
       (title, drawn, start) => showOn(place)(title, drawn, start),
-      () => restartOn(place, "server"),
+      () => restartOn(machine, "server"),
     );
     const tree = sidebar(
       Date.now,
-      machine.name,
+      { name: listed.name },
       (cwd, command, session) => openTerminal(place, cwd, command, undefined, session),
       () => pick(place),
       () => scratchDraft(place),
       {
-        at: (hash) => at(machine.server, home, hash),
+        at: (hash) => at(key, home, hash),
         open(hash, where) {
           if (location.hash === hash) return;
           opening = { hash, where };
@@ -1079,56 +1196,156 @@ async function main(): Promise<void> {
             (error: unknown) => status.failed("The folder was not removed", error),
           );
         },
-        ...(machine.home
+        // The machine is renamed and removed where its default environment is headed.
+        ...(machine.home || id !== DEFAULT
           ? {}
-          : {
-              rename() {
-                renameDialog(place.name, (name) => {
-                  renameMachine(localStorage, place.server, name);
-                  place.name = name;
-                  drawRestarting();
-                  place.tree.rename(name);
-                  place.details.rename(name);
-                });
-              },
-              remove() {
-                removeDialog(place.name, () => {
-                  removeMachine(localStorage, place.server);
-                  // Every view and link of it goes with the page it was in.
-                  void conversationCache
-                    .removeMachine(place.server)
-                    .finally(() => location.replace(location.pathname + location.search));
-                });
-              },
-            }),
+          : { rename: () => renameOn(machine), remove: () => removeOn(machine) }),
       },
     );
     const place: Place = {
-      server: machine.server,
-      name: machine.name,
-      drafts: machine.home ? homeName : machine.server,
-      url: machine.address,
+      key,
+      id,
+      machine,
+      heading: listed.name,
+      name: listed.title,
+      drafts: machine.home && id === DEFAULT ? homeName : key,
       sessions: [],
       folders: [],
       terminals: [],
       tree,
       details,
     };
-    tree.element.dataset.machine = machine.server;
-    trees.append(tree.element);
-    places.set(place.server, place);
+    tree.element.dataset.machine = key;
+    places.set(key, place);
+    // One removed and listed again keeps copies of its conversations again.
+    if (id !== DEFAULT) void conversationCache.allowMachine(key);
     place.tree.linked("linking");
-    showDetails();
-    void keepLinked({
-      connect: () =>
-        machine.home && desktop
-          ? linkHome(desktop)
-          : connect(place.url, device.secret, place.server),
-      linked: (made) => linked(place, made),
-      lost: (reason) => lost(place, reason),
-      failed: (reason) => place.tree.linked(reason),
-      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    return place;
+  };
+  /** Takes an environment no longer listed out of the window. */
+  const leave = (place: Place) => {
+    lost(place, "removed");
+    if (selected === place) selected = undefined;
+    const shown = hereKey() === place.key;
+    places.delete(place.key);
+    place.tree.element.remove();
+    place.details.remove();
+    void conversationCache.removeMachine(place.key);
+    contents.prune((one) => one.machine !== place.key);
+    if (shown) {
+      history.replaceState(null, "", at(place.machine.server, home, "#/"));
+      void route();
+    }
+  };
+  /** Lists `machine`'s environments as it told them and this browser keeps them. */
+  const list = (machine: Held) => {
+    const listed = listedHere(localStorage, machine.server, machine.name, machine.told);
+    const before = machine.places;
+    const entered: Place[] = [];
+    machine.places = listed.map((one) => {
+      let place = places.get(one.key);
+      if (!place) {
+        place = enter(machine, one);
+        entered.push(place);
+      }
+      place.heading = one.name;
+      place.name = one.title;
+      place.tree.headed({
+        name: one.name,
+        ...(one.machine === undefined ? {} : { machine: one.machine }),
+        environment: machine.told.length < 2 ? "only" : one.id === DEFAULT ? "default" : "other",
+      });
+      place.details.rename(one.title);
+      const usable = place.problem === undefined;
+      place.problem = one.problem;
+      if (one.problem !== undefined) {
+        if (usable) lost(place, one.problem);
+      } else if (!usable && !entered.includes(place)) entered.push(place);
+      return place;
     });
+    let above: Element | undefined;
+    for (const { tree } of machine.places) {
+      if (above === undefined) {
+        if (tree.element.parentElement !== trees) trees.append(tree.element);
+      } else if (above.nextElementSibling !== tree.element) above.after(tree.element);
+      above = tree.element;
+    }
+    for (const place of entered) linkIn(place);
+    for (const place of before) if (!machine.places.includes(place)) leave(place);
+    showDetails();
+    drawTrees();
+  };
+  const tellEnvironments = (machine: Held, told: Environment[]) => {
+    machine.told = told;
+    keepTold(localStorage, machine.server, told);
+    forgetGone(localStorage, machine.server, told);
+    list(machine);
+    askedOf(machine);
+  };
+  /** Opens the place the page's address names, if it waited on what `machine` holds. */
+  const askedOf = (machine: Held) => {
+    if (machine.asked) return;
+    machine.asked = true;
+    const key = hereKey();
+    if (machineOf(key) === machine.server && key !== machine.server) void route(true);
+  };
+  /** Asks `machine` for a change to its environments; resolves with why not, if it refused. */
+  const askEnvironments = async (
+    machine: Held,
+    request: EnvironmentsRequest,
+  ): Promise<string | undefined> => {
+    const link = machine.link;
+    if (!link) return `${machine.name} is not linked`;
+    try {
+      const reply = await link.ask<EnvironmentsReply>("environments", request);
+      if (reply.op === "refused") return reply.reason;
+      if (machine.link === link) tellEnvironments(machine, reply.environments);
+      return undefined;
+    } catch (error) {
+      return String(error);
+    }
+  };
+  const changeEnvironment = (place: Place, change: EnvironmentChange) => {
+    const { machine, id, heading } = place;
+    const { server } = machine;
+    switch (change) {
+      case "add":
+        environmentDialog(
+          machine.name,
+          machine.told.map((one) => one.id),
+          async (added, name) => {
+            const refused = await askEnvironments(machine, { op: "add", id: added, name });
+            if (refused === undefined)
+              location.hash = at(environmentKey(server, added), home, newSessionHref());
+            return refused;
+          },
+        );
+        break;
+      case "rename":
+        renameDialog(heading, (name) => {
+          nameHere(localStorage, server, id, name);
+          list(machine);
+          void askEnvironments(machine, { op: "rename", id, name }).then((refused) => {
+            if (refused !== undefined)
+              status.failed(`Only the windows here call it ${name}`, refused);
+          });
+        });
+        break;
+      case "remove":
+        askDialog(hideAsked(heading, machine.name), () => {
+          hideEnvironment(localStorage, { server, id, name: heading, machine: machine.name });
+          list(machine);
+          showRemoved();
+        });
+        break;
+      case "delete":
+        askDialog(deleteAsked(heading, machine.name), () => {
+          void askEnvironments(machine, { op: "delete", id }).then((refused) => {
+            if (refused !== undefined) status.failed(`${heading} was not deleted`, refused);
+          });
+        });
+        break;
+    }
   };
   // Put away on the click rather than on the move: a link to what is
   // already shown moves nowhere, yet the user asked to see it.
@@ -1150,6 +1367,19 @@ async function main(): Promise<void> {
     shownSession = undefined;
     const isCurrent = () => move === moves;
     const { place: routedPlace, hash } = here();
+    // An environment this browser has not seen yet is known once its machine tells it.
+    const unlisted = routedPlace ? undefined : machines.get(machineOf(hereKey()));
+    if (unlisted && !unlisted.asked) {
+      contents.hide();
+      frame.center.replaceChildren(
+        element(
+          "div",
+          { className: "center-content note-page", role: "status" },
+          `Linking to ${unlisted.name}…`,
+        ),
+      );
+      return;
+    }
     const place = routedPlace ?? current();
     const id = shownId();
     const terminal = shownTerminal();
@@ -1171,7 +1401,7 @@ async function main(): Promise<void> {
         contents.open(
           {
             kind: terminal !== undefined ? "terminal" : "session",
-            machine: place.server,
+            machine: place.key,
             id: terminal ?? id ?? "",
           },
           where,
@@ -1184,7 +1414,9 @@ async function main(): Promise<void> {
             element(
               "div",
               { className: "center-content note-page", role: "status" },
-              `Linking to ${place.name}…`,
+              place.problem === undefined
+                ? `Linking to ${place.name}…`
+                : `${place.name} cannot be used: ${place.problem}`,
             ),
           );
           return;
@@ -1192,18 +1424,19 @@ async function main(): Promise<void> {
         // Linked again, the page shown keeps what it holds unsaved; only its list is read again.
         if (
           relinked &&
-          settingsOf === place.server &&
+          settingsOf === place.key &&
           settingsShown === settings &&
           frame.center.querySelector(".settings-page")
         ) {
           refreshSettings(frame);
           return;
         }
-        settingsOf = place.server;
+        settingsOf = place.key;
         settingsShown = settings;
         settingsScreen(frame, settings, {
           done: desktop && settingsWindow ? () => void getCurrentWindow().close() : undefined,
           machine: place.name,
+          environment: place.machine.told.length > 1 ? place.id : undefined,
           ask: (request) =>
             place.link
               ? askSettings(place.link.open("settings"), request)
@@ -1212,8 +1445,11 @@ async function main(): Promise<void> {
             place.link
               ? askProfiles(place.link.open("profiles"), request)
               : Promise.resolve({ op: "refused", reason: `${place.name} is not linked` }),
-          profileKey: place.server,
-          restored: joinListed,
+          profileKey: place.key,
+          restored() {
+            joinListed();
+            listAgain();
+          },
           askServer: (request) =>
             place.link
               ? place.link.ask<ServerReply>("server", request)
@@ -1239,7 +1475,7 @@ async function main(): Promise<void> {
             draftOffers.set(id, offered);
             offered = undefined;
           }
-          contents.open({ kind: "draft", machine: place.server, id });
+          contents.open({ kind: "draft", machine: place.key, id });
         }
       }
     } catch (error) {
@@ -1250,9 +1486,11 @@ async function main(): Promise<void> {
   bindRowMenu(frame.sidebar, {
     run: (action) => runAction(action),
     scratch: (machine) => scratchDraft((machine && places.get(machine)) || current()),
+    environment: (change, machine) =>
+      changeEnvironment((machine && places.get(machine)) || current(), change),
     // Only the app sees the folders of the machine it runs on.
     reveal: (machine) =>
-      desktop && machine === home
+      desktop && machine !== undefined && machineOf(machine) === home
         ? {
             label: /Mac/.test(navigator.userAgent) ? "Reveal in Finder" : "Show in Folder",
             show: (path) =>
@@ -1297,7 +1535,7 @@ async function main(): Promise<void> {
     },
     waiting(step) {
       // Every machine's, in the order the tree lists the machines.
-      const waiting = [...places.values()].flatMap((place) =>
+      const waiting = everyPlace().flatMap((place) =>
         place.sessions.filter((session) => session.waiting).map((session) => ({ place, session })),
       );
       if (waiting.length === 0) return;
@@ -1317,7 +1555,8 @@ async function main(): Promise<void> {
     zoom: desktop ? zoomBy : undefined,
     draft: () => scratchDraft(current()),
     resume: (machine) => resumeDraft((machine && places.get(machine)) || current()),
-    restart: (what, machine) => restartOn((machine && places.get(machine)) || current(), what),
+    restart: (what, machine) =>
+      restartOn(((machine && places.get(machine)) || current()).machine, what),
     settings: () => {
       const place = current();
       if (settingsWindow) return;
@@ -1381,35 +1620,55 @@ async function main(): Promise<void> {
     },
   });
   if (desktop) keysChanged = followMenu(desktop, runAction);
-  const linked = (place: Place, made: Link) => {
-    place.link = made;
-    place.restarting = false;
+  const linkedMachine = (machine: Held, made: Link) => {
+    machine.link = made;
+    machine.restarting = false;
     drawRestarting();
-    place.pairingNotices?.close();
-    place.pairingNotices = pairingNotices(
-      place.name,
+    machine.pairingNotices?.close();
+    machine.pairingNotices = pairingNotices(
+      machine.name,
       (request) => made.ask<PairingReply>("pairing", request),
       () => document.visibilityState === "visible" && document.hasFocus(),
     );
-    frame.element.insertBefore(place.pairingNotices.element, frame.element.children[1] ?? null);
+    frame.element.insertBefore(machine.pairingNotices.element, frame.element.children[1] ?? null);
+    machine.serverNotice?.close();
+    machine.serverNotice = undefined;
+    void made.ask<ServerReply>("server", { op: "about" }).then(
+      (about) => {
+        if (about.op !== "about" || machine.link !== made) return;
+        const told = serverBehind(__ADROIT_BUILT__ ?? undefined, about, machine.name);
+        if (told === undefined) return;
+        machine.serverNotice = serverNotice(told, () => restartOn(machine, "server"));
+        frame.element.insertBefore(machine.serverNotice.element, frame.element.children[1] ?? null);
+      },
+      () => {},
+    );
+    if (machine.home) banner.remove();
+    for (const place of machine.places) linkIn(place);
+    machine.watch?.close();
+    machine.watch = watchEnvironments(
+      made.open("environments"),
+      (told) => {
+        if (machine.link === made) tellEnvironments(machine, told);
+      },
+      // A server from before there were environments holds the default one alone.
+      () => {
+        if (machine.link === made) askedOf(machine);
+      },
+    );
+  };
+  /** Links `place` over its machine's link, where there is one and the place can be used. */
+  const linkIn = (place: Place) => {
+    const made = place.machine.link;
+    if (made && place.problem === undefined)
+      linked(place, place.id === DEFAULT ? made : made.within(place.id));
+  };
+  const linked = (place: Place, made: Link) => {
+    place.link = made;
     place.tree.linked();
     place.relayNotices?.close();
     place.relayNotices = relayReview((request) => relayReply(made.open("relays"), request));
     frame.element.insertBefore(place.relayNotices.element, frame.element.children[1] ?? null);
-    place.serverNotice?.close();
-    place.serverNotice = undefined;
-    void made.ask<ServerReply>("server", { op: "about" }).then(
-      (about) => {
-        if (about.op !== "about" || place.link !== made) return;
-        const told = serverBehind(__ADROIT_BUILT__ ?? undefined, about, place.name);
-        if (told === undefined) return;
-        place.serverNotice = serverNotice(told, () => restartOn(place, "server"));
-        frame.element.insertBefore(place.serverNotice.element, frame.element.children[1] ?? null);
-      },
-      () => {},
-    );
-
-    if (place.server === home) banner.remove();
     void made.ask<SessionsReply>("sessions", { op: "agents" }).then(rememberAgentLabels, () => {});
     place.watch?.close();
     const peerStarts = new PeerStarts();
@@ -1428,7 +1687,7 @@ async function main(): Promise<void> {
         place.listed = true;
         // Positions are let go only once every machine has said what it keeps,
         // so one listing first does not drop another's.
-        if ([...places.values()].every((one) => one.listed))
+        if ([...places.values()].every((one) => one.listed || one.problem !== undefined))
           readings.retain([
             ...[...places.values()]
               .filter((other) => other !== place)
@@ -1452,14 +1711,14 @@ async function main(): Promise<void> {
         sendInitial(place, place.sessions);
         drawTrees();
         contents.each((resource, view, paneId) => {
-          if (resource.kind !== "session" || resource.machine !== place.server) return;
+          if (resource.kind !== "session" || resource.machine !== place.key) return;
           const session = place.sessions.find((one) => one.id === resource.id);
           if (session) view.session?.update(session);
           if (view.waiting && session?.state !== "starting") contents.retry(paneId);
         });
         contents.refresh();
         markShownRead();
-        for (const id of reveal) contents.open({ kind: "session", machine: place.server, id });
+        for (const id of reveal) contents.open({ kind: "session", machine: place.key, id });
       },
       viewer,
     );
@@ -1472,7 +1731,7 @@ async function main(): Promise<void> {
         place.terminals = listed;
         drawTrees();
         contents.each((resource, view) => {
-          if (resource.kind !== "terminal" || resource.machine !== place.server) return;
+          if (resource.kind !== "terminal" || resource.machine !== place.key) return;
           const current = place.terminals.find((one) => one.id === resource.id);
           if (current) view.terminal?.update(current);
         });
@@ -1491,16 +1750,26 @@ async function main(): Promise<void> {
       if (current() === place && settingsPlace(here().hash) === undefined) failed(frame, reason);
       else place.tree.error(reason);
     });
-    contents.remount(place.server);
+    contents.remount(place.key);
     if (current() === place) void route(true);
   };
+  const lostMachine = (machine: Held, reason: string) => {
+    machine.link = undefined;
+    machine.watch?.close();
+    machine.watch = undefined;
+    machine.serverNotice?.close();
+    machine.serverNotice = undefined;
+    machine.pairingNotices?.close();
+    machine.pairingNotices = undefined;
+    for (const place of machine.places) lost(place, place.problem ?? reason);
+    if (machine.home) {
+      banner.textContent = `Linking again… (${reason})`;
+      document.body.prepend(banner);
+    }
+  };
   const lost = (place: Place, reason: string) => {
-    place.serverNotice?.close();
-    place.serverNotice = undefined;
     place.relayNotices?.close();
     place.relayNotices = undefined;
-    place.pairingNotices?.close();
-    place.pairingNotices = undefined;
     if (current() === place) picker?.close();
     place.link = undefined;
     place.tree.linked(reason);
@@ -1512,10 +1781,6 @@ async function main(): Promise<void> {
     place.work = undefined;
     place.details.update([]);
     place.details.linked(undefined);
-    if (place.server === home) {
-      banner.textContent = `Linking again… (${reason})`;
-      document.body.prepend(banner);
-    }
   };
   join({ server: device.server, address: homeUrl, name: homeName, home: true });
   for (const machine of loadMachines(localStorage))
@@ -1766,7 +2031,7 @@ function heldFiles(link: Link): ClipHolder {
  * machine's folders in the page.
  */
 async function chooseDirectory(place: Place, link: Link, from: string): Promise<string | null> {
-  if (desktop && place.server === home) {
+  if (desktop && place.machine.home) {
     try {
       return await desktop<string | null>("pick_folder", { from: from || null });
     } catch (error) {
@@ -1874,19 +2139,19 @@ async function showSession(
     signal,
     preview: savedPreview,
     cache: conversationCache,
-    machine: place.server,
+    machine: place.key,
     session: historyId,
     current,
     retry: () => location.reload(),
     open: () =>
       resumeConversation(
-        () => conversationCache.get(place.server, historyId),
+        () => conversationCache.get(place.key, historyId),
         (resume) =>
           sessionChat(
             link.open(`session/${historyId}`),
             linkBlobs(() => link.open("blob"), historyId),
             {
-              history: (read) => conversationCache.remember(place.server, historyId, read),
+              history: (read) => conversationCache.remember(place.key, historyId, read),
               resume,
             },
           ),
@@ -1950,7 +2215,7 @@ async function showSession(
   offerSessionPaths(chat, host, session.cwd);
   void offerWindowRequests(chat, {
     shell: desktop ? shellHost(desktop) : undefined,
-    onThisMachine: place.server === home,
+    onThisMachine: place.machine.home,
     showFile,
     openTab: (url) => window.open(url, "_blank", "noopener"),
     share:
@@ -1989,7 +2254,7 @@ async function showSession(
       const replacement = await sessionChat(
         link.open(`session/${next.id}`),
         linkBlobs(() => link.open("blob"), next.id),
-        { history: (read) => conversationCache.remember(place.server, next.id, read) },
+        { history: (read) => conversationCache.remember(place.key, next.id, read) },
       );
       if (!current()) {
         replacement.close();

@@ -2,16 +2,24 @@
 
 use std::path::PathBuf;
 
-use crate::{CloneTarget, run};
+use crate::{CloneTarget, run_with};
+
+/// Variables ghq runs with over this process's own, as where it keeps
+/// repositories may be set in them.
+pub type Env = [(String, String)];
 
 /// The repositories ghq keeps, or none when ghq is not installed.
-pub async fn list() -> Vec<PathBuf> {
-    lines(run("ghq", &["list", "--full-path"], None).await.ok())
+pub async fn list(env: &Env) -> Vec<PathBuf> {
+    lines(
+        run_with("ghq", &["list", "--full-path"], None, env)
+            .await
+            .ok(),
+    )
 }
 
 /// The folders ghq keeps repositories under.
-pub async fn roots() -> Vec<PathBuf> {
-    lines(run("ghq", &["root", "--all"], None).await.ok())
+pub async fn roots(env: &Env) -> Vec<PathBuf> {
+    lines(run_with("ghq", &["root", "--all"], None, env).await.ok())
 }
 
 /// The program and arguments that clone `target`, run where the user can
@@ -21,8 +29,8 @@ pub fn get(target: &CloneTarget) -> (String, Vec<String>) {
 }
 
 /// Where ghq keeps `target`, if it keeps it.
-pub async fn kept(target: &CloneTarget) -> Option<PathBuf> {
-    target.kept_in(&list().await).cloned()
+pub async fn kept(target: &CloneTarget, env: &Env) -> Option<PathBuf> {
+    target.kept_in(&list(env).await).cloned()
 }
 
 fn lines(out: Option<String>) -> Vec<PathBuf> {

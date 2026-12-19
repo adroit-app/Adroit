@@ -34,7 +34,10 @@ import "./settings.css";
 export { type SettingsPlace, settingsPlace } from "./settings-nav.ts";
 
 export interface SettingsParts {
+  /** What the machine, or the environment the settings are of, is called. */
   machine: string;
+  /** The id of the environment they are of, where the machine has several. */
+  environment?: string;
   done?: () => void;
   ask: AskSettings;
   profileAsk?: AskProfiles;
@@ -44,7 +47,7 @@ export interface SettingsParts {
   askServer?: AskServer;
   /** Asks the machine to pair devices, and forget them. */
   askPairing?: AskPairing;
-  /** A removed machine was listed again. */
+  /** A removed machine or environment was listed again. */
   restored?: () => void;
   /** A settings place as a place on the machine they are of. */
   at?: (hash: string) => string;
@@ -139,6 +142,7 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
   const drawNav = () => {
     const model = settingsNav({
       machine: parts.machine,
+      environment: parts.environment !== undefined,
       shown,
       profiles,
       extensions,
@@ -226,7 +230,7 @@ function page(
   chose: (to: SettingsPlace) => void,
   changed: () => void,
 ): HTMLElement[] {
-  if (place === "general") return [generalPage(parts.machine, parts.ask)];
+  if (place === "general") return [generalPage(parts.machine, parts.ask, parts.environment)];
   if (place === "programs") return [programsPage(parts.ask)];
   if (place === "connections")
     return [

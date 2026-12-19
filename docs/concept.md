@@ -27,6 +27,10 @@ yourself, a session can open it as a session beside it, usually in a worktree
 of its own, with a first prompt that carries what it needs. That session
 answers to you, not to the one that opened it.
 
+When you work in contexts you keep apart, such as an employer's work and your
+own, a machine holds an **environment** for each, with sessions, agents and
+settings of its own. Until you make a second one, there is nothing to choose.
+
 The work runs on a machine of your choosing: the one in front of you, a
 desktop at home, a server in the next room. The same Adroit reaches it from
 the desktop, from a browser and from an iPhone, over the local network or over

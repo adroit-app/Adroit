@@ -65,6 +65,22 @@ describe("what a tree row's menu offers", () => {
   });
 });
 
+describe("a heading's environments", () => {
+  const offered = (environment: "only" | "default" | "other") =>
+    rowEntries({ kind: "environment", name: "Work", environment, buttons: [] }).flatMap((entry) =>
+      "environment" in entry ? [entry.environment] : [],
+    );
+
+  it("are added from any heading", () => {
+    expect(offered("only")).toEqual(["add"]);
+  });
+
+  it("are renamed once there are several, and all but the default one taken away", () => {
+    expect(offered("default")).toEqual(["add", "rename"]);
+    expect(offered("other")).toEqual(["add", "rename", "remove", "delete"]);
+  });
+});
+
 describe("a folder of the machine the app runs on", () => {
   it("is revealed in the system's file manager, named as the system names it", () => {
     expect(

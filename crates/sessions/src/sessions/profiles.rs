@@ -48,7 +48,13 @@ impl Sessions {
         profile: &str,
         revision: &str,
     ) -> Result<adroit_chat::SignIn, String> {
-        let agent = self.account_agent(profile, revision)?;
+        let mut agent = self.account_agent(profile, revision)?;
+        // Asked from the server's own process, which has none of them.
+        if let Some(around) = &self.surroundings {
+            for (name, value) in around.variables()? {
+                agent.env.entry(name).or_insert(value);
+            }
+        }
         tokio::time::timeout(LIST, adroit_chat::AgentSpec::new(agent).sign_in())
             .await
             .map_err(|_| "the native account status did not arrive in time")?

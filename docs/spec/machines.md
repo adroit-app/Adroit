@@ -2,7 +2,8 @@
 
 The browser page lists, besides the machine that served it, every other
 machine the browser was paired with from it. Each machine's sessions and
-terminals are under a heading of its own in the tree, and the window works
+terminals are under a heading of its own in the tree, or one for each of its
+[environments](environments.md) when it holds several, and the window works
 with each as it does with its own: starting sessions and terminals, reading
 and answering them, its settings and its details.
 
@@ -54,7 +55,7 @@ the other machines stay usable.
 A machine the window added can be renamed and removed from its heading. The
 name is the window's own. Removing it only stops the window listing it: its
 sessions and terminals go on there, and it is listed again once paired again,
-or restored from the browser's Removed machines settings, which keep it as it
+or restored from the browser's Removed settings, which keep it as it
 was when removed.
 The machine that served the page is always listed.
 
@@ -67,7 +68,8 @@ the row selected in the tree, or else on the one the window shows. The window
 asks first. Restarting the server runs the program installed there now, and
 sessions and terminals go on while windows link again; restarting the
 terminal host ends every terminal there. The window says whether the machine
-did it, and why not when it did not.
+did it, and why not when it did not. Either restart is of the whole machine,
+every [environment](environments.md) on it included.
 
 ## Places in the window
 

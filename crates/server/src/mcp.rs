@@ -14,16 +14,16 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
-use super::serve::Shared;
+use super::serve::{Served, Shared};
 
 const STOPPING_ONESELF: Duration = Duration::from_secs(2);
 mod terminals;
 
-struct SessionPeers(Arc<Shared>);
+struct SessionPeers(Arc<Served>);
 
 impl Peers for SessionPeers {
     fn knows(&self, client: &Fingerprint) -> bool {
-        self.0.sessions.caller(client).is_some()
+        self.0.environments.caller(client).is_some()
     }
 
     fn enroll(&self, _: Fingerprint, _: &str) -> std::io::Result<()> {
@@ -31,14 +31,14 @@ impl Peers for SessionPeers {
     }
 }
 
-pub(super) async fn serve(listener: UnixListener, shared: Arc<Shared>) -> std::io::Result<()> {
+pub(super) async fn serve(listener: UnixListener, served: Arc<Served>) -> std::io::Result<()> {
     let server = Arc::new(Server::new(
-        shared.server.identity().clone(),
-        Arc::new(SessionPeers(shared.clone())),
+        served.server.identity().clone(),
+        Arc::new(SessionPeers(served.clone())),
     ));
     loop {
         let (socket, _) = listener.accept().await?;
-        let shared = shared.clone();
+        let served = served.clone();
         let server = server.clone();
         tokio::spawn(async move {
             let (read, write) = byte_stream(socket);
@@ -49,20 +49,20 @@ pub(super) async fn serve(listener: UnixListener, shared: Arc<Shared>) -> std::i
             };
             let client = connection.remote();
             while let Some(stream) = connection.accept().await {
-                let shared = shared.clone();
-                tokio::spawn(async move { answer(stream, shared, client).await });
+                let served = served.clone();
+                tokio::spawn(async move { answer(stream, served, client).await });
             }
         });
     }
 }
 
-async fn answer(mut stream: Stream, shared: Arc<Shared>, client: Fingerprint) {
+async fn answer(mut stream: Stream, served: Arc<Served>, client: Fingerprint) {
     if stream.name() != "mcp" {
         stream.reset("a session may only use its MCP tools");
         return;
     }
     while let Ok(Some(message)) = stream.recv().await {
-        let Some(own) = shared.sessions.caller(&client) else {
+        let Some((shared, own)) = served.environments.caller(&client) else {
             stream.reset("the session's credential is no longer valid");
             return;
         };
@@ -71,7 +71,7 @@ async fn answer(mut stream: Stream, shared: Arc<Shared>, client: Fingerprint) {
             return;
         };
         let machine = Machine {
-            shared: shared.clone(),
+            shared,
             own: own.clone(),
         };
         if let Some(answer) = adroit_mcp::answer(message, &machine, &own).await {

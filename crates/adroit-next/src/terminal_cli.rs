@@ -7,7 +7,9 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
+use adroit_protocol::environments::DEFAULT;
 use adroit_protocol::terminals::{TerminalsReply, TerminalsRequest};
+use adroit_server::terminals::environment_of;
 use adroit_term::Host;
 use serde_json::json;
 
@@ -192,8 +194,8 @@ fn found<'a>(
     })
 }
 
-/// Where the terminals are reached: this machine's terminal host, or the
-/// server of the machine `--machine` names, over the link.
+/// Where the terminals are reached: this machine's terminal host, or over a
+/// link the server of the machine or the environment the command is for.
 enum Reach {
     Host(Host),
     Link(adroit_link::Connection),
@@ -201,7 +203,7 @@ enum Reach {
 
 impl Reach {
     async fn of(state: &Path) -> Result<Self, String> {
-        if crate::machines::elsewhere().is_some() {
+        if crate::machines::elsewhere().is_some() || crate::environment_cli::is_named() {
             return Ok(Self::Link(crate::operator::link(state).await?));
         }
         Ok(Self::Host(Host::new(
@@ -216,7 +218,8 @@ impl Reach {
         // As long as this machine's host is given to answer, so a machine gone
         // quiet fails a wait no later than its deadline and this.
         let asked = async {
-            let mut stream = connection.open("terminals").map_err(|e| e.to_string())?;
+            let mut stream =
+                crate::environment_cli::open(connection, "terminals").map_err(|e| e.to_string())?;
             let request = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
             stream.send(request).await.map_err(|e| e.to_string())?;
             let reply = stream
@@ -242,9 +245,11 @@ impl Reach {
             Self::Host(host) => {
                 let id = id(terminal)?;
                 let listed = host.terminals().await.map_err(|e| e.to_string())?;
+                // The host keeps every environment's terminals, and only the
+                // default one's are reached without the server.
                 Ok(listed
                     .iter()
-                    .find(|one| one.id == id)
+                    .find(|one| one.id == id && environment_of(&one.tags) == DEFAULT)
                     .map(|one| (one.cols, !one.exited)))
             }
             Self::Link(connection) => {
@@ -264,6 +269,9 @@ impl Reach {
     async fn rows(&self, terminal: &str, history: bool) -> Result<Vec<(String, bool)>, String> {
         match self {
             Self::Host(host) => {
+                if self.kept(terminal).await?.is_none() {
+                    return Err(format!("there is no terminal {terminal}"));
+                }
                 let capture = host
                     .capture(id(terminal)?, u32::MAX, history)
                     .await

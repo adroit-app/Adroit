@@ -35,18 +35,7 @@ fn catalog(text: &str, path: &std::path::Path) -> Result<Catalog, String> {
 
 /// The `agents` list, as an array of tables however the file wrote it.
 fn agents(document: &mut DocumentMut) -> Result<&mut ArrayOfTables, String> {
-    let item = &mut document["agents"];
-    if let Some(inline) = item.as_array().cloned() {
-        let mut tables = ArrayOfTables::new();
-        for entry in inline.iter() {
-            tables.push(entry.as_inline_table().ok_or(INVALID)?.clone().into_table());
-        }
-        *item = Item::ArrayOfTables(tables);
-    }
-    if item.is_none() {
-        *item = Item::ArrayOfTables(ArrayOfTables::new());
-    }
-    item.as_array_of_tables_mut().ok_or_else(|| INVALID.into())
+    super::tables(document, "agents").ok_or_else(|| INVALID.into())
 }
 
 /// Where the agent of `id` is in the list.

@@ -190,7 +190,17 @@ fn remotes(listed: &str) -> Vec<Remote> {
 
 /// What `program` prints, run with `args` in `cwd`, or why it failed.
 async fn run(program: &str, args: &[&str], cwd: Option<&Path>) -> Result<String, Error> {
+    run_with(program, args, cwd, &[]).await
+}
+
+async fn run_with(
+    program: &str,
+    args: &[&str],
+    cwd: Option<&Path>,
+    env: &[(String, String)],
+) -> Result<String, Error> {
     let mut cmd = Command::new(program);
+    cmd.envs(env.iter().map(|(name, value)| (name, value)));
     // Given nothing to read: a program that reads its input, as
     // `hash-object --stdin` does, would otherwise wait on the caller's.
     cmd.args(args)

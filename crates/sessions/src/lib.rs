@@ -14,6 +14,7 @@ mod refusal;
 pub mod relay;
 pub mod sessions;
 pub mod startup;
+pub mod surroundings;
 mod views;
 mod workspace;
 pub mod worktrees;

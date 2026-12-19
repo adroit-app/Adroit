@@ -25,7 +25,7 @@ pub trait Source: Send + Sync {
     }
 }
 
-pub(crate) async fn read(source: Option<Arc<dyn Source>>) -> FileReply {
+pub(crate) async fn read(source: Option<Arc<dyn Source>>, env: &adroit_vcs::ghq::Env) -> FileReply {
     let loaded = tokio::task::spawn_blocking(move || {
         let places = source.map_or_else(|| Ok(Places::default()), |source| source.read())?;
         let (folders, truncated) = adroit_files::folders_in(&places.roots);
@@ -42,7 +42,7 @@ pub(crate) async fn read(source: Option<Arc<dyn Source>>) -> FileReply {
         }
     };
     let (repositories, ghq_roots) = if places.ghq {
-        tokio::join!(adroit_vcs::ghq::list(), adroit_vcs::ghq::roots())
+        tokio::join!(adroit_vcs::ghq::list(env), adroit_vcs::ghq::roots(env))
     } else {
         (Vec::new(), Vec::new())
     };

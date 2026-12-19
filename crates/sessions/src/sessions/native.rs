@@ -249,6 +249,33 @@ pub(super) fn before_launch(dir: &Path, agent: &str, session: &str) -> io::Resul
     revoke(dir, &marker)
 }
 
+/// Whether a terminal here still owns the conversation `session`.
+pub(super) fn owned(dir: &Path, session: &str) -> io::Result<bool> {
+    let entries = match std::fs::read_dir(folder(dir)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    for entry in entries {
+        let path = entry?.path();
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if !name.ends_with(".json") || name.ends_with(".request.json") {
+            continue;
+        }
+        let marker: Marker = match read(&path, 64 << 10) {
+            Ok(marker) => marker,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        if marker.session == session && marker.occupied() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(super) fn keeps_source(dir: &Path, source: &str) -> io::Result<bool> {
     let entries = match std::fs::read_dir(folder(dir)) {
         Ok(entries) => entries,

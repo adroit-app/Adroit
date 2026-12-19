@@ -7,6 +7,11 @@ extension comes with, and the messages it exchanges with its host.
 
 Protocol version: `0.1.0`.
 
+On a machine with several [environments](environments.md), each runs the
+extensions its own settings turn on, and what is called the machine's below,
+such as its settings and its agents, is that environment's. An extension is
+not told of environments.
+
 ## Where an extension runs
 
 - A **machine** extension runs beside the server, on the machine the work runs

@@ -114,6 +114,8 @@ pub(crate) struct Shared {
     pub(crate) peers: OnceLock<Vec<Peer>>,
     /// The machine's agents, for a host beside one.
     pub(crate) agents: Option<Arc<dyn Agents>>,
+    /// The variables every extension runs with, over the host's own.
+    pub(crate) env: Vec<(String, String)>,
 }
 
 #[derive(Default)]
@@ -243,27 +245,30 @@ impl Shared {
 impl Host {
     /// Starts every extension in `extensions`, beside no machine.
     pub fn start(extensions: impl IntoIterator<Item = Extension>) -> Self {
-        Self::started(extensions, None)
+        Self::started(extensions, None, Vec::new())
     }
 
-    /// Starts every extension in `extensions` beside a machine whose agents
-    /// `agents` reads.
+    /// Starts every extension in `extensions`, with the variables `env` set,
+    /// beside a machine whose agents `agents` reads.
     pub fn start_on_machine(
         extensions: impl IntoIterator<Item = Extension>,
         agents: Arc<dyn Agents>,
+        env: Vec<(String, String)>,
     ) -> Self {
-        Self::started(extensions, Some(agents))
+        Self::started(extensions, Some(agents), env)
     }
 
     fn started(
         extensions: impl IntoIterator<Item = Extension>,
         agents: Option<Arc<dyn Agents>>,
+        env: Vec<(String, String)>,
     ) -> Self {
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             changes: broadcast::channel(256).0,
             peers: OnceLock::new(),
             agents,
+            env,
         });
         let starting: Vec<_> = extensions
             .into_iter()

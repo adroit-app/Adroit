@@ -109,7 +109,8 @@ fn within(dir: &str, under: &Path) -> bool {
 }
 
 async fn ask(connection: &Connection, request: SessionsRequest) -> Result<SessionsReply, String> {
-    let mut stream = connection.open("sessions").map_err(|e| e.to_string())?;
+    let mut stream =
+        crate::environment_cli::open(connection, "sessions").map_err(|e| e.to_string())?;
     let request = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
     stream.send(request).await.map_err(|e| e.to_string())?;
     let reply = stream
@@ -142,8 +143,7 @@ struct Conversation {
 impl Conversation {
     fn open(connection: &Connection, id: &str) -> Result<Self, String> {
         Ok(Self {
-            stream: connection
-                .open(format!("session/{id}"))
+            stream: crate::environment_cli::open(connection, &format!("session/{id}"))
                 .map_err(|e| e.to_string())?,
             lines: Lines::default(),
             read: VecDeque::new(),

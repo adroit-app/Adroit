@@ -13,6 +13,7 @@ use adroit_protocol::server::{ServerReply, ServerRequest};
 use adroit_protocol::session::{AcpRevision, Lines, SessionReply, SessionRequest, line};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
 use adroit_protocol::work::{Folder, Sight, WorkChange, WorkMessage};
+use adroit_server::environments::Opening;
 use adroit_server::serve::{Config, serve};
 use adroit_session_host::run::{Config as HostConfig, run};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
@@ -75,25 +76,29 @@ fn start_host_with_modes(sessions: &Path, id: &str, code: Option<&str>, modes: &
 
 fn config(state: &Path) -> Config {
     Config {
-        default_profile: None,
-        profile_source: None,
-        profile_settings: None,
+        default: Opening {
+            default_profile: None,
+            variables: None,
+            profile_source: None,
+            profile_settings: None,
+            host: vec![],
+            agents: Default::default(),
+            max_entry: adroit_session_host::run::MAX_ENTRY,
+            sessions_kept: Duration::from_secs(30 * 24 * 60 * 60),
+            extensions: Vec::new(),
+            keep_settings: None,
+            places: None,
+            requests: None,
+            scratch: Some(state.join("scratch")),
+        },
+        environments: None,
         state: state.to_path_buf(),
-        host: vec![],
         terminal_host: vec![],
-        agents: Default::default(),
-        max_entry: adroit_session_host::run::MAX_ENTRY,
-        sessions_kept: Duration::from_secs(30 * 24 * 60 * 60),
         link: Default::default(),
         tcp: None,
         web: None,
         page: None,
-        extensions: Vec::new(),
-        keep_settings: None,
-        places: None,
         service: false,
-        requests: None,
-        scratch: Some(state.join("scratch")),
     }
 }
 
@@ -227,9 +232,12 @@ async fn a_client_starts_a_session_then_finds_it_in_the_list() {
     )]
     .into();
     tokio::spawn(serve(Config {
-        host: vec!["perl".into(), host.display().to_string()],
+        default: Opening {
+            host: vec!["perl".into(), host.display().to_string()],
+            agents,
+            ..config(&state).default
+        },
         terminal_host: vec![],
-        agents,
         ..config(&state)
     }));
     let connection = link(&state).await;
@@ -308,9 +316,12 @@ async fn a_watching_client_is_sent_the_list_then_each_change_to_it() {
     )]
     .into();
     tokio::spawn(serve(Config {
-        host: vec!["perl".into(), host.display().to_string()],
+        default: Opening {
+            host: vec!["perl".into(), host.display().to_string()],
+            agents,
+            ..config(&state).default
+        },
         terminal_host: vec![],
-        agents,
         ..config(&state)
     }));
     let connection = link(&state).await;
@@ -368,12 +379,12 @@ async fn a_second_server_on_the_same_state_is_refused_and_leaves_the_first_servi
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
     let mut first = config(&state);
-    first.requests = Some(Arc::new(Source(activations.clone())));
+    first.default.requests = Some(Arc::new(Source(activations.clone())));
     tokio::spawn(serve(first));
     let _first = link(&state).await;
 
     let mut contender = config(&state);
-    contender.requests = Some(Arc::new(Source(activations.clone())));
+    contender.default.requests = Some(Arc::new(Source(activations.clone())));
     let second = tokio::time::timeout(Duration::from_secs(5), serve(contender))
         .await
         .expect("the second server gives up at once");
@@ -410,8 +421,11 @@ async fn a_host_that_does_not_start_in_time_is_stopped_with_what_it_started() {
     )]
     .into();
     tokio::spawn(serve(Config {
-        host: vec!["sh".into(), "-c".into(), script, "host".into()],
-        agents,
+        default: Opening {
+            host: vec!["sh".into(), "-c".into(), script, "host".into()],
+            agents,
+            ..config(&state).default
+        },
         ..config(&state)
     }));
     let connection = link(&state).await;
@@ -887,7 +901,7 @@ async fn picker_roots_are_read_again_and_offer_their_current_child_directories()
     }
     let source = std::sync::Arc::new(Configured(std::sync::Mutex::new(vec![first.clone()])));
     let mut configuration = config(&state);
-    configuration.places = Some(source.clone());
+    configuration.default.places = Some(source.clone());
     tokio::spawn(serve(configuration));
     let connection = link(&state).await;
     for (root, name) in [(&first, "api"), (&second, "web")] {
@@ -927,7 +941,7 @@ async fn disabling_ghq_leaves_no_clone_offer_and_refuses_direct_clone_requests()
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
     let mut configuration = config(&state);
-    configuration.places = Some(std::sync::Arc::new(Off));
+    configuration.default.places = Some(std::sync::Arc::new(Off));
     tokio::spawn(serve(configuration));
     let connection = link(&state).await;
     for request in [
@@ -1664,7 +1678,7 @@ async fn windows_own_directional_work_grants_and_agents_receive_only_enqueue_rec
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
     let mut configured = config(&state);
-    configured.requests = Some(Arc::new(Preferences(Mutex::new(Default::default()))));
+    configured.default.requests = Some(Arc::new(Preferences(Mutex::new(Default::default()))));
     tokio::spawn(serve(configured));
     let operator = link(&state).await;
     start_host(&state.join("sessions"), "calling");

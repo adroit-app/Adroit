@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use adroit_link::{Error, Identity, local, web_socket};
 use adroit_protocol::extension::{MachineChange, MachineSettings, PickerSettings, ThemeFile};
+use adroit_server::environments::Opening;
 use adroit_server::page::Page;
 use adroit_server::serve::{Config, serve};
 use adroit_server::settings::KeepSettings;
@@ -60,25 +61,29 @@ async fn start_with(
     let web = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = web.local_addr().unwrap();
     tokio::spawn(serve(Config {
-        default_profile: None,
-        profile_source: None,
-        profile_settings: None,
+        default: Opening {
+            default_profile: None,
+            variables: None,
+            profile_source: None,
+            profile_settings: None,
+            host: vec![],
+            agents: Default::default(),
+            max_entry: adroit_session_host::run::MAX_ENTRY,
+            sessions_kept: std::time::Duration::from_secs(30 * 24 * 60 * 60),
+            extensions: Vec::new(),
+            keep_settings,
+            places: None,
+            requests: None,
+            scratch: Some(state.join("scratch")),
+        },
+        environments: None,
         state: state.to_path_buf(),
-        host: vec![],
         terminal_host: vec![],
-        agents: Default::default(),
-        max_entry: adroit_session_host::run::MAX_ENTRY,
-        sessions_kept: std::time::Duration::from_secs(30 * 24 * 60 * 60),
         link: Default::default(),
         tcp: None,
         web: Some(web),
         page,
-        extensions: Vec::new(),
-        keep_settings,
-        places: None,
         service: false,
-        requests: None,
-        scratch: Some(state.join("scratch")),
     }));
     for _ in 0..250 {
         if state.join(local::SOCKET_FILE).exists() {

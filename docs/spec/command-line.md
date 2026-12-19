@@ -181,6 +181,29 @@ and the command exits with 1.
 `session changes` reads a worktree on this computer, and is refused with
 `--machine`.
 
+## Environments
+
+```console
+$ adroit-next environment list [--json]
+$ adroit-next environment add <id> [--name <name>]
+$ adroit-next environment rename <id> <name>
+$ adroit-next environment delete <id>
+$ adroit-next --environment <id> session …
+$ adroit-next --environment <id> terminal …
+```
+
+`--environment` runs a `session` or `terminal` command in that
+[environment](environments.md) of the machine. Without it, a command typed in
+a session or terminal Adroit runs works in the environment of that session or
+terminal, and any other in the default one. With `--machine` both name the
+environment on that machine, and without `--environment` it is the default one
+there.
+
+`environment` commands work on the machine's own list, and take `--machine`
+too. `rename` gives the name the machine offers windows. `delete` deletes the
+environment with its history and settings, as a window does, and is refused
+while a session or terminal runs there. `--json` prints each environment as an object with its `id` and `name`.
+
 ## The service
 
 ```console

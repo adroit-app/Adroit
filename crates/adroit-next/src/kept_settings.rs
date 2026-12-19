@@ -29,6 +29,36 @@ impl SettingsFile {
             active: AtomicBool::new(false),
         }
     }
+
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
+    /// The settings as the file holds them now.
+    pub(crate) fn load(&self) -> Result<crate::settings::Settings, String> {
+        let _writing = self.writing.lock().map_err(|error| error.to_string())?;
+        crate::settings::load(&self.path)
+    }
+}
+
+/// The list `key` of the file, as an array of tables however it is written;
+/// made when there is none, and none when something else is there.
+pub(crate) fn tables<'a>(
+    document: &'a mut DocumentMut,
+    key: &str,
+) -> Option<&'a mut toml_edit::ArrayOfTables> {
+    let item = &mut document[key];
+    if let Some(inline) = item.as_array().cloned() {
+        let mut tables = toml_edit::ArrayOfTables::new();
+        for entry in inline.iter() {
+            tables.push(entry.as_inline_table()?.clone().into_table());
+        }
+        *item = Item::ArrayOfTables(tables);
+    }
+    if item.is_none() {
+        *item = Item::ArrayOfTables(toml_edit::ArrayOfTables::new());
+    }
+    item.as_array_of_tables_mut()
 }
 
 impl adroit_sessions::profiles::Source for SettingsFile {
@@ -230,7 +260,7 @@ impl adroit_server::requests::Preferences for SettingsFile {
 }
 
 impl SettingsFile {
-    fn edit(
+    pub(crate) fn edit(
         &self,
         update: impl FnOnce(&mut DocumentMut) -> Result<(), String>,
     ) -> Result<(), String> {

@@ -61,7 +61,7 @@ pub(crate) async fn run(
     let mut wait = FIRST_WAIT;
     loop {
         let started = Instant::now();
-        let ended = match Process::start(&manifest, &settings).await {
+        let ended = match Process::start(&manifest, &settings, &shared.env).await {
             Ok(process) => process.serve(&manifest, &shared, &mut hears).await,
             Err(_) => Ended::Failed,
         };
@@ -118,10 +118,15 @@ struct Process {
 }
 
 impl Process {
-    async fn start(manifest: &Manifest, settings: &Map<String, Value>) -> io::Result<Self> {
+    async fn start(
+        manifest: &Manifest,
+        settings: &Map<String, Value>,
+        env: &[(String, String)],
+    ) -> io::Result<Self> {
         let command = manifest.entry.command_on(std::env::consts::OS);
         let mut child = Command::new(&command[0])
             .args(&command[1..])
+            .envs(env.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())

@@ -43,7 +43,8 @@ env = { TOOL_ACCOUNT = "work" }
   name.
 - `program` and `args`, optional, run another program for the kind and add
   literal arguments to it, without shell expansion.
-- `env`, optional, sets environment variables over the machine's.
+- `env`, optional, sets environment variables over the machine's and over
+  those of the [environment](environments.md) the profile is in.
 - `defaults`, optional, gives the value each session option starts with, by
   the option's id. A session started with a value of its own for an option
   keeps that value; an option the agent does not offer, or a value it

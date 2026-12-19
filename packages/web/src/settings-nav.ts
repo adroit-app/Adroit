@@ -72,7 +72,10 @@ export interface NavGroup {
 }
 
 export interface NavParts {
+  /** What the machine, or the environment the settings are of, is called. */
   machine: string;
+  /** Whether they are of one of several environments of the machine. */
+  environment?: boolean;
   shown: SettingsPlace;
   /** The machine's profiles, once read. */
   profiles?: { ids: readonly string[]; default: string | null };
@@ -97,7 +100,7 @@ export const TITLES: Readonly<Record<(typeof PAGES)[number], string>> = {
   console: "Console panel",
   details: "Details panel",
   keys: "Keys",
-  removed: "Removed machines",
+  removed: "Removed",
   about: "About",
 };
 
@@ -138,7 +141,7 @@ export function settingsNav(parts: NavParts): SettingsNav {
   return {
     groups: [
       {
-        heading: `This machine: ${parts.machine}`,
+        heading: `This ${parts.environment ? "environment" : "machine"}: ${parts.machine}`,
         entries: [
           page("general"),
           page("agents"),

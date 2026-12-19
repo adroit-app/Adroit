@@ -5,8 +5,11 @@ use adroit_protocol::terminals::Terminal;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-fn id(value: &str) -> Result<u128, String> {
-    adroit_term::id_of(value).ok_or_else(|| "a full terminal id is needed".into())
+/// Whether `value` names one whole, as a part of one names none here.
+fn whole(value: &str) -> Result<(), String> {
+    adroit_term::id_of(value)
+        .map(drop)
+        .ok_or_else(|| "a full terminal id is needed".into())
 }
 
 impl TerminalTools for Machine {
@@ -40,7 +43,9 @@ impl TerminalTools for Machine {
         keys: &[String],
         wait_ms: Option<u64>,
     ) -> Result<Value, String> {
-        let result = self.shared.terminals.host().input(id(terminal)?,text,keys,wait_ms.map(Duration::from_millis)).await.map_err(|error|match error {
+        whole(terminal)?;
+        let (host, id) = self.shared.terminals.kept(terminal, false).await?;
+        let result = host.input(id,text,keys,wait_ms.map(Duration::from_millis)).await.map_err(|error|match error {
             adroit_term::Error::NotInput(_) => error.to_string(),
             _ => format!("terminal input could not be confirmed; it may have been written and must not be repeated automatically: {error}"),
         })?;
@@ -63,11 +68,10 @@ impl TerminalTools for Machine {
         last: u32,
         history: bool,
     ) -> Result<Value, String> {
-        let capture = self
-            .shared
-            .terminals
-            .host()
-            .capture(id(terminal)?, last, history)
+        whole(terminal)?;
+        let (host, id) = self.shared.terminals.kept(terminal, false).await?;
+        let capture = host
+            .capture(id, last, history)
             .await
             .map_err(|error| error.to_string())?;
         Ok(
@@ -76,7 +80,7 @@ impl TerminalTools for Machine {
     }
 
     async fn stop_terminal(&self, terminal: &str) -> Result<(), String> {
-        id(terminal)?;
+        whole(terminal)?;
         self.shared.terminals.stop(terminal).await
     }
 }

@@ -5,6 +5,7 @@
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
 import { keysOf } from "./keys.ts";
+import type { Held } from "./row-menu.ts";
 import type { Session, WorkedFolder } from "./sessions.ts";
 import { glyph, shownKey } from "./shell.ts";
 import type { Terminal } from "./terminals.ts";
@@ -23,8 +24,17 @@ export interface Sidebar {
   error(reason?: string): void;
   /** Says whether the machine is linked; why not, when it is not. */
   linked(reason?: string): void;
-  /** Names the machine anew. */
-  rename(name: string): void;
+  /** Heads it anew. */
+  headed(heading: Heading): void;
+}
+
+/** What heads the part of the tree one environment has. */
+export interface Heading {
+  name: string;
+  /** Its machine's name, where `name` is not that. */
+  machine?: string;
+  /** What the environment is to its machine. */
+  environment?: Held;
 }
 
 /** Where a row opens: in place of the view shown, or in a tab of its own. */
@@ -61,14 +71,14 @@ export function newSessionHref(cwd?: string): string {
 
 export function sidebar(
   now: () => number = Date.now,
-  machine = "This computer",
+  heading: Heading = { name: "This computer" },
   openTerminal?: OpenTerminal,
   pick?: () => void,
   draft?: () => void,
   place: SidebarMachine = { at: (hash) => hash },
 ): Sidebar {
   const at = place.at;
-  let name = machine;
+  let headed = heading;
   let standing: string | undefined;
   const error = element("p", { className: "sidebar-error", role: "alert" });
   error.hidden = true;
@@ -164,7 +174,7 @@ export function sidebar(
   let folders: readonly WorkedFolder[] = [];
   const draw = () => {
     const listed = treeRows(sessions, {
-      machine: name,
+      machine: headed.name,
       filter: input.value,
       turned,
       terminals,
@@ -173,7 +183,7 @@ export function sidebar(
     const folded = listed[0]?.kind === "environment" && !listed[0].open;
     const made = listed.map((row) =>
       drawRow(
-        { at, standing, place },
+        { at, standing, place, headed },
         row,
         (row.kind === "session" && row.id === shown) ||
           (row.kind === "terminal" && row.id === shownTerminal),
@@ -224,8 +234,8 @@ export function sidebar(
       standing = reason;
       draw();
     },
-    rename(next) {
-      name = next;
+    headed(next) {
+      headed = next;
       draw();
     },
     update(listed, current, listedTerminals = [], currentTerminal, worked = []) {
@@ -240,7 +250,12 @@ export function sidebar(
 }
 
 function drawRow(
-  { at, standing, place }: { at(hash: string): string; standing?: string; place: SidebarMachine },
+  {
+    at,
+    standing,
+    place,
+    headed,
+  }: { at(hash: string): string; standing?: string; place: SidebarMachine; headed: Heading },
   row: TreeRow,
   shown: boolean,
   now: number,
@@ -310,6 +325,7 @@ function drawRow(
   switch (row.kind) {
     case "environment":
       drawn.classList.add("environment");
+      if (headed.environment) drawn.dataset.environment = headed.environment;
       drawn.append(
         chevron(),
         element("span", {
@@ -318,6 +334,9 @@ function drawRow(
         }),
         element("span", { className: "kind-mark" }, icon("device-desktop", 14)),
         element("span", { className: "list-row-name" }, row.name),
+        ...(headed.machine === undefined
+          ? []
+          : [element("span", { className: "list-row-meta" }, headed.machine)]),
       );
       if (!row.open && row.waiting > 0)
         drawn.append(element("span", { className: "waiting-count" }, String(row.waiting)));

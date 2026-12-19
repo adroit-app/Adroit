@@ -109,16 +109,17 @@ export function linkAddress(typed: string): string | undefined {
   return undefined;
 }
 
-const ON = /^#\/on\/([0-9a-f]+)(\/.*)?$/;
+// A machine's fingerprint, with the id of an environment of it that is not its default one.
+const ON = /^#\/on\/([0-9a-f]+(?:@[a-z0-9-]+)?)(\/.*)?$/;
 
-/** `hash`, a place on the page's own machine, as a place on `machine`. */
+/** `hash`, a place on the page's own machine, as a place on `machine`, or in an environment of one. */
 export function at(machine: string, home: string, hash: string): string {
   if (machine === home) return hash;
   const rest = hash.startsWith("#/") ? hash.slice(1) : "/";
   return `#/on/${machine}${rest}`;
 }
 
-/** The machine the page's address `hash` is on, and the place there. */
+/** The machine, or the environment of one, the page's address `hash` is on, and the place there. */
 export function routed(hash: string, home: string): { machine: string; hash: string } {
   const on = ON.exec(hash);
   if (!on?.[1]) return { machine: home, hash };

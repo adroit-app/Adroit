@@ -689,6 +689,7 @@ async fn an_extension_permitted_to_is_told_the_machine_s_agents_as_they_are_now(
             let agents = agents.clone();
             move || Ok(agents.lock().unwrap().clone())
         }),
+        Vec::new(),
     );
     agents
         .lock()

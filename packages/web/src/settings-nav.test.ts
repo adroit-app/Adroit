@@ -74,10 +74,16 @@ describe("settingsNav", () => {
       ["This machine: studio", ["General", "Agents", "Programs", "Accept connections"]],
       [
         "All machines",
-        ["Appearance", "Window", "Console panel", "Details panel", "Keys", "Removed machines"],
+        ["Appearance", "Window", "Console panel", "Details panel", "Keys", "Removed"],
       ],
     ]);
     expect(nav.foot.label).toBe("About");
+  });
+
+  it("says it is an environment's settings where the machine has several", () => {
+    const nav = settingsNav(parts({ machine: "Work · studio", environment: true }));
+
+    expect(nav.groups[0]?.heading).toBe("This environment: Work · studio");
   });
 
   it("lists the Details panel only while a page draws it", () => {

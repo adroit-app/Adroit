@@ -58,6 +58,9 @@ export async function connect(url: string, secret: Uint8Array, server: string): 
   return new Link((await connectRaw(url, secret, server)) as RawLink);
 }
 
+/** The streams that are a machine's own, whatever environment a window is in. */
+const MACHINE_WIDE: ReadonlySet<string> = new Set(["server", "pairing", "environments"]);
+
 export class Link {
   readonly #raw: Carrier;
   #closed = false;
@@ -68,6 +71,20 @@ export class Link {
 
   open(name: string): Stream {
     return new Stream(this.#raw.open(name));
+  }
+
+  /**
+   * The same link with its streams opened in the environment `id` of the
+   * machine, but for those that are the machine's own. Closing it closes
+   * nothing: the link it was made from does.
+   */
+  within(id: string): Link {
+    const raw = this.#raw;
+    return new Link({
+      open: (name) => raw.open(MACHINE_WIDE.has(name) ? name : `@${id}/${name}`),
+      closed: () => raw.closed(),
+      free: () => {},
+    });
   }
 
   /** Resolves with why the link closed, once it has. */

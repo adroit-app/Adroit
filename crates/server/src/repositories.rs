@@ -29,7 +29,7 @@ async fn choices(
     if query.len() > 2048 || query.contains('\0') {
         return Err("the repository query is too long or contains NUL".into());
     }
-    if !crate::cloning::available(source).await? {
+    if !clones.available(source).await? {
         return Ok(Default::default());
     }
     let mut found = host.repository_choices(query).await;
@@ -39,7 +39,7 @@ async fn choices(
         .any(|choice| matches!(choice, RepositoryChoice::Clone { .. }))
         || (!found.handled && adroit_vcs::CloneTarget::parse(query).is_some());
     let kept = if needs_paths {
-        adroit_vcs::ghq::list().await
+        clones.repositories().await
     } else {
         vec![]
     };

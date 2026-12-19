@@ -1,13 +1,14 @@
-// Adding another machine to the window, renaming one and removing one, and
-// what else is asked of a machine before it is done, each in a dialog over
-// the page.
+// Adding another machine to the window or an environment to a machine,
+// renaming one and removing one, and what else is asked of a machine before
+// it is done, each in a dialog over the page.
 
 import { generateCode, pair } from "@next-adroit/link";
 import { element } from "./dom.ts";
-import { pairingInstructions } from "./pair-screen.ts";
-import { pairWhenAccepted } from "./pairing-attempt.ts";
+import { addable, idFor } from "./environments.ts";
 import { icon } from "./icons.ts";
 import { linkAddress, type Machine } from "./machines.ts";
+import { pairingInstructions } from "./pair-screen.ts";
+import { pairWhenAccepted } from "./pairing-attempt.ts";
 
 export interface MachineAdding {
   /** The browser's key, the one it links to every machine with. */
@@ -108,7 +109,89 @@ function addDialog(adding: MachineAdding): void {
   });
 }
 
-/** Asks for a new name for the machine called `name`. */
+/** Asks what to call a new environment of `machine`, which has those with the ids `taken`. */
+export function environmentDialog(
+  machine: string,
+  taken: readonly string[],
+  /** Resolves with why the machine refused it, if it did. */
+  added: (id: string, name: string) => Promise<string | undefined>,
+): void {
+  const name = element("input", {
+    type: "text",
+    className: "field-input",
+    placeholder: "Work",
+    autofocus: true,
+  });
+  const id = element("input", {
+    type: "text",
+    className: "field-input",
+    placeholder: "work",
+    spellcheck: false,
+  });
+  const told = element("div", { className: "view-body" });
+  const go = element("button", { type: "submit", className: "view-action" }, "Add");
+  const cancel = element("button", { type: "button", className: "view-close" }, "Cancel");
+  const form = element(
+    "form",
+    { method: "dialog" },
+    element("label", { className: "view-body dialog-field" }, "What it is called:", name),
+    element(
+      "label",
+      { className: "view-body dialog-field" },
+      "Its id, which names its settings' folder and never changes:",
+      id,
+    ),
+    told,
+    element("div", { className: "view-buttons" }, go, cancel),
+  );
+  const shown = dialog(`Add an environment to ${machine}`, form);
+  const problem = (reason: string) =>
+    told.replaceChildren(element("p", { className: "problem", role: "alert" }, reason));
+  let chosen = false;
+  id.addEventListener("input", () => {
+    chosen = id.value !== "";
+  });
+  name.addEventListener("input", () => {
+    if (!chosen) id.value = idFor(name.value);
+  });
+  cancel.addEventListener("click", () => shown.close());
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const wanted = id.value.trim();
+    const refused = addable(wanted, taken);
+    if (refused !== undefined) {
+      problem(refused);
+      return;
+    }
+    go.disabled = true;
+    void added(wanted, name.value.trim() || wanted).then((reason) => {
+      go.disabled = false;
+      if (reason === undefined) shown.close();
+      else problem(reason);
+    });
+  });
+}
+
+/** What taking an environment out of this browser's windows asks first. */
+export function hideAsked(name: string, machine: string): Asked {
+  return {
+    title: `Remove ${name}`,
+    body: `The windows here stop listing this environment of ${machine}. Its sessions and terminals go on there, and the Removed settings list it again.`,
+    go: "Remove",
+  };
+}
+
+/** What deleting an environment asks first. */
+export function deleteAsked(name: string, machine: string): Asked {
+  return {
+    title: `Delete ${name}`,
+    body: `The history of its sessions, its correspondence and its settings go from ${machine}, for every window. The agents' own records and the folders worked in stay.`,
+    go: "Delete",
+    risk: "danger",
+  };
+}
+
+/** Asks for a new name for what is called `name`. */
 export function renameDialog(name: string, renamed: (name: string) => void): void {
   const field = element("input", {
     type: "text",

@@ -69,6 +69,8 @@ pub struct Sessions {
     pub max_entry: u64,
     /// Where a session asked to start in a new worktree has it made.
     pub worktrees: Arc<dyn Worktrees>,
+    /// The environment these sessions are in, when a server keeps one.
+    pub surroundings: Option<Arc<dyn crate::surroundings::Surroundings>>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -470,57 +472,7 @@ impl Sessions {
 
     /// Every session recorded, with what its host tells of itself.
     async fn statuses(&self) -> io::Result<Vec<(Record, Option<HostStatus>)>> {
-        let mut records = Vec::new();
-        for entry in std::fs::read_dir(&self.dir)? {
-            let path = entry?.path();
-            if path.extension().is_none_or(|ext| ext != "json") {
-                continue;
-            }
-            // A record being written, or written by something else, is not a
-            // session the list can show.
-            let Ok(record) = serde_json::from_slice::<Record>(&std::fs::read(&path)?) else {
-                continue;
-            };
-            records.push(record);
-        }
-        records.sort_by(|a, b| (a.started, &a.id).cmp(&(b.started, &b.id)));
-        let hosted: Vec<_> = records
-            .iter()
-            .map(|record| {
-                std::fs::read(self.dir.join(format!("{}.host.json", record.id)))
-                    .ok()
-                    .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-                    .and_then(|metadata| metadata["hello"]["session"].as_str().map(str::to_string))
-            })
-            .collect();
-        let profiles: Vec<_> = records
-            .iter()
-            .map(|record| crate::profiles::namespace(&record.agent, record.launch.as_ref()))
-            .collect();
-        crate::codes::register(
-            &self.dir,
-            records
-                .iter()
-                .zip(&hosted)
-                .zip(&profiles)
-                .map(|((record, hosted), profile)| {
-                    (
-                        record.id.as_str(),
-                        hosted.as_deref().map(|hosted| (profile.as_str(), hosted)),
-                    )
-                }),
-        )?;
-        // Asked of every host at once, so one that is slow to answer holds
-        // the list up by its own time, not by the sum of all of theirs.
-        let mut asking = tokio::task::JoinSet::new();
-        for record in records {
-            let socket = self.socket(&record.id);
-            asking.spawn(async move {
-                let status = status(&socket).await;
-                (record, status)
-            });
-        }
-        Ok(asking.join_all().await)
+        statuses(&self.dir).await
     }
 
     /// Starts a session of `agent` in `cwd`, and answers once its host
@@ -701,6 +653,10 @@ impl Sessions {
             selected.as_slice()
         } else {
             options.values
+        };
+        let _claimed = match resume {
+            Some(resume) => self.claim(found, resume).await?,
+            None => None,
         };
         let _resuming = match resume {
             Some(resume) => {
@@ -944,6 +900,83 @@ impl Sessions {
         started
     }
 
+    /// A host's command, with the variables of the environment it runs in.
+    fn host_command(&self, program: &str) -> Result<Command, String> {
+        let mut command = Command::new(program);
+        if let Some(around) = &self.surroundings {
+            command.envs(around.variables()?);
+        }
+        Ok(command)
+    }
+
+    /// Claims the record `resume` of `agent` across the machine's
+    /// environments, or says which of the others has it open. Two
+    /// environments whose profiles share a login see the same records.
+    async fn claim(&self, agent: &Agent, resume: &str) -> Result<Option<File>, String> {
+        let Some(around) = &self.surroundings else {
+            return Ok(None);
+        };
+        let kind = agent.kind.name();
+        let claim = native::lock_file(&around.claims(), kind, resume)
+            .map_err(|error| format!("the conversation could not be claimed: {error}"))?;
+        claim
+            .try_lock()
+            .map_err(|error| format!("the conversation is already being continued: {error}"))?;
+        for (name, other) in around.others() {
+            if other
+                .holds(kind, resume)
+                .await
+                .map_err(|error| error.to_string())?
+            {
+                return Err(format!(
+                    "the conversation is open in the environment {name}; continue it there"
+                ));
+            }
+        }
+        Ok(Some(claim))
+    }
+
+    /// Whether a session here runs, sleeps on or has handed to a terminal
+    /// the record `resume` of an agent of `kind`.
+    async fn holds(&self, kind: &str, resume: &str) -> io::Result<bool> {
+        if !self.dir.is_dir() {
+            return Ok(false);
+        }
+        if native::owned(&self.dir, resume)? {
+            return Ok(true);
+        }
+        for (record, _) in self.statuses().await? {
+            if record
+                .launch
+                .as_ref()
+                .is_some_and(|launch| launch.kind.name() != kind)
+            {
+                continue;
+            }
+            if let Some(marker) = sleeping::retained(&self.dir, &record) {
+                if marker.session == resume {
+                    return Ok(true);
+                }
+                continue;
+            }
+            if record.released || !listens(&self.socket(&record.id)) {
+                continue;
+            }
+            let hosted = std::fs::read(self.dir.join(format!("{}.host.json", record.id)))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+                .and_then(|metadata| metadata["hello"]["session"].as_str().map(str::to_string));
+            let hosted = match hosted {
+                Some(hosted) => hosted,
+                None => agent_session(&self.socket(&record.id)).await?,
+            };
+            if hosted == resume {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Serializes attempts to continue the same agent record, including
     /// attempts from different windows and different working folders.
     fn resume_lock(&self, agent: &str, resume: &str) -> io::Result<File> {
@@ -1020,7 +1053,7 @@ impl Sessions {
             return Err("no program to run a session host with".into());
         };
         let socket = file("sock");
-        let mut command = Command::new(program);
+        let mut command = self.host_command(program)?;
         command
             .args(args)
             .env("ADROIT_HOST_RECORD", file("json"))
@@ -1228,7 +1261,7 @@ impl Sessions {
         let Some((program, args)) = self.host.split_first() else {
             return Err("no program to run a session host with".into());
         };
-        let mut command = Command::new(program);
+        let mut command = self.host_command(program)?;
         command
             .args(args)
             .arg("--list")
@@ -1320,7 +1353,7 @@ impl Sessions {
             .host
             .split_first()
             .ok_or("no program to run a session host with")?;
-        let mut command = Command::new(program);
+        let mut command = self.host_command(program)?;
         command
             .args(args)
             .arg("--options")
@@ -1510,6 +1543,74 @@ impl Sessions {
     fn socket(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{id}.sock"))
     }
+}
+
+/// Whether a session recorded in the folder `dir` runs or is asleep.
+pub async fn in_use(dir: impl AsRef<Path>) -> io::Result<bool> {
+    let dir = dir.as_ref();
+    let statuses = match statuses(dir).await {
+        Err(error) if error.kind() == io::ErrorKind::NotFound && !dir.exists() => return Ok(false),
+        statuses => statuses?,
+    };
+    Ok(statuses.into_iter().any(|(record, status)| {
+        let session = session(record, status, dir, None, None);
+        session.running || session.state == Some(SessionState::Sleeping)
+    }))
+}
+
+/// Every session recorded, with what its host tells of itself.
+async fn statuses(dir: &Path) -> io::Result<Vec<(Record, Option<HostStatus>)>> {
+    let mut records = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+        // A record being written, or written by something else, is not a
+        // session the list can show.
+        let Ok(record) = serde_json::from_slice::<Record>(&std::fs::read(&path)?) else {
+            continue;
+        };
+        records.push(record);
+    }
+    records.sort_by(|a, b| (a.started, &a.id).cmp(&(b.started, &b.id)));
+    let hosted: Vec<_> = records
+        .iter()
+        .map(|record| {
+            std::fs::read(dir.join(format!("{}.host.json", record.id)))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+                .and_then(|metadata| metadata["hello"]["session"].as_str().map(str::to_string))
+        })
+        .collect();
+    let profiles: Vec<_> = records
+        .iter()
+        .map(|record| crate::profiles::namespace(&record.agent, record.launch.as_ref()))
+        .collect();
+    crate::codes::register(
+        dir,
+        records
+            .iter()
+            .zip(&hosted)
+            .zip(&profiles)
+            .map(|((record, hosted), profile)| {
+                (
+                    record.id.as_str(),
+                    hosted.as_deref().map(|hosted| (profile.as_str(), hosted)),
+                )
+            }),
+    )?;
+    // Asked of every host at once, so one that is slow to answer holds
+    // the list up by its own time, not by the sum of all of theirs.
+    let mut asking = tokio::task::JoinSet::new();
+    for record in records {
+        let socket = dir.join(format!("{}.sock", record.id));
+        asking.spawn(async move {
+            let status = status(&socket).await;
+            (record, status)
+        });
+    }
+    Ok(asking.join_all().await)
 }
 
 /// What a host told of itself: `None` when none listens, and whether its
@@ -2033,9 +2134,88 @@ mod tests {
             agents,
             max_entry: 4096,
             worktrees: Arc::new(Made::default()),
+            surroundings: None,
         };
         std::fs::create_dir(&sessions.dir).unwrap();
         (sessions, dir)
+    }
+
+    /// An environment whose neighbours and variables a test gives.
+    struct Around {
+        claims: PathBuf,
+        others: Vec<(String, Sessions)>,
+        variables: Vec<(String, String)>,
+    }
+
+    impl crate::surroundings::Surroundings for Around {
+        fn variables(&self) -> Result<Vec<(String, String)>, String> {
+            Ok(self.variables.clone())
+        }
+        fn others(&self) -> Vec<(String, Sessions)> {
+            self.others.clone()
+        }
+        fn claims(&self) -> PathBuf {
+            self.claims.clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_record_open_in_one_environment_is_not_continued_in_another() {
+        for sleeps in [false, true] {
+            let (home, dir) = sessions(fake_host());
+            let (mut work, _work_dir) = sessions(fake_host());
+            let cwd = dir.path().display().to_string();
+            let held = home.start(&cwd, "claude", Some("kept-1")).await.unwrap();
+            if sleeps {
+                parked(&home, &held).await;
+            }
+            work.surroundings = Some(Arc::new(Around {
+                claims: dir.path().into(),
+                others: vec![("Home".into(), home.clone())],
+                variables: Vec::new(),
+            }));
+
+            let refused = work.start(&cwd, "claude", Some("kept-1")).await;
+            let other = work.start(&cwd, "claude", Some("kept-2")).await;
+
+            assert!(
+                refused.as_ref().is_err_and(|why| why.contains("Home")),
+                "{sleeps}: {refused:?}"
+            );
+            assert!(other.is_ok(), "{sleeps}: {other:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_host_runs_with_the_variables_of_its_environment() {
+        let dir = tempfile::tempdir().unwrap();
+        let told = dir.path().join("told");
+        let program = dir.path().join("host");
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\ncat >/dev/null\nprintf %s \"$ACCOUNT\" > '{}'\necho '[]'\n",
+                told.display()
+            ),
+        )
+        .unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let (mut sessions, _state) = sessions(vec![program.display().to_string()]);
+        sessions.surroundings = Some(Arc::new(Around {
+            claims: dir.path().into(),
+            others: Vec::new(),
+            variables: vec![("ACCOUNT".into(), "work".into())],
+        }));
+
+        sessions
+            .kept("claude", &dir.path().display().to_string())
+            .await
+            .unwrap();
+
+        assert_eq!(std::fs::read_to_string(told).unwrap(), "work");
     }
 
     #[tokio::test]

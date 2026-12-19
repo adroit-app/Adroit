@@ -252,7 +252,8 @@ pub async fn forget(state: &Path, client: String) -> Result<(), String> {
 
 pub async fn sessions(state: &Path) -> Result<(), String> {
     let connection = link(state).await?;
-    let mut stream = connection.open("sessions").map_err(|e| e.to_string())?;
+    let mut stream =
+        crate::environment_cli::open(&connection, "sessions").map_err(|e| e.to_string())?;
     let request = serde_json::to_vec(&SessionsRequest::List).map_err(|e| e.to_string())?;
     stream.send(request).await.map_err(|e| e.to_string())?;
     let reply = stream
@@ -274,7 +275,8 @@ pub async fn sessions(state: &Path) -> Result<(), String> {
 
 pub async fn release(state: &Path, id: String) -> Result<(), String> {
     let connection = link(state).await?;
-    let mut stream = connection.open("sessions").map_err(|e| e.to_string())?;
+    let mut stream =
+        crate::environment_cli::open(&connection, "sessions").map_err(|e| e.to_string())?;
     let request =
         serde_json::to_vec(&SessionsRequest::Release { id }).map_err(|e| e.to_string())?;
     stream.send(request).await.map_err(|e| e.to_string())?;
@@ -302,7 +304,8 @@ async fn ask_terminals(
     connection: &Connection,
     request: TerminalsRequest,
 ) -> Result<TerminalsReply, String> {
-    let mut stream = connection.open("terminals").map_err(|e| e.to_string())?;
+    let mut stream =
+        crate::environment_cli::open(connection, "terminals").map_err(|e| e.to_string())?;
     let request = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
     stream.send(request).await.map_err(|e| e.to_string())?;
     let reply = stream

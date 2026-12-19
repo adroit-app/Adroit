@@ -4,7 +4,13 @@
 import { showContextMenu } from "./context-menu.ts";
 import { shiftClick } from "./dom.ts";
 import type { Action } from "./keys.ts";
-import { type Entry, type RowShape, rowEntries } from "./row-menu.ts";
+import {
+  type Entry,
+  type EnvironmentChange,
+  type Held,
+  type RowShape,
+  rowEntries,
+} from "./row-menu.ts";
 import { status } from "./status-line.ts";
 
 const KINDS: readonly string[] = [
@@ -20,6 +26,10 @@ function isKind(kind: string | undefined): kind is RowShape["kind"] {
   return kind !== undefined && KINDS.includes(kind);
 }
 
+function isHeld(held: string | undefined): held is Held {
+  return held === "only" || held === "default" || held === "other";
+}
+
 /** What the row menu does beyond the page's actions. */
 export interface RowMenuParts {
   /** Runs one of the page's actions on the focused row. */
@@ -28,6 +38,8 @@ export interface RowMenuParts {
   reveal?(machine: string | undefined): { label: string; show(path: string): void } | undefined;
   /** Drafts a scratch session on the machine `machine`, for a row in no folder of its own. */
   scratch?(machine: string | undefined): void;
+  /** Changes the environments of the machine whose environment's heading the row is. */
+  environment?(change: EnvironmentChange, machine: string | undefined): void;
 }
 
 /** Shows the menu of the row a context menu was asked of in `tree`. */
@@ -46,11 +58,14 @@ export function bindRowMenu(tree: HTMLElement, parts: RowMenuParts, signal?: Abo
         kind,
         name: row.querySelector(".list-row-name")?.textContent ?? "",
         ...(kind === "workspace" || kind === "worktree" ? { path: row.title } : {}),
+        ...(isHeld(row.dataset.environment) ? { environment: row.dataset.environment } : {}),
         ...(kind === "session" ? { ended: row.dataset.ended !== undefined } : {}),
         open: row.ariaExpanded === "true",
         buttons: buttons.map((button) => button.title),
         ...(reveal ? { reveal: reveal.label } : {}),
       };
+      // Read now: a row the tree redraws while the menu is open no longer stands in it.
+      const at = where(row);
       row.focus({ preventScroll: true });
       showContextMenu(
         event.clientX,
@@ -58,7 +73,7 @@ export function bindRowMenu(tree: HTMLElement, parts: RowMenuParts, signal?: Abo
         rowEntries(shape).map((entry) => ({
           label: entry.label,
           apart: entry.apart === true,
-          run: () => choose(tree, where(row), entry, parts),
+          run: () => choose(tree, at, entry, parts),
         })),
       );
     },
@@ -91,6 +106,7 @@ function choose(tree: HTMLElement, at: string, entry: Entry, parts: RowMenuParts
       .then(() => status.say(`Copied ${entry.copy}`))
       .catch((error: unknown) => status.failed("Nothing was copied", error));
   else if ("reveal" in entry) parts.reveal?.(machineOf(row))?.show(entry.reveal);
+  else if ("environment" in entry) parts.environment?.(entry.environment, machineOf(row));
   else if ("start" in entry) {
     if (row.dataset.start) location.assign(row.dataset.start);
     else if (parts.scratch) parts.scratch(machineOf(row));

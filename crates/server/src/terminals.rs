@@ -17,12 +17,15 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use adroit_link::Stream;
+use adroit_protocol::environments::DEFAULT;
 use adroit_protocol::extension::MachineSettings;
 use adroit_protocol::terminals::{Row, Terminal, TerminalsReply, TerminalsRequest};
 use adroit_term::{Attached, Host, Start, id_of, name_of};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 use tokio::sync::Mutex;
+
+use crate::environments::Variables;
 
 /// How long a starting host has to answer before the start is given up.
 const START: Duration = Duration::from_secs(10);
@@ -68,13 +71,10 @@ fn pieces(frame: &[u8]) -> impl Iterator<Item = &[u8]> {
 
 pub struct Terminals {
     grouping: Option<Arc<dyn adroit_files::scratch::Source>>,
-    /// The folder the terminal host's files live in.
-    dir: PathBuf,
-    /// The program that runs the terminal host, and the arguments before its
-    /// own: `adroit-next terminal-host`.
-    host: Vec<String>,
-    /// Held while a host is being started, so two requests at once start one.
-    starting: Mutex<()>,
+    program: Arc<HostProgram>,
+    /// The environment these are the terminals of.
+    environment: String,
+    variables: Option<Arc<dyn Variables>>,
     places: Mutex<HashMap<u128, Option<Origin>>>,
     /// Where the programs a shell and a Neovim terminal run are set.
     settings: Option<Arc<dyn crate::settings::KeepSettings>>,
@@ -93,16 +93,153 @@ struct Record {
     program: String,
 }
 
+/// The machine's terminal host, shared by its environments, and how one is
+/// started.
+pub(crate) struct HostProgram {
+    /// The folder the terminal host's files live in.
+    dir: PathBuf,
+    /// The program that runs it, and the arguments before its own:
+    /// `adroit-next terminal-host`.
+    command: Vec<String>,
+    /// Held while a host is being started, so two requests at once start one.
+    starting: Mutex<()>,
+}
+
+impl HostProgram {
+    pub(crate) fn new(dir: PathBuf, command: Vec<String>) -> Self {
+        Self {
+            dir,
+            command,
+            starting: Mutex::new(()),
+        }
+    }
+
+    /// The terminal host, whether or not one runs.
+    fn host(&self) -> Host {
+        Host::new(self.dir.join("host.sock"))
+    }
+
+    /// The program the running host runs from, if one runs.
+    async fn running(&self) -> Option<PathBuf> {
+        if !self.host().answers().await {
+            return None;
+        }
+        let record = std::fs::read(self.dir.join("host.json")).ok()?;
+        let record: Record = serde_json::from_slice(&record).ok()?;
+        Some(PathBuf::from(record.program))
+    }
+
+    /// Stops the host, ending every terminal it holds, and starts it again
+    /// from the program this server runs; starts one when none runs.
+    pub(crate) async fn restart(&self) -> Result<(), String> {
+        let _starting = self.starting.lock().await;
+        let host = self.host();
+        if host.answers().await {
+            host.stop()
+                .await
+                .map_err(|e| format!("the terminal host could not be stopped: {e}"))?;
+            // A host that still answers would refuse the new one its socket.
+            let deadline = tokio::time::Instant::now() + START;
+            while host.answers().await {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err("the terminal host did not stop in time".into());
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+        self.launch(&host).await
+    }
+
+    /// The running host, started first when none answers.
+    async fn ensure(&self) -> Result<Host, String> {
+        let _starting = self.starting.lock().await;
+        let host = self.host();
+        if host.answers().await {
+            return Ok(host);
+        }
+        self.launch(&host).await?;
+        Ok(host)
+    }
+
+    async fn launch(&self, host: &Host) -> Result<(), String> {
+        let failed = |e: io::Error| format!("the terminal host could not be started: {e}");
+        let Some((program, args)) = self.command.split_first() else {
+            return Err("no program to run a terminal host with".into());
+        };
+        let record = Record {
+            program: program.clone(),
+        };
+        std::fs::write(
+            self.dir.join("host.json"),
+            serde_json::to_vec(&record).map_err(|e| failed(e.into()))?,
+        )
+        .map_err(failed)?;
+        let err_path = self.dir.join("host.err");
+        let err = File::create(&err_path).map_err(failed)?;
+        let mut command = Command::new(program);
+        command
+            .args(args)
+            .arg("--socket")
+            .arg(host.socket())
+            // It runs for long and would log every connection; what is
+            // worth keeping of it is what went wrong.
+            .env("RUST_LOG", "warn")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(err);
+        #[cfg(unix)]
+        command.process_group(0);
+        let mut child = command.spawn().map_err(failed)?;
+
+        let deadline = tokio::time::Instant::now() + START;
+        loop {
+            if host.answers().await {
+                // Reaped when it ends, so it leaves no zombie behind while
+                // this server runs.
+                tokio::spawn(async move {
+                    let _ = child.wait().await;
+                });
+                return Ok(());
+            }
+            if let Ok(Some(status)) = child.try_wait() {
+                let said = std::fs::read_to_string(&err_path).unwrap_or_default();
+                let said = said.trim();
+                return Err(if said.is_empty() {
+                    format!("the terminal host ended at once ({status})")
+                } else {
+                    format!("the terminal host ended at once: {said}")
+                });
+            }
+            if tokio::time::Instant::now() >= deadline {
+                let _ = child.kill().await;
+                return Err("the terminal host did not start in time".into());
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
 impl Terminals {
     pub fn new(dir: PathBuf, host: Vec<String>) -> Self {
+        Self::on(Arc::new(HostProgram::new(dir, host)))
+    }
+
+    /// The default environment's terminals on the machine's host.
+    pub(crate) fn on(program: Arc<HostProgram>) -> Self {
         Self {
             grouping: None,
-            dir,
-            host,
-            starting: Mutex::new(()),
+            program,
+            environment: DEFAULT.into(),
+            variables: None,
             places: Mutex::new(HashMap::new()),
             settings: None,
         }
+    }
+
+    pub(crate) fn in_environment(mut self, id: &str, variables: Arc<dyn Variables>) -> Self {
+        self.environment = id.into();
+        self.variables = Some(variables);
+        self
     }
 
     pub(crate) fn with_settings(
@@ -127,15 +264,32 @@ impl Terminals {
 
     /// The terminal host, whether or not one runs.
     pub fn host(&self) -> Host {
-        Host::new(self.dir.join("host.sock"))
+        self.program.host()
+    }
+
+    /// The terminals of this environment the host keeps.
+    async fn held(&self, host: &Host) -> Result<Vec<adroit_term::Terminal>, adroit_term::Error> {
+        let mut terminals = host.terminals().await?;
+        terminals.retain(|terminal| environment_of(&terminal.tags) == self.environment);
+        Ok(terminals)
+    }
+
+    /// Ends every terminal the host keeps of this environment.
+    pub(crate) async fn end_all(&self) {
+        let host = self.host();
+        if !host.answers().await {
+            return;
+        }
+        for terminal in self.held(&host).await.unwrap_or_default() {
+            let _ = host.end(terminal.id).await;
+        }
     }
 
     /// Unlike the sidebar listing, an unavailable host cannot establish that
     /// a program has ended.
     pub(crate) async fn confirmed(&self, id: &str) -> Result<Option<Terminal>, String> {
         let listed = self
-            .host()
-            .terminals()
+            .held(&self.host())
             .await
             .map_err(|error| error.to_string())?;
         match listed
@@ -195,8 +349,8 @@ impl Terminals {
             self.places.lock().await.clear();
             return Ok(Vec::new());
         }
-        let terminals = host
-            .terminals()
+        let terminals = self
+            .held(&host)
             .await
             .map_err(|e| format!("the terminals could not be read: {e}"))?;
         let ids: HashSet<_> = terminals.iter().map(|terminal| terminal.id).collect();
@@ -241,7 +395,7 @@ impl Terminals {
         command: Vec<String>,
         cols: u16,
         rows: u16,
-        tags: Vec<String>,
+        mut tags: Vec<String>,
     ) -> Result<Terminal, String> {
         let path = Path::new(cwd);
         if !path.is_absolute() {
@@ -258,11 +412,19 @@ impl Terminals {
                 .and_then(|settings| settings.machine().ok())
                 .as_ref(),
         );
-        let host = self.ensure().await?;
+        let mut variables = match &self.variables {
+            Some(variables) => variables.read()?,
+            None => Vec::new(),
+        };
+        variables.extend(env);
+        if self.environment != DEFAULT {
+            tags.push(format!("{ENVIRONMENT_TAG}{}", self.environment));
+        }
+        let host = self.program.ensure().await?;
         let started = host
             .start(Start {
                 command,
-                env,
+                env: variables,
                 tags,
                 cwd: path.to_path_buf(),
                 cols,
@@ -320,13 +482,7 @@ impl Terminals {
     /// Ends the terminal `id`, hanging up its program.
     pub async fn stop(&self, id: &str) -> Result<(), String> {
         let missing = || format!("no terminal {id} runs on this machine");
-        let Some(found) = id_of(id) else {
-            return Err(missing());
-        };
-        let host = self.host();
-        if !host.answers().await {
-            return Err(missing());
-        }
+        let (host, found) = self.kept(id, false).await?;
         match host.end(found).await {
             Ok(true) => Ok(()),
             Ok(false) => Err(missing()),
@@ -370,15 +526,15 @@ impl Terminals {
 
     /// The host, and the terminal named `id` while the host keeps it, or
     /// with `runs` only while its program runs.
-    async fn kept(&self, id: &str, runs: bool) -> Result<(Host, u128), String> {
+    pub(crate) async fn kept(&self, id: &str, runs: bool) -> Result<(Host, u128), String> {
         let missing = || format!("no terminal {id} runs on this machine");
         let found = id_of(id).ok_or_else(missing)?;
         let host = self.host();
         if !host.answers().await {
             return Err(missing());
         }
-        let listed = host
-            .terminals()
+        let listed = self
+            .held(&host)
             .await
             .map_err(|e| format!("the terminals could not be read: {e}"))?;
         if !listed
@@ -392,12 +548,7 @@ impl Terminals {
 
     /// The program the running host runs from, if one runs.
     pub async fn running_host(&self) -> Option<PathBuf> {
-        if !self.host().answers().await {
-            return None;
-        }
-        let record = std::fs::read(self.dir.join("host.json")).ok()?;
-        let record: Record = serde_json::from_slice(&record).ok()?;
-        Some(PathBuf::from(record.program))
+        self.program.running().await
     }
 
     /// Carries the terminal a `terminal/<id>` stream names to the client and
@@ -413,6 +564,17 @@ impl Terminals {
         if !host.answers().await {
             stream.reset("the terminal is not running");
             return;
+        }
+        match self.held(&host).await {
+            Ok(held) if held.iter().any(|one| one.id == id) => {}
+            Ok(_) => {
+                stream.reset("no such terminal");
+                return;
+            }
+            Err(e) => {
+                stream.reset(format!("the terminals could not be read: {e}"));
+                return;
+            }
         }
         let Attached {
             mut screen,
@@ -497,96 +659,17 @@ impl Terminals {
             let _ = tokio::time::timeout(DETACH, keys.detach()).await;
         }
     }
+}
 
-    /// Stops the host, ending every terminal it holds, and starts it again
-    /// from the program this server runs; starts one when none runs.
-    pub async fn restart_host(&self) -> Result<(), String> {
-        let _starting = self.starting.lock().await;
-        let host = self.host();
-        if host.answers().await {
-            host.stop()
-                .await
-                .map_err(|e| format!("the terminal host could not be stopped: {e}"))?;
-            // A host that still answers would refuse the new one its socket.
-            let deadline = tokio::time::Instant::now() + START;
-            while host.answers().await {
-                if tokio::time::Instant::now() >= deadline {
-                    return Err("the terminal host did not stop in time".into());
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        }
-        self.places.lock().await.clear();
-        self.launch(&host).await
-    }
+/// What a terminal's tag names its environment after; one of the default
+/// environment has none, as none had before there were others.
+const ENVIRONMENT_TAG: &str = "adroit-environment=";
 
-    /// The running host, started first when none answers.
-    async fn ensure(&self) -> Result<Host, String> {
-        let _starting = self.starting.lock().await;
-        let host = self.host();
-        if host.answers().await {
-            return Ok(host);
-        }
-        self.launch(&host).await?;
-        Ok(host)
-    }
-
-    async fn launch(&self, host: &Host) -> Result<(), String> {
-        let failed = |e: io::Error| format!("the terminal host could not be started: {e}");
-        let Some((program, args)) = self.host.split_first() else {
-            return Err("no program to run a terminal host with".into());
-        };
-        let record = Record {
-            program: program.clone(),
-        };
-        std::fs::write(
-            self.dir.join("host.json"),
-            serde_json::to_vec(&record).map_err(|e| failed(e.into()))?,
-        )
-        .map_err(failed)?;
-        let err_path = self.dir.join("host.err");
-        let err = File::create(&err_path).map_err(failed)?;
-        let mut command = Command::new(program);
-        command
-            .args(args)
-            .arg("--socket")
-            .arg(host.socket())
-            // It runs for long and would log every connection; what is
-            // worth keeping of it is what went wrong.
-            .env("RUST_LOG", "warn")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(err);
-        #[cfg(unix)]
-        command.process_group(0);
-        let mut child = command.spawn().map_err(failed)?;
-
-        let deadline = tokio::time::Instant::now() + START;
-        loop {
-            if host.answers().await {
-                // Reaped when it ends, so it leaves no zombie behind while
-                // this server runs.
-                tokio::spawn(async move {
-                    let _ = child.wait().await;
-                });
-                return Ok(());
-            }
-            if let Ok(Some(status)) = child.try_wait() {
-                let said = std::fs::read_to_string(&err_path).unwrap_or_default();
-                let said = said.trim();
-                return Err(if said.is_empty() {
-                    format!("the terminal host ended at once ({status})")
-                } else {
-                    format!("the terminal host ended at once: {said}")
-                });
-            }
-            if tokio::time::Instant::now() >= deadline {
-                let _ = child.kill().await;
-                return Err("the terminal host did not start in time".into());
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    }
+/// The environment a terminal the host lists with `tags` is in.
+pub fn environment_of(tags: &[String]) -> &str {
+    tags.iter()
+        .find_map(|tag| tag.strip_prefix(ENVIRONMENT_TAG))
+        .unwrap_or(DEFAULT)
 }
 
 /// The label a terminal opened from a conversation carries in the terminal
@@ -626,7 +709,7 @@ mod tests {
     fn terminals(host: Vec<String>) -> (Terminals, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let terminals = Terminals::new(dir.path().join("terminals"), host);
-        std::fs::create_dir(&terminals.dir).unwrap();
+        std::fs::create_dir(&terminals.program.dir).unwrap();
         (terminals, dir)
     }
 
@@ -759,7 +842,7 @@ mod tests {
             let refusal = terminals.start(&cwd, vec![], 80, 24).await.unwrap_err();
             assert!(refusal.contains(&cwd), "{refusal}");
         }
-        assert!(!terminals.dir.join("host.json").exists());
+        assert!(!terminals.program.dir.join("host.json").exists());
     }
 
     #[tokio::test]

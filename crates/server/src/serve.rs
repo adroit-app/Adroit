@@ -11,9 +11,9 @@
 //! - `sessions/`, each running session's host socket and log;
 //! - `terminals/`, the terminal host's socket and what it keeps of itself;
 //! - `hosts/`, the copies of the program session hosts and the terminal host
-//!   run from.
+//!   run from;
+//! - `e/<id>/`, what each environment but the default one keeps of its own.
 
-use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,10 +28,11 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::net::{TcpListener, UnixListener};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
+use crate::environments::{Around, Environments, Held, Opening, Store, Told, Variables};
 use crate::terminals::Terminals;
-use adroit_chat::Agent;
 use adroit_files::{Files, Part, Tickets};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
+use adroit_protocol::environments::{DEFAULT, Environment, EnvironmentsRequest, opened_in};
 use adroit_protocol::extension::{CommandReply, CommandRequest};
 use adroit_protocol::file::{FileReply, FileRequest};
 use adroit_protocol::server::{ServerReply, ServerRequest};
@@ -69,9 +70,10 @@ pub fn hosts_in(state: &Path) -> PathBuf {
     state.join("hosts")
 }
 
-/// The folder in `state` that holds the session hosts' sockets and logs.
+/// The folder in `state` that holds the session hosts' sockets and logs of
+/// the default environment.
 pub fn sessions_in(state: &Path) -> PathBuf {
-    state.join("sessions")
+    crate::environments::sessions_in(state, DEFAULT)
 }
 
 /// The folder in `state` that holds the terminal host's files.
@@ -79,29 +81,17 @@ pub fn terminals_in(state: &Path) -> PathBuf {
     state.join("terminals")
 }
 
+/// What a server serves with.
 pub struct Config {
-    pub profile_settings: Option<Arc<dyn crate::profiles::Store>>,
-    /// Supplies current account profiles for future launches and discovery.
-    pub profile_source: Option<Arc<dyn adroit_sessions::profiles::Source>>,
-    pub default_profile: Option<String>,
-    pub requests: Option<Arc<dyn crate::requests::Preferences>>,
-    /// The default scratch folder, unless the live setting overrides it.
-    pub scratch: Option<PathBuf>,
+    /// What the environment every machine has is opened with.
+    pub default: Opening,
+    /// Keeps the machine's list of environments, if it may hold others.
+    pub environments: Option<Arc<dyn Store>>,
     /// The server's state folder.
     pub state: PathBuf,
-    /// The program that runs one session host, and the arguments before its
-    /// own.
-    pub host: Vec<String>,
     /// The program that runs the terminal host, and the arguments before its
     /// own.
     pub terminal_host: Vec<String>,
-    /// The agents sessions can be started with, by name.
-    pub agents: BTreeMap<String, Agent>,
-    /// The most bytes one message of a session may hold.
-    pub max_entry: u64,
-    /// How long a stopped session is kept untouched before its record, log
-    /// and images go: its conversation stays in the agent's own record.
-    pub sessions_kept: std::time::Duration,
     /// What each link holds for a device that is slow to read.
     pub link: Limits,
     /// Where paired devices link, if anywhere.
@@ -111,37 +101,21 @@ pub struct Config {
     pub web: Option<std::net::TcpListener>,
     /// The browser page, if there is one to serve.
     pub page: Option<crate::page::Page>,
-    /// The extensions the user turned on, run beside the server.
-    pub extensions: Vec<adroit_extension_host::Extension>,
-    /// What keeps the settings a window changes, if anything does.
-    pub keep_settings: Option<Arc<dyn crate::settings::KeepSettings>>,
-    /// Reads the configured directory sources each time they are requested.
-    pub places: Option<Arc<dyn crate::places::Source>>,
     /// Whether it runs as the user's service, which starts it again once
     /// it ends.
     pub service: bool,
 }
 
-/// What every link is served with.
-pub(super) struct Shared {
-    pub(super) peer_starts: crate::peer_starts::PeerStarts,
-    pub(super) requests: Option<Arc<dyn crate::requests::Preferences>>,
-    pub(super) correspondence: Arc<adroit_delegation::Store>,
-    scratch: Arc<crate::scratch::Scratch>,
+/// What every link of the machine is served with, whichever of its
+/// environments a stream is opened in.
+pub(super) struct Served {
     pub(super) server: Server,
     peers: Arc<PeerFile>,
-    pub(super) sessions: Sessions,
-    pub(super) terminals: Terminals,
-    /// The changes of how the sessions stand, numbered for those who follow them.
-    changes: crate::changes::Changes,
-    clones: crate::cloning::Clones,
-    blobs: Blobs,
-    files: Arc<Files>,
-    tickets: Arc<Tickets>,
-    extensions: Arc<adroit_extension_host::Host>,
-    keep_settings: Option<Arc<dyn crate::settings::KeepSettings>>,
-    profile_settings: Option<Arc<dyn crate::profiles::Store>>,
-    places: Option<Arc<dyn crate::places::Source>>,
+    pub(super) environments: Arc<Environments>,
+    /// Keeps the list of environments, if anything does.
+    pub(super) store: Option<Arc<dyn Store>>,
+    pub(super) state: PathBuf,
+    pub(crate) terminal_host: Arc<crate::terminals::HostProgram>,
     /// Told each time a device may have been forgotten, so the links it holds
     /// are cut rather than kept until it goes.
     forgotten: tokio::sync::watch::Sender<()>,
@@ -154,20 +128,44 @@ pub(super) struct Shared {
     closing: tokio::sync::watch::Sender<bool>,
 }
 
-impl Shared {
+impl Served {
     /// Whether `page` can be opened now: one built into the program only while
-    /// the settings, read afresh, say so.
+    /// the default environment's settings, read afresh, say so.
     fn opens(&self, page: &crate::page::Page) -> bool {
         match page {
             crate::page::Page::Folder(_) => true,
             crate::page::Page::Built(_) => self
-                .keep_settings
-                .as_ref()
+                .environments
+                .get(DEFAULT)
+                .ok()
+                .and_then(|(shared, _)| shared.keep_settings.clone())
                 .and_then(|settings| settings.machine().ok())
                 .is_some_and(|settings| settings.serve_page),
         }
     }
+}
 
+/// What the streams of one environment are served with.
+pub(super) struct Shared {
+    pub(super) peer_starts: crate::peer_starts::PeerStarts,
+    pub(super) requests: Option<Arc<dyn crate::requests::Preferences>>,
+    pub(super) correspondence: Arc<adroit_delegation::Store>,
+    scratch: Arc<crate::scratch::Scratch>,
+    pub(super) sessions: Sessions,
+    pub(super) terminals: Terminals,
+    /// The changes of how the sessions stand, numbered for those who follow them.
+    changes: crate::changes::Changes,
+    clones: crate::cloning::Clones,
+    blobs: Blobs,
+    files: Arc<Files>,
+    tickets: Arc<Tickets>,
+    extensions: Arc<adroit_extension_host::Host>,
+    keep_settings: Option<Arc<dyn crate::settings::KeepSettings>>,
+    profile_settings: Option<Arc<dyn crate::profiles::Store>>,
+    places: Option<Arc<dyn crate::places::Source>>,
+}
+
+impl Shared {
     pub(super) async fn repository_id(&self, path: &str) -> Result<Option<String>, String> {
         self.extensions
             .vcs_identity(path)
@@ -243,102 +241,42 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
     let agent = UnixListener::from_std(agent)?;
     let tcp = config.tcp.map(listener).transpose()?;
     let web = config.web.map(listener).transpose()?;
-    if let Some(source) = &config.requests {
-        source.activate(&state).map_err(io::Error::other)?;
-    }
-    let extensions = Arc::new(adroit_extension_host::Host::start_on_machine(
-        config.extensions,
-        Arc::new(crate::profiles::Told {
-            source: config.profile_source.clone(),
-            fixed: config.agents.clone(),
-        }),
-    ));
-    let scratch = Arc::new(crate::scratch::Scratch::new(
-        config.scratch,
-        config.places.clone(),
-    ));
-    let shared = Arc::new(Shared {
-        peer_starts: Default::default(),
-        requests: config.requests,
-        scratch: scratch.clone(),
+    let served = Arc::new(Served {
         server: Server::new(identity, peers.clone()).with_limits(config.link),
         peers,
-        correspondence: Arc::new(adroit_delegation::Store::open(&state.join("delegation"))?),
-        sessions: Sessions {
-            profile_source: config.profile_source,
-            default_profile: config.default_profile,
-            correspondence: Some(state.join("delegation")),
-            grouping: Some(scratch.clone()),
-            dir: sessions_in(&state),
-            host: config.host,
-            agents: config.agents,
-            max_entry: config.max_entry,
-            worktrees: Arc::new(crate::worktrees::Provided::new(extensions.clone())),
-        },
-        terminals: match &config.keep_settings {
-            Some(settings) => Terminals::new(terminals_in(&state), config.terminal_host)
-                .with_grouping(scratch)
-                .with_settings(settings.clone()),
-            None => {
-                Terminals::new(terminals_in(&state), config.terminal_host).with_grouping(scratch)
-            }
-        },
-        clones: crate::cloning::Clones::new(state.join("clones")),
-        changes: crate::changes::Changes::open(&state.join("changes.jsonl"))?,
-        blobs: Blobs {
-            dir: sessions_in(&state),
-        },
-        files: Arc::new(Files {
-            home: std::env::home_dir(),
-        }),
-        tickets: Arc::default(),
-        extensions,
-        keep_settings: config.keep_settings,
-        profile_settings: config.profile_settings,
-        places: config.places,
+        environments: Arc::default(),
+        store: config.environments,
+        terminal_host: Arc::new(crate::terminals::HostProgram::new(
+            terminals_in(&state),
+            config.terminal_host,
+        )),
+        state: state.to_path_buf(),
         forgotten: tokio::sync::watch::Sender::new(()),
         service: config.service,
         restarting: tokio::sync::watch::Sender::new(false),
         closing: tokio::sync::watch::Sender::new(false),
     });
-    // Copies no running host uses and that will start no new one go; the
-    // copy of an updated program's predecessor stays while a session it
-    // hosts runs, or while the terminal host it started runs.
-    // Polled as a watch is: a host can change how it stands with no word to
-    // the server.
-    tokio::spawn({
-        let shared = shared.clone();
-        async move {
-            let mut every = tokio::time::interval(CHANGES_EVERY);
-            loop {
-                every.tick().await;
-                if let SessionsReply::Sessions { sessions, .. } =
-                    shared.sessions.answer(SessionsRequest::List).await
-                {
-                    let _ = shared.changes.observe(&sessions, crate::mcp::now_ms());
-                }
-            }
-        }
+    let listed = match &served.store {
+        Some(store) => store.list().map_err(io::Error::other)?,
+        None => Vec::new(),
+    };
+    let (default, others): (Vec<_>, Vec<_>) = listed.into_iter().partition(|one| one.id == DEFAULT);
+    let default = default.into_iter().next().unwrap_or_else(|| Environment {
+        id: DEFAULT.into(),
+        name: "Default".into(),
+        problem: None,
     });
-    let kept = config.sessions_kept;
-    sweep_sessions(&shared.sessions, kept).await;
-    tokio::spawn({
-        let shared = shared.clone();
-        async move {
-            let mut every = tokio::time::interval(SWEEP_EVERY);
-            every.tick().await;
-            loop {
-                every.tick().await;
-                sweep_sessions(&shared.sessions, kept).await;
-            }
-        }
-    });
-    let mut keep = shared.sessions.running_hosts().await?;
-    keep.extend(shared.sessions.host.first().map(PathBuf::from));
-    keep.extend(shared.terminals.running_host().await);
-    adroit_sessions::hosts::sweep(&hosts_in(&state), &keep)?;
+    // A machine whose own settings do not open serves nothing, as before it
+    // held others.
+    let opened = open_shared(&served, DEFAULT, config.default).await?;
+    served.environments.hold(Held::new(default, Ok(opened)));
+    for listed in others {
+        let held = open(&served, listed).await;
+        served.environments.hold(held);
+    }
+    sweep_hosts(&served).await?;
     let local = {
-        let shared = shared.clone();
+        let served = served.clone();
         async move {
             loop {
                 let (stream, _) = unix.accept().await?;
@@ -346,12 +284,12 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
                     continue;
                 };
                 let (read, write) = byte_stream(stream);
-                tokio::spawn(admit(shared.clone(), read, write, origin));
+                tokio::spawn(admit(served.clone(), read, write, origin));
             }
         }
     };
     let remote = {
-        let shared = shared.clone();
+        let served = served.clone();
         async move {
             let Some(tcp) = tcp else {
                 return std::future::pending().await;
@@ -359,19 +297,19 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
             loop {
                 let (stream, _) = tcp.accept().await?;
                 let (read, write) = byte_stream(stream);
-                tokio::spawn(admit(shared.clone(), read, write, Origin::Elsewhere));
+                tokio::spawn(admit(served.clone(), read, write, Origin::Elsewhere));
             }
         }
     };
     let restart = {
-        let mut asked = shared.restarting.subscribe();
+        let mut asked = served.restarting.subscribe();
         async move {
             let _ = asked.wait_for(|restarting| *restarting).await;
             Ok(())
         }
     };
-    let ending = shared.clone();
-    let agents = crate::mcp::serve(agent, shared.clone());
+    let ending = served.clone();
+    let agents = crate::mcp::serve(agent, served.clone());
     let page = Arc::new(config.page);
     let browser = async move {
         let Some(web) = web else {
@@ -379,7 +317,7 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
         };
         loop {
             let (mut stream, peer) = web.accept().await?;
-            let shared = shared.clone();
+            let served = served.clone();
             let page = page.clone();
             tokio::spawn(async move {
                 // A connection that never finishes its request or its upgrade
@@ -391,7 +329,7 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
                 };
                 if !crate::page::is_upgrade(&head) {
                     let page = page.as_ref().as_ref();
-                    let open = page.is_some_and(|page| shared.opens(page));
+                    let open = page.is_some_and(|page| served.opens(page));
                     crate::page::answer(stream, &head, page, open, peer.ip()).await;
                     return;
                 }
@@ -408,7 +346,7 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
                 .await;
                 if let Ok(Ok(socket)) = upgraded {
                     let (read, write) = web_socket(socket);
-                    admit(shared, read, write, Origin::Elsewhere).await;
+                    admit(served, read, write, Origin::Elsewhere).await;
                 }
             });
         }
@@ -429,26 +367,176 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
     Ok(())
 }
 
+/// Opens the environment `listed` with the settings its store keeps, or
+/// holds why it cannot be.
+pub(super) async fn open(served: &Arc<Served>, listed: Environment) -> Held {
+    let opened = async {
+        if let Some(problem) = &listed.problem {
+            return Err(problem.clone());
+        }
+        let store = served
+            .store
+            .as_ref()
+            .ok_or("this machine keeps no list of environments")?;
+        let opening = store.open(
+            &listed.id,
+            &crate::environments::state_in(&served.state, &listed.id),
+        )?;
+        open_shared(served, &listed.id, opening)
+            .await
+            .map_err(|error| error.to_string())
+    }
+    .await;
+    Held::new(listed, opened)
+}
+
+/// What the streams of the environment `id` are served with, and the tasks
+/// that tend it until it is let go.
+async fn open_shared(
+    served: &Arc<Served>,
+    id: &str,
+    opening: Opening,
+) -> io::Result<(Arc<Shared>, Vec<tokio::task::AbortHandle>)> {
+    let state = crate::environments::state_in(&served.state, id);
+    let sessions = crate::environments::sessions_in(&served.state, id);
+    private_dir(&state)?;
+    private_dir(&sessions)?;
+    if let Some(source) = &opening.requests {
+        source.activate(&state).map_err(io::Error::other)?;
+    }
+    let variables: Arc<dyn Variables> = Arc::new(Told::new(id, opening.variables));
+    let extensions = Arc::new(adroit_extension_host::Host::start_on_machine(
+        opening.extensions,
+        Arc::new(crate::profiles::Told {
+            source: opening.profile_source.clone(),
+            fixed: opening.agents.clone(),
+        }),
+        variables.read().map_err(io::Error::other)?,
+    ));
+    let scratch = Arc::new(crate::scratch::Scratch::new(
+        opening.scratch,
+        opening.places.clone(),
+    ));
+    let terminals = Terminals::on(served.terminal_host.clone())
+        .in_environment(id, variables.clone())
+        .with_grouping(scratch.clone());
+    let shared = Arc::new(Shared {
+        peer_starts: Default::default(),
+        requests: opening.requests,
+        scratch: scratch.clone(),
+        correspondence: Arc::new(adroit_delegation::Store::open(&state.join("delegation"))?),
+        sessions: Sessions {
+            profile_source: opening.profile_source,
+            default_profile: opening.default_profile,
+            correspondence: Some(state.join("delegation")),
+            grouping: Some(scratch),
+            dir: sessions.clone(),
+            host: opening.host,
+            agents: opening.agents,
+            max_entry: opening.max_entry,
+            worktrees: Arc::new(crate::worktrees::Provided::new(extensions.clone())),
+            surroundings: Some(Arc::new(Around {
+                id: id.into(),
+                variables: variables.clone(),
+                claims: served.state.join("claims"),
+                environments: Arc::downgrade(&served.environments),
+            })),
+        },
+        terminals: match &opening.keep_settings {
+            Some(settings) => terminals.with_settings(settings.clone()),
+            None => terminals,
+        },
+        clones: crate::cloning::Clones::new(state.join("clones")).with_variables(variables),
+        changes: crate::changes::Changes::open(&state.join("changes.jsonl"))?,
+        blobs: Blobs { dir: sessions },
+        files: Arc::new(Files {
+            home: std::env::home_dir(),
+        }),
+        tickets: Arc::default(),
+        extensions,
+        keep_settings: opening.keep_settings,
+        profile_settings: opening.profile_settings,
+        places: opening.places,
+    });
+    let kept = opening.sessions_kept;
+    sweep_sessions(&shared.sessions, kept).await;
+    let sweeping = tokio::spawn({
+        let shared = shared.clone();
+        async move {
+            let mut every = tokio::time::interval(SWEEP_EVERY);
+            every.tick().await;
+            loop {
+                every.tick().await;
+                sweep_sessions(&shared.sessions, kept).await;
+            }
+        }
+    });
+    // Polled as a watch is: a host can change how it stands with no word to
+    // the server.
+    let watching = tokio::spawn({
+        let shared = shared.clone();
+        async move {
+            let mut every = tokio::time::interval(CHANGES_EVERY);
+            loop {
+                every.tick().await;
+                if let SessionsReply::Sessions { sessions, .. } =
+                    shared.sessions.answer(SessionsRequest::List).await
+                {
+                    let _ = shared.changes.observe(&sessions, crate::mcp::now_ms());
+                }
+            }
+        }
+    });
+    Ok((
+        shared,
+        vec![sweeping.abort_handle(), watching.abort_handle()],
+    ))
+}
+
+/// Copies no running host uses and that will start no new one go; the copy
+/// of an updated program's predecessor stays while a session it hosts runs,
+/// or while the terminal host it started runs.
+async fn sweep_hosts(served: &Served) -> io::Result<()> {
+    // The hosts of an environment that is not open cannot be asked what they
+    // run from, so every copy stays while there may be one.
+    let usable = served.environments.usable();
+    let kept = match std::fs::read_dir(served.state.join("e")) {
+        Ok(entries) => entries.count(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
+        Err(error) => return Err(error),
+    };
+    if !served.environments.all_usable() || kept >= usable.len() {
+        return Ok(());
+    }
+    let mut keep = std::collections::BTreeSet::new();
+    for shared in usable {
+        keep.extend(shared.sessions.running_hosts().await?);
+        keep.extend(shared.sessions.host.first().map(PathBuf::from));
+        keep.extend(shared.terminals.running_host().await);
+    }
+    adroit_sessions::hosts::sweep(&hosts_in(&served.state), &keep)
+}
+
 fn listener(listener: std::net::TcpListener) -> io::Result<TcpListener> {
     listener.set_nonblocking(true)?;
     TcpListener::from_std(listener)
 }
 
-async fn admit<R: WireRead, W: WireWrite>(shared: Arc<Shared>, read: R, write: W, origin: Origin) {
+async fn admit<R: WireRead, W: WireWrite>(served: Arc<Served>, read: R, write: W, origin: Origin) {
     // A link that paired has done what it came for; the device links again
     // with its key.
-    if let Ok(Accepted::Link(connection)) = shared.server.accept(read, write, origin).await {
-        route(connection, shared, origin).await;
+    if let Ok(Accepted::Link(connection)) = served.server.accept(read, write, origin).await {
+        route(connection, served).await;
     }
 }
 
 /// Answers every stream the client opens on `connection`, until it closes
 /// or its device is forgotten.
-async fn route(mut connection: Connection, shared: Arc<Shared>, origin: Origin) {
-    let mut forgotten = shared.forgotten.subscribe();
+async fn route(mut connection: Connection, served: Arc<Served>) {
+    let mut forgotten = served.forgotten.subscribe();
     // A device forgotten since it was admitted is cut at once.
     forgotten.mark_changed();
-    let mut closing = shared.closing.subscribe();
+    let mut closing = served.closing.subscribe();
     loop {
         tokio::select! {
             _ = async { closing.wait_for(|closing| *closing).await.is_ok() } => {
@@ -458,13 +546,13 @@ async fn route(mut connection: Connection, shared: Arc<Shared>, origin: Origin) 
             }
             stream = connection.accept() => {
                 let Some(stream) = stream else { return };
-                let shared = shared.clone();
-                tokio::spawn(async move { answer(stream, &shared, origin).await });
+                let served = served.clone();
+                tokio::spawn(async move { answer(stream, &served).await });
             }
             Ok(()) = forgotten.changed() => {
                 // Dropping the connection closes the link and every stream
                 // on it.
-                if !shared.peers.knows(&connection.remote()) {
+                if !served.peers.knows(&connection.remote()) {
                     return;
                 }
             }
@@ -472,8 +560,78 @@ async fn route(mut connection: Connection, shared: Arc<Shared>, origin: Origin) 
     }
 }
 
-async fn answer(stream: Stream, shared: &Arc<Shared>, _origin: Origin) {
+async fn answer(stream: Stream, served: &Arc<Served>) {
     match stream.name() {
+        "server" => answer_server(stream, served).await,
+        // Only authenticated windows reach this router; agents have a separate entrance.
+        "pairing" => {
+            answer_once(stream, async |request| {
+                let reply =
+                    crate::pairing::answer(served.server.pairing(), &served.peers, request).await;
+                served.forgotten.send_replace(());
+                reply
+            })
+            .await;
+        }
+        "environments" => answer_environments(stream, served).await,
+        opened => {
+            let (id, name) = opened_in(opened);
+            let name = name.to_string();
+            match served.environments.get(id) {
+                Ok((shared, mut open)) => tokio::select! {
+                    () = answer_in(stream, &name, &shared) => {}
+                    // Dropping the stream cuts it: what it was served with is gone.
+                    _ = open.changed() => {}
+                },
+                Err(reason) => stream.reset(reason),
+            }
+        }
+    }
+}
+
+async fn answer_server(stream: Stream, served: &Served) {
+    let restarting = std::sync::atomic::AtomicBool::new(false);
+    answer_once(stream, async |asked| match asked {
+        ServerRequest::About => ServerReply::About {
+            version: env!("CARGO_PKG_VERSION").into(),
+            service: served.service,
+            built: BUILT.and_then(|built| built.parse().ok()),
+        },
+        ServerRequest::Restart => {
+            restarting.store(true, std::sync::atomic::Ordering::Relaxed);
+            ServerReply::Restarting
+        }
+        ServerRequest::RestartTerminalHost => match served.terminal_host.restart().await {
+            Ok(()) => ServerReply::TerminalHostRestarted,
+            Err(reason) => ServerReply::Refused { reason },
+        },
+    })
+    .await;
+    // Once the answer is queued, so it leaves before the link closes.
+    if restarting.into_inner() {
+        served.restarting.send_replace(true);
+    }
+}
+
+async fn answer_environments(mut stream: Stream, served: &Arc<Served>) {
+    let Ok(Some(message)) = stream.recv().await else {
+        return;
+    };
+    let Ok(request) = serde_json::from_slice::<EnvironmentsRequest>(&message) else {
+        stream.reset("the request does not read");
+        return;
+    };
+    if request == EnvironmentsRequest::Watch {
+        watch(stream, || async { served.environments.listed() }).await;
+        return;
+    }
+    send(&stream, &crate::environments::answer(served, request).await).await;
+    stream.finish();
+}
+
+/// Answers a stream opened in an environment, named `name` there.
+async fn answer_in(stream: Stream, name: &str, shared: &Arc<Shared>) {
+    match name {
         "sessions" => answer_sessions(stream, shared).await,
         "profiles" => {
             answer_once(stream, async |asked| {
@@ -491,29 +649,6 @@ async fn answer(stream: Stream, shared: &Arc<Shared>, _origin: Origin) {
         "timeline" => crate::timeline::serve(stream, shared).await,
         "requests" => crate::requests::serve(stream, shared).await,
         "relays" => crate::relays::serve(stream, shared).await,
-        "server" => {
-            let restarting = std::sync::atomic::AtomicBool::new(false);
-            answer_once(stream, async |asked| match asked {
-                ServerRequest::About => ServerReply::About {
-                    version: env!("CARGO_PKG_VERSION").into(),
-                    service: shared.service,
-                    built: BUILT.and_then(|built| built.parse().ok()),
-                },
-                ServerRequest::Restart => {
-                    restarting.store(true, std::sync::atomic::Ordering::Relaxed);
-                    ServerReply::Restarting
-                }
-                ServerRequest::RestartTerminalHost => match shared.terminals.restart_host().await {
-                    Ok(()) => ServerReply::TerminalHostRestarted,
-                    Err(reason) => ServerReply::Refused { reason },
-                },
-            })
-            .await;
-            // Once the answer is queued, so it leaves before the link closes.
-            if restarting.into_inner() {
-                shared.restarting.send_replace(true);
-            }
-        }
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
         "file" => answer_file(stream, shared).await,
         "host" => answer_once(stream, crate::host::answer).await,
@@ -544,16 +679,6 @@ async fn answer(stream: Stream, shared: &Arc<Shared>, _origin: Origin) {
                         reason: error.to_string(),
                     },
                 }
-            })
-            .await;
-        }
-        // Only authenticated windows reach this router; agents have a separate entrance.
-        "pairing" => {
-            answer_once(stream, async |request| {
-                let reply =
-                    crate::pairing::answer(shared.server.pairing(), &shared.peers, request).await;
-                shared.forgotten.send_replace(());
-                reply
             })
             .await;
         }
@@ -920,7 +1045,7 @@ async fn answer_file(mut stream: Stream, shared: &Shared) {
         FileRequest::Places => {
             let reply = shared
                 .clones
-                .filter_reply(crate::places::read(places.clone()).await);
+                .filter_reply(crate::places::read(places.clone(), &shared.clones.env()).await);
             send(&stream, &reply).await;
         }
         FileRequest::List { path, hidden } => {
@@ -983,7 +1108,9 @@ async fn answer_file(mut stream: Stream, shared: &Shared) {
             send(&stream, &reply).await;
         }
         FileRequest::Repositories => {
-            let paths = adroit_vcs::ghq::list()
+            let paths = shared
+                .clones
+                .repositories()
                 .await
                 .into_iter()
                 .map(|path| path.display().to_string())

@@ -12,7 +12,7 @@ import type { Added } from "./work.ts";
 
 export function machineView(
   frame: Shell,
-  machine: string,
+  name: string,
   run: RunCommand,
   show: ShowView,
   /** Restarts the machine's server, after asking. */
@@ -23,9 +23,10 @@ export function machineView(
   /** Shows it, while the window is on its machine, or hides it. */
   shown(on: boolean): void;
   rename(name: string): void;
+  remove(): void;
 } {
-  const meters = addedView(machine, run, show, ["status"]);
-  const sections = addedView(machine, run, show, ["command", "details"]);
+  const meters = addedView(name, run, show, ["status"]);
+  const sections = addedView(name, run, show, ["command", "details"]);
   const program = element("span", { className: "machine-program" });
   const restart = element(
     "button",
@@ -35,7 +36,7 @@ export function machineView(
   const server = element("div", { className: "machine-server" }, program, restart);
   let ask: AskServer | undefined;
   restart.addEventListener("click", restartServer);
-  const title = element("span", {}, machine);
+  const title = element("span", {}, name);
   const idle = element(
     "div",
     { className: "machine-details" },
@@ -57,8 +58,12 @@ export function machineView(
       idle.hidden = !on;
       foot.hidden = !on;
     },
-    rename(name) {
-      title.textContent = name;
+    rename(next) {
+      title.textContent = next;
+    },
+    remove() {
+      idle.remove();
+      foot.remove();
     },
     update(added) {
       meters.update(added);

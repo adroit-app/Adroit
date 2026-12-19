@@ -26,6 +26,15 @@
 //! [link]
 //! max_queued = 8388608
 //!
+//! # The variables set for everything that runs in the environment.
+//! [env]
+//! GH_CONFIG_DIR = "/Users/me/accounts/work-gh"
+//!
+//! # The machine's other environments; read only from the default one's file.
+//! [[environments]]
+//! id = "work"
+//! name = "Work"
+//!
 //! # The programs shell and Neovim terminals run, and their variables.
 //! [shell]
 //! command = ["fish", "-l"]
@@ -102,6 +111,19 @@ pub struct Settings {
     /// its settings.
     #[serde(default)]
     pub extensions: BTreeMap<String, toml::Table>,
+    /// The variables set for the agents, terminals and extensions of the
+    /// environment the file is of.
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    /// The machine's environments, for the default one's file.
+    #[serde(default)]
+    pub environments: Vec<EnvironmentEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EnvironmentEntry {
+    pub id: String,
+    pub name: Option<String>,
 }
 
 impl Default for Settings {
@@ -119,6 +141,8 @@ impl Default for Settings {
             shell: Program::default(),
             neovim: Program::default(),
             extensions: BTreeMap::new(),
+            env: BTreeMap::new(),
+            environments: Vec::new(),
         }
     }
 }
@@ -353,6 +377,14 @@ pub(crate) fn parse(text: &str, path: &Path) -> Result<Settings, String> {
     for agent in settings.agents.values() {
         check_agent(agent).map_err(|e| format!("{}: {e}", path.display()))?;
     }
+    for (name, value) in &settings.env {
+        if name.is_empty() || name.contains(['=', '\0']) || value.contains('\0') {
+            return Err(format!(
+                "{}: env: {name:?} cannot be set as a variable",
+                path.display()
+            ));
+        }
+    }
     Ok(settings)
 }
 
@@ -474,6 +506,16 @@ mod tests {
             ]
         );
         assert!(by_themselves(None).is_empty());
+    }
+
+    #[test]
+    fn variables_are_taken_as_written_and_one_no_program_can_be_given_is_refused() {
+        let settings = read("[env]\nGH_CONFIG_DIR = \"~/gh $HOME\"\n").unwrap();
+
+        assert_eq!(settings.env["GH_CONFIG_DIR"], "~/gh $HOME");
+        for text in ["\"\" = \"x\"", "\"A=B\" = \"x\"", "A = \"\\u0000\""] {
+            assert!(read(&format!("[env]\n{text}\n")).is_err(), "{text}");
+        }
     }
 
     #[test]

@@ -6,7 +6,9 @@ again attaches to its current screen. Stopping it ends the program.
 
 Restarting the terminal host, which a window asks of its machine, ends every
 terminal there and starts the host again on the program the machine's server
-runs, so terminals started after it run there.
+runs, so terminals started after it run there. The terminal host is shared by
+the machine's [environments](environments.md), so this ends the terminals of
+all of them.
 
 The page can open the user's shell or Neovim in a worktree. A terminal opened
 from a session, by the user or by its agent, is listed in the tree under that

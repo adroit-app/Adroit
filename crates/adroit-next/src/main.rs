@@ -16,6 +16,8 @@ use adroit_server::page::Page;
 use adroit_vcs_provider::Vcs;
 use clap::{Args, Parser, Subcommand};
 
+mod environment_cli;
+mod environments;
 mod extensions;
 mod history_import;
 mod kept_settings;
@@ -35,10 +37,15 @@ const PAGE: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/page.rs"));
 #[derive(Parser)]
 #[command(name = "adroit-next", version, about)]
 struct Cli {
-    /// Run a `session` or `terminal` command on the machine of this name,
-    /// as `machine list` lists them, rather than on this one.
+    /// Run a `session`, `terminal` or `environment` command on the machine
+    /// of this name, as `machine list` lists them, rather than on this one.
     #[arg(long, value_name = "NAME")]
     machine: Option<String>,
+    /// Run a `session` or `terminal` command in the machine's environment of
+    /// this id, as `environment list` lists them [default: the one it is
+    /// typed in, else the default one].
+    #[arg(long, value_name = "ID")]
+    environment: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
@@ -199,6 +206,12 @@ enum Command {
         #[command(subcommand)]
         command: MachineCommand,
     },
+    /// List, add, rename and delete the machine's environments, each with
+    /// sessions, terminals and settings of its own.
+    Environment {
+        #[command(subcommand)]
+        command: EnvironmentCommand,
+    },
     /// List the devices paired with this machine.
     Devices {
         #[command(flatten)]
@@ -298,6 +311,42 @@ enum Command {
     NativeTui {
         #[arg(long)]
         request: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum EnvironmentCommand {
+    /// List the machine's environments.
+    List {
+        #[command(flatten)]
+        state: State,
+        /// Print them as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Add an environment, with sessions and settings of its own.
+    Add {
+        #[command(flatten)]
+        state: State,
+        /// Up to 16 lower-case letters, digits and `-`; it never changes.
+        id: String,
+        /// What it is called [default: its id].
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Call an environment by another name.
+    Rename {
+        #[command(flatten)]
+        state: State,
+        id: String,
+        name: String,
+    },
+    /// Delete an environment with its sessions' history and its settings.
+    /// Nothing may run in it.
+    Delete {
+        #[command(flatten)]
+        state: State,
+        id: String,
     },
 }
 
@@ -637,10 +686,34 @@ enum SessionCommand {
 /// Runs a `session` command, exiting with what it tells.
 /// Makes the `session` or `terminal` command act on the machine called `name`.
 fn reach(name: &str, command: &Command) -> Result<(), String> {
-    if !matches!(command, Command::Session { .. } | Command::Terminal { .. }) {
-        return Err("--machine runs only `session` and `terminal` commands".into());
+    if !matches!(
+        command,
+        Command::Session { .. } | Command::Terminal { .. } | Command::Environment { .. }
+    ) {
+        return Err("--machine runs only `session`, `terminal` and `environment` commands".into());
     }
     machines::reach(name);
+    Ok(())
+}
+
+/// Makes the `session` or `terminal` command work in the environment `named`,
+/// or else in the one it was typed in.
+fn work_in(named: Option<String>, command: &Command) -> Result<(), String> {
+    let works = matches!(command, Command::Session { .. } | Command::Terminal { .. });
+    let id = match named {
+        Some(_) if !works => {
+            return Err("--environment runs only `session` and `terminal` commands".into());
+        }
+        Some(id) => id,
+        // The one it was typed in is of this machine.
+        None if !works || machines::elsewhere().is_some() => return Ok(()),
+        None => match std::env::var(adroit_server::environments::VARIABLE) {
+            Ok(id) => id,
+            Err(_) => return Ok(()),
+        },
+    };
+    adroit_protocol::environments::check_id(&id)?;
+    environment_cli::work_in(&id);
     Ok(())
 }
 
@@ -887,14 +960,17 @@ fn session(command: SessionCommand) -> Result<(), session_cli::Failure> {
 }
 
 /// The server's state folder and the session's id, for a host listening
-/// where the server keeps its sessions, `<state>/sessions/<id>.sock`; none
+/// where the server keeps the sessions of one of its environments; none
 /// for a host run on its own, which has no server to reach.
 fn served(socket: &std::path::Path) -> Option<(&std::path::Path, &str)> {
     let sessions = socket.parent()?;
-    if sessions.file_name()? != "sessions" || socket.extension()? != "sock" {
+    if socket.extension()? != "sock" {
         return None;
     }
-    Some((sessions.parent()?, socket.file_stem()?.to_str()?))
+    Some((
+        adroit_server::environments::machine_of(sessions)?,
+        socket.file_stem()?.to_str()?,
+    ))
 }
 
 /// The agent set up under `id` in the settings the server of the state
@@ -978,10 +1054,18 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    let Cli { machine, command } = Cli::parse_from(args);
+    let Cli {
+        machine,
+        environment,
+        command,
+    } = Cli::parse_from(args);
     if let Some(name) = machine
         && let Err(e) = reach(&name, &command)
     {
+        eprintln!("adroit-next: {e}");
+        return ExitCode::FAILURE;
+    }
+    if let Err(e) = work_in(environment, &command) {
         eprintln!("adroit-next: {e}");
         return ExitCode::FAILURE;
     }
@@ -1171,12 +1255,7 @@ fn run(command: Command) -> Result<(), String> {
                     )
                 })
                 .ok_or("no settings file: set HOME or pass --settings")?;
-            let folder = settings
-                .parent()
-                .map(std::path::Path::to_path_buf)
-                .unwrap_or_default();
-            let keep_settings = std::sync::Arc::new(kept_settings::SettingsFile::new(&settings));
-            let settings = settings::load(&settings)?;
+            let link = settings::load(&settings)?.link;
             // Session hosts are this same program, so a host always speaks
             // the envelope of the server that started it. The terminal host
             // is too: felis's daemon is built into it, rather than run as
@@ -1202,54 +1281,30 @@ fn run(command: Command) -> Result<(), String> {
             let program =
                 adroit_sessions::hosts::install(&exe, &adroit_server::serve::hosts_in(&state))
                     .map_err(|e| format!("cannot copy {} for session hosts: {e}", exe.display()))?;
-            let mut host = vec![
-                program.display().to_string(),
-                "session-host".into(),
-                "--request-settings-source".into(),
-                settings::request_source(&state).display().to_string(),
-            ];
-            if settings.keep_awake {
-                host.push("--keep-awake".into());
-            }
-            if settings.sessions.idle_seconds > 0 {
-                host.push(format!(
-                    "--checkpoint-after-seconds={}",
-                    settings.sessions.idle_seconds
-                ));
-                host.push("--hibernate".into());
-            }
+            use adroit_server::environments::Store;
+            let environments = std::sync::Arc::new(environments::EnvironmentFiles::new(
+                std::sync::Arc::new(kept_settings::SettingsFile::new(&settings)),
+                program.clone(),
+                data_folder(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME")),
+            ));
+            let default = environments.open(adroit_protocol::environments::DEFAULT, &state)?;
             runtime
                 .block_on(adroit_server::serve::serve_on(
                     listening,
                     adroit_server::serve::Config {
-                        profile_source: Some(keep_settings.clone()),
-                        profile_settings: Some(keep_settings.clone()),
-                        default_profile: settings.default_profile.clone(),
-                        scratch: default_scratch(
-                            std::env::var_os("XDG_DATA_HOME"),
-                            std::env::var_os("HOME"),
-                        ),
+                        default,
+                        environments: Some(environments),
                         state,
-                        host,
                         terminal_host: vec![program.display().to_string(), "terminal-host".into()],
-                        agents: settings.agents,
-                        max_entry: settings.sessions.max_entry,
-                        sessions_kept: std::time::Duration::from_secs(
-                            settings.sessions.kept_days.saturating_mul(24 * 60 * 60),
-                        ),
                         link: adroit_link::Limits {
-                            queued: settings.link.max_queued,
+                            queued: link.max_queued,
                         },
                         tcp,
                         web,
                         page: page
                             .map(Page::Folder)
                             .or((!PAGE.is_empty()).then_some(Page::Built(PAGE))),
-                        extensions: extensions::turned_on(&settings.extensions, &folder, &program)?,
-                        places: Some(keep_settings.clone()),
                         service,
-                        requests: Some(keep_settings.clone()),
-                        keep_settings: Some(keep_settings),
                     },
                 ))
                 .map_err(|e| e.to_string())?;
@@ -1295,6 +1350,24 @@ fn run(command: Command) -> Result<(), String> {
             runtime.block_on(operator::devices(&state))
         }
         Command::Machine { command } => machine(command, &runtime),
+        Command::Environment { command } => {
+            use adroit_protocol::environments::EnvironmentsRequest;
+            let (state, request, json) = match command {
+                EnvironmentCommand::List { state, json } => {
+                    (state, EnvironmentsRequest::List, json)
+                }
+                EnvironmentCommand::Add { state, id, name } => {
+                    (state, EnvironmentsRequest::Add { id, name }, false)
+                }
+                EnvironmentCommand::Rename { state, id, name } => {
+                    (state, EnvironmentsRequest::Rename { id, name }, false)
+                }
+                EnvironmentCommand::Delete { state, id } => {
+                    (state, EnvironmentsRequest::Delete { id }, false)
+                }
+            };
+            runtime.block_on(environment_cli::run(&state.resolve()?, request, json))
+        }
         Command::Service { command } => service(command),
         Command::Forget { state, client } => {
             let state = state.resolve()?;
@@ -1547,8 +1620,9 @@ fn default_state(xdg_state_home: Option<OsString>, home: Option<OsString>) -> Op
     Some(settings::base(xdg_state_home, home, ".local/state")?.join("adroit-next"))
 }
 
-fn default_scratch(xdg_data_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
-    Some(settings::base(xdg_data_home, home, ".local/share")?.join("adroit-next/scratch"))
+/// The folder the scratch folders of the machine's environments are in.
+fn data_folder(xdg_data_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+    Some(settings::base(xdg_data_home, home, ".local/share")?.join("adroit-next"))
 }
 
 #[derive(Subcommand)]
@@ -1676,14 +1750,14 @@ mod tests {
     #[test]
     fn scratch_work_lives_in_data_home_without_colliding_with_classic_adroit() {
         assert_eq!(
-            default_scratch(Some("/x/data".into()), Some("/home/me".into())),
-            Some(PathBuf::from("/x/data/adroit-next/scratch"))
+            data_folder(Some("/x/data".into()), Some("/home/me".into())),
+            Some(PathBuf::from("/x/data/adroit-next"))
         );
         assert_eq!(
-            default_scratch(Some("relative".into()), Some("/home/me".into())),
-            Some(PathBuf::from("/home/me/.local/share/adroit-next/scratch"))
+            data_folder(Some("relative".into()), Some("/home/me".into())),
+            Some(PathBuf::from("/home/me/.local/share/adroit-next"))
         );
-        assert_eq!(default_scratch(None, None), None);
+        assert_eq!(data_folder(None, None), None);
     }
 
     #[test]

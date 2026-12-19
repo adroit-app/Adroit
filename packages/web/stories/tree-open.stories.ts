@@ -53,7 +53,7 @@ export const FromTheTree: StoryObj = {
         return { close: () => input.remove() };
       },
     });
-    const tree = sidebar(() => NOW, "fixture", undefined, undefined, undefined, {
+    const tree = sidebar(() => NOW, { name: "fixture" }, undefined, undefined, undefined, {
       at: (hash) => hash,
       open: (hash, where) => fixture.open(session(hash.slice("#/session/".length)), where, false),
     });
@@ -74,7 +74,7 @@ export const SessionsAndTerminals: StoryObj = {
     const started = element("output", { className: "terminal-started" });
     const tree = sidebar(
       () => NOW,
-      "mac-studio",
+      { name: "mac-studio" },
       async (cwd, command, session) => {
         started.textContent = JSON.stringify({ cwd, command, session });
       },

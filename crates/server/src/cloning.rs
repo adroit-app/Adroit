@@ -37,6 +37,8 @@ exit "$result"
 pub(crate) struct Clones {
     dir: PathBuf,
     starting: tokio::sync::Mutex<()>,
+    /// What ghq runs with.
+    variables: Option<Arc<dyn crate::environments::Variables>>,
 }
 
 pub(crate) struct Offers {
@@ -254,6 +256,7 @@ impl Clones {
         Self {
             dir,
             starting: tokio::sync::Mutex::new(()),
+            variables: None,
         }
     }
 
@@ -397,23 +400,45 @@ async fn enabled(source: Option<Arc<dyn Source>>) -> Result<bool, String> {
     .map_err(|error| error.to_string())?
 }
 
-pub(crate) async fn available(source: Option<Arc<dyn Source>>) -> Result<bool, String> {
-    Ok(enabled(source).await? && !adroit_vcs::ghq::roots().await.is_empty())
-}
-
 pub(crate) async fn offer(
     clones: &Clones,
     source: Option<Arc<dyn Source>>,
     typed: &str,
 ) -> Result<FileReply, String> {
-    if CloneTarget::parse(typed).is_none() || !available(source).await? {
+    if CloneTarget::parse(typed).is_none() || !clones.available(source).await? {
         return Ok(FileReply::CloneOffer { repository: None });
     }
-    let repository = clones.offers(adroit_vcs::ghq::list().await)?.get(typed);
+    let repository = clones.offers(clones.repositories().await)?.get(typed);
     Ok(FileReply::CloneOffer { repository })
 }
 
 impl Clones {
+    pub(crate) fn with_variables(
+        mut self,
+        variables: Arc<dyn crate::environments::Variables>,
+    ) -> Self {
+        self.variables = Some(variables);
+        self
+    }
+
+    /// The variables ghq runs with; none while they cannot be read, as a
+    /// listing has no one to tell.
+    pub(crate) fn env(&self) -> Vec<(String, String)> {
+        self.variables
+            .as_ref()
+            .and_then(|variables| variables.read().ok())
+            .unwrap_or_default()
+    }
+
+    /// The repositories ghq keeps.
+    pub(crate) async fn repositories(&self) -> Vec<PathBuf> {
+        adroit_vcs::ghq::list(&self.env()).await
+    }
+
+    pub(crate) async fn available(&self, source: Option<Arc<dyn Source>>) -> Result<bool, String> {
+        Ok(enabled(source).await? && !adroit_vcs::ghq::roots(&self.env()).await.is_empty())
+    }
+
     pub(crate) async fn start(
         &self,
         source: Option<Arc<dyn Source>>,
@@ -424,7 +449,7 @@ impl Clones {
     ) -> Result<FileReply, String> {
         let _starting = self.starting.lock().await;
         let target = CloneTarget::parse(typed).ok_or("not a repository to clone")?;
-        if !available(source).await? {
+        if !self.available(source).await? {
             return Err("this machine does not offer ghq clones".into());
         }
         let mut failed = false;
@@ -455,7 +480,7 @@ impl Clones {
                 }
             }
         }
-        if let Some(path) = adroit_vcs::ghq::kept(&target).await {
+        if let Some(path) = adroit_vcs::ghq::kept(&target, &self.env()).await {
             if failed {
                 return Err(format!(
                     "an earlier clone failed; inspect {} before cloning it again",
@@ -552,7 +577,7 @@ impl Clones {
         Ok(FileReply::Cloned {
             running: false,
             path: if status.trim() == "0" {
-                adroit_vcs::ghq::kept(&target)
+                adroit_vcs::ghq::kept(&target, &self.env())
                     .await
                     .map(|path| path.display().to_string())
             } else {

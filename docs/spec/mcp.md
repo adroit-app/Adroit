@@ -3,7 +3,9 @@
 Each session the machine runs gives its agent an MCP server named `adroit`.
 Through it the agent works with the machine's other sessions as the user
 would in Adroit, and every session it starts or prompts is shown to the user
-there like any other.
+there like any other. The machine's sessions, terminals and profiles are here
+those of the calling session's own [environment](environments.md); no tool
+reaches another.
 
 For agents that accept standing instructions, Adroit gives its session rules
 through the agent's native instruction channel on every opening or resumption,
