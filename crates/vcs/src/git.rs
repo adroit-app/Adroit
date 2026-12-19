@@ -718,6 +718,7 @@ mod tests {
     fn git(dir: &Path, args: &[&str]) {
         let ok = std::process::Command::new("git")
             .args(["-c", "user.name=a", "-c", "user.email=a@b"])
+            .args(["-c", "commit.gpgsign=false"])
             .args(args)
             .current_dir(dir)
             .status()

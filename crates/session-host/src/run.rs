@@ -245,20 +245,37 @@ pub async fn options_with_meta(
     result
 }
 
+/// The lock a running host holds on its session's log. It is let go by
+/// unlocking rather than by closing the file: a process being started holds a
+/// copy of every open file until it runs its program, and the lock with it.
+struct Lease(std::fs::File);
+
+impl Lease {
+    fn take(path: &Path) -> io::Result<Self> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .mode(0o600)
+            .open(path)?;
+        file.try_lock()
+            .map_err(|_| io::Error::other("a host already holds this session log"))?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// Runs the session until its agent ends or a client stops it; the agent is
 /// stopped with it.
 pub async fn run(config: Config) -> io::Result<End> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let lease = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .mode(0o600)
-        .open(config.log.with_extension("lease"))?;
-    lease
-        .try_lock()
-        .map_err(|_| io::Error::other("a host already holds this session log"))?;
+    let _lease = Lease::take(&config.log.with_extension("lease"))?;
     let correspondence = config
         .correspondence
         .as_ref()
@@ -1078,6 +1095,17 @@ fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_log_let_go_is_free_though_a_process_being_started_holds_a_copy_of_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s1.lease");
+        let lease = Lease::take(&path).unwrap();
+        let _inherited = lease.0.try_clone().unwrap();
+        assert!(Lease::take(&path).is_err());
+        drop(lease);
+        assert!(Lease::take(&path).is_ok());
+    }
 
     #[test]
     fn a_fenced_checkpoints_own_request_does_not_make_the_session_busy() {

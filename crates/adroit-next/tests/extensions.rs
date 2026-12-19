@@ -207,6 +207,7 @@ fn a_setting_an_extension_does_not_declare_keeps_the_server_from_starting() {
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(["-c", "commit.gpgsign=false"])
         .args(args)
         .current_dir(dir)
         .stdin(std::process::Stdio::null())

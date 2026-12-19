@@ -84,6 +84,30 @@ async fn lock(file: File) -> Result<File, String> {
     }
 }
 
+/// The lock on a session's log, taken to see that no host holds it. It is let
+/// go by unlocking rather than by closing the file: a process being started
+/// holds a copy of every open file until it runs its program, and the lock
+/// with it.
+struct Lease(File);
+
+impl Lease {
+    fn take(dir: &Path, id: &str, held: &str) -> Result<Self, String> {
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(dir.join(format!("{id}.lease")))
+            .map_err(|e| e.to_string())?;
+        file.try_lock().map_err(|_| held.to_string())?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 impl Sessions {
     pub(crate) async fn wait_woken(&self, id: &str) -> io::Result<()> {
         loop {
@@ -173,14 +197,7 @@ impl Sessions {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        let lease = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(self.dir.join(format!("{id}.lease")))
-            .map_err(|e| e.to_string())?;
-        lease
-            .try_lock()
-            .map_err(|_| "the interrupted wake still owns its log".to_string())?;
+        let _lease = Lease::take(&self.dir, id, "the interrupted wake still owns its log")?;
         if kept(&self.dir, &journal.prior).is_none() {
             return Err("the interrupted wake lost its saved checkpoint".into());
         }
@@ -248,15 +265,11 @@ impl Sessions {
             return Err("the sleeping session changed while waiting to wake".into());
         }
         wait_ended(&self.dir, &old).await?;
-        let lease = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(self.dir.join(format!("{id}.lease")))
-            .map_err(|e| e.to_string())?;
-        lease
-            .try_lock()
-            .map_err(|_| "the previous host still owns the log".to_string())?;
-        drop(lease);
+        drop(Lease::take(
+            &self.dir,
+            &id,
+            "the previous host still owns the log",
+        )?);
         if self
             .running_resume(&old.agent, &marker.session)
             .await
@@ -478,6 +491,20 @@ mod tests {
         )
         .unwrap();
         assert!(kept(dir.path(), &record).is_none());
+    }
+
+    #[test]
+    fn a_log_let_go_is_free_though_a_process_being_started_holds_a_copy_of_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        File::create(dir.path().join("s1.lease")).unwrap();
+        let lease = Lease::take(dir.path(), "s1", "held").unwrap();
+        let _inherited = lease.0.try_clone().unwrap();
+        assert_eq!(
+            Lease::take(dir.path(), "s1", "held").err().as_deref(),
+            Some("held")
+        );
+        drop(lease);
+        assert!(Lease::take(dir.path(), "s1", "held").is_ok());
     }
 
     #[tokio::test]

@@ -70,6 +70,12 @@ async fn a_client_reaches_a_session_host_through_the_server() {
         .arg(&socket)
         .arg("--log")
         .arg(sessions.join("s1.jsonl"))
+        // Set for the agent of an Adroit session, which may run these tests.
+        .env_remove("ADROIT_HOST_RECORD")
+        .env_remove("ADROIT_HOST_INSTANCE")
+        .env_remove("ADROIT_SESSION_SECRET")
+        .env_remove("ADROIT_CORRESPONDENCE_DIR")
+        .env_remove("ADROIT_CONVERSATION_CODE")
         .stdin(std::process::Stdio::piped())
         .spawn()
         .unwrap();

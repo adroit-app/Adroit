@@ -53,17 +53,19 @@ try {
   });
   await page.waitForSelector('[data-mode-ready="true"]', { state: "detached" });
   await page.waitForSelector('.sidebar [data-key="session:s-wait"]');
-  await page.evaluate(() =>
+  await page.evaluate(() => {
+    const mac = /Mac/.test(navigator.userAgent);
     document.body.dispatchEvent(
       new KeyboardEvent("keydown", {
         key: "b",
-        ctrlKey: true,
-        shiftKey: true,
+        metaKey: mac,
+        ctrlKey: !mac,
+        shiftKey: !mac,
         bubbles: true,
         cancelable: true,
       }),
-    ),
-  );
+    );
+  });
   assert.equal(
     await page.locator(".app").evaluate((app) => app.classList.contains("no-sidebar")),
     true,
