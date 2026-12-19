@@ -876,21 +876,29 @@ it.each([false, true])(
   },
 );
 
+/** A session whose agent says `capabilities` of acp-adapter's own. */
+async function telling(
+  stream: FakeStream,
+  capabilities: Record<string, unknown>,
+  readOnly = false,
+) {
+  const opening = sessionChat(stream);
+  stream.reply({ ...hello, read_only: readOnly });
+  while (!stream.acp().some((m) => m.method === "initialize")) await settle();
+  stream.reply({
+    op: "acp",
+    acp: {
+      jsonrpc: "2.0",
+      id: "adroit-initialize",
+      result: { protocolVersion: 2, _meta: { acpAdapter: capabilities } },
+    },
+  });
+  return opening;
+}
+
 describe("what fills the context window", () => {
-  async function told(stream: FakeStream, contextBreakdown: unknown, readOnly = false) {
-    const opening = sessionChat(stream);
-    stream.reply({ ...hello, read_only: readOnly });
-    while (!stream.acp().some((m) => m.method === "initialize")) await settle();
-    stream.reply({
-      op: "acp",
-      acp: {
-        jsonrpc: "2.0",
-        id: "adroit-initialize",
-        result: { protocolVersion: 2, _meta: { acpAdapter: { contextBreakdown } } },
-      },
-    });
-    return opening;
-  }
+  const told = (stream: FakeStream, contextBreakdown: unknown, readOnly = false) =>
+    telling(stream, { contextBreakdown }, readOnly);
 
   it("is read from the agent that said it tells", async () => {
     const stream = new FakeStream();
@@ -1397,5 +1405,38 @@ describe("the saved copy of a conversation", () => {
     await (await chat).replayed();
 
     expect(histories.at(-1)?.().seqs).toEqual([1, 3]);
+  });
+});
+
+describe("the agent's MCP servers", () => {
+  it("are read and changed through the agent that said it manages them", async () => {
+    const stream = new FakeStream();
+    const chat = await telling(stream, { mcp: 1 });
+    const answered = async (method: string, result: unknown) => {
+      while (!stream.acp().some((m) => m.method === method)) await settle();
+      const asked = stream.acp().find((m) => m.method === method);
+      stream.reply({ op: "acp", acp: { jsonrpc: "2.0", id: asked?.id, result } });
+      return asked?.params;
+    };
+    const servers = [{ name: "docs", status: "needs_sign_in", actions: ["sign_in"] }];
+    const listing = chat.mcp?.list();
+    expect(await answered("_acp-adapter/session/mcp", { servers })).toEqual({ sessionId: "s1" });
+    expect(await listing).toEqual(servers);
+    const changing = chat.mcp?.change("docs", {
+      action: "finish_sign_in",
+      callbackUrl: "http://localhost/?code=c",
+    });
+    expect(await answered("_acp-adapter/session/mcp/change", {})).toEqual({
+      sessionId: "s1",
+      server: "docs",
+      action: "finish_sign_in",
+      callbackUrl: "http://localhost/?code=c",
+    });
+    expect(await changing).toEqual({});
+  });
+
+  it("are not offered for another agent, nor for a stopped session", async () => {
+    expect((await telling(new FakeStream(), {})).mcp).toBeUndefined();
+    expect((await telling(new FakeStream(), { mcp: 1 }, true)).mcp).toBeUndefined();
   });
 });

@@ -25,6 +25,13 @@ that tells what fills it, the ring opens the breakdown, and so does
 `/context` in the prompt, also while a turn runs and without adding to the
 conversation. A stopped session offers no breakdown.
 
+For an agent that manages its MCP servers, `/mcp` in the prompt shows how each
+stands and turns one on or off, connects it again, and signs in to it or out.
+A sign-in's page opens as a web link of the conversation does, beside the
+window. Where that is another machine than the session's, the browser cannot
+open the last page of the sign-in, and its address is pasted into the chat
+instead. A stopped session offers none of it.
+
 Each tab has its own close button. Closing a pane or tab gives up its view,
 without stopping the session or terminal. Stopping a program is a separate action. The header and details
 follow the focused pane. While the tree's cursor is on a machine, the details

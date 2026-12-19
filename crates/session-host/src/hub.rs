@@ -1612,41 +1612,50 @@ mod tests {
         assert!(hub.checkpoint_candidate());
     }
     #[test]
-    fn reading_what_fills_the_context_leaves_the_log_and_an_idle_session_as_they_were() {
-        let (mut hub, _dir) = hub(u64::MAX);
-        let (asker, _) = subscribe(&mut hub, 1);
-        subscribe(&mut hub, 1);
-        hub.from_agent(json!({"method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"state_update","state":"idle","background":[]}}}), 1).unwrap();
-        assert!(hub.checkpoint_candidate());
-        let logged = hub.log.last();
+    fn asking_about_the_session_leaves_the_log_and_an_idle_session_as_they_were() {
+        for (method, params) in [
+            ("_acp-adapter/session/context", json!({"sessionId":"s1"})),
+            ("_acp-adapter/session/mcp", json!({"sessionId":"s1"})),
+            (
+                "_acp-adapter/session/mcp/change",
+                json!({"sessionId":"s1","server":"docs","action":"finish_sign_in","callbackUrl":"http://localhost/?code=c"}),
+            ),
+        ] {
+            let (mut hub, _dir) = hub(u64::MAX);
+            let (asker, _) = subscribe(&mut hub, 1);
+            subscribe(&mut hub, 1);
+            hub.from_agent(json!({"method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"state_update","state":"idle","background":[]}}}), 1).unwrap();
+            assert!(hub.checkpoint_candidate());
+            let logged = hub.log.last();
 
-        let out = acp(
-            &mut hub,
-            asker,
-            json!({"jsonrpc":"2.0","id":7,"method":"_acp-adapter/session/context","params":{"sessionId":"s1"}}),
-        );
-
-        assert_eq!(
-            out,
-            vec![Out::Agent(
-                json!({"jsonrpc":"2.0","id":1,"method":"_acp-adapter/session/context","params":{"sessionId":"s1"}})
-            )]
-        );
-        assert!(!hub.checkpoint_candidate());
-        let answer = hub
-            .from_agent(json!({"jsonrpc":"2.0","id":1,"result":{"used":3}}), 2)
-            .unwrap();
-        assert_eq!(
-            answer,
-            vec![Out::Client(
+            let out = acp(
+                &mut hub,
                 asker,
-                SessionReply::Acp {
-                    acp: json!({"jsonrpc":"2.0","id":7,"result":{"used":3}})
-                }
-            )]
-        );
-        assert_eq!(hub.log.last(), logged);
-        assert!(hub.checkpoint_candidate());
+                json!({"jsonrpc":"2.0","id":7,"method":method,"params":params}),
+            );
+
+            assert_eq!(
+                out,
+                vec![Out::Agent(
+                    json!({"jsonrpc":"2.0","id":1,"method":method,"params":params})
+                )]
+            );
+            assert!(!hub.checkpoint_candidate());
+            let answer = hub
+                .from_agent(json!({"jsonrpc":"2.0","id":1,"result":{"used":3}}), 2)
+                .unwrap();
+            assert_eq!(
+                answer,
+                vec![Out::Client(
+                    asker,
+                    SessionReply::Acp {
+                        acp: json!({"jsonrpc":"2.0","id":7,"result":{"used":3}})
+                    }
+                )]
+            );
+            assert_eq!(hub.log.last(), logged);
+            assert!(hub.checkpoint_candidate());
+        }
     }
     #[test]
     fn private_adapter_state_is_never_obtained_or_logged_through_client_requests() {

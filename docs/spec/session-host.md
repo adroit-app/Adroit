@@ -43,6 +43,14 @@ Only the client that asked is answered. Neither the question nor its answer
 enters the conversation log, and asking keeps no idle session from sleeping
 once it is answered.
 
+## Managing the agent's MCP servers
+
+A client can read the agent's MCP servers with acp-adapter's
+`_acp-adapter/session/mcp` and change one with `_acp-adapter/session/mcp/change`,
+when the agent's `initialize` says it manages them. Both are answered to the
+client that asked alone and stay out of the conversation log, as above. The
+other windows see a change when they read the servers again.
+
 ## Machine correspondence
 
 A host configured with a machine inbox advertises `"correspondence":true`
