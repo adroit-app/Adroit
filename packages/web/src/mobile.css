@@ -539,15 +539,8 @@
   }
 }
 
-/* The viewer's buttons stand in one row that does not wrap, so it is drawn small enough to hold them. */
 @media (max-width: 500px) {
   dialog.image-preview {
-    --adroit-chat-font-scale: 0.8;
     padding-inline: 0;
-  }
-}
-@media (max-width: 380px) {
-  dialog.image-preview {
-    --adroit-chat-font-scale: 0.65;
   }
 }

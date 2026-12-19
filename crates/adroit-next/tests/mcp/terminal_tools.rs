@@ -36,7 +36,7 @@ async fn terminal_fixture_stops_its_daemon_even_when_assertions_unwind() {
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     }
     let socket = dir.path().join("terminal.sock");
-    let _daemon = Running(
+    let mut daemon = Running(
         Command::new(env!("CARGO_BIN_EXE_adroit-next"))
             .args(["terminal-host", "--socket"])
             .arg(&socket)
@@ -71,11 +71,15 @@ async fn terminal_fixture_stops_its_daemon_even_when_assertions_unwind() {
         std::panic::resume_unwind(Box::new("intentional fixture unwind"));
     });
     assert!(result.is_err());
-    let alive = host.answers().await;
-    if alive {
-        host.stop().await.unwrap();
-    }
-    assert!(!alive, "an unwinding fixture must stop its terminal host");
+    // The host acknowledges a stop before it stops listening, so it may still
+    // answer here.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while daemon.0.try_wait().unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("an unwinding fixture must stop its terminal host");
 }
 
 #[tokio::test]

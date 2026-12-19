@@ -227,13 +227,19 @@ try {
     await page.locator(".details-list-open").first().dispatchEvent("click");
     const close = preview.getByRole("button", { name: "Close" });
     await close.waitFor();
-    const edges = await preview.locator("adroit-image-viewer").evaluate((viewer) => ({
-      viewer: viewer.getBoundingClientRect().right,
-      close: viewer.shadowRoot?.querySelector(".close")?.getBoundingClientRect().right ?? Infinity,
-    }));
+    const controls = await preview.locator("adroit-image-viewer").evaluate((viewer) => {
+      const { left, right } = viewer.getBoundingClientRect();
+      return [...(viewer.shadowRoot?.querySelectorAll("header button") ?? [])]
+        .map((button) => button.getBoundingClientRect())
+        .filter((box) => box.width > 0)
+        .map((box) => ({
+          within: box.left >= left && box.right <= right,
+          finger: Math.min(box.width, box.height) >= 40,
+        }));
+    });
     assert.ok(
-      edges.close <= edges.viewer,
-      `the preview's buttons must all be in reach on a phone ${width}px wide`,
+      controls.length > 0 && controls.every((one) => one.within && one.finger),
+      `the preview's buttons must all be in reach of a finger on a phone ${width}px wide`,
     );
     await page.screenshot({ path: `dist/shots/details-image-preview-${width}.png` });
     await close.click();

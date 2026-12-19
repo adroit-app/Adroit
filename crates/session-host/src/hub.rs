@@ -289,16 +289,15 @@ impl Hub {
                 )])
             }
             SessionRequest::Acp { acp } => match self.router.from_client(client, acp) {
-                Route::ToAgent { mut acp, log } => {
+                // Not input: counted as such, looking at an idle session would
+                // keep it from sleeping until its next turn ended.
+                Route::ToAgent { acp, log: false } => Ok(vec![Out::Agent(acp)]),
+                Route::ToAgent { mut acp, log: true } => {
                     self.input_epoch = self.input_epoch.wrapping_add(1);
                     self.activity.sent();
                     // Retain the client's input before sending it; host-only
                     // context must not become part of that record.
-                    let mut out = if log {
-                        self.log(at, acp.clone())?
-                    } else {
-                        Vec::new()
-                    };
+                    let mut out = self.log(at, acp.clone())?;
                     if client != 0 {
                         self.remember_user_input(&acp)?;
                     }
@@ -1610,6 +1609,43 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+        assert!(hub.checkpoint_candidate());
+    }
+    #[test]
+    fn reading_what_fills_the_context_leaves_the_log_and_an_idle_session_as_they_were() {
+        let (mut hub, _dir) = hub(u64::MAX);
+        let (asker, _) = subscribe(&mut hub, 1);
+        subscribe(&mut hub, 1);
+        hub.from_agent(json!({"method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"state_update","state":"idle","background":[]}}}), 1).unwrap();
+        assert!(hub.checkpoint_candidate());
+        let logged = hub.log.last();
+
+        let out = acp(
+            &mut hub,
+            asker,
+            json!({"jsonrpc":"2.0","id":7,"method":"_acp-adapter/session/context","params":{"sessionId":"s1"}}),
+        );
+
+        assert_eq!(
+            out,
+            vec![Out::Agent(
+                json!({"jsonrpc":"2.0","id":1,"method":"_acp-adapter/session/context","params":{"sessionId":"s1"}})
+            )]
+        );
+        assert!(!hub.checkpoint_candidate());
+        let answer = hub
+            .from_agent(json!({"jsonrpc":"2.0","id":1,"result":{"used":3}}), 2)
+            .unwrap();
+        assert_eq!(
+            answer,
+            vec![Out::Client(
+                asker,
+                SessionReply::Acp {
+                    acp: json!({"jsonrpc":"2.0","id":7,"result":{"used":3}})
+                }
+            )]
+        );
+        assert_eq!(hub.log.last(), logged);
         assert!(hub.checkpoint_candidate());
     }
     #[test]

@@ -138,8 +138,13 @@ try {
   await page.waitForTimeout(50);
   const split = JSON.parse((await page.locator(".layout-state").textContent()) ?? "{}");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(50);
-  if ((await page.locator(".content-pane:visible").count()) !== 1)
+  const panes = page.locator(".content-pane:visible");
+  // What is still shown when this gives up is judged below, with the rest.
+  await panes
+    .nth(1)
+    .waitFor({ state: "detached", timeout: 2000 })
+    .catch(() => {});
+  if ((await panes.count()) !== 1)
     failures.push("phone splits must show one full-width pane at a time");
   if (await page.locator('.content-parking [data-active="true"]').count())
     failures.push("a parked phone pane must not stay active");

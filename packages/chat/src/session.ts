@@ -7,6 +7,7 @@ import type {
   ChatClient,
   ChatConnection,
   ContentBlock,
+  ContextBreakdown,
   CreateElicitationRequest,
   Delivering,
   DeliveryOutcome,
@@ -331,6 +332,14 @@ class Session {
             setTitle: async (title: string) => {
               await this.#request("session/set_title", { sessionId: this.#sessionId, title });
             },
+          }
+        : {}),
+      ...(!this.#readOnly && initialized._meta?.acpAdapter?.contextBreakdown === 1
+        ? {
+            readContext: () =>
+              this.#request("_acp-adapter/session/context", {
+                sessionId: this.#sessionId,
+              }) as Promise<ContextBreakdown>,
           }
         : {}),
       prompt: ({ prompt, idempotencyKey, delivery }) => {
@@ -812,7 +821,7 @@ function cancelledRequest(message: Message): string | number | undefined {
 /** What `initialize` answers, as far as the chat reads it. */
 interface Initialized {
   capabilities?: { session?: { prompt?: { image?: unknown }; title?: unknown } };
-  _meta?: { acpAdapter?: { tui?: unknown; delivery?: Delivering } };
+  _meta?: { acpAdapter?: { tui?: unknown; contextBreakdown?: unknown; delivery?: Delivering } };
 }
 
 /** A prompt acp-adapter's queue holds, as `_acp-adapter/queue/changed` lists it. */

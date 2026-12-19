@@ -876,6 +876,54 @@ it.each([false, true])(
   },
 );
 
+describe("what fills the context window", () => {
+  async function told(stream: FakeStream, contextBreakdown: unknown, readOnly = false) {
+    const opening = sessionChat(stream);
+    stream.reply({ ...hello, read_only: readOnly });
+    while (!stream.acp().some((m) => m.method === "initialize")) await settle();
+    stream.reply({
+      op: "acp",
+      acp: {
+        jsonrpc: "2.0",
+        id: "adroit-initialize",
+        result: { protocolVersion: 2, _meta: { acpAdapter: { contextBreakdown } } },
+      },
+    });
+    return opening;
+  }
+
+  it("is read from the agent that said it tells", async () => {
+    const stream = new FakeStream();
+    const chat = await told(stream, 1);
+    const reading = chat.readContext?.();
+    while (!stream.acp().some((m) => m.method === "_acp-adapter/session/context")) await settle();
+    const asked = stream.acp().find((m) => m.method === "_acp-adapter/session/context");
+    expect(asked?.params).toEqual({ sessionId: "s1" });
+    const breakdown = {
+      used: 30,
+      size: 100,
+      parts: [
+        { name: "Messages", tokens: 30, kind: "used" },
+        { name: "Free space", tokens: 70, kind: "free" },
+      ],
+    };
+    stream.reply({ op: "acp", acp: { jsonrpc: "2.0", id: asked?.id, result: breakdown } });
+    expect(await reading).toEqual(breakdown);
+  });
+
+  it("is not offered for an agent that did not say it tells", async () => {
+    for (const capability of [undefined, 0, 2, true]) {
+      const chat = await told(new FakeStream(), capability);
+      expect(chat.readContext).toBeUndefined();
+    }
+  });
+
+  it("is not offered for a stopped session, which has no agent to ask", async () => {
+    const chat = await told(new FakeStream(), 1, true);
+    expect(chat.readContext).toBeUndefined();
+  });
+});
+
 describe("prompts sent during a turn", () => {
   const delivering = { now: "now", next: "next" };
   const adapter = (seq: number, method: string, params: unknown) => ({

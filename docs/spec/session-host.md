@@ -35,6 +35,14 @@ and results do not enter the ACP log. An explicit stop ends this queue too.
 The queue admits at most 256 waiting prompts and 32 MiB of their serialized
 ACP JSON. A refused enqueue leaves existing queued prompts unchanged.
 
+## Reading what fills the context
+
+A client can ask what fills the context window with acp-adapter's
+`_acp-adapter/session/context`, when the agent's `initialize` says it tells.
+Only the client that asked is answered. Neither the question nor its answer
+enters the conversation log, and asking keeps no idle session from sleeping
+once it is answered.
+
 ## Machine correspondence
 
 A host configured with a machine inbox advertises `"correspondence":true`

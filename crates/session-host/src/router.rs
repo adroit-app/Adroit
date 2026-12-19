@@ -10,6 +10,9 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
+/// A question about the session that is no part of its conversation.
+const READ_CONTEXT: &str = "_acp-adapter/session/context";
+
 /// A client of the session, as the session host numbers its connections.
 pub type ClientId = u64;
 
@@ -77,7 +80,8 @@ impl Router {
                 self.next += 1;
                 self.pending.insert(self.next, (Some(client), id));
                 acp["id"] = self.next.into();
-                Route::ToAgent { acp, log: true }
+                let log = acp["method"] != READ_CONTEXT;
+                Route::ToAgent { acp, log }
             }
             (None, true) => Route::ToAgent { acp, log: true },
             (Some(id), false) => {
