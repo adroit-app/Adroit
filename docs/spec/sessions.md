@@ -193,6 +193,11 @@ and conversation, such as model, effort and mode, beside its first prompt,
 where a running session's are changed. An agent that does not offer startup
 options remains usable with its own defaults.
 Reading the choices creates neither a conversation nor the working folder.
+While they are read for a new conversation, the window shows the ones the
+agent last offered there, or else in another folder of the machine, and they
+can be picked from. What the agent then reports takes their place, keeping
+what was picked. If it no longer offers a pick, the draft says so, and a
+prompt already sent is refused and kept rather than started without it.
 Changing the agent, folder or retained conversation replaces the choices;
 answers for an earlier selection cannot change the current draft.
 

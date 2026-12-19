@@ -1,3 +1,4 @@
+import type { SessionConfigOption } from "@adroit-app/chat-core";
 import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vite";
 import { expect, waitFor } from "storybook/test";
 import type { ImportedRecord } from "../src/correspondence.ts";
@@ -161,6 +162,77 @@ export const StartSettings: StoryObj = {
         ),
       ),
     );
+  },
+};
+
+/** A start whose settings are picked from those last known while the agent still reports them. */
+export const StartKnownSettings: StoryObj = {
+  render: () => {
+    const frame = framed(undefined);
+    const model = (currentValue: string, values: string[]): SessionConfigOption => ({
+      configId: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue,
+      options: values.map((value) => ({ value, name: value })),
+    });
+    const reports: string[][] = [
+      ["Opus", "Sonnet", "Haiku"],
+      ["Opus", "Haiku"],
+    ];
+    draftScreen(frame, {
+      focus: false,
+      machine: "mac-studio",
+      agents: [{ id: "claude", label: "Claude Code" }],
+      cwd: "/Users/me/src/next-Adroit",
+      kept: async () => [],
+      knownOptions: () => [model("Opus", ["Opus", "Sonnet"])],
+      options: async (_agent, cwd) => {
+        await new Promise((resolve) =>
+          frame.element.addEventListener("fixture-reported", resolve, { once: true }),
+        );
+        return { cwd, options: { configOptions: [model("Haiku", reports.shift() ?? [])] } };
+      },
+      choose: async () => null,
+      start: async ({ configOptions }) => `Asked to start with ${JSON.stringify(configOptions)}`,
+    });
+    return frame.element;
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat");
+    const agent = canvasElement.querySelector<HTMLSelectElement>('[aria-label="Agent setup"]');
+    const status = canvasElement.querySelector(".launch-option-status");
+    if (!chat || !agent || !status) throw new Error("no draft to pick in");
+    const report = () =>
+      canvasElement.firstElementChild?.dispatchEvent(new Event("fixture-reported"));
+    const picker = () => chat.renderRoot.querySelector('.composer-pick[data-config-id="model"]');
+    const shown = () => picker()?.querySelector("button")?.textContent ?? "";
+    const menu = () => picker()?.querySelector('[role="option"]');
+    const state = () => JSON.stringify(chat.controller?.state);
+
+    await waitFor(() => expect(shown()).toContain("Opus"));
+    expect(status.textContent).toBe("");
+    chat.controller?.setConfigOption("model", "Sonnet");
+    await waitFor(() => expect(shown()).toContain("Sonnet"));
+    picker()?.querySelector("button")?.click();
+    await waitFor(() => expect(menu()).toBeTruthy());
+    chat.controller?.send([{ type: "text", text: "Fix the login" }]);
+    expect(state()).not.toContain("Asked to start with");
+    report();
+    await waitFor(() => expect(state()).toContain("Asked to start with"));
+    expect(state()).toContain("Sonnet");
+    expect(menu()).toBeTruthy();
+    expect(shown()).toContain("Sonnet");
+
+    agent.dispatchEvent(new Event("change"));
+    await waitFor(() => expect(shown()).toContain("Opus"));
+    chat.controller?.setConfigOption("model", "Sonnet");
+    await waitFor(() => expect(shown()).toContain("Sonnet"));
+    chat.controller?.send([{ type: "text", text: "Fix the logout" }]);
+    report();
+    await waitFor(() => expect(state()).toContain("What was picked for Model could not be kept"));
+    expect(shown()).toContain("Haiku");
   },
 };
 

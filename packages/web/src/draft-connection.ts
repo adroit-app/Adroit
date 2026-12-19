@@ -16,6 +16,8 @@ export type StartRefused = string | { signIn: string };
 export interface DraftConnection extends ChatConnection {
   /** Offers the settings the agent would start with, in place of those offered and picked before. */
   offer(options: SessionConfigOption[]): void;
+  /** Offers the same settings as read anew, keeping what was picked; names the picks no longer offered. */
+  refresh(options: SessionConfigOption[]): string[];
   /** The settings picked away from those offered, as ACP values to start the session with. */
   picked(): unknown[];
 }
@@ -33,24 +35,45 @@ export function draftConnection(
   let starting = false;
   let offered: SessionConfigOption[] = [];
   let options: SessionConfigOption[] = [];
+  const picks = new Map<string, string | boolean>();
   let client: ChatClient | undefined;
+  const show = (next: SessionConfigOption[]) => {
+    options = next;
+    client?.sessionUpdate({
+      sessionId: "",
+      update: { sessionUpdate: "config_option_update", configOptions: next },
+    });
+  };
   return {
     sessionId: "",
     get configOptions() {
       return options;
     },
     offer(next) {
+      picks.clear();
       offered = next;
-      options = next;
-      client?.sessionUpdate({
-        sessionId: "",
-        update: { sessionUpdate: "config_option_update", configOptions: next },
-      });
+      show(next);
+    },
+    refresh(next) {
+      const gone: string[] = [];
+      let kept = next;
+      for (const [configId, value] of picks) {
+        try {
+          kept = withStartupValue(kept, configId, value);
+        } catch {
+          gone.push(options.find((one) => one.configId === configId)?.name ?? configId);
+          picks.delete(configId);
+        }
+      }
+      offered = next;
+      show(kept);
+      return gone;
     },
     picked: () => startupValues(offered, options),
     async setConfigOption(configId, value) {
       if (starting) throw new Error("The session is already starting");
       options = withStartupValue(options, configId, value);
+      picks.set(configId, value);
       return options;
     },
     ...(auth ? { auth } : {}),

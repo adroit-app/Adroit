@@ -3,7 +3,7 @@
 // Chat's own composer, which picks its settings as a session's does; sending
 // the prompt starts it.
 
-import type { ContentBlock } from "@adroit-app/chat-core";
+import type { ContentBlock, SessionConfigOption } from "@adroit-app/chat-core";
 import type { AdroitChat } from "@adroit-app/chat-ui";
 import { startupOptions } from "@next-adroit/chat";
 import { element } from "./dom.ts";
@@ -86,6 +86,8 @@ export interface DraftParts {
     from?: Fetched,
     profileRevision?: string,
   ): Promise<DraftOptions>;
+  /** What the agent last offered a new conversation, to show while `options` reads it anew. */
+  knownOptions?(agent: string, cwd: string): SessionConfigOption[];
   /** Asks the user for another folder, from `from`; none if they chose none. */
   choose(from: string): Promise<string | null>;
   /** What the "Starts in" field offers under it besides scratch. */
@@ -279,10 +281,15 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   let optionsEpoch = 0;
   let revisionDirty = false;
   let optionsCwd: string | undefined;
+  // A prompt sent while the options were read must not start without what was picked.
+  let lostPicks: string[] = [];
   const readOptions = async (): Promise<void> => {
     revisionDirty = false;
     const epoch = ++optionsEpoch;
-    connection.offer([]);
+    lostPicks = [];
+    connection.offer(
+      parts.options && !resume.value ? (parts.knownOptions?.(agent.value, cwd) ?? []) : [],
+    );
     optionsCwd = undefined;
     retryOptions.hidden = true;
     loadingOptions = false;
@@ -296,7 +303,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     optionStatus.textContent = "";
     if (!parts.options) return;
     loadingOptions = true;
-    optionStatus.textContent = "Reading agent options…";
+    if (!connection.configOptions?.length) optionStatus.textContent = "Reading agent options…";
     try {
       const folder = resume.value
         ? (keptChoices.find((one) => one.id === resume.value)?.cwd ?? cwd)
@@ -310,11 +317,12 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
         keptChoices.find((one) => one.id === resume.value)?.profileRevision,
       );
       if (epoch !== optionsEpoch) return;
-      connection.offer(startupOptions(read.options));
+      lostPicks = connection.refresh(startupOptions(read.options));
       optionsCwd = read.cwd;
-      optionStatus.textContent = "";
+      optionStatus.textContent = lostPicks.length ? picksLost(lostPicks) : "";
     } catch (error) {
       if (epoch !== optionsEpoch) return;
+      lostPicks = connection.refresh([]);
       optionStatus.replaceChildren(
         "Could not read the agent's options.",
         element("span", { className: "launch-option-reason" }, reasonOf(error)),
@@ -577,7 +585,10 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   }
   async function start(prompt: ContentBlock[]): Promise<StartRefused | undefined> {
     if (revisionDirty) await loadOptions();
-    while (loadingOptions) await optionsRead;
+    if (loadingOptions) {
+      while (loadingOptions) await optionsRead;
+      if (lostPicks.length) return picksLost(lostPicks);
+    }
     let chosenBase: Fetched | undefined;
     try {
       chosenBase = from();
@@ -622,6 +633,10 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
       letGo?.();
     },
   };
+}
+
+function picksLost(names: readonly string[]): string {
+  return `What was picked for ${names.join(", ")} could not be kept. Pick again before starting.`;
 }
 
 function label(text: string): HTMLElement {

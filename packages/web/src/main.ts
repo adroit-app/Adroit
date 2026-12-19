@@ -80,6 +80,7 @@ import { InitialPrompts, joinFirst } from "./initial-prompts.ts";
 import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
 import type { Action } from "./keys.ts";
+import { KnownOptions } from "./known-options.ts";
 import { panes, type Resource, resourceKey } from "./layout.ts";
 import { keepLinked } from "./linked.ts";
 import {
@@ -226,6 +227,7 @@ let neovim: Promise<NeovimLink> | undefined;
 // Runs one of the page's actions as its key would, once the keys are bound.
 let runAction: (action: Action) => void = () => {};
 const promptDrafts = new PromptDrafts(localStorage);
+const knownOptions = new KnownOptions(localStorage);
 // Per window: another window's prompt on its way is not this one's to give back.
 const unsettled = new UnsettledPrompts(sessionStorage);
 
@@ -2327,8 +2329,10 @@ async function showDraft(
       });
       if (reply.op === "refused") throw new Error(reply.reason);
       if (reply.op !== "options") throw new Error("The machine did not report agent options");
+      if (!resume) knownOptions.put(place.drafts, agent, cwd, reply.options);
       return { cwd: reply.cwd, options: reply.options };
     },
+    knownOptions: (agent, cwd) => knownOptions.get(place.drafts, agent, cwd),
     choose: (from) => chooseDirectory(place, link, from),
     folders: {
       places: async () => {

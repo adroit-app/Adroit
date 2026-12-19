@@ -115,6 +115,48 @@ describe("a draft's connection", () => {
     expect(connection.picked()).toEqual([]);
   });
 
+  it("keeps what is picked when the same settings are read anew", async () => {
+    const connection = draftConnection(async () => undefined);
+    const controller = new ChatController(connection);
+    connection.offer([model("large")]);
+    await connection.setConfigOption?.("model", "small");
+    expect(connection.refresh([model("large")])).toEqual([]);
+    expect(connection.picked()).toEqual([{ configId: "model", type: "id", value: "small" }]);
+    expect(connection.configOptions).toEqual([model("small")]);
+    // The agent starts with the pick by itself now, so nothing is sent for it.
+    expect(connection.refresh([model("small")])).toEqual([]);
+    expect(connection.picked()).toEqual([]);
+    expect(controller.state.configOptions).toEqual([model("small")]);
+  });
+
+  it("starts with a default picked by hand after the agent's default changed", async () => {
+    const connection = draftConnection(async () => undefined);
+    connection.offer([model("large")]);
+    await connection.setConfigOption?.("model", "small");
+    await connection.setConfigOption?.("model", "large");
+    connection.refresh([model("small")]);
+    expect(connection.picked()).toEqual([{ configId: "model", type: "id", value: "large" }]);
+  });
+
+  it("shows settings read anew as the agent gives them where nothing was picked", () => {
+    const connection = draftConnection(async () => undefined);
+    const controller = new ChatController(connection);
+    connection.offer([model("large")]);
+    expect(connection.refresh([model("small")])).toEqual([]);
+    expect(controller.state.configOptions).toEqual([model("small")]);
+    expect(connection.picked()).toEqual([]);
+  });
+
+  it("names a pick the settings read anew no longer offer", async () => {
+    const connection = draftConnection(async () => undefined);
+    connection.offer([model("large")]);
+    await connection.setConfigOption?.("model", "small");
+    const without = { ...model("large"), options: [{ value: "large", name: "Large" }] };
+    expect(connection.refresh([without as SessionConfigOption])).toEqual(["Model"]);
+    expect(connection.configOptions).toEqual([without]);
+    expect(connection.picked()).toEqual([]);
+  });
+
   it("refuses a change once the session is starting, which would not reach it", async () => {
     const connection = draftConnection(() => new Promise(() => {}));
     connection.offer([model("large")]);
