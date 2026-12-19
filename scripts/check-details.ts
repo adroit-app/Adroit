@@ -68,6 +68,27 @@ try {
       { own: "none", chevrons: 1 },
       "a task must fold with the panel's chevron, not the browser's triangle",
     );
+    const spacing = await page.evaluate(() => {
+      const part = document.querySelector('[data-component="timeline"]');
+      const head = part?.querySelector(".details-part-head");
+      const title = part?.querySelector(".timeline-title");
+      if (!part || !head || !title) throw new Error("no headed timeline");
+      return {
+        gap: title.getBoundingClientRect().top - head.getBoundingClientRect().bottom,
+        lines: [...part.querySelectorAll(".timeline-tree")].map(
+          (tree) => getComputedStyle(tree).borderBottomWidth,
+        ),
+      };
+    });
+    assert.ok(
+      spacing.gap <= 10,
+      `the first goal must sit close under the heading, not ${spacing.gap}px below it`,
+    );
+    assert.deepEqual(
+      spacing.lines,
+      [...Array<string>(7).fill("1px"), "0px"],
+      "a line must part one goal from the next, and none follow the last",
+    );
     const image = page.locator(".details-list-thumb");
     assert.ok(
       await image.evaluate((image) => {

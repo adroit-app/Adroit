@@ -3216,6 +3216,14 @@ body.pointer-dragging {
   padding: 8px 0 16px;
   margin-bottom: 8px;
 }
+.timeline-tree:first-child {
+  padding-top: 0;
+}
+.timeline-tree:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-bottom: 0;
+}
 .timeline-heading {
   appearance: none;
   width: 100%;

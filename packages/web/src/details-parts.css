@@ -95,6 +95,9 @@
 .details-part.headed > .details-part-body > .details-overview {
   padding-top: 2px;
 }
+.details-part.headed > .details-part-body > .timeline-panel {
+  padding-top: 4px;
+}
 .details-part-body .details-list {
   margin-top: 0;
 }
