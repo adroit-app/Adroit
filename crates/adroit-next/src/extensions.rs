@@ -20,6 +20,14 @@ pub const BUNDLED: &[(&str, &str, &str)] = &[
         adroit_usage_limits::MANIFEST,
         "usage-limits",
     ),
+    ("adroit.neovim", adroit_editors::NEOVIM_MANIFEST, "neovim"),
+    ("adroit.helix", adroit_editors::HELIX_MANIFEST, "helix"),
+    ("adroit.emacs", adroit_editors::EMACS_MANIFEST, "emacs"),
+    (
+        "adroit.other-editor",
+        adroit_editors::OTHER_MANIFEST,
+        "other-editor",
+    ),
 ];
 
 /// The extensions to run, from `tables`, the `extensions` tables of the

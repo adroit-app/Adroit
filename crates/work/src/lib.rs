@@ -29,10 +29,14 @@ const PATCH_BYTES: usize = 1 << 20;
 /// The folders a sight lists, as they were last read.
 type Folders = BTreeMap<String, Folder>;
 
+/// The worktrees of the workspaces a sight lists them of.
+type Worktrees = BTreeMap<String, Vec<String>>;
+
 /// What a sight shows, as it was last read.
 #[derive(Debug, Default, PartialEq)]
 struct Shown {
     folders: Folders,
+    worktrees: Worktrees,
     repository: Option<Repository>,
 }
 
@@ -82,7 +86,7 @@ pub async fn serve(mut stream: Stream, extensions: &Arc<Host>) {
                     return;
                 }
             }
-            _ = again.tick(), if !sight.folders.is_empty() || sight.repository.is_some() => stale = true,
+            _ = again.tick(), if reads_disk(&sight) => stale = true,
             read = async { (&mut reading.as_mut().expect("guarded").0).await }, if reading.is_some() => {
                 reading = None;
                 let Ok(read) = read else {
@@ -108,6 +112,11 @@ pub async fn serve(mut stream: Stream, extensions: &Arc<Host>) {
             ))));
         }
     }
+}
+
+/// Whether `sight` shows anything that is to be read again and again.
+fn reads_disk(sight: &Sight) -> bool {
+    !sight.folders.is_empty() || !sight.worktrees.is_empty() || sight.repository.is_some()
 }
 
 /// Sends `changes` in patches; none when there are none.
@@ -181,8 +190,11 @@ async fn read(sight: Sight, this: Read, extensions: Arc<Host>) -> Option<Shown> 
         Some(looked) => Some(repository::read(looked, &extensions).await),
         None => None,
     };
+    let worktrees =
+        repository::worktrees(sight.worktrees.iter().take(MAX_FOLDERS), &extensions).await;
     (!this.overtaken()).then_some(Shown {
         folders,
+        worktrees,
         repository,
     })
 }
@@ -217,10 +229,30 @@ fn changes(before: &Shown, after: &Shown) -> Vec<WorkChange> {
             path: path.clone(),
             folder: Some(folder.clone()),
         });
+    let unlisted = before
+        .worktrees
+        .keys()
+        .filter(|path| !after.worktrees.contains_key(*path))
+        .map(|path| WorkChange::Worktrees {
+            path: path.clone(),
+            worktrees: None,
+        });
+    let linked = after
+        .worktrees
+        .iter()
+        .filter(|(path, worktrees)| before.worktrees.get(*path) != Some(worktrees))
+        .map(|(path, worktrees)| WorkChange::Worktrees {
+            path: path.clone(),
+            worktrees: Some(worktrees.clone()),
+        });
     let repository = (before.repository != after.repository).then(|| WorkChange::Repository {
         repository: after.repository.clone(),
     });
-    gone.chain(changed).chain(repository).collect()
+    gone.chain(changed)
+        .chain(unlisted)
+        .chain(linked)
+        .chain(repository)
+        .collect()
 }
 
 /// `changes` in order, gathered into patches of about `bytes` each.
@@ -266,7 +298,7 @@ mod tests {
                 .iter()
                 .map(|(path, folder)| ((*path).to_string(), folder.clone()))
                 .collect(),
-            repository: None,
+            ..Shown::default()
         }
     }
 
@@ -392,6 +424,21 @@ mod tests {
             ..Shown::default()
         };
         assert_eq!(changes(&before, &same), []);
+
+        let linked = Shown {
+            worktrees: [("/w".to_string(), vec!["/w-wt/fix".to_string()])].into(),
+            ..Shown::default()
+        };
+        let worktrees = |worktrees| WorkChange::Worktrees {
+            path: "/w".into(),
+            worktrees,
+        };
+        assert_eq!(
+            changes(&Shown::default(), &linked),
+            [worktrees(Some(vec!["/w-wt/fix".into()]))]
+        );
+        assert_eq!(changes(&linked, &linked), []);
+        assert_eq!(changes(&linked, &Shown::default()), [worktrees(None)]);
 
         let after = Shown {
             repository: Some(repository(Read::Log { commits: vec![] })),

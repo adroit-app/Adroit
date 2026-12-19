@@ -366,3 +366,19 @@ describe("opening another folder", () => {
     expect(mayOpen(open(MAX_FOLDERS - 1))).toBe(false);
   });
 });
+
+it("keeps the worktrees told of each workspace until they are no longer listed", () => {
+  const told = (path: string, worktrees?: string[]) => ({
+    op: "patch" as const,
+    changes: [{ part: "worktrees" as const, path, ...(worktrees ? { worktrees } : {}) }],
+  });
+  const one = applyWork({ folders: new Map() }, told("/api", ["/api-wt/fix"]));
+  const both = applyWork(one, told("/web", []));
+  expect(both.worktrees).toEqual(
+    new Map([
+      ["/api", ["/api-wt/fix"]],
+      ["/web", []],
+    ]),
+  );
+  expect(applyWork(applyWork(both, told("/api")), told("/web")).worktrees).toBeUndefined();
+});

@@ -29,8 +29,8 @@ so a keys.toml is followed there too; the menu never takes a key the page
 binds to something else. Close Window does not take the key that closes a
 tab.
 
-A folder of the machine the app runs on can be shown in Finder, or the
-system's file manager elsewhere, from its row's context menu. A folder to
+A workspace, a worktree or a folder of the machine the app runs on can be
+opened in Finder, or the system's file manager elsewhere, from its row's menu. A folder to
 start a session or a terminal in on that machine is chosen in the system's
 folder dialog; when the system cannot open it, the page's own chooser is shown
 instead, as it is for every other machine.

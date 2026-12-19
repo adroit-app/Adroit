@@ -28,7 +28,7 @@ export function addMachinePrompt(adding: MachineAdding): { element: HTMLElement 
   return { element: element("div", { className: "sidebar-foot" }, button) };
 }
 
-function dialog(title: string, ...body: Array<Node | string>): HTMLDialogElement {
+export function dialog(title: string, ...body: Array<Node | string>): HTMLDialogElement {
   const shown = element(
     "dialog",
     { className: "view-dialog", ariaLabel: title },

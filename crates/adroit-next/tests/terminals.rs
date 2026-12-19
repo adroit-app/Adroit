@@ -8,6 +8,7 @@ use std::process::{Child, Command, Output};
 use std::time::Duration;
 
 use adroit_link::{Identity, byte_stream, connect, local};
+use adroit_protocol::editing::{Copy, Edited, EditingReply, EditingRequest, Editor};
 use adroit_protocol::server::{ServerReply, ServerRequest};
 use adroit_protocol::terminals::{Terminal, TerminalsReply, TerminalsRequest};
 use felis_client_core::ShadowScreen;
@@ -719,4 +720,125 @@ async fn restarting_the_terminal_host_ends_its_terminals_and_new_ones_start_in_t
             .collect::<Vec<_>>(),
         [&after.id]
     );
+}
+
+async fn edit(connection: &adroit_link::Connection, request: EditingRequest) -> EditingReply {
+    let mut stream = connection.open("editing").unwrap();
+    stream
+        .send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    serde_json::from_slice(&next(&mut stream).await).unwrap()
+}
+
+/// Reads an `editing` watch until the copies it tells of are `such`.
+async fn copies(watch: &mut adroit_link::Stream, such: impl Fn(&[Copy]) -> bool) -> Vec<Copy> {
+    loop {
+        let reply = serde_json::from_slice(&next(watch).await).unwrap();
+        let EditingReply::Copies { copies } = reply else {
+            panic!("expected the copies, got {reply:?}");
+        };
+        if such(&copies) {
+            return copies;
+        }
+    }
+}
+
+#[tokio::test]
+async fn another_machine_s_file_is_edited_in_a_copy_kept_until_it_is_carried_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let state = State::new();
+    // Saves when told to, then ends, as an editor the user saves and leaves.
+    let editor = state.dir.path().join("scribe");
+    std::fs::write(
+        &editor,
+        "#!/bin/sh\nread line\nprintf '%s' \"$line\" > \"$1\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        state.dir.path().join("settings.toml"),
+        format!(
+            "[extensions.\"adroit.other-editor\"]\ncommand = {:?}\n",
+            editor.display().to_string()
+        ),
+    )
+    .unwrap();
+    let _server = state.serve();
+    let connection = link(&state.path()).await;
+
+    let EditingReply::Editors { editors } = edit(&connection, EditingRequest::Editors).await else {
+        panic!("expected the editors");
+    };
+    let scribe = Editor {
+        id: "adroit.other-editor".into(),
+        name: "scribe".into(),
+    };
+    assert!(editors.contains(&scribe), "{editors:?}");
+
+    let opened = edit(
+        &connection,
+        EditingRequest::Open {
+            editor: scribe.id,
+            file: Edited::Elsewhere {
+                machine: "m1".into(),
+                path: "/elsewhere/notes.md".into(),
+                text: "one".into(),
+            },
+            cols: 80,
+            rows: 24,
+        },
+    )
+    .await;
+    let EditingReply::Opened { terminal } = opened else {
+        panic!("expected it opened, got {opened:?}");
+    };
+    let editing = terminal.editing.expect("the file it edits");
+    assert_eq!(editing.editor, "scribe");
+    assert_eq!(editing.machine.as_deref(), Some("m1"));
+    assert_eq!(editing.path, "/elsewhere/notes.md");
+
+    let mut watch = connection.open("editing").unwrap();
+    watch
+        .send(serde_json::to_vec(&EditingRequest::Watch).unwrap())
+        .await
+        .unwrap();
+    let before = copies(&mut watch, |copies| !copies.is_empty()).await;
+    assert!(before[0].running);
+    assert_eq!(before[0].saved, before[0].carried);
+
+    ask(
+        &connection,
+        TerminalsRequest::Input {
+            id: terminal.id.clone(),
+            text: "two".into(),
+            pasted: false,
+            keys: vec!["Enter".into()],
+        },
+    )
+    .await;
+    let after = copies(&mut watch, |copies| !copies[0].running).await;
+    assert_ne!(after[0].saved, after[0].carried);
+
+    let read = EditingRequest::Read {
+        terminal: terminal.id.clone(),
+    };
+    let EditingReply::Text {
+        text,
+        version,
+        carried,
+    } = edit(&connection, read).await
+    else {
+        panic!("expected the text");
+    };
+    assert_eq!((text.as_str(), &version), ("two", &after[0].saved));
+    assert_eq!(carried, after[0].carried);
+    let carried = EditingRequest::Carried {
+        terminal: terminal.id,
+        version,
+    };
+    assert_eq!(edit(&connection, carried).await, EditingReply::Done);
+    copies(&mut watch, <[Copy]>::is_empty).await;
+    let left = std::fs::read_dir(state.path().join("edits")).unwrap();
+    assert_eq!(left.count(), 0);
 }

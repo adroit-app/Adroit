@@ -13,7 +13,7 @@ use adroit_link::Fingerprint;
 use adroit_protocol::environments::{
     DEFAULT, Environment, EnvironmentsReply, EnvironmentsRequest, check_id,
 };
-use adroit_sessions::sessions::{Sessions, in_use};
+use adroit_sessions::sessions::{Sessions, in_use, runs_in};
 use adroit_sessions::surroundings::Surroundings;
 
 use crate::serve::{Served, Shared};
@@ -387,6 +387,37 @@ async fn delete(served: &Arc<Served>, id: &str) -> Result<(), String> {
     .map_err(|error| {
         format!("the environment is off the list, but not all it kept could be deleted: {error}")
     })
+}
+
+/// Whether nothing runs in `folder`, which every environment reaches, or
+/// what does. One whose settings do not read may have left sessions running,
+/// so sessions are read from what each keeps.
+pub(crate) async fn unused(served: &Served, folder: &str) -> Result<(), String> {
+    let held: Vec<_> = {
+        let held = served.environments.held.read().expect("the environments");
+        held.iter()
+            .map(|one| (one.id.clone(), one.shared.as_ref().ok().cloned()))
+            .collect()
+    };
+    for (id, shared) in held {
+        let running = runs_in(sessions_in(&served.state, &id), folder).await;
+        if running.map_err(|error| error.to_string())? {
+            return Err("a session still runs in it; stop it first".into());
+        }
+        let terminals = match shared {
+            Some(shared) => shared.terminals.list().await?,
+            None => {
+                Terminals::on(served.terminal_host.clone())
+                    .in_environment(&id, Arc::new(Told::new(&id, None)))
+                    .list()
+                    .await?
+            }
+        };
+        if terminals.iter().any(|one| one.works_in(folder)) {
+            return Err("a terminal still runs in it; close it first".into());
+        }
+    }
+    Ok(())
 }
 
 /// Whether nothing runs in the environment, or what does.

@@ -51,6 +51,14 @@ pub enum Request {
     /// Takes back the worktree a [`Made`] named, handed `worktree` as it
     /// was; answered with `null`.
     RemoveWorktree { worktree: Value },
+    /// The roots of the worktrees linked to the one at `root`, the main one
+    /// left out; answered with a list of absolute paths. Asked often, so it
+    /// is to be cheap.
+    Worktrees { root: String },
+    /// Deletes the worktree at `root` with what is not committed in it,
+    /// keeping its branch and commits; the main one is refused. Answered with
+    /// `null`.
+    DeleteWorktree { root: String },
 }
 
 /// The worktree holding a path.

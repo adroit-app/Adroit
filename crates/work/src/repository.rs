@@ -1,6 +1,7 @@
 //! A repository as a sight looks into it, read by the provider of version
 //! control that keeps it.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use adroit_extension::vcs::{Read, Request};
@@ -44,6 +45,26 @@ pub(crate) async fn read(sight: &RepositorySight, extensions: &Host) -> Reposito
         revision: read.revision,
         ..unread(read.shown)
     }
+}
+
+/// The worktrees linked to each of `workspaces`; none of one no provider
+/// keeps, or whose provider cannot tell.
+pub(crate) async fn worktrees(
+    workspaces: impl Iterator<Item = &String>,
+    extensions: &Host,
+) -> BTreeMap<String, Vec<String>> {
+    let mut listed = BTreeMap::new();
+    for path in workspaces {
+        let linked = match extensions.vcs_root(path).await {
+            Some(kept) => extensions
+                .ask_vcs(&kept.provider, &Request::Worktrees { root: kept.root })
+                .await
+                .unwrap_or_default(),
+            None => Vec::new(),
+        };
+        listed.insert(path.clone(), linked);
+    }
+    listed
 }
 
 #[cfg(test)]

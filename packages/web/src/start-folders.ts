@@ -4,10 +4,10 @@
 
 import type { Entry } from "./folders.ts";
 
-/** A folder a session started in lately, with the agent that started there last. */
+/** A folder a session started in lately, with the agent that started there last, if one did. */
 export interface RecentFolder {
   path: string;
-  agent: string;
+  agent: string | null;
 }
 
 /** A folder offered under the field. */
@@ -50,7 +50,7 @@ export function recentFolders(
     }
     if (seen.has(path)) continue;
     seen.add(path);
-    folders.push({ path, agent: session.agent });
+    folders.push({ path, agent: session.agent || null });
   }
   return folders;
 }

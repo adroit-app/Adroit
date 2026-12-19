@@ -53,8 +53,7 @@ export function showPicker(parts: PickerParts) {
     { className: "picker-help" },
     count,
     element("span", {}, element("kbd", {}, "Enter"), " Open"),
-    element("span", {}, element("kbd", {}, "Ctrl+s"), " Shell"),
-    element("span", {}, element("kbd", {}, "Ctrl+e"), " Neovim"),
+    element("span", {}, element("kbd", {}, "Ctrl+s"), " Terminal"),
   );
   const browse = element(
     "button",
@@ -291,16 +290,10 @@ export function showPicker(parts: PickerParts) {
     }
     if (busy) return;
     if (event.key !== "Enter") pending = undefined;
-    if (
-      event.ctrlKey &&
-      !event.metaKey &&
-      !event.altKey &&
-      ["s", "e"].includes(event.key.toLowerCase())
-    ) {
+    if (event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "s") {
       event.preventDefault();
-      const command = event.key.toLowerCase() === "e" ? ["nvim"] : [];
-      if (searching && input.value.trim()) pending = command;
-      else void openTerminal(rows[selected], command);
+      if (searching && input.value.trim()) pending = [];
+      else void openTerminal(rows[selected], []);
       return;
     }
     const step =

@@ -72,7 +72,31 @@ pub enum FileRequest {
     /// The files of the repository holding the folder `path`, to find one
     /// by name: those git tracks or would track.
     Find { path: String },
+    /// The text of the file `path`, whole, to be edited.
+    ReadText { path: String },
+    /// Writes `text` to the file `path`, only where it holds what `over`
+    /// says.
+    WriteText {
+        path: String,
+        text: String,
+        over: Over,
+    },
 }
+
+/// What a file may hold when its text is written over it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum Over {
+    /// Whatever it holds, as the user chose to.
+    Any,
+    /// There is no such file yet.
+    Nothing,
+    /// The version the text was made from.
+    Version { version: String },
+}
+
+/// The largest text read or written, in bytes.
+pub const MAX_TEXT: usize = 4 << 20;
 
 /// One thing in a listed folder.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,6 +226,18 @@ pub enum FileReply {
         /// More were there than were listed.
         truncated: bool,
     },
+    /// The text of a file, and the version that names it: the same wherever
+    /// the same text is.
+    Text {
+        text: String,
+        version: String,
+    },
+    /// The file holds the text now, which is `version`.
+    Written {
+        version: String,
+    },
+    /// The file holds something else than the write said, and was left.
+    Changed,
     Refused {
         reason: String,
     },
@@ -298,6 +334,23 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&reply).unwrap(),
             json!({"op": "found", "root": "/src/api", "files": ["docs/a.md"], "truncated": false})
+        );
+    }
+
+    #[test]
+    fn a_text_is_written_over_a_version_nothing_or_anything() {
+        for over in [
+            json!({"is": "any"}),
+            json!({"is": "nothing"}),
+            json!({"is": "version", "version": "v1"}),
+        ] {
+            let wire = json!({"op": "write_text", "path": "/w/a.rs", "text": "a", "over": over});
+            let request: FileRequest = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(serde_json::to_value(request).unwrap(), wire);
+        }
+        assert_eq!(
+            serde_json::to_value(FileReply::Changed).unwrap(),
+            json!({"op": "changed"})
         );
     }
 

@@ -120,6 +120,9 @@ pub struct Terminal {
     /// What it was opened for, as whoever opened it said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The file it was opened to edit, if it runs an editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editing: Option<Box<Editing>>,
     /// The title its program set.
     pub title: Option<String>,
     /// The program in front in it now: its shell, or what the shell runs.
@@ -129,6 +132,37 @@ pub struct Terminal {
     pub running: bool,
     pub cols: u16,
     pub rows: u16,
+}
+
+/// The path in `folder`, which a program may tell as a `file://` URL.
+fn told(folder: &str) -> &str {
+    folder
+        .strip_prefix("file://")
+        .and_then(|rest| rest.find('/').map(|at| &rest[at..]))
+        .unwrap_or(folder)
+}
+
+/// The file an editor's terminal was opened for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Editing {
+    /// What the user calls the editor.
+    pub editor: String,
+    /// The machine the file is on, as the window called it, when it is not
+    /// the one the editor runs on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    pub path: String,
+}
+
+impl Terminal {
+    /// Whether its program runs in the folder `root`, or started there.
+    pub fn works_in(&self, root: &str) -> bool {
+        self.running
+            && [&self.cwd, &self.worktree]
+                .into_iter()
+                .flatten()
+                .any(|folder| std::path::Path::new(told(folder)).starts_with(root))
+    }
 }
 
 #[cfg(test)]
@@ -149,6 +183,29 @@ mod tests {
             Some("/src/adroit/.claude/worktrees/topic")
         );
         assert_eq!(serde_json::to_value(terminal).unwrap(), wire);
+    }
+
+    #[test]
+    fn an_editor_s_terminal_names_the_file_it_was_opened_for() {
+        let mut wire = terminal().1;
+        wire["editing"] = json!({"editor": "Helix", "machine": "m1", "path": "/w/a.rs"});
+        let terminal: Terminal = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(terminal).unwrap(), wire);
+    }
+
+    #[test]
+    fn a_terminal_works_where_it_is_or_started_while_it_runs() {
+        let mut terminal = terminal().0;
+        terminal.cwd = Some("/src/adroit-wt/fix/web".into());
+        assert!(terminal.works_in("/src/adroit-wt/fix"));
+        assert!(!terminal.works_in("/src/adroit"));
+        terminal.cwd = Some("file://studio/src/adroit-wt/fix".into());
+        assert!(terminal.works_in("/src/adroit-wt/fix"));
+        terminal.cwd = Some("/".into());
+        terminal.worktree = Some("/src/adroit-wt/fix".into());
+        assert!(terminal.works_in("/src/adroit-wt/fix"));
+        terminal.running = false;
+        assert!(!terminal.works_in("/src/adroit-wt/fix"));
     }
 
     fn round_trip_request(request: TerminalsRequest, wire: Value) {
@@ -177,6 +234,7 @@ mod tests {
                 worktree: None,
                 session: None,
                 name: None,
+                editing: None,
                 title: Some("vim".into()),
                 program: None,
                 running: true,

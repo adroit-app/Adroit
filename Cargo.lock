@@ -93,6 +93,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "adroit-editors"
+version = "0.0.0"
+dependencies = [
+ "adroit-extension",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "adroit-extension"
 version = "0.0.0"
 dependencies = [
@@ -127,6 +136,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hex",
  "libc",
+ "sha2 0.11.3",
  "tempfile",
  "tokio",
  "trash",
@@ -208,6 +218,7 @@ dependencies = [
  "acp-adapter",
  "adroit-chat",
  "adroit-delegation",
+ "adroit-editors",
  "adroit-extension",
  "adroit-extension-host",
  "adroit-files",

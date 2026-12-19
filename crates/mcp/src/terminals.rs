@@ -160,6 +160,7 @@ mod tests {
                 worktree: None,
                 session: None,
                 name: Some(name.into()),
+                editing: None,
                 title: None,
                 program: None,
                 running: true,

@@ -467,6 +467,104 @@ pub async fn remove(worktree: &Worktree) -> Result<()> {
     Ok(())
 }
 
+/// The roots of the worktrees linked to the main one at `root`, which is left
+/// out, by name; those whose folder is gone too. Git's are read from its
+/// folder without running it, as they are asked for again and again.
+pub async fn linked_as(backend: Backend, root: impl AsRef<Path>) -> Result<Vec<PathBuf>> {
+    let root = root.as_ref();
+    let mut linked = if root.join(".git").is_dir() {
+        linked_by_git(&root.join(".git/worktrees"))?
+    } else if backend == Backend::Jj {
+        jj(
+            root,
+            &[
+                "workspace".as_ref(),
+                "list".as_ref(),
+                "-T".as_ref(),
+                "root ++ \"\\n\"".as_ref(),
+            ],
+        )
+        .await?
+        .lines()
+        .map(PathBuf::from)
+        .filter(|path| path.join(".jj/repo").is_file())
+        .collect()
+    } else {
+        Vec::new()
+    };
+    linked.sort();
+    Ok(linked)
+}
+
+/// The worktrees `registered`, Git's folder of them, names.
+fn linked_by_git(registered: &Path) -> Result<Vec<PathBuf>> {
+    let entries = match std::fs::read_dir(registered) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("cannot read {}: {error}", registered.display())),
+    };
+    Ok(entries
+        .filter_map(|entry| {
+            let entry = entry.ok()?.path();
+            let link = std::fs::read_to_string(entry.join("gitdir")).ok()?;
+            let link = std::fs::canonicalize(entry.join(link.trim())).ok()?;
+            Some(link.parent()?.to_path_buf())
+        })
+        .collect())
+}
+
+/// Deletes the worktree at `root` with what is not committed in it. Its
+/// branch, or the change made in it, stays.
+pub async fn delete_as(backend: Backend, root: impl AsRef<Path>) -> Result<()> {
+    let root = root.as_ref();
+    let (_, top, repository) = identify(root, Some(backend)).await?;
+    let main = match backend {
+        Backend::Git => top.join(".git").is_dir(),
+        Backend::Jj => top.join(".jj/repo").is_dir(),
+    };
+    if main || top != canonical(root)? {
+        return Err(format!("{} is not a linked worktree", root.display()));
+    }
+    match backend {
+        Backend::Git => {
+            command(
+                &repository,
+                "git",
+                &[
+                    "worktree".as_ref(),
+                    "remove".as_ref(),
+                    "--force".as_ref(),
+                    top.as_os_str(),
+                ],
+            )
+            .await?;
+        }
+        Backend::Jj => {
+            // What was changed since the last command is recorded first, so it
+            // stays in the repository.
+            command(&top, "jj", &["--no-pager".as_ref(), "status".as_ref()]).await?;
+            command(
+                &top,
+                "jj",
+                &[
+                    "--no-pager".as_ref(),
+                    "workspace".as_ref(),
+                    "forget".as_ref(),
+                ],
+            )
+            .await?;
+            let colocated = exists(&top.join(".git"))?;
+            std::fs::remove_dir_all(&top)
+                .map_err(|error| format!("cannot remove {}: {error}", top.display()))?;
+            let main = repository.parent().and_then(Path::parent);
+            if let Some(main) = main.filter(|_| colocated) {
+                command(main, "git", &["worktree".as_ref(), "prune".as_ref()]).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Lower-case words joined by dashes, so a session's name can name a directory.
 fn slug(name: &str) -> String {
     let words: Vec<String> = name
@@ -1119,6 +1217,72 @@ mod tests {
             .unwrap();
 
         assert_eq!(made.base, later);
+    }
+
+    #[tokio::test]
+    async fn deleting_a_git_worktree_takes_its_folder_and_leaves_its_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = git_repository(dir.path());
+        let made = create_as(Backend::Git, &source, "fix", None, "fix")
+            .await
+            .unwrap();
+        std::fs::write(made.path.join("draft.txt"), "not committed").unwrap();
+        let listed = linked_as(Backend::Git, &source).await.unwrap();
+        assert_eq!(listed, std::slice::from_ref(&made.path));
+
+        delete_as(Backend::Git, &made.path).await.unwrap();
+
+        assert!(!made.path.exists());
+        assert!(
+            linked_as(Backend::Git, &source).await.unwrap().is_empty(),
+            "still listed"
+        );
+        let branch = made.branch.unwrap();
+        run(&source, "git", &["rev-parse", "--verify", &branch]);
+    }
+
+    #[tokio::test]
+    async fn deleting_a_jj_workspace_keeps_what_was_changed_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        for colocate in ["--colocate", "--no-colocate"] {
+            let base = dir.path().join(colocate.trim_start_matches('-'));
+            std::fs::create_dir(&base).unwrap();
+            let source = base.join("repo");
+            run(&base, "jj", &["git", "init", colocate, "repo"]);
+            let made = create_as(Backend::Jj, &source, "fix", None, "fix it")
+                .await
+                .unwrap();
+            std::fs::write(made.path.join("draft.txt"), "kept").unwrap();
+            let listed = linked_as(Backend::Jj, &source).await.unwrap();
+            assert_eq!(listed, std::slice::from_ref(&made.path), "{colocate}");
+
+            delete_as(Backend::Jj, &made.path).await.unwrap();
+
+            assert!(!made.path.exists());
+            assert!(linked_as(Backend::Jj, &source).await.unwrap().is_empty());
+            let kept = run(
+                &source,
+                "jj",
+                &[
+                    "file",
+                    "show",
+                    "-r",
+                    "description(substring:'fix it')",
+                    "draft.txt",
+                ],
+            );
+            assert_eq!(kept, "kept", "{colocate}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_main_worktree_is_never_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = git_repository(dir.path());
+
+        delete_as(Backend::Git, &source).await.unwrap_err();
+
+        assert!(source.join(".git").exists());
     }
 
     #[test]

@@ -33,6 +33,7 @@ adroit-extension = { path = "crates/extension", version = "0.0.0" }
 adroit-extension-host = { path = "crates/extension-host", version = "0.0.0" }
 adroit-resources = { path = "crates/resources", version = "0.0.0" }
 adroit-usage-limits = { path = "crates/usage-limits", version = "0.0.0" }
+adroit-editors = { path = "crates/editors", version = "0.0.0" }
 adroit-vcs-provider = { path = "crates/vcs-provider", version = "0.0.0" }
 # The terminal emulator terminals run in, pinned by revision: felis is not
 # Adroit's, so it is used as it is and never patched here.

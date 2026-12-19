@@ -14,6 +14,7 @@ import bell from "@tabler/icons/outline/bell.svg?raw";
 import bolt from "@tabler/icons/outline/bolt.svg?raw";
 import bookmark from "@tabler/icons/outline/bookmark.svg?raw";
 import brandGithub from "@tabler/icons/outline/brand-github.svg?raw";
+import browserPlus from "@tabler/icons/outline/browser-plus.svg?raw";
 import chartBar from "@tabler/icons/outline/chart-bar.svg?raw";
 import check from "@tabler/icons/outline/check.svg?raw";
 import chevronDown from "@tabler/icons/outline/chevron-down.svg?raw";
@@ -24,17 +25,22 @@ import circleCheck from "@tabler/icons/outline/circle-check.svg?raw";
 import circleDot from "@tabler/icons/outline/circle-dot.svg?raw";
 import clock from "@tabler/icons/outline/clock.svg?raw";
 import code from "@tabler/icons/outline/code.svg?raw";
+import codeOff from "@tabler/icons/outline/code-off.svg?raw";
 import copy from "@tabler/icons/outline/copy.svg?raw";
 import cpu from "@tabler/icons/outline/cpu.svg?raw";
 import database from "@tabler/icons/outline/database.svg?raw";
 import deviceDesktop from "@tabler/icons/outline/device-desktop.svg?raw";
+import dots from "@tabler/icons/outline/dots.svg?raw";
+import eyeOff from "@tabler/icons/outline/eye-off.svg?raw";
 import file from "@tabler/icons/outline/file.svg?raw";
 import fileDiff from "@tabler/icons/outline/file-diff.svg?raw";
 import fileText from "@tabler/icons/outline/file-text.svg?raw";
 import files from "@tabler/icons/outline/files.svg?raw";
 import filter from "@tabler/icons/outline/filter.svg?raw";
 import folder from "@tabler/icons/outline/folder.svg?raw";
+import folderMinus from "@tabler/icons/outline/folder-minus.svg?raw";
 import folderOpen from "@tabler/icons/outline/folder-open.svg?raw";
+import folderPlus from "@tabler/icons/outline/folder-plus.svg?raw";
 import gauge from "@tabler/icons/outline/gauge.svg?raw";
 import gitBranch from "@tabler/icons/outline/git-branch.svg?raw";
 import gitCommit from "@tabler/icons/outline/git-commit.svg?raw";
@@ -59,6 +65,7 @@ import memory from "@tabler/icons/outline/memory.svg?raw";
 import message from "@tabler/icons/outline/message.svg?raw";
 import messageDown from "@tabler/icons/outline/message-down.svg?raw";
 import messagePlus from "@tabler/icons/outline/message-plus.svg?raw";
+import messageX from "@tabler/icons/outline/message-x.svg?raw";
 import moon from "@tabler/icons/outline/moon.svg?raw";
 import notes from "@tabler/icons/outline/notes.svg?raw";
 import palette from "@tabler/icons/outline/palette.svg?raw";
@@ -66,6 +73,7 @@ import pencil from "@tabler/icons/outline/pencil.svg?raw";
 import photo from "@tabler/icons/outline/photo.svg?raw";
 import playerPause from "@tabler/icons/outline/player-pause.svg?raw";
 import playerSkipForward from "@tabler/icons/outline/player-skip-forward.svg?raw";
+import playerStop from "@tabler/icons/outline/player-stop.svg?raw";
 import plus from "@tabler/icons/outline/plus.svg?raw";
 import puzzle from "@tabler/icons/outline/puzzle.svg?raw";
 import refresh from "@tabler/icons/outline/refresh.svg?raw";
@@ -73,12 +81,14 @@ import restore from "@tabler/icons/outline/restore.svg?raw";
 import search from "@tabler/icons/outline/search.svg?raw";
 import server from "@tabler/icons/outline/server.svg?raw";
 import settings from "@tabler/icons/outline/settings.svg?raw";
+import squareX from "@tabler/icons/outline/square-x.svg?raw";
 import star from "@tabler/icons/outline/star.svg?raw";
 import subtask from "@tabler/icons/outline/subtask.svg?raw";
 import sunMoon from "@tabler/icons/outline/sun-moon.svg?raw";
 import consoleTerminal from "@tabler/icons/outline/terminal.svg?raw";
 import terminal from "@tabler/icons/outline/terminal-2.svg?raw";
 import timelineEvent from "@tabler/icons/outline/timeline-event.svg?raw";
+import trash from "@tabler/icons/outline/trash.svg?raw";
 import users from "@tabler/icons/outline/users.svg?raw";
 import usersGroup from "@tabler/icons/outline/users-group.svg?raw";
 import x from "@tabler/icons/outline/x.svg?raw";
@@ -104,6 +114,16 @@ const SVGS = {
   "circle-dot": circleDot,
   code,
   copy,
+  dots,
+  "message-x": messageX,
+  "square-x": squareX,
+  "code-off": codeOff,
+  "folder-minus": folderMinus,
+  "folder-plus": folderPlus,
+  trash,
+  "eye-off": eyeOff,
+  "player-stop": playerStop,
+  "browser-plus": browserPlus,
   terminal,
   cpu,
   database,

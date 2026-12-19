@@ -6,6 +6,7 @@
     "@adroit-app/chat-core": "0.18.0",
     "@adroit-app/chat-ui": "0.18.0",
     "@arto-app/markdown": "0.50.1",
+    "monaco-editor": "0.58.0",
     "smol-toml": "1.9.1",
     "@next-adroit/chat": "workspace:*",
     "@next-adroit/link": "workspace:*",

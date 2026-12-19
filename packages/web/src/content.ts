@@ -42,9 +42,9 @@ import {
   splitPane,
 } from "./layout.ts";
 import { pointerDrag } from "./pointer-drag.ts";
-import type { OpenWhere } from "./sidebar.ts";
 import type { SessionScreen } from "./session-screen.ts";
 import type { Crumb, Keep, Shell } from "./shell.ts";
+import type { OpenWhere } from "./sidebar.ts";
 import { NARROW_QUERY } from "./sides.ts";
 import { resizeRatio, splitTracks } from "./split-geometry.ts";
 import { tabArrows, tabPage, wheelAcross } from "./tab-scroll.ts";
@@ -91,6 +91,8 @@ export interface ContentParts {
   ): Promise<ContentView | undefined>;
   selected(resource: Resource | undefined, view: ContentView | undefined): void;
   changed?(layout: Layout): void;
+  /** Whether it asks before `gone` stop being shown anywhere, running `close` if the user agrees. */
+  closing?(gone: readonly Resource[], close: () => void): boolean;
 }
 
 /** A window's content owns view attachments, never the programs they show. */
@@ -271,6 +273,22 @@ export function content(frame: Shell, parts: ContentParts) {
       else mounted?.center.focus();
     }
   };
+  /** Closes what `change` takes out of the layout, unless `parts.closing` asks first. */
+  const closes = (change: (layout: Layout) => Layout) => {
+    const shownIn = (one: Layout) =>
+      new Map(
+        one.tabs
+          .flatMap((tab) => panes(tab.root))
+          .map(({ resource }) => [resourceKey(resource), resource]),
+      );
+    const next = change(layout);
+    const left = shownIn(next);
+    const gone = [...shownIn(layout)].flatMap(([key, resource]) =>
+      left.has(key) ? [] : [resource],
+    );
+    // The layout may have changed by the time the user agrees.
+    if (!parts.closing?.(gone, () => update(change(layout), true))) update(next, true);
+  };
   const focus = (id: string) => {
     const next = focusPane(layout, id);
     if (next !== layout) update(next);
@@ -302,7 +320,7 @@ export function content(frame: Shell, parts: ContentParts) {
                 run: () => rearrange("only"),
               },
             ],
-      close: () => update(closePane(layout, pane.id), true),
+      close: () => closes((layout) => closePane(layout, pane.id)),
       settled: () => center.focus(),
     });
     const name = strip.name;
@@ -571,7 +589,7 @@ export function content(frame: Shell, parts: ContentParts) {
         close.addEventListener("pointerdown", (event) => event.stopPropagation());
         close.addEventListener("click", (event) => {
           event.stopPropagation();
-          update(closeTab(layout, tab.id), true);
+          closes((layout) => closeTab(layout, tab.id));
         });
         button = element(
           "button",
@@ -725,7 +743,7 @@ export function content(frame: Shell, parts: ContentParts) {
     if (!pane) return;
     if (action === "exchange") update(exchangeFocused(layout), true);
     else if (action === "rotate") update(rotatePanes(layout), true);
-    else if (action === "only") update(onlyPane(layout, pane.id), true);
+    else if (action === "only") closes((layout) => onlyPane(layout, pane.id));
     else if (action === "equalize") update(equalize(layout));
     else if (["edge-left", "edge-right", "edge-up", "edge-down"].includes(action))
       update(
@@ -838,7 +856,7 @@ export function content(frame: Shell, parts: ContentParts) {
     },
     closePane() {
       const pane = activePane(layout);
-      if (pane) update(closePane(layout, pane.id), true);
+      if (pane) closes((layout) => closePane(layout, pane.id));
     },
     /** Closes every pane showing what `keep` turns down. */
     prune(keep: (resource: Resource) => boolean) {
@@ -851,7 +869,8 @@ export function content(frame: Shell, parts: ContentParts) {
     },
     /** Closes the tab shown; what it shows keeps running. */
     closeTab() {
-      if (layout.active !== null) update(closeTab(layout, layout.active), true);
+      const { active } = layout;
+      if (active !== null) closes((layout) => closeTab(layout, active));
     },
     /** Shows the tab shown before the one shown now. */
     lastTab() {

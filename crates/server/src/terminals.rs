@@ -19,7 +19,7 @@ use std::time::Duration;
 use adroit_link::Stream;
 use adroit_protocol::environments::DEFAULT;
 use adroit_protocol::extension::MachineSettings;
-use adroit_protocol::terminals::{Row, Terminal, TerminalsReply, TerminalsRequest};
+use adroit_protocol::terminals::{Editing, Row, Terminal, TerminalsReply, TerminalsRequest};
 use adroit_term::{Attached, Host, Start, id_of, name_of};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
@@ -61,6 +61,20 @@ fn launched(
         return (command, env);
     }
     (program.command.iter().chain(rest).cloned().collect(), env)
+}
+
+/// Whether `program` can be run: at its path, or in a folder of `path` when
+/// it is a bare name.
+fn found(program: &str, path: &std::ffi::OsStr) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let runs = |file: &Path| {
+        std::fs::metadata(file)
+            .is_ok_and(|found| found.is_file() && found.permissions().mode() & 0o111 != 0)
+    };
+    if program.contains('/') {
+        return runs(Path::new(program));
+    }
+    std::env::split_paths(path).any(|folder| runs(&folder.join(program)))
 }
 
 /// `frame` in messages the link carries: whole when it fits in one, else cut
@@ -387,6 +401,29 @@ impl Terminals {
             .await
     }
 
+    /// Whether the program a terminal asked to run `program` would run is
+    /// found where its terminals look for it.
+    pub(crate) fn finds(&self, program: &str) -> bool {
+        let settings = self
+            .settings
+            .as_ref()
+            .and_then(|settings| settings.machine().ok());
+        let (command, env) = launched(vec![program.into()], settings.as_ref());
+        let mut variables = self
+            .variables
+            .as_ref()
+            .and_then(|variables| variables.read().ok())
+            .unwrap_or_default();
+        variables.extend(env);
+        let path = variables
+            .into_iter()
+            .rev()
+            .find_map(|(name, value)| (name == "PATH").then(|| value.into()))
+            .or_else(|| std::env::var_os("PATH"))
+            .unwrap_or_default();
+        command.first().is_some_and(|program| found(program, &path))
+    }
+
     /// Starts a terminal opened from the conversation `session` names.
     pub(crate) async fn start_from(
         &self,
@@ -696,6 +733,36 @@ pub(crate) fn session_tag(code: &str) -> String {
     format!("{SESSION_TAG}{code}")
 }
 
+/// The labels an editor's terminal carries, naming the file it was opened
+/// for: the JSON of it in numbered pieces, as the host takes no long label.
+const EDITING_TAG: &str = "adroit.editing:";
+
+const EDITING_PIECE: usize = 100;
+
+pub(crate) fn editing_tags(editing: &Editing) -> Vec<String> {
+    let mut rest = serde_json::to_string(editing).expect("what is edited serializes");
+    let mut tags = Vec::new();
+    while !rest.is_empty() {
+        let after = rest.split_off(rest.floor_char_boundary(EDITING_PIECE));
+        tags.push(format!("{EDITING_TAG}{}:{rest}", tags.len()));
+        rest = after;
+    }
+    tags
+}
+
+fn editing_of(tags: &[String]) -> Option<Editing> {
+    let mut pieces: Vec<(usize, &str)> = tags
+        .iter()
+        .filter_map(|tag| {
+            let (at, piece) = tag.strip_prefix(EDITING_TAG)?.split_once(':')?;
+            Some((at.parse().ok()?, piece))
+        })
+        .collect();
+    pieces.sort_unstable();
+    let editing: String = pieces.into_iter().map(|(_, piece)| piece).collect();
+    serde_json::from_str(&editing).ok()
+}
+
 fn session_of(tags: &[String]) -> Option<String> {
     tags.iter()
         .find_map(|tag| tag.strip_prefix(SESSION_TAG))
@@ -736,6 +803,7 @@ fn terminal(terminal: adroit_term::Terminal, origin: Option<Origin>) -> Terminal
         worktree: origin.map(|place| place.worktree),
         session: session_of(&terminal.tags),
         name: purpose_of(&terminal.tags),
+        editing: editing_of(&terminal.tags).map(Box::new),
         title: terminal.title,
         program: terminal.foreground,
         running: !terminal.exited,
@@ -816,6 +884,37 @@ mod tests {
             launched(vec!["nvim".into()], None),
             (vec!["nvim".to_string()], Vec::new())
         );
+    }
+
+    #[test]
+    fn a_program_is_found_at_its_path_or_by_its_name_where_it_can_be_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (runs, reads) = (dir.path().join("hx"), dir.path().join("notes"));
+        std::fs::write(&runs, "").unwrap();
+        std::fs::set_permissions(&runs, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(&reads, "").unwrap();
+        std::fs::set_permissions(&reads, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        assert!(found("hx", dir.path().as_os_str()));
+        assert!(found(runs.to_str().unwrap(), "".as_ref()));
+        assert!(!found("notes", dir.path().as_os_str()));
+        assert!(!found("hx", "/nowhere".as_ref()));
+    }
+
+    #[test]
+    fn an_editor_s_labels_give_back_the_file_it_was_opened_for() {
+        let editing = Editing {
+            editor: "Helix".into(),
+            machine: Some("m1".into()),
+            path: format!("/w/{}/a, b:c.rs", "フォルダー/".repeat(40)),
+        };
+        let mut tags = editing_tags(&editing);
+        tags.push("other".into());
+        tags.reverse();
+        assert!(tags.iter().all(|tag| tag.len() <= 128));
+        assert_eq!(editing_of(&tags), Some(editing));
+        assert_eq!(editing_of(&tags[..1]), None);
     }
 
     #[test]

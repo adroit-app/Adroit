@@ -1,0 +1,13 @@
+[package]
+name = "adroit-editors"
+description = "adroit.neovim, adroit.helix, adroit.emacs and adroit.other-editor: editors, provided to Adroit as extensions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+adroit-extension.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

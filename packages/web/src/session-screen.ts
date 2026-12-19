@@ -8,7 +8,7 @@ import type { ShowView } from "./added-view.ts";
 import { changesView } from "./changes-view.ts";
 import type { ImportedPage, Page } from "./correspondence.ts";
 import { correspondenceView } from "./correspondence-view.ts";
-import { type DetailView, type Details, details } from "./details.ts";
+import { type Details, type DetailView, details } from "./details.ts";
 import type { Digest } from "./digest.ts";
 import { element } from "./dom.ts";
 import type { CreateEntry } from "./file-creation.ts";
@@ -36,7 +36,7 @@ import type { Policy, PolicyAction } from "./requests.ts";
 import { requestsView } from "./requests-view.ts";
 import { resumePicks, resumeValues, type StartValue } from "./resume-picks.ts";
 import { sessionUsage } from "./session-usage.ts";
-import { agentLabel, type Session } from "./sessions.ts";
+import { agentLabel, hasEnded, type Session } from "./sessions.ts";
 import { glyph, type Shell, type Winbar, type WinbarHandle } from "./shell.ts";
 import { SignInRequired } from "./sign-in.ts";
 import type { Tree as TimelineTree } from "./timeline.ts";
@@ -158,7 +158,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         draw();
       });
   };
-  const stoppable = () => session.running || session.state === "sleeping";
+  const stoppable = () => !hasEnded(session);
 
   // The window's bar, or, where the session is not shown in a window of its
   // own, a bar like it at the top of what it is shown in.
@@ -190,7 +190,14 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
           ]
         : []),
       ...(!stoppable() && parts.forget
-        ? [{ label: "Forget session…", run: () => parts.forget?.(), last: true }]
+        ? [
+            {
+              label: "Forget session…",
+              keys: keysIn("session.stop", "content"),
+              run: () => parts.forget?.(),
+              last: true,
+            },
+          ]
         : []),
     ];
   };

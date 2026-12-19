@@ -1,18 +1,43 @@
-// The tree in the sidebar, as Adroit's: a filter and the tools over the
-// machine's heading, its workspaces, their sessions and worktrees, and the
+// One environment's part of the tree in the sidebar: its heading, its workspaces, their sessions and worktrees, and the
 // sessions waiting on the user below.
 
+import { closesAny, closings } from "./close-all.ts";
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
 import { keysOf } from "./keys.ts";
-import type { Held } from "./row-menu.ts";
+import type { Held, RowAct } from "./row-menu.ts";
+import { askRowMenu, offerActs } from "./row-menu-dom.ts";
 import type { Session, WorkedFolder } from "./sessions.ts";
 import { glyph, shownKey } from "./shell.ts";
 import type { Terminal } from "./terminals.ts";
-import { baseName, sessionState, type TreeRow, treeRows, when } from "./tree-rows.ts";
+import {
+  baseName,
+  type Closable,
+  closable,
+  type KnownWorktree,
+  type Part,
+  type Running,
+  sessionState,
+  type TreeRow,
+  treeRows,
+  when,
+} from "./tree-rows.ts";
+import type { Folders } from "./work.ts";
 
 export interface Sidebar {
   element: HTMLElement;
+  /** Its sessions waiting on the user, kept in sight below every environment's rows. */
+  waiting: HTMLElement;
+  /** Keeps only the work `words` find; empty keeps all. */
+  filter(words: string): void;
+  /** Hides the parts `hidden` of every workspace, and shows the rest. */
+  hide(hidden: ReadonlySet<Part>): void;
+  /** Opens or folds every workspace. */
+  fold(open: boolean): void;
+  /** Opens the workspace at the path `workspace`. */
+  unfold(workspace: string): void;
+  /** What can be closed in the environment. */
+  closable(): Closable;
   /** Draws `sessions`, the one `shown` marked as the one the content shows. */
   update(
     sessions: readonly Session[],
@@ -21,11 +46,25 @@ export interface Sidebar {
     shownTerminal?: string,
     folders?: readonly WorkedFolder[],
   ): void;
+  /** Draws what the machine told of its folders. */
+  places(places: Places): void;
+  /** Offers to add an environment below the last row; none stops offering it. */
+  offerEnvironment(add?: () => void): void;
   error(reason?: string): void;
   /** Says whether the machine is linked; why not, when it is not. */
   linked(reason?: string): void;
   /** Heads it anew. */
   headed(heading: Heading): void;
+}
+
+/** What a machine tells of its folders besides the work in them. */
+export interface Places {
+  /** Its scratch folder. */
+  scratch?: string;
+  /** The worktrees of each workspace, by its path. */
+  worktrees?: ReadonlyMap<string, readonly KnownWorktree[]>;
+  /** The folders the tree lists the files of, as they were read. */
+  files?: Folders;
 }
 
 /** What heads the part of the tree one environment has. */
@@ -52,14 +91,19 @@ export interface SidebarMachine {
   remove?(): void;
   /** Takes the workspace `path`, which nothing is in any more, out of the tree. */
   hideFolder?(path: string): void;
+  /** Closes, after asking, what `closes` names in the folder called `name`. */
+  closeAll?(name: string, closes: Closable): void;
+  /** Deletes, after asking, the worktree `path` called `name`, closing first what `closes` names in it. */
+  deleteWorktree?(path: string, name: string, closes: Closable): void;
+  /** Asks for a folder to add to the tree as a workspace. */
+  addWorkspace?(): void;
+  /** Opens the file `path` in `editor`, or the one the user takes by default, or shows it where it cannot be edited. */
+  openFile?(path: string, where: OpenWhere, editor?: string): void;
+  /** The editors a file may be opened in besides the one it opens in unasked, by id and name. */
+  editors?(): readonly { id: string; name: string }[];
+  /** Takes what the tree now lists: the folders whose files it shows, and the workspaces whose worktrees. */
+  looks?(sight: { folders: string[]; worktrees: string[] }): void;
 }
-
-/** Opens a terminal, from the conversation `session` names when there is one. */
-export type OpenTerminal = (
-  cwd: string | null,
-  command: string[],
-  session?: string,
-) => Promise<void>;
 
 /** Each depth of the tree steps in this far. */
 const STEP = 14;
@@ -72,87 +116,24 @@ export function newSessionHref(cwd?: string): string {
 export function sidebar(
   now: () => number = Date.now,
   heading: Heading = { name: "This computer" },
-  openTerminal?: OpenTerminal,
-  pick?: () => void,
   draft?: () => void,
   place: SidebarMachine = { at: (hash) => hash },
 ): Sidebar {
   const at = place.at;
   let headed = heading;
   let standing: string | undefined;
-  const error = element("p", { className: "sidebar-error", role: "alert" });
-  error.hidden = true;
   const listError = element("p", { className: "sidebar-error", role: "alert" });
   listError.hidden = true;
-  const open: OpenTerminal | undefined =
-    openTerminal &&
-    (async (cwd, command, session) => {
-      error.hidden = true;
-      try {
-        await openTerminal(cwd, command, session);
-      } catch (reason) {
-        error.textContent = reason instanceof Error ? reason.message : String(reason);
-        error.hidden = false;
-      }
-    });
-  const input = element("input", {
-    type: "search",
-    className: "filter-field-input",
-    placeholder: "Filter",
-    spellcheck: false,
-  });
-  const field = element(
-    "label",
-    {
-      className: "filter-field",
-      title: "Narrow the list by name; Esc clears it",
-    },
-    element("span", { className: "filter-field-funnel" }, icon("filter", 13)),
-    input,
-  );
-  const tools = element(
-    "span",
-    { className: "sidebar-tools" },
-    element(
-      "a",
-      { className: "sidebar-tool", href: at(newSessionHref()), title: "Start a session" },
-      icon("plus", 15),
-    ),
-  );
-  const bar = element("div", { className: "sidebar-bar" }, field, tools);
-  if (open) tools.prepend(terminalStart(null, [], "Open shell", open));
-  if (pick) {
-    const search = element(
-      "button",
-      {
-        type: "button",
-        className: "sidebar-tool",
-        title: "Find a session or folder",
-        ariaLabel: "Find a session or folder",
-      },
-      icon("search", 15),
-    );
-    search.addEventListener("click", pick);
-    tools.prepend(search);
-  }
   const rows = element("nav", { className: "list-rows", ariaLabel: "Sessions" });
   const inbox = element("div", { className: "sidebar-waiting" });
-  const panel = element(
-    "div",
-    { className: "sidebar-content" },
-    bar,
-    error,
-    listError,
-    rows,
-    inbox,
-  );
+  const panel = element("div", { className: "sidebar-content" }, listError, rows);
   const rowAt = (event: Event) =>
     event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[data-key]") : null;
   // A press with Shift selects the text up to it, and the click still opens the row.
-  panel.addEventListener("mousedown", (event) => {
+  const pressed = (event: MouseEvent) => {
     if (event.shiftKey && rowAt(event)) event.preventDefault();
-  });
-  panel.addEventListener("click", (event) => {
+  };
+  const clicked = (event: MouseEvent) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey) return;
     const row = rowAt(event);
     if (row && place.open) {
@@ -165,67 +146,103 @@ export function sidebar(
     if (anchor?.getAttribute("href") !== at(newSessionHref())) return;
     event.preventDefault();
     draft();
-  });
-  const turned = new Set<string>();
+  };
+  for (const part of [panel, inbox]) {
+    part.addEventListener("mousedown", pressed);
+    part.addEventListener("click", clicked);
+  }
+  const turned = new Map<string, boolean>();
   let sessions: readonly Session[] = [];
   let shown: string | undefined;
   let terminals: readonly Terminal[] = [];
   let shownTerminal: string | undefined;
   let folders: readonly WorkedFolder[] = [];
-  const draw = () => {
-    const listed = treeRows(sessions, {
+  let places: Places = {};
+  let addEnvironment: (() => void) | undefined;
+  let words = "";
+  let hidden: ReadonlySet<Part> = new Set();
+  const list = (filter: string, as: ReadonlyMap<string, boolean>) =>
+    treeRows(sessions, {
       machine: headed.name,
-      filter: input.value,
-      turned,
+      filter,
+      turned: as,
       terminals,
       folders,
+      hidden,
+      ...places,
     });
+  let sight = "";
+  const look = (listed: readonly TreeRow[]) => {
+    if (!place.looks) return;
+    const folders = new Set<string>();
+    const worktrees = new Set<string>();
+    for (const row of listed) {
+      if (row.kind === "group" && row.open && row.root !== undefined) folders.add(row.root);
+      else if (row.kind === "file" && row.directory && row.open) folders.add(row.path);
+      else if (row.kind === "workspace" && row.open && !row.scratch) worktrees.add(row.path);
+    }
+    const next = { folders: [...folders].sort(), worktrees: [...worktrees].sort() };
+    if (JSON.stringify(next) === sight) return;
+    sight = JSON.stringify(next);
+    place.looks(next);
+  };
+  const draw = () => {
+    const listed = list(words, turned);
     const folded = listed[0]?.kind === "environment" && !listed[0].open;
     const made = listed.map((row) =>
       drawRow(
-        { at, standing, place, headed },
+        { at, standing, place, headed, closable: closable(sessions, terminals) },
         row,
         (row.kind === "session" && row.id === shown) ||
           (row.kind === "terminal" && row.id === shownTerminal),
         now(),
         turn,
-        open,
       ),
     );
+    look(listed);
     if (!folded && made.length === 1)
       made.push(
         element(
           "div",
           { className: "list-row dim vacant-note" },
-          sessions.length === 0 && terminals.length === 0 && folders.length === 0
-            ? "No work yet"
-            : "No work matches",
+          words.trim() === "" ? "No work yet" : "No work matches",
         ),
       );
+    if (addEnvironment && words.trim() === "") made.push(environmentOffer(addEnvironment));
     // Every row is drawn afresh, so the one with the focus is found again by its key.
     const active = document.activeElement;
     const focusedIn = active instanceof HTMLElement && inbox.contains(active) ? inbox : rows;
     const focused =
-      active instanceof HTMLElement && panel.contains(active) ? active.dataset.key : undefined;
+      active instanceof HTMLElement && (panel.contains(active) || inbox.contains(active))
+        ? active.dataset.key
+        : undefined;
     rows.replaceChildren(...made);
     inbox.replaceChildren(...waiting(sessions, shown, at));
     if (focused !== undefined)
       focusedIn.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
   };
-  const turn = (key: string) => {
-    if (!turned.delete(key)) turned.add(key);
+  const turn = (key: string, opened: boolean) => {
+    turned.set(key, opened);
     draw();
   };
-  input.addEventListener("input", draw);
-  input.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    input.value = "";
-    draw();
-  });
-  input.addEventListener("focus", () => field.classList.add("on"));
-  input.addEventListener("blur", () => field.classList.remove("on"));
   return {
     element: panel,
+    waiting: inbox,
+    filter(next) {
+      words = next;
+      draw();
+    },
+    hide(next) {
+      hidden = next;
+      draw();
+    },
+    fold(opened) {
+      for (const row of list("", new Map()))
+        if (row.kind === "workspace") turned.set(row.key, opened);
+      draw();
+    },
+    unfold: (workspace) => turn(`workspace:${workspace}`, true),
+    closable: () => closable(sessions, terminals),
     error(reason) {
       listError.textContent = reason ?? "";
       listError.hidden = !reason;
@@ -236,6 +253,14 @@ export function sidebar(
     },
     headed(next) {
       headed = next;
+      draw();
+    },
+    places(told) {
+      places = told;
+      draw();
+    },
+    offerEnvironment(add) {
+      addEnvironment = add;
       draw();
     },
     update(listed, current, listedTerminals = [], currentTerminal, worked = []) {
@@ -255,27 +280,41 @@ function drawRow(
     standing,
     place,
     headed,
-  }: { at(hash: string): string; standing?: string; place: SidebarMachine; headed: Heading },
+    closable: every,
+  }: {
+    at(hash: string): string;
+    standing?: string;
+    place: SidebarMachine;
+    headed: Heading;
+    closable: Closable;
+  },
   row: TreeRow,
   shown: boolean,
   now: number,
-  turn: (key: string) => void,
-  openTerminal?: OpenTerminal,
+  turn: (key: string, opened: boolean) => void,
 ): HTMLElement {
   if (row.kind === "terminal") {
     const link = element(
       "a",
       {
         className: `list-row terminal${shown ? " shown" : ""}`,
-        href: at(`#/terminal/${encodeURIComponent(row.id)}`),
-        title: row.cwd ?? row.id,
+        href: row.address ?? at(`#/terminal/${encodeURIComponent(row.id)}`),
+        title: [row.editor, row.cwd ?? row.id].filter(Boolean).join(" in "),
       },
-      icon("terminal", 13),
+      icon(row.editor !== undefined ? "code" : "terminal", 13),
+      ...(row.session !== undefined && !row.nested
+        ? [element("span", { className: "session-code" }, row.session)]
+        : []),
       element("span", { className: "list-row-name" }, row.name),
+      ...inWorktree(row.within),
       ...(!row.running ? [element("span", { className: "list-row-meta" }, "Ended")] : []),
+      ...(row.editor !== undefined
+        ? [element("span", { className: "agent-badge" }, row.editor)]
+        : []),
     );
     indent(link, row.depth);
-    link.dataset.key = `terminal:${row.id}`;
+    link.dataset.key = row.key;
+    link.dataset.terminal = row.id;
     link.dataset.kind = "terminal";
     if (row.session !== undefined) link.dataset.conversation = row.session;
     if (row.cwd !== null) link.dataset.start = at(newSessionHref(row.cwd));
@@ -293,11 +332,13 @@ function drawRow(
       glyph(row.state, 13),
       ...(row.code ? [element("span", { className: "session-code" }, row.code)] : []),
       element("span", { className: "list-row-name" }, row.name),
+      ...inWorktree(row.within),
       element("span", { className: "list-row-meta" }, when(row.started, now)),
       element("span", { className: "agent-badge" }, row.agent),
     );
     indent(link, row.depth);
-    link.dataset.key = `session:${row.id}`;
+    link.dataset.key = row.key;
+    link.dataset.session = row.id;
     link.dataset.kind = "session";
     if (row.code !== undefined) link.dataset.conversation = row.code;
     if (row.ended) link.dataset.ended = "";
@@ -305,19 +346,29 @@ function drawRow(
     if (shown) link.ariaCurrent = "page";
     return link;
   }
+  if (row.kind === "file" && row.note)
+    return indented(
+      element("div", { className: "list-row dim vacant-note", title: row.path }, row.name),
+      row.depth,
+    );
+  const folds = row.kind !== "file" || row.directory;
+  const act = (where: OpenWhere) => {
+    if (folds) turn(row.key, !row.open);
+    else if (row.kind === "file") place.openFile?.(row.path, where);
+  };
   const drawn = element("div", { className: "list-row", role: "button", tabIndex: 0 });
   drawn.addEventListener("click", (event) => {
     if (event.target instanceof Element && event.target.closest("a, button")) return;
-    turn(row.key);
+    act(event.shiftKey ? "tab" : "here");
   });
   drawn.addEventListener("keydown", (event) => {
     if (event.target !== drawn) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      turn(row.key);
+      act(event.shiftKey ? "tab" : "here");
     }
   });
-  drawn.ariaExpanded = String(row.open);
+  if (folds) drawn.ariaExpanded = String(row.open);
   drawn.dataset.key = row.key;
   drawn.dataset.kind = row.kind;
   indent(drawn, row.depth);
@@ -340,9 +391,27 @@ function drawRow(
       );
       if (!row.open && row.waiting > 0)
         drawn.append(element("span", { className: "waiting-count" }, String(row.waiting)));
-      drawn.append(start(at, undefined, "Start work here"));
-      if (place.rename) drawn.append(action("pencil", "Rename this machine", place.rename));
-      if (place.remove) drawn.append(action("x", "Remove this machine", place.remove));
+      if (place.addWorkspace) drawn.append(action("plus", "Add a workspace", place.addWorkspace));
+      drawn.append(rowMenu());
+      offerActs(drawn, [
+        ...(place.addWorkspace
+          ? [{ label: "Add a workspace…", icon: "folder-plus" as const, run: place.addWorkspace }]
+          : []),
+        ...(place.rename
+          ? [{ label: "Rename this machine…", icon: "pencil" as const, run: place.rename }]
+          : []),
+        ...closeActs(row.name, every, place),
+        ...(place.remove
+          ? [
+              {
+                label: "Remove this machine…",
+                icon: "trash" as const,
+                run: place.remove,
+                last: true,
+              },
+            ]
+          : []),
+      ]);
       break;
     case "workspace":
       drawn.classList.add("head");
@@ -350,31 +419,35 @@ function drawRow(
       drawn.append(
         mark(row.open ? "folder-open" : "folder", 14),
         element("span", { className: "list-row-name" }, row.name),
-        start(at, row.scratch ? undefined : row.path, "Start a session here"),
+        ...running(row.running),
       );
-      if (row.startTerminal !== undefined) {
-        drawn.dataset.terminalCwd = row.startTerminal;
-        drawn.append(...terminalStarts(row.startTerminal, openTerminal));
-      }
-      if (row.left && place.hideFolder) {
-        const { hideFolder } = place;
-        drawn.append(action("x", "Remove from the tree", () => hideFolder(row.path)));
-      }
+      if (row.startTerminal !== undefined) drawn.dataset.terminalCwd = row.startTerminal;
+      if (!row.scratch) drawn.dataset.start = at(newSessionHref(row.path));
+      drawn.append(rowMenu());
+      offerActs(drawn, [
+        ...closeActs(row.name, row.closable, place),
+        ...(place.hideFolder && !row.scratch
+          ? [
+              {
+                label: "Remove from the tree",
+                icon: "folder-minus" as const,
+                run: () => place.hideFolder?.(row.path),
+                disabled: !row.left,
+                last: true,
+              },
+            ]
+          : []),
+      ]);
       break;
     case "group":
       drawn.classList.add("group");
       drawn.append(chevron(), element("span", { className: "list-row-name" }, row.name));
-      if (row.count > 0)
-        drawn.append(element("span", { className: "list-row-meta" }, String(row.count)));
+      drawn.append(...headingCounts(row.name, row.count, row.running));
       // A row of terminals in no known folder asks for one, as its buttons do.
       if (row.startTerminal === null) drawn.dataset.terminalChoose = "";
       else if (row.startTerminal !== undefined) drawn.dataset.terminalCwd = row.startTerminal;
       if (row.session !== undefined) drawn.dataset.conversation = row.session;
-      if (openTerminal && row.startTerminal !== undefined)
-        drawn.append(
-          terminalStart(row.startTerminal, [], "Open shell here", openTerminal, row.session),
-          terminalStart(row.startTerminal, ["nvim"], "Open Neovim here", openTerminal, row.session),
-        );
+      if (row.startTerminal !== undefined) drawn.append(rowMenu());
       break;
     case "worktree":
       drawn.classList.add("dim", "mono");
@@ -385,51 +458,147 @@ function drawRow(
         chevron(),
         mark(row.scratch ? "folder" : "git-branch", 14),
         element("span", { className: "list-row-name" }, row.name),
-        start(at, row.path, "Start a session here"),
-        ...terminalStarts(row.path, openTerminal),
+        ...running(row.running),
+        rowMenu(),
       );
+      drawn.dataset.start = at(newSessionHref(row.path));
+      offerActs(drawn, [
+        ...closeActs(row.name, row.closable, place),
+        ...(place.deleteWorktree && !row.scratch
+          ? [
+              {
+                label: "Delete worktree…",
+                icon: "trash" as const,
+                run: () => place.deleteWorktree?.(row.path, row.name, row.closable),
+                last: true,
+              },
+            ]
+          : []),
+      ]);
+      break;
+    case "file":
+      drawn.classList.add("file");
+      drawn.title = row.path;
+      if (row.directory) drawn.dataset.kind = "directory";
+      if (row.name.startsWith(".")) drawn.classList.add("dim");
+      drawn.append(
+        ...(row.directory ? [chevron()] : [element("span", { className: "chevron-gap" })]),
+        mark(row.directory ? (row.open ? "folder-open" : "folder") : "file", 14),
+        element("span", { className: "list-row-name" }, row.name),
+      );
+      if (!row.directory)
+        offerActs(
+          drawn,
+          (place.editors?.() ?? []).map(({ id, name }) => ({
+            label: `Open in ${name}`,
+            icon: "code" as const,
+            run: () => place.openFile?.(row.path, "here", id),
+          })),
+        );
       break;
   }
   return drawn;
 }
 
-/** The buttons starting a terminal in a folder's row, which show where the pointer or the keys are. */
-function terminalStarts(cwd: string, open: OpenTerminal | undefined): HTMLElement[] {
-  if (!open) return [];
-  const buttons = [
-    terminalStart(cwd, [], "Open shell here", open),
-    terminalStart(cwd, ["nvim"], "Open Neovim here", open),
-  ];
-  for (const button of buttons) button.classList.add("on-demand");
-  return buttons;
-}
-
-function terminalStart(
-  cwd: string | null,
-  command: string[],
-  title: string,
-  open: OpenTerminal,
-  session?: string,
-): HTMLButtonElement {
+/** The button showing a row's menu, at the end of the row. */
+function rowMenu(): HTMLElement {
   const button = element(
     "button",
-    { type: "button", className: "icon-button list-row-start", title, ariaLabel: title },
-    icon(command.length ? "code" : "terminal", 13),
+    {
+      type: "button",
+      className: "icon-button list-row-start",
+      title: "More",
+      ariaLabel: "More",
+      ariaHasPopup: "menu",
+    },
+    icon("dots", 14),
   );
-  button.addEventListener("click", async () => {
-    button.disabled = true;
-    try {
-      await open(cwd, command, session);
-    } finally {
-      button.disabled = false;
-    }
-  });
+  button.addEventListener("click", () => askRowMenu(button));
   return button;
+}
+
+/** The ways to close what runs in the folder called `name`; one with nothing to close is disabled. */
+function closeActs(
+  name: string,
+  closable: Closable,
+  place: SidebarMachine,
+): (RowAct & { run(): void })[] {
+  const { closeAll } = place;
+  if (!closeAll) return [];
+  return closings(closable).map(({ label, icon, closes }) => ({
+    label,
+    icon,
+    disabled: !closesAny(closes),
+    run: () => closeAll(name, closes),
+  }));
+}
+
+const COUNTED = [
+  ["sessions", "message", "session", "sessions"],
+  ["terminals", "terminal", "terminal", "terminals"],
+  ["editors", "code", "editor", "editors"],
+] as const;
+
+/** The mark of a row that is in a worktree, which its title names. */
+function inWorktree(name: string | undefined): HTMLElement[] {
+  if (name === undefined) return [];
+  return [
+    element("span", { className: "list-row-meta", title: `In ${name}` }, icon("git-branch", 12)),
+  ];
+}
+
+/** How many folders a heading holds, then what runs under it, as its workspace counts it. */
+function headingCounts(name: string, count: number, every?: Running): HTMLElement[] {
+  const folders =
+    name === "Worktrees"
+      ? [countOf("git-branch", count, `${count} ${count === 1 ? "worktree" : "worktrees"}`)]
+      : name === "Folders"
+        ? [countOf("folder", count, `${count} ${count === 1 ? "folder" : "folders"}`)]
+        : [];
+  return counts([...folders, ...(every ? runningOf(every) : [])]);
+}
+
+/** How many of each kind run in a workspace or a worktree; a kind with none is left out. */
+function running(every: Running): HTMLElement[] {
+  return counts(runningOf(every));
+}
+
+function runningOf(every: Running): HTMLElement[] {
+  return COUNTED.filter(([kind]) => every[kind] > 0).map(([kind, mark, one, many]) => {
+    const count = every[kind];
+    return countOf(mark, count, `${count} ${count === 1 ? one : many} running`);
+  });
+}
+
+function countOf(mark: IconName, count: number, title: string): HTMLElement {
+  return element("span", { className: "running-count", title }, icon(mark, 11), String(count));
+}
+
+function counts(drawn: readonly HTMLElement[]): HTMLElement[] {
+  return drawn.length === 0 ? [] : [element("span", { className: "running-counts" }, ...drawn)];
+}
+
+/** The row below the last workspace that adds an environment. */
+function environmentOffer(add: () => void): HTMLElement {
+  const offer = element(
+    "button",
+    { type: "button", className: "list-row add-environment" },
+    mark("plus", 13),
+    element("span", { className: "list-row-name" }, "Add environment…"),
+  );
+  offer.dataset.key = "add-environment";
+  offer.addEventListener("click", add);
+  return offer;
 }
 
 function indent(row: HTMLElement, depth: number): void {
   row.style.paddingLeft = `${8 + depth * STEP}px`;
   row.dataset.depth = String(depth);
+}
+
+function indented(row: HTMLElement, depth: number): HTMLElement {
+  indent(row, depth);
+  return row;
 }
 
 function mark(name: IconName, size: number): HTMLElement {
@@ -444,14 +613,6 @@ function action(name: IconName, title: string, act: () => void): HTMLElement {
   );
   button.addEventListener("click", act);
   return button;
-}
-
-function start(at: (hash: string) => string, cwd: string | undefined, title: string): HTMLElement {
-  return element(
-    "a",
-    { className: "icon-button list-row-start", href: at(newSessionHref(cwd)), title },
-    icon("plus", 13),
-  );
 }
 
 /** The sessions waiting on the user, under a heading of their own; none, nothing. */
@@ -496,6 +657,7 @@ function waiting(
           ),
         );
         link.dataset.key = `session:${session.id}`;
+        link.dataset.session = session.id;
         return link;
       }),
     ),

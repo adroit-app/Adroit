@@ -22,6 +22,10 @@ pub struct Sight {
     /// reads at most [`MAX_FOLDERS`] of them, the first by path.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub folders: BTreeSet<String>,
+    /// The workspaces whose worktrees it lists, by absolute path, as many as
+    /// folders.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub worktrees: BTreeSet<String>,
     /// The repository it looks into, and at what.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository: Option<RepositorySight>,
@@ -82,6 +86,13 @@ pub enum WorkChange {
         path: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         folder: Option<Folder>,
+    },
+    /// The roots of the worktrees linked to the workspace `path`, apart from
+    /// its own folder, or none once the sight no longer lists them.
+    Worktrees {
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktrees: Option<Vec<String>>,
     },
     /// The repository as it is now, or none once the sight looks into none.
     Repository {
@@ -244,6 +255,31 @@ mod tests {
     }
 
     #[test]
+    fn a_workspaces_worktrees_are_asked_for_and_told_by_its_path() {
+        let sight = Sight {
+            worktrees: ["/src/api".to_string()].into(),
+            ..Sight::default()
+        };
+        let told = |worktrees| WorkChange::Worktrees {
+            path: "/src/api".into(),
+            worktrees,
+        };
+
+        assert_eq!(
+            serde_json::to_value(&sight).unwrap(),
+            json!({"worktrees": ["/src/api"]})
+        );
+        assert_eq!(
+            serde_json::to_value(told(Some(vec!["/src/api-wt/fix".into()]))).unwrap(),
+            json!({"part": "worktrees", "path": "/src/api", "worktrees": ["/src/api-wt/fix"]})
+        );
+        assert_eq!(
+            serde_json::to_value(told(None)).unwrap(),
+            json!({"part": "worktrees", "path": "/src/api"})
+        );
+    }
+
+    #[test]
     fn a_sight_names_what_extensions_add_to_and_the_kind_of_client_it_is() {
         let sight = Sight {
             subjects: [Subject::Machine].into(),
@@ -319,7 +355,6 @@ mod tests {
     #[test]
     fn a_sight_looks_into_a_repository_at_its_files_a_diff_or_its_log() {
         let sight = Sight {
-            folders: BTreeSet::new(),
             repository: Some(RepositorySight {
                 path: "/src/api".into(),
                 look: Look::Diff {

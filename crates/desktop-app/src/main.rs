@@ -59,20 +59,33 @@ async fn server_start() -> Result<(), String> {
     adroit_desktop::start_server(program).await
 }
 
-/// Shows the folder or file at `path` in the system's file manager.
+/// Shows what the folder at `path` holds in the system's file manager, or a
+/// file where it lies.
 #[tauri::command]
 fn reveal(path: PathBuf) -> Result<(), String> {
     let path = adroit_desktop::revealable(&path)?;
-    tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| e.to_string())
+    // Opening an application's folder would start it.
+    let application = path.extension().is_some_and(|kind| kind == "app");
+    if path.is_dir() && !application {
+        tauri_plugin_opener::open_path(path, None::<&str>)
+    } else {
+        tauri_plugin_opener::reveal_item_in_dir(path)
+    }
+    .map_err(|e| e.to_string())
 }
 
 /// The folder the user chooses in the system's folder dialog, opened in
 /// `from`; none when they cancel. The dialog shows this computer's folders,
 /// so the page asks for it only for the machine the app runs on.
 #[tauri::command]
-async fn pick_folder(window: Window, from: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
+async fn pick_folder(
+    window: Window,
+    from: Option<PathBuf>,
+    title: Option<String>,
+) -> Result<Option<PathBuf>, String> {
+    let title = title.as_deref().unwrap_or("Where the session starts");
     let from = from.filter(|path| !path.as_os_str().is_empty());
-    adroit_chat::dialog::pick_folder(Some(&window), "Where the session starts", from.as_deref())
+    adroit_chat::dialog::pick_folder(Some(&window), title, from.as_deref())
         .await
         .map_err(|unopened| unopened.to_string())
 }

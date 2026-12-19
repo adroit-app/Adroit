@@ -7,6 +7,7 @@ import { bindKeys } from "../src/page-keys.ts";
 import { bindRowMenu } from "../src/row-menu-dom.ts";
 import { shell } from "../src/shell.ts";
 import { sidebar } from "../src/sidebar.ts";
+import { sidebarFrame } from "../src/sidebar-frame.ts";
 import { NOW, ROOT, SESSIONS } from "./machine.ts";
 
 const meta: Meta = { title: "Tree open" };
@@ -24,7 +25,7 @@ export const FromTheTree: StoryObj = {
     const shown = element("output", { className: "layout-shown" });
     const fixture = content(frame, {
       key: "fixture.tree",
-      label: (resource) => (resource.kind === "file" ? resource.path : resource.id),
+      label: (resource) => ("path" in resource ? resource.path : resource.id),
       selected() {},
       changed(layout) {
         shown.textContent = layout.tabs
@@ -32,7 +33,7 @@ export const FromTheTree: StoryObj = {
             (tab) =>
               (tab.id === layout.active ? "*" : "") +
               panes(tab.root)
-                .map((pane) => (pane.resource.kind === "file" ? "" : pane.resource.id))
+                .map((pane) => ("path" in pane.resource ? "" : pane.resource.id))
                 .join("+"),
           )
           .join(" ");
@@ -53,11 +54,13 @@ export const FromTheTree: StoryObj = {
         return { close: () => input.remove() };
       },
     });
-    const tree = sidebar(() => NOW, { name: "fixture" }, undefined, undefined, undefined, {
+    const tree = sidebar(() => NOW, { name: "fixture" }, undefined, {
       at: (hash) => hash,
       open: (hash, where) => fixture.open(session(hash.slice("#/session/".length)), where, false),
     });
-    frame.sidebar.append(tree.element);
+    const all = sidebarFrame({});
+    all.list([tree]);
+    frame.sidebar.append(all.element);
     tree.update(SESSIONS, undefined);
     const run = bindKeys(frame, { waiting() {}, draft() {}, signal: bound.signal });
     bindRowMenu(frame.sidebar, { run }, bound.signal);
@@ -71,15 +74,10 @@ export const FromTheTree: StoryObj = {
 export const SessionsAndTerminals: StoryObj = {
   render: () => {
     const frame = shell();
-    const started = element("output", { className: "terminal-started" });
-    const tree = sidebar(
-      () => NOW,
-      { name: "mac-studio" },
-      async (cwd, command, session) => {
-        started.textContent = JSON.stringify({ cwd, command, session });
-      },
-    );
-    frame.sidebar.append(tree.element);
+    const tree = sidebar(() => NOW, { name: "mac-studio" });
+    const all = sidebarFrame({});
+    all.list([tree]);
+    frame.sidebar.append(all.element);
     const worktree = `${ROOT}/.claude/worktrees/redesign`;
     const codes: Record<string, string> = { "s-wait": "k7f3", "s-run": "m2pq" };
     const terminal = (id: string, title: string, cwd: string, session?: string) => ({
@@ -103,7 +101,6 @@ export const SessionsAndTerminals: StoryObj = {
         terminal("t-hand", "zsh", worktree),
       ],
     );
-    frame.element.append(started);
     return frame.element;
   },
 };

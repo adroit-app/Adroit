@@ -30,6 +30,7 @@ describe("settingsPlace", () => {
     expect(settingsPlace("#/settings/appearance")).toBe("appearance");
     expect(settingsPlace("#/settings/window")).toBe("window");
     expect(settingsPlace("#/settings/console")).toBe("console");
+    expect(settingsPlace("#/settings/editor")).toBe("editor");
     expect(settingsPlace("#/settings/details")).toBe("details");
     expect(settingsPlace("#/settings/keys")).toBe("keys");
     expect(settingsPlace("#/settings/about")).toBe("about");
@@ -74,7 +75,7 @@ describe("settingsNav", () => {
       ["This machine: studio", ["General", "Agents", "Programs", "Accept connections"]],
       [
         "All machines",
-        ["Appearance", "Window", "Console panel", "Details panel", "Keys", "Removed"],
+        ["Appearance", "Window", "Console panel", "Editor", "Details panel", "Keys", "Removed"],
       ],
     ]);
     expect(nav.foot.label).toBe("About");

@@ -39,8 +39,8 @@ and say which it is. Sessions waiting on the user are told of from every
 environment.
 
 A window lists every environment of each machine it lists, and one added
-anywhere appears in all of them. Environments are added from the context menu
-of a heading of the machine they are for. A new one starts with no sessions
+anywhere appears in all of them. Environments are added below the last one
+in the tree, or from the context menu of a heading of the machine they are for. A new one starts with no sessions
 and the settings a new machine has; no profile or login is copied to it.
 
 Renaming one from its heading names it in this browser or app. The name last

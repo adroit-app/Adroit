@@ -45,6 +45,9 @@ function outline(rows: readonly TreeRow[]): string[] {
 
 const FIX = "/src/app/.claude/worktrees/fix";
 
+/** What the user folded, by the keys of its rows. */
+const folded = (...keys: string[]) => new Map(keys.map((key) => [key, false]));
+
 describe("treeRows", () => {
   it("shows a conversation stopped and continued once", () => {
     const rows = treeRows(
@@ -55,6 +58,43 @@ describe("treeRows", () => {
       { machine: "here", filter: "" },
     );
     expect(rows.flatMap((row) => (row.kind === "session" ? [row.id] : []))).toEqual(["continued"]);
+  });
+
+  it("counts what runs under a heading as its workspace does", () => {
+    const terminal = {
+      cwd: "/src/app",
+      workspace: "/src/app",
+      worktree: "/src/app",
+      title: null,
+      cols: 80,
+      rows: 24,
+    };
+    const rows = treeRows(
+      [
+        session({ id: "on", code: "k7f3", running: true }),
+        session({ id: "asleep", state: "sleeping" }),
+        session({ id: "fixing", worktree: "/src/app/fix", running: true }),
+      ],
+      {
+        machine: "mac",
+        filter: "",
+        terminals: [
+          { ...terminal, id: "t", running: true },
+          { ...terminal, id: "e", running: true, editor: "Helix", session: "k7f3" },
+          { ...terminal, id: "over", running: false },
+        ],
+      },
+    );
+    expect(rows.find((row) => row.kind === "workspace")).toMatchObject({
+      running: { sessions: 2, terminals: 1, editors: 1 },
+    });
+    expect(rows.filter((row) => row.kind === "group")).toMatchObject([
+      { name: "Sessions", count: 3, running: { sessions: 2, terminals: 0, editors: 1 } },
+      { name: "Editors", depth: 4, running: { sessions: 0, terminals: 0, editors: 1 } },
+      { name: "Terminals", count: 2, running: { sessions: 0, terminals: 1, editors: 0 } },
+      { name: "Editors", depth: 2, running: { sessions: 0, terminals: 0, editors: 1 } },
+      { name: "Worktrees", count: 1, running: { sessions: 1, terminals: 0, editors: 0 } },
+    ]);
   });
 
   it("keeps a scratch repository's outside linked worktree in its own project group", () => {
@@ -286,7 +326,7 @@ describe("treeRows", () => {
     ]);
   });
 
-  it("lists the sessions of a workspace's own folder apart from those of its worktrees", () => {
+  it("lists the sessions of a workspace's own folder with those of its worktrees, which rest folded", () => {
     const rows = treeRows(
       [session({ id: "a", started: 2 }), session({ id: "b", started: 1, worktree: FIX, cwd: FIX })],
       { machine: "mac", filter: "" },
@@ -295,24 +335,24 @@ describe("treeRows", () => {
     expect(outline(rows)).toEqual([
       "environment mac -",
       "  workspace app -",
-      "    group Sessions (1) -",
+      "    group Sessions (2) -",
       "      session a",
+      "      session b",
       "    group Worktrees (1) -",
-      "      worktree .claude/worktrees/fix -",
-      "        session b",
+      "      worktree .claude/worktrees/fix +",
     ]);
   });
 
   it("folds a workspace's sessions and its worktrees apart", () => {
     const rows = treeRows(
       [session({ id: "a", started: 2 }), session({ id: "b", started: 1, worktree: FIX, cwd: FIX })],
-      { machine: "mac", filter: "", turned: new Set(["worktrees:/src/app", "sessions:/src/app"]) },
+      { machine: "mac", filter: "", turned: folded("worktrees:/src/app", "sessions:/src/app") },
     );
 
     expect(outline(rows)).toEqual([
       "environment mac -",
       "  workspace app -",
-      "    group Sessions (1) +",
+      "    group Sessions (2) +",
       "    group Worktrees (1) +",
     ]);
   });
@@ -323,24 +363,27 @@ describe("treeRows", () => {
       {
         machine: "mac",
         filter: "",
-        turned: new Set([`worktree:${FIX}`]),
+        turned: new Map([[`worktree:${FIX}`, true]]),
       },
     );
 
     expect(outline(rows)).toEqual([
       "environment mac -",
       "  workspace app -",
-      "    group Sessions (1) -",
+      "    group Sessions (2) -",
       "      session a",
+      "      session b",
       "    group Worktrees (1) -",
-      "      worktree .claude/worktrees/fix +",
+      "      worktree .claude/worktrees/fix -",
+      "        group Sessions (1) -",
+      "          session b",
     ]);
   });
 
   it("hides a folded machine's and a folded workspace's rows", () => {
     expect(
       outline(
-        treeRows([session({})], { machine: "mac", filter: "", turned: new Set(["environment"]) }),
+        treeRows([session({})], { machine: "mac", filter: "", turned: folded("environment") }),
       ),
     ).toEqual(["environment mac +"]);
     expect(
@@ -348,7 +391,7 @@ describe("treeRows", () => {
         treeRows([session({})], {
           machine: "mac",
           filter: "",
-          turned: new Set(["workspace:/src/app"]),
+          turned: folded("workspace:/src/app"),
         }),
       ),
     ).toEqual(["environment mac -", "  workspace app +"]);
@@ -399,7 +442,7 @@ describe("treeRows", () => {
         }),
         session({ id: "b", started: 1, worktree: FIX, cwd: FIX }),
       ],
-      { machine: "mac", filter: "CODEX", turned: new Set(["environment"]) },
+      { machine: "mac", filter: "CODEX", turned: folded("environment") },
     );
     expect(outline(rows)).toEqual([
       "environment mac -",

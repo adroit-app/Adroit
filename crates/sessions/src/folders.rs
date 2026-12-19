@@ -78,6 +78,31 @@ pub(crate) fn remember(dir: &Path, cwd: &str, agent: &str, started: u64) -> io::
     })
 }
 
+/// Puts the workspace `cwd` belongs to in the tree, as a folder to start in
+/// too, and gives its path.
+pub(crate) fn add(dir: &Path, cwd: &Path, now: u64) -> io::Result<String> {
+    let workspace = crate::workspace::place(cwd).workspace.display().to_string();
+    change(dir, |folders| {
+        let mut kept = false;
+        for folder in folders.iter_mut() {
+            if folder.workspace == workspace {
+                folder.hidden = false;
+                kept = true;
+            }
+        }
+        if !kept {
+            folders.push(WorkedFolder {
+                path: workspace.clone(),
+                workspace: workspace.clone(),
+                agent: String::new(),
+                started: now,
+                hidden: false,
+            });
+        }
+    })?;
+    Ok(workspace)
+}
+
 /// Takes the workspace `workspace` out of the tree.
 pub(crate) fn hide(dir: &Path, workspace: &str) -> io::Result<()> {
     change(dir, |folders| {
@@ -199,6 +224,22 @@ mod tests {
 
         remember(&machine.kept, &machine.repo(), "claude", 3).unwrap();
         assert_eq!(hidden(), [false, false]);
+    }
+
+    #[test]
+    fn a_workspace_is_put_in_the_tree_with_no_session_and_back_once_taken_out() {
+        let machine = machine();
+        let added = add(&machine.kept, Path::new(&machine.at("api")), 5).unwrap();
+        assert_eq!(added, machine.repo());
+        let listed = || list(&machine.kept).unwrap();
+        assert_eq!(listed()[0].path, machine.repo());
+        assert_eq!((listed()[0].agent.as_str(), listed()[0].started), ("", 5));
+
+        hide(&machine.kept, &machine.repo()).unwrap();
+        add(&machine.kept, &machine.repo, 6).unwrap();
+
+        assert_eq!(listed().len(), 1);
+        assert!(!listed()[0].hidden);
     }
 
     #[test]

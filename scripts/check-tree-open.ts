@@ -90,33 +90,37 @@ try {
       "2 next-Adroit",
       "3 session:s-wait",
       "4 session-terminals:k7f3",
-      "5 terminal:t-shell",
-      "5 terminal:t-vim",
+      "5 session-terminal:t-shell",
+      "5 session-terminal:t-vim",
+      "3 session:s-run",
+      "4 session-terminals:m2pq",
+      "5 session-terminal:t-dev",
       "3 session:s-web",
       "2 next-Adroit",
+      "3 terminal:t-shell",
+      "3 terminal:t-vim",
+      "3 terminal:t-dev",
+      "3 terminal:t-hand",
+      "2 next-Adroit",
       "3 redesign",
-      "4 session:s-run",
-      "5 session-terminals:m2pq",
-      "6 terminal:t-dev",
-      "4 redesign",
-      "5 terminal:t-hand",
       "1 adroit-chat",
       "2 adroit-chat",
       "3 session:s-chat",
     ],
   );
-  const group = page.locator('[data-key="session-terminals:m2pq"]');
-  await group.getByLabel("Open shell here").click();
-  assert.equal(
-    JSON.parse((await page.locator(".terminal-started").textContent()) ?? "{}").session,
-    "m2pq",
+  assert.deepEqual(
+    await page
+      .locator('[data-key="session-terminals:m2pq"]')
+      .evaluate((row) => [row.dataset.terminalCwd?.split("/").at(-1), row.dataset.conversation]),
+    ["redesign", "m2pq"],
     "a terminal started beside a session's others is opened from that session",
   );
-  const folder = page.locator('[data-kind="worktree"]');
   await page.mouse.move(1000, 600);
-  assert.equal(await folder.getByLabel("Open shell here").isVisible(), false);
-  await folder.hover();
-  assert.equal(await folder.getByLabel("Open shell here").isVisible(), true);
+  assert.equal(
+    await page.locator('[data-kind="worktree"]').getByLabel("More").isVisible(),
+    true,
+    "a worktree's menu shows without pointing at it",
+  );
   await page.screenshot({ path: "dist/shots/tree-terminals.png" });
   console.log("Opening from the tree checks passed");
 } finally {

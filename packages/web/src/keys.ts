@@ -4,7 +4,7 @@
 import { parse, TomlError } from "smol-toml";
 
 /** Where the keys are: the tree, the content, the details, or a text being written. */
-export type Area = "tree" | "content" | "details" | "files" | "prompt" | "terminal";
+export type Area = "tree" | "content" | "details" | "files" | "prompt" | "editor" | "terminal";
 
 export type Action =
   | "file.new"
@@ -20,7 +20,7 @@ export type Action =
   | `details.tab ${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
   | "settings.open"
   | "shell.open"
-  | "neovim.open"
+  | "editor.save"
   | "session.stop"
   | "session.forget"
   | "session.resume"
@@ -58,6 +58,7 @@ export type Action =
   | "waiting.next"
   | "waiting.prev"
   | "session.new"
+  | "session.here"
   | "session.rename"
   | "cursor.down"
   | "cursor.up"
@@ -80,8 +81,8 @@ const GLOBAL: Bindings = {
   "Mod+b": "tree.toggle",
   "Mod+d": "details.toggle",
   "Mod+,": "settings.open",
-  "Mod+s": "shell.open",
-  "Mod+e": "neovim.open",
+  "Mod+l": "session.here",
+  "Mod+t": "shell.open",
   "Mod+Backspace": "session.stop",
   "Mod+o": "session.resume",
   "Mod+f": "filter",
@@ -122,6 +123,8 @@ const GLOBAL: Bindings = {
   "Ctrl+q t": "window.top",
   "Ctrl+q b": "window.bottom",
   "Ctrl+q n": "session.new",
+  // A browser keeps Mod+t for its own tabs.
+  "Ctrl+q T": "shell.open",
   "Mod+w": "tab.close",
   "Ctrl+q g Tab": "tab.last",
   "Ctrl+q g >": "tab.move_next",
@@ -136,12 +139,7 @@ const GLOBAL: Bindings = {
 
 const AREAS: Readonly<Record<Area, Bindings>> = {
   tree: {
-    R: "session.rename",
-    $: "shell.open",
-    e: "neovim.open",
-    X: "session.stop",
-    D: "session.forget",
-    O: "session.resume",
+    F2: "session.rename",
     "/": "filter",
     j: "cursor.down",
     ArrowDown: "cursor.down",
@@ -157,6 +155,7 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
   },
   content: { i: "prompt.write", a: "prompt.write", F2: "session.rename", R: "session.rename" },
   details: {
+    F2: "session.rename",
     "1": "details.tab 1",
     "2": "details.tab 2",
     "3": "details.tab 3",
@@ -177,6 +176,7 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
     D: "file.trash",
   },
   prompt: { Escape: "prompt.leave" },
+  editor: { "Mod+s": "editor.save", Escape: "prompt.leave" },
   terminal: {},
 };
 
@@ -186,6 +186,7 @@ export const AREA_NAMES: readonly Area[] = [
   "details",
   "files",
   "prompt",
+  "editor",
   "terminal",
 ];
 
@@ -228,6 +229,11 @@ export function boundAt(area: Area): Readonly<Record<string, Action | "none">> {
 // The area's own bindings over the global ones, so that its none hides one.
 function boundIn(area: Area): Changes {
   const global = table("global");
+  if (area === "editor") {
+    // Finding in the file is the editor's own.
+    const { "Mod+f": _, ...kept } = held(global);
+    return { ...kept, ...table(area) };
+  }
   return { ...(area === "prompt" ? held(global) : global), ...table(area) };
 }
 
@@ -259,6 +265,9 @@ export function sequence(keys: string): string {
   return [first, ...later.map((key) => laterKey(first, key))].join(" ");
 }
 
+/** Actions there were once: a `keys.toml` still naming one keeps its other bindings. */
+const GONE: ReadonlySet<string> = new Set(["neovim.open"]);
+
 /** The changes `text` makes, or what is wrong with it. */
 export function keyFile(text: string): KeyFile | string {
   let read: Record<string, unknown>;
@@ -287,6 +296,7 @@ export function keyFile(text: string): KeyFile | string {
     const changes: Record<string, Action | "none"> = {};
     for (const [keys, action] of Object.entries(entries)) {
       if (typeof action !== "string") return `${keys} in [${name}] is bound to no action`;
+      if (GONE.has(action)) continue;
       const known = action === "none" ? action : ACTIONS.find((one) => one === action);
       if (known === undefined) return `${action}, bound to ${keys} in [${name}], is not an action`;
       changes[sequence(keys)] = known;
@@ -472,6 +482,10 @@ const HINTS: Readonly<Record<Area, readonly Hint[]>> = {
     { keys: "Esc", does: "unselect" },
   ],
   prompt: [{ keys: "Esc", does: "leave" }],
+  editor: [
+    { keys: "Mod+s", does: "save" },
+    { keys: "Esc", does: "leave" },
+  ],
   terminal: [],
 };
 
@@ -516,9 +530,10 @@ const DOES: Readonly<Record<Action, string>> = {
   "details.tab 8": "Show the details' eighth tab",
   "details.tab 9": "Show the details' ninth tab",
   "settings.open": "Open Settings",
-  "shell.open": "Open a shell in the worktree",
-  "neovim.open": "Open Neovim in the worktree",
-  "session.stop": "Stop the session, keeping its conversation",
+  "shell.open": "Open a terminal in the folder selected or shown",
+  "editor.save": "Save the file written in Adroit's own editor",
+  "session.stop":
+    "Stop the session, keeping its conversation; forget one already stopped, after asking",
   "session.forget":
     "Forget the stopped session selected in the tree, or else the one shown, after asking; its agent keeps the conversation, for a new session to resume",
   "session.resume": "Choose a kept conversation to continue in a new session",
@@ -569,6 +584,7 @@ const DOES: Readonly<Record<Action, string>> = {
   "waiting.next": "Show the next session waiting on you",
   "waiting.prev": "Show the previous session waiting on you",
   "session.new": "Draft a new session",
+  "session.here": "Draft a new session in the folder selected or shown",
   "session.rename": "Rename the session",
   "cursor.down": "Move to the next row",
   "cursor.up": "Move to the previous row",

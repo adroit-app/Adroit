@@ -314,6 +314,8 @@ name their `call`:
 | `plan_worktree` | `path`, `name`, and optional `from`, as for creation | `{"path": "…"}` |
 | `create_worktree` | `path`, `name`, and optional `from` naming its base | `{"path": "…", "worktree": …}` |
 | `remove_worktree` | `worktree` | `null` |
+| `worktrees` | `root` | `["…"]`: the roots of the worktrees linked to the one there, the main one left out |
+| `delete_worktree` | `root` | `null` |
 
 - Paths are absolute; the paths of `files` are relative to the root.
 - The core asks every provider of version control for a folder's root and
@@ -337,7 +339,31 @@ name their `call`:
   without fetching; an invalid revision refuses creation. What it says of the worktree,
   `worktree`, is kept by the core and handed back as it was to
   `remove_worktree`.
+- `worktrees` is asked often, so it is to be cheap.
+- `remove_worktree` takes back a worktree just made. `delete_worktree` deletes
+  one the user worked in, with what is not committed in it, keeping its branch
+  and commits; the main one is refused.
 - A provider answers each request on its own; a slow one holds no other up.
 
 Adroit's own are `adroit.git` and `adroit.jj`; jj ranks above git, as a
 colocated repository is kept by both.
+
+### Editors
+
+A machine provider of the kind `editor` offers an [editor](editors.md) that
+runs in a terminal. Every one is offered beside the others, in rank order. Its
+requests name their `call`:
+
+| Call | Params | Answer |
+| --- | --- | --- |
+| `offer` | | `{"name": "Helix", "program": "hx"}`, or `null` when it has none to offer |
+| `open` | `path` | `{"command": ["hx", "/work/a.rs"]}` |
+
+- `name` is what the user calls the editor, and `program` the program it
+  runs, by name or absolute path. The editor is offered while that program is
+  found on the machine.
+- `command` runs the editor in a terminal on the file at the absolute `path`,
+  until the user leaves it.
+
+Adroit's own are `adroit.neovim`, `adroit.helix`, `adroit.emacs` and
+`adroit.other-editor`, whose `command` setting names any other.

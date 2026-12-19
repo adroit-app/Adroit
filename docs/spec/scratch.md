@@ -1,7 +1,7 @@
 # Scratch sessions
 
 A new-session draft with no folder chosen starts in the machine's scratch
-folder. The picker offers a scratch draft, shell or Neovim terminal without
+folder. The picker offers a scratch draft or terminal without
 requiring a project. Opening a draft does not create the folder; using it for
 a session or terminal does. Starting without a project never chooses a recent
 project implicitly.

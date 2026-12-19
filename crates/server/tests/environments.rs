@@ -259,6 +259,50 @@ async fn a_session_is_listed_only_in_the_environment_it_started_in() {
 }
 
 #[tokio::test]
+async fn a_worktree_another_environment_works_in_is_not_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, connection) = start(dir.path(), Listed::default()).await;
+    add(&connection, "work").await;
+    let worktree = dir.path().join("fix");
+    std::fs::create_dir(&worktree).unwrap();
+    started(&connection, "@work/sessions", &worktree).await;
+
+    let path = worktree.display().to_string();
+    let reply = ask(
+        &connection,
+        "sessions",
+        SessionsRequest::DeleteWorktree { path },
+    )
+    .await
+    .unwrap();
+
+    let SessionsReply::Refused { reason } = reply else {
+        panic!("expected a refusal, got {reply:?}");
+    };
+    assert!(reason.contains("a session still runs"), "{reason}");
+}
+
+#[tokio::test]
+async fn a_worktree_is_kept_for_what_an_unreadable_environment_left_running_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let listed = Listed {
+        others: Mutex::new(vec![environment("work", "Work")]),
+        unreadable: vec!["work".into()],
+    };
+    let worktree = dir.path().join("fix").display().to_string();
+    let _running = left_running(&sessions_in(&dir.path().join("state"), "work"), &worktree);
+    let (_, connection) = start(dir.path(), listed).await;
+
+    let request = SessionsRequest::DeleteWorktree { path: worktree };
+    let reply = ask(&connection, "sessions", request).await.unwrap();
+
+    let SessionsReply::Refused { reason } = reply else {
+        panic!("expected a refusal, got {reply:?}");
+    };
+    assert!(reason.contains("a session still runs"), "{reason}");
+}
+
+#[tokio::test]
 async fn a_machine_that_lists_no_other_holds_the_default_environment_alone() {
     let dir = tempfile::tempdir().unwrap();
     let (_, connection) = start(dir.path(), Listed::default()).await;
@@ -363,6 +407,17 @@ async fn an_environment_is_deleted_with_what_it_kept_once_nothing_runs_in_it() {
     assert_eq!(sessions(&connection, "sessions").await, [home.id.as_str()]);
 }
 
+/// A session recorded in `kept` as at work in `cwd`, running until dropped.
+fn left_running(kept: &Path, cwd: &str) -> tokio::net::UnixListener {
+    std::fs::create_dir_all(kept).unwrap();
+    let record = serde_json::json!({
+        "id": "left", "cwd": cwd, "agent": "claude", "command": [],
+        "host": "perl", "started": 1,
+    });
+    std::fs::write(kept.join("left.json"), record.to_string()).unwrap();
+    tokio::net::UnixListener::bind(kept.join("left.sock")).unwrap()
+}
+
 #[tokio::test]
 async fn one_whose_settings_do_not_read_is_deleted_once_nothing_runs_in_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -374,18 +429,7 @@ async fn one_whose_settings_do_not_read_is_deleted_once_nothing_runs_in_it() {
         unreadable: vec!["work".into(), "never".into()],
     };
     let state = dir.path().join("state");
-    let kept = sessions_in(&state, "work");
-    std::fs::create_dir_all(&kept).unwrap();
-    std::fs::write(
-        kept.join("left.json"),
-        serde_json::to_vec(&serde_json::json!({
-            "id": "left", "cwd": "/", "agent": "claude", "command": [],
-            "host": "perl", "started": 1,
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    let running = tokio::net::UnixListener::bind(kept.join("left.sock")).unwrap();
+    let running = left_running(&sessions_in(&state, "work"), "/");
     let (_, connection) = start(dir.path(), listed).await;
     let delete = |id: &str| EnvironmentsRequest::Delete { id: id.into() };
 

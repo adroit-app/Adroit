@@ -8,8 +8,8 @@ import {
   type Resource,
   serializeLayout,
 } from "../src/layout.ts";
-import { shell } from "../src/shell.ts";
 import { machineView } from "../src/machine-view.ts";
+import { shell } from "../src/shell.ts";
 import { ADDED } from "./machine.ts";
 
 const meta: Meta = { title: "Content" };
@@ -34,7 +34,7 @@ export const TabsAndSplits: StoryObj = {
       label: (resource) =>
         resource.kind === "session"
           ? "Session A"
-          : resource.kind === "file"
+          : "path" in resource
             ? resource.path
             : resource.id === "terminal-a"
               ? "Terminal A"
@@ -49,7 +49,7 @@ export const TabsAndSplits: StoryObj = {
           value: resource.kind === "session" ? "Session A" : "Terminal B",
         });
         view.dataset.mountId = String(++mounts);
-        view.dataset.resourceId = resource.kind === "file" ? resource.path : resource.id;
+        view.dataset.resourceId = "path" in resource ? resource.path : resource.id;
         pane.center.append(view);
         pane.details.textContent = resource.kind;
         pane.describes(true);
@@ -166,7 +166,7 @@ export const TabsOverflowing: StoryObj = {
     const fixture = content(frame, {
       keep: { getItem: () => null, setItem() {} },
       key: "fixture.overflow",
-      label: (resource) => (resource.kind === "file" ? resource.path : resource.id),
+      label: (resource) => ("path" in resource ? resource.path : resource.id),
       selected() {},
       async mount() {
         return { close() {} };

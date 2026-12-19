@@ -32,6 +32,7 @@ use crate::environments::{Around, Environments, Held, Opening, Store, Told, Vari
 use crate::terminals::Terminals;
 use adroit_files::{Files, Part, Tickets};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
+use adroit_protocol::editing::EditingRequest;
 use adroit_protocol::environments::{DEFAULT, Environment, EnvironmentsRequest, opened_in};
 use adroit_protocol::extension::{CommandReply, CommandRequest};
 use adroit_protocol::file::{FileReply, FileRequest};
@@ -155,6 +156,8 @@ pub(super) struct Shared {
     /// The changes of how the sessions stand, numbered for those who follow them.
     changes: crate::changes::Changes,
     clones: crate::cloning::Clones,
+    /// Other machines' files, as they are edited here.
+    copies: crate::editing::Copies,
     blobs: Blobs,
     files: Arc<Files>,
     tickets: Arc<Tickets>,
@@ -445,6 +448,7 @@ async fn open_shared(
             None => terminals,
         },
         clones: crate::cloning::Clones::new(state.join("clones")).with_variables(variables),
+        copies: crate::editing::Copies::open(state.join("edits"))?,
         changes: crate::changes::Changes::open(&state.join("changes.jsonl"))?,
         blobs: Blobs { dir: sessions },
         files: Arc::new(Files {
@@ -577,7 +581,7 @@ async fn answer(stream: Stream, served: &Arc<Served>) {
             let name = name.to_string();
             match served.environments.get(id) {
                 Ok((shared, mut open)) => tokio::select! {
-                    () = answer_in(stream, &name, &shared) => {}
+                    () = answer_in(stream, &name, &shared, served) => {}
                     // Dropping the stream cuts it: what it was served with is gone.
                     _ = open.changed() => {}
                 },
@@ -628,9 +632,9 @@ async fn answer_environments(mut stream: Stream, served: &Arc<Served>) {
 }
 
 /// Answers a stream opened in an environment, named `name` there.
-async fn answer_in(stream: Stream, name: &str, shared: &Arc<Shared>) {
+async fn answer_in(stream: Stream, name: &str, shared: &Arc<Shared>, served: &Served) {
     match name {
-        "sessions" => answer_sessions(stream, shared).await,
+        "sessions" => answer_sessions(stream, shared, served).await,
         "profiles" => {
             answer_once(stream, async |asked| {
                 crate::profiles::answer(
@@ -652,6 +656,7 @@ async fn answer_in(stream: Stream, name: &str, shared: &Arc<Shared>) {
         "host" => answer_once(stream, crate::host::answer).await,
         "work" => adroit_work::serve(stream, &shared.extensions).await,
         "terminals" => answer_terminals(stream, &shared.terminals).await,
+        "editing" => answer_editing(stream, shared).await,
         "settings" => {
             answer_once(stream, async |asked| {
                 let kept = shared.keep_settings.as_deref();
@@ -697,7 +702,7 @@ async fn answer_in(stream: Stream, name: &str, shared: &Arc<Shared>) {
 
 /// Answers a `sessions` stream: one request and its answer, or a watch that
 /// sends the list each time it changes until the client ends the stream.
-async fn answer_sessions(mut stream: Stream, shared: &Shared) {
+async fn answer_sessions(mut stream: Stream, shared: &Shared, served: &Served) {
     let sessions = &shared.sessions;
     let Ok(Some(message)) = stream.recv().await else {
         return;
@@ -709,7 +714,14 @@ async fn answer_sessions(mut stream: Stream, shared: &Shared) {
     if !matches!(request, SessionsRequest::Watch { .. }) {
         send(
             &stream,
-            &answer_session_action(request, sessions, &shared.terminals, &shared.changes).await,
+            &answer_session_action(
+                request,
+                sessions,
+                &shared.terminals,
+                &shared.changes,
+                served,
+            )
+            .await,
         )
         .await;
         stream.finish();
@@ -726,6 +738,7 @@ async fn answer_session_action(
     sessions: &Sessions,
     terminals: &Terminals,
     changes: &crate::changes::Changes,
+    served: &Served,
 ) -> SessionsReply {
     let result = match request {
         SessionsRequest::Native { id, cols, rows } => {
@@ -756,6 +769,16 @@ async fn answer_session_action(
                         config_options: Vec::new(),
                     })
                     .await),
+                Err(reason) => Err(reason),
+            }
+        }
+        SessionsRequest::DeleteWorktree { path } => {
+            match crate::environments::unused(served, &path).await {
+                Ok(()) => {
+                    return sessions
+                        .answer(SessionsRequest::DeleteWorktree { path })
+                        .await;
+                }
                 Err(reason) => Err(reason),
             }
         }
@@ -1089,6 +1112,25 @@ async fn answer_file(mut stream: Stream, shared: &Shared) {
             });
             send(&stream, &reply).await;
         }
+        FileRequest::ReadText { path } => {
+            let reply =
+                tokio::task::spawn_blocking(move || adroit_files::read_text(Path::new(&path)))
+                    .await
+                    .unwrap_or_else(|error| FileReply::Refused {
+                        reason: error.to_string(),
+                    });
+            send(&stream, &reply).await;
+        }
+        FileRequest::WriteText { path, text, over } => {
+            let reply = tokio::task::spawn_blocking(move || {
+                adroit_files::write_text(Path::new(&path), &text, &over)
+            })
+            .await
+            .unwrap_or_else(|error| FileReply::Refused {
+                reason: error.to_string(),
+            });
+            send(&stream, &reply).await;
+        }
         FileRequest::Find { path } => {
             let reply = if Path::new(&path).is_absolute() {
                 found(&path, extensions).await
@@ -1210,6 +1252,31 @@ async fn answer_terminals(mut stream: Stream, terminals: &Terminals) {
     // Polled rather than told: felis tells no one of a terminal starting or
     // ending but a subscriber of its own, and the list is small.
     watch(stream, || terminals.answer(TerminalsRequest::List)).await;
+}
+
+/// Answers an `editing` stream as [`answer_terminals`] answers a `terminals`
+/// one.
+async fn answer_editing(mut stream: Stream, shared: &Shared) {
+    let Ok(Some(message)) = stream.recv().await else {
+        return;
+    };
+    let Ok(request) = serde_json::from_slice::<EditingRequest>(&message) else {
+        stream.reset("the request does not read");
+        return;
+    };
+    if request == EditingRequest::Watch {
+        watch(stream, || shared.copies.listed(&shared.terminals)).await;
+        return;
+    }
+    let reply = crate::editing::answer(
+        request,
+        &shared.copies,
+        &shared.extensions,
+        &shared.terminals,
+    )
+    .await;
+    send(&stream, &reply).await;
+    stream.finish();
 }
 
 /// Sends what `list` answers, and again each time it answers differently,
@@ -1342,7 +1409,7 @@ fn lock(state: &Path) -> io::Result<std::fs::File> {
 
 /// Makes `dir`, readable by this user alone: it holds the server's key and
 /// the sockets that admit this user's clients with no pairing.
-fn private_dir(dir: &Path) -> io::Result<()> {
+pub(super) fn private_dir(dir: &Path) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {

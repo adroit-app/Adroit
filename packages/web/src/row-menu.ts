@@ -1,6 +1,7 @@
 // What a tree row's context menu offers: what its keys and its own buttons
 // already do, and copying what names it.
 
+import type { IconName } from "./icons.ts";
 import type { Action } from "./keys.ts";
 import type { OpenWhere } from "./sidebar.ts";
 
@@ -10,17 +11,37 @@ export type Held = "only" | "default" | "other";
 /** What is done to a machine's environments from a heading. */
 export type EnvironmentChange = "add" | "rename" | "remove" | "delete";
 
+/** Something the tree does to a row, offered in the row's menu. */
+export interface RowAct {
+  label: string;
+  icon: IconName;
+  /** Offered, but nothing to do now. */
+  disabled?: boolean;
+  /** Offered at the menu's foot, apart. */
+  last?: boolean;
+}
+
 /** A row as its menu sees it. */
 export interface RowShape {
-  kind: "session" | "terminal" | "environment" | "workspace" | "group" | "worktree";
+  kind:
+    | "session"
+    | "terminal"
+    | "environment"
+    | "workspace"
+    | "group"
+    | "worktree"
+    | "file"
+    | "directory";
   name: string;
   path?: string;
   /** Whether a session's agent has ended, so it can be forgotten rather than stopped. */
   ended?: boolean;
   /** Whether a row that folds is open. */
   open?: boolean;
-  /** The titles of the row's own buttons. */
-  buttons: readonly string[];
+  /** What can be started in its folder: a session and terminals, or terminals alone. */
+  starts?: "all" | "terminals";
+  /** What the tree itself does to the row. */
+  acts?: readonly RowAct[];
   /** What a heading's environment is to its machine. */
   environment?: Held;
   /** What revealing its folder in the system's file manager is called, where it can be. */
@@ -28,14 +49,14 @@ export interface RowShape {
 }
 
 /**
- * One choice: an action as its key runs it, a button of the row, a copy,
+ * One choice: an action as its key runs it, what the tree does to the row, a copy,
  * revealing a folder, starting a session where the row is, changing the
  * machine's environments, or opening or folding the row. `apart` begins a
  * group the menu draws apart from the one before.
  */
 export type Entry = (
   | { label: string; action: Action }
-  | { label: string; button: string }
+  | { label: string; act: string; icon: IconName; disabled?: boolean }
   | { label: string; copy: string }
   | { label: string; reveal: string }
   | { label: string; start: true }
@@ -47,8 +68,7 @@ export type Entry = (
 // What starts in the folder of the row, as Adroit's menu offers it on every row.
 const HERE: readonly Entry[] = [
   { label: "New session here", start: true, apart: true },
-  { label: "Shell here", action: "shell.open" },
-  { label: "Neovim here", action: "neovim.open" },
+  { label: "Terminal here", action: "shell.open" },
 ];
 
 // What restarts on the machine a heading names, as the old Adroit's menu bar offered.
@@ -92,14 +112,90 @@ export function rowEntries(row: RowShape): Entry[] {
         { label: "Copy name", copy: row.name, apart: true },
         ...HERE,
       ];
-    default:
+    case "file":
       return [
-        { label: row.open ? "Fold" : "Unfold", fold: true },
-        ...row.buttons.map((title) => ({ label: title, button: title })),
-        ...(row.path ? [{ label: "Copy path", copy: row.path }] : []),
-        ...(row.path && row.reveal ? [{ label: row.reveal, reveal: row.path }] : []),
-        ...(row.environment ? ENVIRONMENTS[row.environment] : []),
-        ...(row.kind === "environment" ? MACHINE : []),
+        { label: "Open", open: "here" },
+        { label: "Open in new tab", open: "tab" },
+        ...acts(row, false),
+        ...(row.path ? [{ label: "Copy path", copy: row.path, apart: true as const }] : []),
       ];
+    default:
+      return grouped([
+        row.starts === "all" ? HERE : row.starts === "terminals" ? HERE.slice(1) : [],
+        acts(row, false),
+        [
+          { label: row.open ? "Fold" : "Unfold", fold: true },
+          ...(row.path ? [{ label: "Copy path", copy: row.path }] : []),
+          ...(row.path && row.reveal ? [{ label: row.reveal, reveal: row.path }] : []),
+        ],
+        row.environment ? ENVIRONMENTS[row.environment] : [],
+        row.kind === "environment" ? MACHINE : [],
+        acts(row, true),
+      ]);
   }
+}
+
+function acts(row: RowShape, last: boolean): Entry[] {
+  return (row.acts ?? [])
+    .filter((act) => (act.last === true) === last)
+    .map(({ label, icon, disabled }) => ({
+      label,
+      act: label,
+      icon,
+      ...(disabled ? { disabled } : {}),
+    }));
+}
+
+/** `groups` one after another, each but the first that has any drawn apart. */
+function grouped(groups: readonly (readonly Entry[])[]): Entry[] {
+  return groups
+    .filter((group) => group.length > 0)
+    .flatMap((group, nth) =>
+      group.map((entry, at) => {
+        const { apart: _, ...rest } = entry;
+        return (nth > 0 && at === 0 ? { ...rest, apart: true } : rest) as Entry;
+      }),
+    );
+}
+
+/** What opening a folder in the file manager is called on the system `userAgent` names. */
+export function openFolderLabel(userAgent: string): string {
+  if (userAgent.includes("Mac")) return "Open in Finder";
+  if (userAgent.includes("Windows")) return "Open in File Explorer";
+  return "Open in File Manager";
+}
+
+const ACTION_ICONS: Partial<Record<Action, IconName>> = {
+  "shell.open": "terminal",
+  "session.rename": "pencil",
+  "session.stop": "player-stop",
+  "session.forget": "trash",
+  "server.restart": "refresh",
+  "terminal_host.restart": "refresh",
+};
+
+const ENVIRONMENT_ICONS: Readonly<Record<EnvironmentChange, IconName>> = {
+  add: "plus",
+  rename: "pencil",
+  remove: "eye-off",
+  delete: "trash",
+};
+
+/** The action whose keys do what `entry` does. */
+export function entryAction(entry: Entry): Action | undefined {
+  // The keys that stop a session forget one already stopped.
+  if ("action" in entry) return entry.action === "session.forget" ? "session.stop" : entry.action;
+  return "start" in entry ? "session.here" : undefined;
+}
+
+/** The icon drawn before `entry`. */
+export function entryIcon(entry: Entry): IconName | undefined {
+  if ("act" in entry) return entry.icon;
+  if ("action" in entry) return ACTION_ICONS[entry.action];
+  if ("environment" in entry) return ENVIRONMENT_ICONS[entry.environment];
+  if ("copy" in entry) return "copy";
+  if ("reveal" in entry) return "folder-open";
+  if ("start" in entry) return "message-plus";
+  if ("open" in entry) return entry.open === "tab" ? "browser-plus" : "arrow-right";
+  return entry.label === "Fold" ? "chevron-right" : "chevron-down";
 }

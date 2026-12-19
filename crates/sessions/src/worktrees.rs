@@ -28,6 +28,12 @@ pub trait Worktrees: Send + Sync {
         from: Option<&'a Fetched>,
     ) -> Boxed<'a, Result<String, String>>;
 
+    /// Deletes the worktree at `path`, whoever made it, with what is not
+    /// committed in it; its branch and commits stay.
+    fn delete<'a>(&'a self, _path: &'a str) -> Boxed<'a, Result<(), String>> {
+        Box::pin(async { Err("this version control cannot delete a worktree".into()) })
+    }
+
     /// Takes back the worktree at `path` it made.
     fn remove<'a>(&'a self, path: &'a str) -> Boxed<'a, Result<(), String>>;
 }

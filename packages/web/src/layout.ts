@@ -5,7 +5,9 @@ export type Resource =
       readonly machine: string;
       readonly id: string;
     }
-  | { readonly kind: "file"; readonly machine: string; readonly path: string };
+  | { readonly kind: "file"; readonly machine: string; readonly path: string }
+  /** A file in Adroit's own editor. */
+  | { readonly kind: "edit"; readonly machine: string; readonly path: string };
 export interface PaneNode {
   readonly kind: "pane";
   readonly id: string;
@@ -49,7 +51,7 @@ export function resourceKey(resource: Resource): string {
   return JSON.stringify([
     resource.machine,
     resource.kind,
-    resource.kind === "file" ? resource.path : resource.id,
+    "path" in resource ? resource.path : resource.id,
   ]);
 }
 
@@ -578,7 +580,7 @@ export function parseLayout(text: string | null): Layout {
     const resource = (one: unknown): boolean =>
       object(one) &&
       nonempty(one.machine) &&
-      (one.kind === "file"
+      (one.kind === "file" || one.kind === "edit"
         ? nonempty(one.path)
         : (one.kind === "session" || one.kind === "terminal" || one.kind === "draft") &&
           nonempty(one.id));

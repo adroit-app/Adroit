@@ -74,6 +74,7 @@ macOS execution checks are requested through the Native verification workflow.
 | `crates/server/` | what a machine serves over Adroit Link: admitting clients, routing each stream they open, and its terminals, kept in its terminal host |
 | `crates/sessions/` | the sessions a machine runs, each in a session host of its own: their records, their images, the copies of the program their hosts run from, and reaching one through its host |
 | `crates/processes/` | the processes a session's agent started, read from the machine's process table, and stopping one |
+| `crates/editors/` | adroit.neovim, adroit.helix, adroit.emacs and adroit.other-editor: the editors files open in, as extensions |
 | `crates/files/` | the machine's folders as clients look through them: the `file` stream, and the folders the work stream shows |
 | `crates/work/` | the `work` stream: what a window shows of the machine's work, kept current while it is shown |
 | `crates/mcp/` | the MCP server each session gives its agent: the tools that reach the machine's other sessions |
@@ -132,6 +133,7 @@ Scoped Commits:
 | `vcs-provider` | `crates/vcs-provider/` |
 | `server` | `crates/server/` |
 | `sessions` | `crates/sessions/` |
+| `editors` | `crates/editors/` |
 | `files` | `crates/files/` |
 | `work` | `crates/work/` |
 | `app` | `crates/adroit-next/` |

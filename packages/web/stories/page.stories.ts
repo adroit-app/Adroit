@@ -20,6 +20,7 @@ import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
 import type { AskPairing, Peer } from "../src/settings-pairing.ts";
 import { type Shell, shell } from "../src/shell.ts";
 import { sidebar } from "../src/sidebar.ts";
+import { sidebarFrame } from "../src/sidebar-frame.ts";
 import { profileSignIn } from "../src/sign-in.ts";
 import { applyTheme, themeChoice } from "../src/theme.ts";
 import { namedTheme } from "../src/themes.ts";
@@ -51,11 +52,13 @@ function framed(
   folders: readonly WorkedFolder[] = [],
 ) {
   const frame = shell();
-  const tree = sidebar(() => NOW, { name: "mac-studio" }, undefined, undefined, undefined, {
+  const tree = sidebar(() => NOW, { name: "mac-studio" }, undefined, {
     at: (hash) => hash,
     hideFolder() {},
   });
-  frame.sidebar.append(tree.element);
+  const all = sidebarFrame({});
+  all.list([tree]);
+  frame.sidebar.append(all.element);
   const sessions = stopped
     ? SESSIONS.map((session) =>
         session.id === shown ? { ...session, running: false, waiting: false } : session,
@@ -480,16 +483,13 @@ export const SessionByKeys: StoryObj = {
     const row = canvasElement.querySelector<HTMLElement>('.sidebar [data-key="session:s-wait"]');
     if (!row) throw new Error("no row for the session");
     row.focus();
-    press("X");
-    press("$");
-    canvasElement.querySelector<HTMLElement>(".sidebar [data-terminal-cwd]")?.focus();
-    press("e");
-    row.focus();
+    press("Backspace", mod);
+    press("t", mod);
     press("/");
     if (!document.activeElement?.classList.contains("filter-field-input"))
       throw new Error("the filter did not take the keys");
     const said = asked.join(" | ");
-    if (!said.startsWith('stop {"session":"s-wait"} | shell {"session":"s-wait"} | nvim {"cwd":'))
+    if (said !== 'stop {"session":"s-wait"} | shell {"session":"s-wait"}')
       throw new Error(`the keys asked for ${said}`);
   },
 };
@@ -840,6 +840,7 @@ export const SettingsGeneral: StoryObj = {
   },
 };
 export const SettingsAppearance: StoryObj = { render: () => settings("appearance") };
+export const SettingsEditor: StoryObj = { render: () => settings("editor") };
 export const SettingsWindow: StoryObj = { render: () => settings("window") };
 export const SettingsAbout: StoryObj = { render: () => settings("about") };
 

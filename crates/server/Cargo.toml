@@ -22,10 +22,10 @@ adroit-term.workspace = true
 adroit-work.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
 tokio-tungstenite.workspace = true
 
 [dev-dependencies]
 adroit-extension.workspace = true
 adroit-session-host.workspace = true
-tempfile.workspace = true

@@ -16,6 +16,12 @@ export interface Terminal {
   /** The code of the conversation it was opened from. */
   session?: string;
   running: boolean;
+  /** The file an editor's was opened for, and the machine that is on when it is another. */
+  editing?: { editor: string; machine?: string; path: string };
+  /** The editor the tree lists it as, by its name, such as `Neovim`. */
+  editor?: string;
+  /** Where the page shows it, when that is not in the environment the tree lists it in. */
+  address?: string;
   rows: number;
   cols: number;
 }

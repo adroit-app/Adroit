@@ -33,6 +33,20 @@ and `{"op":"trash","paths":["/work/a.md"]}`, answered with
 `"failed":[{"path":"…","reason":"…"}]` when some could not be done, and
 either request may be answered with `{"op":"refused","reason":"…"}`.
 
+# Reading and writing text
+
+The `file` stream accepts `{"op":"read_text","path":"/work/a.md"}`, answered
+with `{"op":"text","text":"…","version":"…"}`. The `version` names the text: it
+is the same wherever the text is. Text that is not UTF-8, or over 4 MiB, is
+refused.
+
+`{"op":"write_text","path":"/work/a.md","text":"…","over":…}` writes a file
+whole, where it holds what `over` says: `{"is":"version","version":"…"}`, the
+text of that version; `{"is":"nothing"}`, no such file yet; or `{"is":"any"}`,
+whatever is there. It is answered with `{"op":"written","version":"…"}`, or
+with `{"op":"changed"}` when the file holds something else, which is left as it
+is. Either request may be answered with `{"op":"refused","reason":"…"}`.
+
 # Marks of what is being changed
 
 A file tree marks at the end of its row each file the version control

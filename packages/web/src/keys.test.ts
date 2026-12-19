@@ -190,9 +190,12 @@ describe("hints", () => {
   });
 });
 
-it("renames the selected session with R outside text input", () => {
+it("renames the session with F2, left to the programs of a terminal", () => {
   const keys = new Keys();
-  expect(keys.press("R", "tree").run).toBe("session.rename");
+  for (const area of ["tree", "content", "details"] as const)
+    expect(keys.press("F2", area).run).toBe("session.rename");
+  expect(keys.press("F2", "terminal").run).toBeUndefined();
+  expect(keys.press("F2", "prompt").run).toBeUndefined();
   expect(keys.press("R", "content").run).toBe("session.rename");
   expect(keys.press("R", "prompt").run).toBeUndefined();
 });
@@ -365,23 +368,36 @@ describe("showing and putting away the page's parts", () => {
   });
 });
 
-describe("shells, Neovim and stopping", () => {
-  it("opens a shell or Neovim and stops a session from every area, and with one key in the tree", () => {
+describe("sessions, terminals, editors and stopping", () => {
+  it("drafts a session, opens a terminal and stops a session from every area, with no keys of the tree alone", () => {
     for (const area of ["tree", "content", "details", "files", "prompt", "terminal"] as const) {
-      expect(new Keys().press("Mod+s", area)).toEqual({ run: "shell.open" });
-      expect(new Keys().press("Mod+e", area)).toEqual({ run: "neovim.open" });
+      expect(new Keys().press("Mod+l", area)).toEqual({ run: "session.here" });
+      expect(new Keys().press("Mod+t", area)).toEqual({ run: "shell.open" });
       if (area !== "prompt")
         expect(new Keys().press("Mod+Backspace", area)).toEqual({ run: "session.stop" });
     }
-    expect(new Keys().press("$", "tree")).toEqual({ run: "shell.open" });
-    expect(new Keys().press("e", "tree")).toEqual({ run: "neovim.open" });
-    expect(new Keys().press("X", "tree")).toEqual({ run: "session.stop" });
-    expect(new Keys().press("X", "content")).toEqual({});
+    for (const key of ["$", "e", "R", "X"]) expect(new Keys().press(key, "tree")).toEqual({});
   });
 
-  it("forgets a session with one key in the tree, and with none elsewhere", () => {
-    expect(new Keys().press("D", "tree")).toEqual({ run: "session.forget" });
-    expect(new Keys().press("D", "content")).toEqual({});
+  it("passes over an action there is no longer, keeping the file's other bindings", () => {
+    expect(keyFile('[global]\n"Mod+g" = "neovim.open"\n"Mod+y" = "shell.open"\n')).toEqual({
+      global: { "Mod+y": "shell.open" },
+      areas: {},
+    });
+  });
+
+  it("gives the tree alone only the keys that move in it", () => {
+    for (const key of ["D", "O"]) expect(new Keys().press(key, "tree")).toEqual({});
+  });
+
+  it("saves with keys that do nothing outside Adroit's own editor", () => {
+    expect(new Keys().press("Mod+s", "editor")).toEqual({ run: "editor.save" });
+    for (const area of ["tree", "content", "prompt"] as const)
+      expect(new Keys().press("Mod+s", area)).toEqual({});
+    expect(new Keys().press("Mod+t", "editor")).toEqual({ run: "shell.open" });
+    for (const left of ["Mod+Backspace", "Mod+f"])
+      expect(new Keys().press(left, "editor")).toEqual({});
+    expect(new Keys().press("j", "editor")).toEqual({});
   });
 
   it("leaves deleting with Mod to the text being written", () => {
@@ -462,7 +478,6 @@ describe("filtering and resuming", () => {
       expect(new Keys().press("Mod+o", area)).toEqual({ run: "session.resume" });
     }
     expect(new Keys().press("/", "tree")).toEqual({ run: "filter" });
-    expect(new Keys().press("O", "tree")).toEqual({ run: "session.resume" });
   });
 });
 

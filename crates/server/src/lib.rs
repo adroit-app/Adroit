@@ -2,6 +2,7 @@
 
 mod changes;
 mod cloning;
+mod editing;
 pub mod environments;
 mod host;
 mod launch;

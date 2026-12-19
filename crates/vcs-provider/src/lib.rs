@@ -231,6 +231,22 @@ impl Provider {
                     worktree: serde_json::to_value(&made).expect("a worktree serializes"),
                 })
             }
+            Request::Worktrees { root } => {
+                let linked = worktree::linked_as(self.vcs.backend(), absolute(&root)?)
+                    .await
+                    .map_err(failed)?;
+                let linked: Vec<_> = linked
+                    .iter()
+                    .map(|path| path.display().to_string())
+                    .collect();
+                serde_json::to_value(linked)
+            }
+            Request::DeleteWorktree { root } => {
+                worktree::delete_as(self.vcs.backend(), absolute(&root)?)
+                    .await
+                    .map_err(failed)?;
+                Ok(Value::Null)
+            }
             Request::RemoveWorktree { worktree: made } => {
                 let made: Worktree = serde_json::from_value(made).map_err(|e| {
                     refused(

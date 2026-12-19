@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use adroit_chat::{AgentSpec, Kind};
+use adroit_editors::Editor;
 use adroit_protocol::session::AcpRevision;
 use adroit_protocol::terminals::TerminalsRequest;
 use adroit_server::page::Page;
@@ -1532,6 +1533,10 @@ fn run(command: Command) -> Result<(), String> {
                     Bundled::UsageLimits => adroit_usage_limits::run().await,
                     Bundled::Git => adroit_vcs_provider::run(Vcs::Git).await,
                     Bundled::Jj => adroit_vcs_provider::run(Vcs::Jj).await,
+                    Bundled::Neovim => adroit_editors::run(Editor::Neovim).await,
+                    Bundled::Helix => adroit_editors::run(Editor::Helix).await,
+                    Bundled::Emacs => adroit_editors::run(Editor::Emacs).await,
+                    Bundled::OtherEditor => adroit_editors::run(Editor::Other).await,
                 }
             })
             .map_err(|e| e.to_string()),
@@ -1642,6 +1647,14 @@ enum Bundled {
     Github,
     /// adroit.usage-limits: how much of the agents' usage limits is used.
     UsageLimits,
+    /// adroit.neovim: files edited in Neovim.
+    Neovim,
+    /// adroit.helix: files edited in Helix.
+    Helix,
+    /// adroit.emacs: files edited in Emacs.
+    Emacs,
+    /// adroit.other-editor: files edited in the editor the user names.
+    OtherEditor,
 }
 
 #[cfg(test)]

@@ -9,6 +9,8 @@ import { askOnce } from "./settings.ts";
 export interface Sight {
   /** The folders whose entries it lists, by absolute path. */
   folders: string[];
+  /** The workspaces whose worktrees it lists, by absolute path. */
+  worktrees?: string[];
   /** The repository it looks into, and at what. */
   repository?: RepositorySight;
   /** What it looks at that extensions add to. */
@@ -236,6 +238,7 @@ export interface Repository {
 export type WorkChange =
   | { part: "folder"; path: string; folder?: Folder }
   | { part: "repository"; repository?: Repository }
+  | { part: "worktrees"; path: string; worktrees?: string[] }
   | ({ part: "added" } & Added);
 
 export type WorkMessage = { op: "patch"; changes: WorkChange[] };
@@ -246,6 +249,8 @@ export type Folders = ReadonlyMap<string, Folder>;
 /** What the work stream shows. */
 export interface Work {
   folders: Folders;
+  /** The worktrees linked to each workspace, by its path; none where none were told. */
+  worktrees?: ReadonlyMap<string, readonly string[]>;
   repository?: Repository;
   /** What extensions add, by extension and subject; none when they add nothing. */
   added?: ReadonlyMap<string, Added>;
@@ -254,11 +259,15 @@ export interface Work {
 /** What is shown once `message` is applied to what `shown` was. */
 export function applyWork(shown: Work, message: WorkMessage): Work {
   const folders = new Map(shown.folders);
+  const worktrees = new Map(shown.worktrees);
   const added = new Map(shown.added);
   let repository = shown.repository;
   for (const change of message.changes) {
     if (change.part === "repository") repository = change.repository;
-    else if (change.part === "added") {
+    else if (change.part === "worktrees") {
+      if (change.worktrees === undefined) worktrees.delete(change.path);
+      else worktrees.set(change.path, change.worktrees);
+    } else if (change.part === "added") {
       const { extension, subject, contributions } = change;
       const key = `${extension} ${subjectKey(subject)}`;
       if (contributions.length === 0) added.delete(key);
@@ -268,6 +277,7 @@ export function applyWork(shown: Work, message: WorkMessage): Work {
   }
   return {
     folders,
+    ...(worktrees.size === 0 ? {} : { worktrees }),
     ...(repository === undefined ? {} : { repository }),
     ...(added.size === 0 ? {} : { added }),
   };

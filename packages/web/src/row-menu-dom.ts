@@ -3,11 +3,14 @@
 
 import { showContextMenu } from "./context-menu.ts";
 import { shiftClick } from "./dom.ts";
-import type { Action } from "./keys.ts";
+import { type Action, keysIn } from "./keys.ts";
 import {
   type Entry,
   type EnvironmentChange,
+  entryAction,
+  entryIcon,
   type Held,
+  type RowAct,
   type RowShape,
   rowEntries,
 } from "./row-menu.ts";
@@ -20,7 +23,32 @@ const KINDS: readonly string[] = [
   "workspace",
   "group",
   "worktree",
+  "file",
+  "directory",
 ];
+
+/** The kinds of row titled with their path. */
+const PLACED: readonly string[] = ["workspace", "worktree", "file", "directory"];
+
+/** What the tree does to each row it drew, for the row's menu to offer. */
+const ACTS = new WeakMap<HTMLElement, readonly (RowAct & { run(): void })[]>();
+
+export function offerActs(row: HTMLElement, acts: readonly (RowAct & { run(): void })[]): void {
+  ACTS.set(row, acts);
+}
+
+/** Asks for the menu of the row `button` is in, as a context menu's press on it does. */
+export function askRowMenu(button: HTMLElement): void {
+  const at = button.getBoundingClientRect();
+  button.dispatchEvent(
+    new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: at.right,
+      clientY: at.bottom + 2,
+    }),
+  );
+}
 
 function isKind(kind: string | undefined): kind is RowShape["kind"] {
   return kind !== undefined && KINDS.includes(kind);
@@ -52,16 +80,21 @@ export function bindRowMenu(tree: HTMLElement, parts: RowMenuParts, signal?: Abo
       const kind = row?.dataset.kind;
       if (!row || !isKind(kind)) return;
       event.preventDefault();
-      const buttons = [...row.querySelectorAll<HTMLElement>(".list-row-start[title]")];
       const reveal = parts.reveal?.(machineOf(row));
       const shape: RowShape = {
         kind,
         name: row.querySelector(".list-row-name")?.textContent ?? "",
-        ...(kind === "workspace" || kind === "worktree" ? { path: row.title } : {}),
+        ...(PLACED.includes(kind) ? { path: row.title } : {}),
         ...(isHeld(row.dataset.environment) ? { environment: row.dataset.environment } : {}),
         ...(kind === "session" ? { ended: row.dataset.ended !== undefined } : {}),
         open: row.ariaExpanded === "true",
-        buttons: buttons.map((button) => button.title),
+        ...(kind === "workspace" || kind === "worktree"
+          ? { starts: "all" as const }
+          : kind === "group" &&
+              (row.dataset.terminalCwd !== undefined || row.dataset.terminalChoose !== undefined)
+            ? { starts: "terminals" as const }
+            : {}),
+        acts: ACTS.get(row) ?? [],
         ...(reveal ? { reveal: reveal.label } : {}),
       };
       // Read now: a row the tree redraws while the menu is open no longer stands in it.
@@ -71,14 +104,24 @@ export function bindRowMenu(tree: HTMLElement, parts: RowMenuParts, signal?: Abo
         event.clientX,
         event.clientY,
         rowEntries(shape).map((entry) => ({
+          ...keysFor(entry),
           label: entry.label,
+          icon: entryIcon(entry),
           apart: entry.apart === true,
+          disabled: "disabled" in entry && entry.disabled === true,
           run: () => choose(tree, at, entry, parts),
         })),
       );
     },
     { signal },
   );
+}
+
+/** The keys that do it on the row. */
+function keysFor(entry: Entry): { keys?: string } {
+  const action = entryAction(entry);
+  const keys = action && keysIn(action, "tree");
+  return keys === undefined ? {} : { keys };
 }
 
 function machineOf(row: HTMLElement): string | undefined {
@@ -96,10 +139,12 @@ function choose(tree: HTMLElement, at: string, entry: Entry, parts: RowMenuParts
   // The tree draws its rows afresh as it changes; a row gone since is left be.
   const row = tree.querySelector<HTMLElement>(at);
   if (!row) return;
-  const buttons = [...row.querySelectorAll<HTMLElement>(".list-row-start[title]")];
   row.focus({ preventScroll: true });
   if ("action" in entry) parts.run(entry.action);
-  else if ("button" in entry) buttons.find((button) => button.title === entry.button)?.click();
+  else if ("act" in entry)
+    ACTS.get(row)
+      ?.find((act) => act.label === entry.act && !act.disabled)
+      ?.run();
   else if ("copy" in entry)
     void navigator.clipboard
       .writeText(entry.copy)

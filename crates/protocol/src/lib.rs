@@ -6,6 +6,7 @@
 
 pub mod blob;
 pub mod delegation;
+pub mod editing;
 pub mod environments;
 pub mod extension;
 pub mod file;

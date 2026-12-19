@@ -131,7 +131,7 @@ export interface Section {
 // A name ending in `.` takes every action it begins; any other only itself,
 // before any heading's prefix.
 const SECTIONS: readonly (readonly [string, readonly string[]])[] = [
-  ["Sessions", ["session.", "waiting.", "shell.", "neovim.", "filter", "picker.open"]],
+  ["Sessions", ["session.", "waiting.", "shell.", "editor.", "filter", "picker.open"]],
   ["Tree", ["cursor."]],
   ["Files", ["file.", "directory."]],
   ["Tabs", ["tab."]],
@@ -306,6 +306,7 @@ const TITLES: Readonly<Record<Place, string>> = {
   details: "Details",
   files: "Files",
   prompt: "Prompt",
+  editor: "Editor",
   terminal: "Terminal",
 };
 
@@ -317,6 +318,7 @@ const HINTS: Readonly<Record<Place, string>> = {
   details: "The panel on the right.",
   files: "A folder's files and directories in the details, before the details' bindings.",
   prompt: "A prompt or another text being written.",
+  editor: "A file written in Adroit's own editor.",
   terminal: "A terminal, before it takes the key.",
 };
 

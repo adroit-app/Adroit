@@ -97,6 +97,13 @@ pub enum SessionsRequest {
     /// the tree. It stays among the folders offered to start in, and is in
     /// the tree again once a session starts there.
     HideFolder { path: String },
+    /// Puts the workspace the folder `path` belongs to in the tree, where it
+    /// stays with nothing in it until it is hidden.
+    AddFolder { path: String },
+    /// Deletes the worktree at `path`, with what is not committed in it. Its
+    /// branch and commits stay. One a session or a terminal still runs in is
+    /// refused.
+    DeleteWorktree { path: String },
     /// Sets a user name, or lets the agent name it again when empty.
     Rename { id: String, title: String },
     /// The processes the running session's agent started.
@@ -181,6 +188,13 @@ pub enum SessionsReply {
     FolderHidden {
         path: String,
     },
+    /// The workspace put in the tree.
+    FolderAdded {
+        path: String,
+    },
+    WorktreeDeleted {
+        path: String,
+    },
     Started {
         session: Session,
     },
@@ -251,7 +265,7 @@ pub struct WorkedFolder {
     pub path: String,
     /// The workspace the tree lists it under.
     pub workspace: String,
-    /// The agent that started there last.
+    /// The agent that started there last; empty before any did.
     pub agent: String,
     /// When a session last started there, in milliseconds since the Unix epoch.
     pub started: u64,

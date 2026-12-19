@@ -176,7 +176,7 @@ describe("restoring and rearranging a layout", () => {
       "p2",
       "rows",
       { split: "s1", pane: "p3" },
-      { kind: "file", machine: "remote", path: "/a.ts" },
+      { kind: "edit", machine: "remote", path: "/a.ts" },
     );
     layout = resizeSplit(layout, "s1", 0.3);
     expect(parseLayout(serializeLayout(layout))).toEqual(layout);

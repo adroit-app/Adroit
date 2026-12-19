@@ -3,11 +3,13 @@
 // press anywhere else.
 
 import { element } from "./dom.ts";
+import { type IconName, icon } from "./icons.ts";
 import { shownKey } from "./shell.ts";
 import { safeViewport } from "./viewport.ts";
 
 export interface Choice {
   label: string;
+  icon?: IconName;
   run(): void;
   /** Whether the choice begins a group drawn apart from the one before. */
   apart?: boolean;
@@ -15,6 +17,8 @@ export interface Choice {
   keys?: string;
   /** Marked as the value chosen now, where the menu picks one of several. */
   checked?: boolean;
+  /** Offered, but nothing to do now. */
+  disabled?: boolean;
 }
 
 let shown: (() => void) | undefined;
@@ -36,11 +40,15 @@ export function showContextMenu(
     element(
       "button",
       {
-        className: `context-item${choice.apart ? " apart" : ""}${choice.keys ? " keyed" : ""}`,
+        className: `context-item${choice.apart ? " apart" : ""}${choice.keys ? " keyed" : ""}${choice.icon ? " pictured" : ""}`,
         type: "button",
+        disabled: choice.disabled === true,
         role: choice.checked === undefined ? "menuitem" : "menuitemradio",
         ...(choice.checked === undefined ? {} : { ariaChecked: String(choice.checked) }),
       },
+      ...(choice.icon
+        ? [element("span", { className: "context-icon" }, icon(choice.icon, 14))]
+        : []),
       ...(choice.keys
         ? [
             element("span", {}, choice.label),
@@ -70,12 +78,13 @@ export function showContextMenu(
       choices[at]?.run();
     });
   });
+  const usable = items.filter((item) => !item.disabled);
   menu.addEventListener("keydown", (event) => {
-    const at = items.findIndex((item) => item === document.activeElement);
+    const at = usable.findIndex((item) => item === document.activeElement);
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (step !== undefined) items[(at + step + items.length) % items.length]?.focus();
-    else if (event.key === "Home") items[0]?.focus();
-    else if (event.key === "End") items.at(-1)?.focus();
+    if (step !== undefined) usable[(at + step + usable.length) % usable.length]?.focus();
+    else if (event.key === "Home") usable[0]?.focus();
+    else if (event.key === "End") usable.at(-1)?.focus();
     else if (event.key === "Escape") {
       close();
       before?.focus({ preventScroll: true });
@@ -99,6 +108,6 @@ export function showContextMenu(
   menu.style.top = `${Math.max(bounds.top, Math.min(top, bounds.bottom - height))}px`;
   addEventListener("pointerdown", outside, true);
   addEventListener("blur", close);
-  items[0]?.focus();
+  usable[0]?.focus();
   shown = close;
 }

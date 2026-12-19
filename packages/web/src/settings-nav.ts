@@ -13,6 +13,7 @@ export type SettingsPlace =
   | "appearance"
   | "window"
   | "console"
+  | "editor"
   | "details"
   | "keys"
   | "removed"
@@ -27,6 +28,7 @@ const PAGES = [
   "appearance",
   "window",
   "console",
+  "editor",
   "details",
   "keys",
   "removed",
@@ -98,6 +100,7 @@ export const TITLES: Readonly<Record<(typeof PAGES)[number], string>> = {
   appearance: "Appearance",
   window: "Window",
   console: "Console panel",
+  editor: "Editor",
   details: "Details panel",
   keys: "Keys",
   removed: "Removed",
@@ -112,6 +115,7 @@ const ICONS: Readonly<Record<(typeof PAGES)[number], IconName>> = {
   appearance: "sun-moon",
   window: "adjustments-horizontal",
   console: "console",
+  editor: "code",
   details: "layout-sidebar-right",
   keys: "keyboard",
   removed: "restore",
@@ -163,6 +167,7 @@ export function settingsNav(parts: NavParts): SettingsNav {
           page("appearance"),
           page("window"),
           page("console"),
+          page("editor"),
           ...(parts.details ? [page("details")] : []),
           page("keys"),
           page("removed"),

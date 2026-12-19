@@ -173,8 +173,7 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
                 page("picker.open", "Go to or Start Session…"),
                 page("session.resume", "Resume Conversation…"),
                 Sep,
-                page("shell.open", "Open Shell"),
-                page("neovim.open", "Open Neovim"),
+                page("shell.open", "Open Terminal"),
                 Sep,
                 page("tab.close", "Close Tab"),
                 Item::Own {

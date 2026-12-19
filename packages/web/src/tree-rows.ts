@@ -4,6 +4,7 @@
 
 import {
   agentLabel,
+  hasEnded,
   type Session,
   sessionTree,
   withoutContinued,
@@ -12,6 +13,7 @@ import {
 } from "./sessions.ts";
 import type { Crumb } from "./shell.ts";
 import { type Terminal, terminalName } from "./terminals.ts";
+import { type Folders, treeRows as fileRows } from "./work.ts";
 
 /** How a session stands, as Adroit marks it: waiting on the user, working, idle with work left in the background, stopped, or moved on to be continued elsewhere. */
 export type SessionState =
@@ -27,6 +29,27 @@ export type SessionState =
   | "fail"
   | "stopped";
 
+/** What runs in a workspace, its worktrees and sessions included. */
+export interface Running {
+  sessions: number;
+  terminals: number;
+  editors: number;
+}
+
+/** What can be closed in a folder, by id: sessions not ended, and terminals and editors running. */
+export interface Closable {
+  sessions: string[];
+  terminals: string[];
+  editors: string[];
+}
+
+/** A worktree its version control knows of a workspace. */
+export interface KnownWorktree {
+  path: string;
+  /** The branch it is on, or what else it is called. */
+  name?: string;
+}
+
 export type TreeRow =
   | { kind: "environment"; depth: 0; key: string; name: string; open: boolean; waiting: number }
   | {
@@ -36,6 +59,8 @@ export type TreeRow =
       name: string;
       path: string;
       open: boolean;
+      running: Running;
+      closable: Closable;
       scratch?: boolean;
       /** Where its buttons start a terminal. */
       startTerminal?: string;
@@ -48,20 +73,44 @@ export type TreeRow =
       key: string;
       name: string;
       count: number;
+      /** What runs under it, whether or not it is open. */
+      running?: Running;
       open: boolean;
       startTerminal?: string | null;
       /** The code of the conversation terminals started there are opened from. */
       session?: string;
+      /** The folder it lists the files of. */
+      root?: string;
     }
   | {
       kind: "terminal";
       depth: number;
+      key: string;
       id: string;
       name: string;
       cwd: string | null;
       running: boolean;
+      /** The editor that runs in it. */
+      editor?: string;
+      /** Where the page shows it, when that is not in this environment. */
+      address?: string;
       /** The code of the conversation it was opened from. */
       session?: string;
+      /** Listed under its session, rather than with everything in its folder. */
+      nested?: true;
+      /** The worktree it is in, where a workspace lists it. */
+      within?: string;
+    }
+  | {
+      kind: "file";
+      depth: number;
+      key: string;
+      name: string;
+      path: string;
+      directory: boolean;
+      open: boolean;
+      /** Not an entry: why the folder shows none, or that it shows only some. */
+      note?: true;
     }
   | {
       kind: "worktree";
@@ -71,11 +120,14 @@ export type TreeRow =
       path: string;
       open: boolean;
       vacant: boolean;
+      running: Running;
+      closable: Closable;
       scratch?: boolean;
     }
   | {
       kind: "session";
       depth: number;
+      key: string;
       id: string;
       code?: string;
       name: string;
@@ -84,9 +136,15 @@ export type TreeRow =
       /** Whether its agent has ended for good, neither running nor sleeping to be woken. */
       ended: boolean;
       started: number;
+      /** The worktree it is in, where a workspace lists it. */
+      within?: string;
       /** Where a new session beside this one starts; a scratch one's starts in scratch. */
       startIn?: string;
     };
+
+/** What each workspace lists under it, which the user may hide. */
+export const PARTS = ["files", "sessions", "terminals", "editors", "worktrees"] as const;
+export type Part = (typeof PARTS)[number];
 
 /** What the tree is drawn for. */
 export interface TreeOptions {
@@ -94,11 +152,34 @@ export interface TreeOptions {
   machine: string;
   /** Words that keep only the sessions they find. */
   filter: string;
-  /** The keys of the rows the user turned from how they start, open or folded. */
-  turned?: ReadonlySet<string>;
+  /** Whether each row the user opened or folded is open, by its key; the rest are as they start. */
+  turned?: ReadonlyMap<string, boolean>;
   terminals?: readonly Terminal[];
   /** The folders sessions worked in, whose workspaces stay once nothing is in them. */
   folders?: readonly WorkedFolder[];
+  /** The parts no workspace shows. */
+  hidden?: ReadonlySet<Part>;
+  /** The scratch folder, whose workspace is listed whether or not anything is in it. */
+  scratch?: string;
+  /** The worktrees version control knows of each workspace, by its path. */
+  worktrees?: ReadonlyMap<string, readonly KnownWorktree[]>;
+  /** The folders listed under the Files headings, as they were read; none lists no files. */
+  files?: Folders;
+}
+
+/** The key of the folder `path` in the files of the worktree `root`. */
+function folderKey(root: string, path: string): string {
+  return `folder:${root}:${path}`;
+}
+
+/** The folders of `root` the user opened in its files. */
+function openFolders(root: string, turned: ReadonlyMap<string, boolean>): Set<string> {
+  const under = folderKey(root, "");
+  return new Set(
+    [...turned].flatMap(([key, open]) =>
+      open && key.startsWith(under) ? [key.slice(under.length)] : [],
+    ),
+  );
 }
 
 export function sessionState(session: Session): SessionState {
@@ -187,9 +268,9 @@ function findsTerminal(terminal: Terminal, words: string): boolean {
 /** The tree's rows for `sessions`: what is folded hides what it holds. */
 export function treeRows(sessions: readonly Session[], options: TreeOptions): TreeRow[] {
   const words = options.filter.trim().toLowerCase();
-  const turned = options.turned ?? new Set<string>();
+  const turned = options.turned ?? new Map<string, boolean>();
   // While filtering, everything found is shown.
-  const open = (key: string, first: boolean) => words !== "" || first !== turned.has(key);
+  const open = (key: string, first: boolean) => words !== "" || (turned.get(key) ?? first);
   const placed = withoutContinued(sessions)
     .filter((session) => !(session.scratch?.temporary && !session.running))
     .map((session) =>
@@ -197,7 +278,9 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         ? { ...session, workspace: session.scratch.root, worktree: session.scratch.directory }
         : session,
     );
-  const codes = new Set(placed.map((session) => session.code));
+  const shows = (part: Part) => options.hidden?.has(part) !== true;
+  // With the sessions hidden, the terminals opened from them are listed by their folder.
+  const codes = new Set(shows("sessions") ? placed.map((session) => session.code) : []);
   const found = new Set(placed.filter((session) => finds(session, words)));
   const foundCodes = new Set([...found].map((session) => session.code));
   const held = new Map<string, Terminal[]>();
@@ -230,40 +313,47 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
     waiting: kept.filter((session) => sessionState(session) === "wait").length,
   });
   if (!environment) return rows;
-  const terminalGroup = (
+  /** The terminals of `listed`, then the editors, each under a heading of its own. */
+  const programGroups = (
     depth: number,
-    key: string,
+    prefix: string,
+    place: string,
     listed: readonly Terminal[],
     cwd: string | null,
+    also: (terminal: Terminal) => { session?: string; within?: string },
     session?: string,
   ) => {
-    if (listed.length === 0) return;
-    const opened = open(key, true);
-    const from = session === undefined ? {} : { session };
-    rows.push({
-      kind: "group",
-      depth,
-      key,
-      name: "Terminals",
-      count: listed.length,
-      open: opened,
-      startTerminal: cwd,
-      ...from,
-    });
-    if (opened)
-      rows.push(
-        ...listed.map(
-          (terminal): TreeRow => ({
-            kind: "terminal",
-            depth: depth + 1,
-            id: terminal.id,
-            name: terminalName(terminal),
-            cwd: terminal.cwd,
-            running: terminal.running,
-            ...from,
-          }),
-        ),
-      );
+    for (const part of ["terminals", "editors"] as const) {
+      const programs = listed.filter((one) => (one.editor !== undefined) === (part === "editors"));
+      if (programs.length === 0 || !shows(part)) continue;
+      const key = `${prefix}${part}:${place}`;
+      const opened = open(key, true);
+      rows.push({
+        kind: "group",
+        depth,
+        key,
+        name: part === "editors" ? "Editors" : "Terminals",
+        count: programs.length,
+        running: runningIn({ sessions: [], terminals: programs }),
+        open: opened,
+        startTerminal: cwd,
+        ...(session === undefined ? {} : { session }),
+      });
+      if (!opened) continue;
+      for (const terminal of programs)
+        rows.push({
+          kind: "terminal",
+          depth: depth + 1,
+          key: `${prefix}terminal:${terminal.id}`,
+          id: terminal.id,
+          name: terminalName(terminal),
+          cwd: terminal.cwd,
+          running: terminal.running,
+          ...(terminal.address === undefined ? {} : { address: terminal.address }),
+          ...(terminal.editor === undefined ? {} : { editor: terminal.editor }),
+          ...(session === undefined ? also(terminal) : { session, nested: true }),
+        });
+    }
   };
   // A conversation continued in a new session keeps its code, and its terminals go on under the latest.
   const latest = new Map<string, Session>();
@@ -272,36 +362,103 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
     const known = latest.get(session.code);
     if (!known || session.started > known.started) latest.set(session.code, session);
   }
-  const sessionRows = (depth: number, listed: readonly Session[]) => {
-    for (const session of listed) {
+  /** What runs in a place of the tree: its sessions, its terminals and its editors. */
+  const workRows = (
+    depth: number,
+    prefix: string,
+    place: string,
+    listed: readonly Session[],
+    terminals: readonly { terminal: Terminal; at: Session | Terminal }[],
+    cwd: string,
+    within: (one: Session | Terminal) => string | undefined = () => undefined,
+  ) => {
+    const inWorktree = (one: Session | Terminal) => {
+      const name = within(one);
+      return name === undefined ? {} : { within: name };
+    };
+    if (listed.length > 0 && shows("sessions")) {
+      const key = `${prefix}sessions:${place}`;
+      const opened = open(key, true);
+      // A conversation's terminals are listed under the latest of its sessions alone.
+      const opens = (one: Session) =>
+        one.code !== undefined && latest.get(one.code)?.id === one.id
+          ? (held.get(one.code) ?? [])
+          : [];
       rows.push({
-        kind: "session",
+        kind: "group",
         depth,
-        id: session.id,
-        code: session.code,
-        name: session.title || withinWorktree(session) || "Session",
-        agent: agentLabel(session.agent),
-        state: sessionState(session),
-        ended: !session.running && session.state !== "sleeping",
-        started: session.started,
-        ...(session.scratch ? {} : { startIn: session.worktree }),
+        key,
+        name: "Sessions",
+        count: listed.length,
+        running: runningIn({ sessions: listed, terminals: listed.flatMap(opens) }),
+        open: opened,
       });
-      if (session.code === undefined || latest.get(session.code)?.id !== session.id) continue;
-      terminalGroup(
-        depth + 1,
-        `session-terminals:${session.code}`,
-        held.get(session.code) ?? [],
-        session.cwd,
-        session.code,
-      );
+      for (const session of opened ? listed : []) {
+        rows.push({
+          kind: "session",
+          depth: depth + 1,
+          key: `${prefix}session:${session.id}`,
+          id: session.id,
+          code: session.code,
+          name: session.title || withinWorktree(session) || "Session",
+          agent: agentLabel(session.agent),
+          state: sessionState(session),
+          ended: hasEnded(session),
+          started: session.started,
+          ...inWorktree(session),
+          ...(session.scratch ? {} : { startIn: session.worktree }),
+        });
+        if (session.code === undefined) continue;
+        programGroups(
+          depth + 2,
+          `${prefix}session-`,
+          session.code,
+          opens(session),
+          session.cwd,
+          () => ({}),
+          session.code,
+        );
+      }
     }
+    const places = new Map(terminals.map(({ terminal, at }) => [terminal, at]));
+    programGroups(depth, prefix, place, [...places.keys()], cwd, (terminal) => ({
+      ...(terminal.session !== undefined && held.has(terminal.session)
+        ? { session: terminal.session }
+        : {}),
+      ...inWorktree(places.get(terminal) ?? terminal),
+    }));
+  };
+  /** What is in a workspace, or in one of its worktrees, whether or not the filter finds it. */
+  const inside = (workspace: string, scratch: boolean, worktree?: string) => {
+    const holds = (one: Session | Terminal) =>
+      one.workspace === workspace &&
+      Boolean(one.scratch) === scratch &&
+      (worktree === undefined || one.worktree === worktree);
+    const owners = new Map<string, Session>();
+    for (const one of placed) {
+      if (one.code === undefined) continue;
+      const known = owners.get(one.code);
+      if (!known || one.started > known.started) owners.set(one.code, one);
+    }
+    return {
+      sessions: placed.filter(holds),
+      terminals: (options.terminals ?? []).filter((one) => {
+        const owner = one.session === undefined ? undefined : owners.get(one.session);
+        if (owner) return one.running && holds(owner);
+        const { scratch: kept } = one;
+        return (
+          one.running &&
+          holds(kept ? { ...one, workspace: kept.root, worktree: kept.directory } : one)
+        );
+      }),
+    };
   };
   const grouped: (ReturnType<typeof sessionTree>[number] & { scratch?: boolean })[] = [
     ...sessionTree(kept.filter((one) => !one.scratch)),
     ...sessionTree(kept.filter((one) => one.scratch)).map((one) => ({ ...one, scratch: true })),
   ];
   const unknown = loose.filter((terminal) => !terminal.workspace || !terminal.worktree);
-  terminalGroup(1, "terminals:environment", unknown, null);
+  programGroups(1, "", "environment", unknown, null, () => ({}));
   for (const terminal of loose) {
     if (!terminal.workspace || !terminal.worktree) continue;
     let workspace = grouped.find(
@@ -338,19 +495,54 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
       .map((one) => one.workspace),
   );
   for (const workspace of left) grouped.push({ workspace, worktrees: [] });
+  if (
+    options.scratch !== undefined &&
+    "scratch".includes(words) &&
+    !grouped.some((one) => one.scratch)
+  )
+    grouped.push({ workspace: options.scratch, worktrees: [], scratch: true });
+  const filesGroup = (depth: number, scope: string, root: string) => {
+    // The filter finds work, not files.
+    if (options.files === undefined || root === "" || words !== "" || !shows("files")) return;
+    const key = `files:${scope}${root}`;
+    const opened = turned.get(key) ?? false;
+    rows.push({ kind: "group", depth, key, name: "Files", count: 0, open: opened, root });
+    if (!opened) return;
+    for (const { note, ...entry } of fileRows(root, openFolders(root, turned), options.files))
+      rows.push({
+        kind: "file",
+        ...entry,
+        depth: depth + 1 + entry.depth,
+        key: note ? `note:${root}:${entry.path}` : folderKey(root, entry.path),
+        ...(note ? { note } : {}),
+      });
+  };
   grouped.sort((a, b) => Number(Boolean(a.scratch)) - Number(Boolean(b.scratch)));
   for (const { workspace, worktrees, scratch: marked } of grouped) {
     const scratch = Boolean(marked);
     const scope = scratch ? "scratch:" : "";
-    const here = (worktree: string) =>
-      loose.filter(
-        (one) =>
-          one.workspace === workspace &&
-          one.worktree === worktree &&
-          Boolean(one.scratch) === scratch,
-      );
+    const known = scratch ? [] : (options.worktrees?.get(workspace) ?? []);
+    const named = (worktree: string) =>
+      scratch
+        ? baseName(worktree)
+        : (known.find(({ path }) => path === worktree)?.name ?? worktreeName(workspace, worktree));
+    /** The worktree `one` is in, as a row of the workspace names it; none in the main one. */
+    const within = (one: Session | Terminal) =>
+      one.worktree && one.worktree !== workspace ? named(one.worktree) : undefined;
+    /** Where each terminal of the workspace is: with its session, or else where it started. */
+    const placedHere = (options.terminals ?? []).flatMap((terminal) => {
+      const owner = terminal.session === undefined ? undefined : latest.get(terminal.session);
+      const at =
+        loose.find((one) => one.id === terminal.id) ??
+        (owner && held.get(owner.code ?? "")?.includes(terminal) ? owner : undefined);
+      return at?.workspace === workspace && Boolean(at.scratch) === scratch
+        ? [{ terminal, at }]
+        : [];
+    });
     const key = `workspace:${scope}${workspace}`;
-    const opened = open(key, true);
+    const all = inside(workspace, scratch);
+    // One where nothing is left rests folded until it is opened.
+    const opened = open(key, worktrees.length > 0);
     rows.push({
       kind: "workspace",
       depth: 1,
@@ -360,59 +552,101 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
       ...(!scratch && left.has(workspace) ? { left: true } : {}),
       path: workspace,
       open: opened,
+      running: runningIn(all),
+      closable: closable(all.sessions, all.terminals),
       startTerminal: scratch ? "" : workspace,
     });
     if (!opened) continue;
-    const own = worktrees.find(({ worktree }) => worktree === workspace)?.sessions ?? [];
-    if (own.length > 0) {
-      const sessionsKey = `sessions:${scope}${workspace}`;
-      const sessionsOpen = open(sessionsKey, true);
-      rows.push({
-        kind: "group",
-        depth: 2,
-        key: sessionsKey,
-        name: "Sessions",
-        count: own.length,
-        open: sessionsOpen,
-      });
-      if (sessionsOpen) sessionRows(3, own);
-    }
-    terminalGroup(2, `terminals:${scope}${workspace}`, here(workspace), scratch ? "" : workspace);
-    const others = worktrees.filter(({ worktree }) => worktree !== workspace);
+    filesGroup(2, scope, workspace);
+    workRows(
+      2,
+      "",
+      `${scope}${workspace}`,
+      worktrees.flatMap(({ sessions }) => sessions).sort((a, b) => b.started - a.started),
+      placedHere,
+      scratch ? "" : workspace,
+      within,
+    );
+    if (!shows("worktrees")) continue;
+    const inUse = worktrees.filter(({ worktree }) => worktree !== workspace);
+    const others = [
+      ...inUse,
+      ...known
+        .filter(
+          ({ path, name }) =>
+            path !== workspace &&
+            (name ?? path).toLowerCase().includes(words) &&
+            !inUse.some(({ worktree }) => worktree === path),
+        )
+        .map(({ path }) => ({ worktree: path, sessions: [] })),
+    ];
     if (others.length === 0) continue;
     const othersKey = `worktrees:${scope}${workspace}`;
-    const othersOpen = open(othersKey, true);
+    const othersOpen = open(othersKey, inUse.length > 0);
     rows.push({
       kind: "group",
       depth: 2,
       key: othersKey,
       name: scratch ? "Folders" : "Worktrees",
       count: others.length,
+      running: others
+        .map(({ worktree }) => runningIn(inside(workspace, scratch, worktree)))
+        .reduce((all, one) => ({
+          sessions: all.sessions + one.sessions,
+          terminals: all.terminals + one.terminals,
+          editors: all.editors + one.editors,
+        })),
       open: othersOpen,
     });
     if (!othersOpen) continue;
     for (const { worktree, sessions } of others) {
       const treeKey = `worktree:${scope}${worktree}`;
-      const treeOpen = open(treeKey, true);
-      const terminals = here(worktree);
+      const terminals = placedHere.filter(({ at }) => at.worktree === worktree);
+      const all = inside(workspace, scratch, worktree);
+      // What runs in it is listed in the workspace already.
+      const treeOpen = open(treeKey, false);
       rows.push({
         kind: "worktree",
         depth: 3,
         key: treeKey,
-        name: scratch ? baseName(worktree) : worktreeName(workspace, worktree),
+        name: named(worktree),
         ...(scratch ? { scratch: true } : {}),
         path: worktree,
         open: treeOpen,
+        running: runningIn(all),
+        closable: closable(all.sessions, all.terminals),
         vacant:
           !sessions.some((session) => session.running) &&
-          !terminals.some((terminal) => terminal.running),
+          !terminals.some(({ terminal }) => terminal.running),
       });
       if (!treeOpen) continue;
-      sessionRows(4, sessions);
-      terminalGroup(4, `worktree-terminals:${scope}${worktree}`, terminals, worktree);
+      filesGroup(4, scope, worktree);
+      workRows(4, "worktree-", `${scope}${worktree}`, sessions, terminals, worktree);
     }
   }
   return rows;
+}
+
+function runningIn(all: { sessions: readonly Session[]; terminals: readonly Terminal[] }): Running {
+  const terminals = all.terminals.filter((one) => one.running);
+  const editors = terminals.filter((one) => one.editor !== undefined).length;
+  return {
+    sessions: all.sessions.filter((one) => one.running).length,
+    terminals: terminals.length - editors,
+    editors,
+  };
+}
+
+/** What of `sessions` and `terminals` can be closed. */
+export function closable(sessions: readonly Session[], terminals: readonly Terminal[]): Closable {
+  const running = terminals.filter((one) => one.running);
+  return {
+    sessions: sessions
+      .filter((one) => one.running || one.state === "sleeping")
+      .map((one) => one.id),
+    terminals: running.filter((one) => one.editor === undefined).map((one) => one.id),
+    editors: running.filter((one) => one.editor !== undefined).map((one) => one.id),
+  };
 }
 
 /** How many sessions wait on the user, and how many are working. */

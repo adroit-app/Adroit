@@ -1,49 +1,87 @@
 import { describe, expect, it } from "vitest";
-import { rowEntries } from "./row-menu.ts";
+import { entryAction, rowEntries } from "./row-menu.ts";
 
 describe("what a tree row's menu offers", () => {
   it("opens, names, starts beside and stops a session, in groups drawn apart", () => {
-    expect(rowEntries({ kind: "session", name: "Fix the bug", buttons: [] })).toEqual([
+    expect(rowEntries({ kind: "session", name: "Fix the bug" })).toEqual([
       { label: "Open", open: "here" },
       { label: "Open in new tab", open: "tab" },
       { label: "Rename", action: "session.rename", apart: true },
       { label: "Copy name", copy: "Fix the bug" },
       { label: "New session here", start: true, apart: true },
-      { label: "Shell here", action: "shell.open" },
-      { label: "Neovim here", action: "neovim.open" },
+      { label: "Terminal here", action: "shell.open" },
       { label: "Stop", action: "session.stop", apart: true },
     ]);
   });
 
   it("forgets an ended session instead of stopping it, last and apart", () => {
-    expect(
-      rowEntries({ kind: "session", name: "Fix the bug", ended: true, buttons: [] }).slice(-1),
-    ).toEqual([{ label: "Forget…", action: "session.forget", apart: true }]);
+    expect(rowEntries({ kind: "session", name: "Fix the bug", ended: true }).slice(-1)).toEqual([
+      { label: "Forget…", action: "session.forget", apart: true },
+    ]);
+  });
+
+  it("forgets with the keys that stop, as they do to an ended session", () => {
+    expect(entryAction({ label: "Forget…", action: "session.forget" })).toBe("session.stop");
+    expect(entryAction({ label: "Rename", action: "session.rename" })).toBe("session.rename");
   });
 
   it("opens and copies a terminal, and starts beside it", () => {
-    expect(rowEntries({ kind: "terminal", name: "zsh", buttons: [] })).toEqual([
+    expect(rowEntries({ kind: "terminal", name: "zsh" })).toEqual([
       { label: "Open", open: "here" },
       { label: "Open in new tab", open: "tab" },
       { label: "Copy name", copy: "zsh", apart: true },
       { label: "New session here", start: true, apart: true },
-      { label: "Shell here", action: "shell.open" },
-      { label: "Neovim here", action: "neovim.open" },
+      { label: "Terminal here", action: "shell.open" },
     ]);
   });
 
-  it("folds a folder, offers its own buttons and copies its path", () => {
+  it("opens a file as it opens a session, and copies its path", () => {
+    const entries = rowEntries({ kind: "file", name: "cart.ts", path: "/w/app/cart.ts" });
+    expect(entries).toEqual([
+      { label: "Open", open: "here" },
+      { label: "Open in new tab", open: "tab" },
+      { label: "Copy path", copy: "/w/app/cart.ts", apart: true },
+    ]);
+  });
+
+  it("opens a file in another editor where there are several", () => {
+    const acts = [{ label: "Open in Helix", icon: "code" as const }];
+    expect(rowEntries({ kind: "file", name: "cart.ts", path: "/w/cart.ts", acts })).toEqual([
+      { label: "Open", open: "here" },
+      { label: "Open in new tab", open: "tab" },
+      { label: "Open in Helix", act: "Open in Helix", icon: "code" },
+      { label: "Copy path", copy: "/w/cart.ts", apart: true },
+    ]);
+  });
+
+  it("folds a folder among the files, and opens it in no tab", () => {
+    expect(
+      rowEntries({
+        kind: "directory",
+        name: "docs",
+        path: "/w/app/docs",
+        open: false,
+        reveal: "Open in Finder",
+      }),
+    ).toEqual([
+      { label: "Unfold", fold: true },
+      { label: "Copy path", copy: "/w/app/docs" },
+      { label: "Open in Finder", reveal: "/w/app/docs" },
+    ]);
+  });
+
+  it("folds a folder, offers what the tree does and copies its path", () => {
     expect(
       rowEntries({
         kind: "worktree",
         name: "main",
         path: "/w/app",
         open: true,
-        buttons: ["Start a session here"],
+        acts: [{ label: "Close all…", icon: "x" }],
       }),
     ).toEqual([
-      { label: "Fold", fold: true },
-      { label: "Start a session here", button: "Start a session here" },
+      { label: "Close all…", act: "Close all…", icon: "x" },
+      { label: "Fold", fold: true, apart: true },
       { label: "Copy path", copy: "/w/app" },
     ]);
   });
@@ -54,11 +92,11 @@ describe("what a tree row's menu offers", () => {
         kind: "environment",
         name: "linux",
         open: false,
-        buttons: ["Rename this machine"],
+        acts: [{ label: "Add a workspace…", icon: "folder-plus" }],
       }),
     ).toEqual([
-      { label: "Unfold", fold: true },
-      { label: "Rename this machine", button: "Rename this machine" },
+      { label: "Add a workspace…", act: "Add a workspace…", icon: "folder-plus" },
+      { label: "Unfold", fold: true, apart: true },
       { label: "Restart server…", action: "server.restart", apart: true },
       { label: "Restart terminal host…", action: "terminal_host.restart" },
     ]);
@@ -67,7 +105,7 @@ describe("what a tree row's menu offers", () => {
 
 describe("a heading's environments", () => {
   const offered = (environment: "only" | "default" | "other") =>
-    rowEntries({ kind: "environment", name: "Work", environment, buttons: [] }).flatMap((entry) =>
+    rowEntries({ kind: "environment", name: "Work", environment }).flatMap((entry) =>
       "environment" in entry ? [entry.environment] : [],
     );
 
@@ -89,7 +127,6 @@ describe("a folder of the machine the app runs on", () => {
         name: "main",
         path: "/w/app",
         open: false,
-        buttons: [],
         reveal: "Reveal in Finder",
       }),
     ).toEqual([

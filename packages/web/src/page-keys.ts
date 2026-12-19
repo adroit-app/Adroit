@@ -2,12 +2,13 @@
 
 import { moveInChat } from "./chat-keys.ts";
 import { shiftClick } from "./dom.ts";
-import { showKeyList } from "./key-list.ts";
 import { focusMode, insideChat } from "./focus-mode.ts";
+import { showKeyList } from "./key-list.ts";
 import { pageFirst } from "./key-order.ts";
 import { type Action, type Area, Keys, keyName } from "./keys.ts";
 import type { Restarted } from "./server.ts";
 import type { Shell } from "./shell.ts";
+import { SAVE_EVENT } from "./text-editor.ts";
 
 /** The tree row the keys are on: a session, a folder to start terminals in, or neither. */
 export interface Row {
@@ -29,6 +30,8 @@ export interface KeyParts {
   waiting(step: 1 | -1): void;
   /** Starts drafting a new session. */
   draft(): void;
+  /** Starts drafting a new session in the folder of the tree row selected, or of what is shown. */
+  draftHere?(row: Row | undefined): void;
   /** Starts drafting a new session that continues a kept conversation. */
   resume?(machine?: string): void;
   /** Opens the settings of the machine the window is on. */
@@ -38,7 +41,7 @@ export interface KeyParts {
   terminal?(command: string[], row: Row | undefined): void;
   /** Restarts, after asking, `what` on the machine `machine`, or else on the window's. */
   restart?(what: Restarted, machine: string | undefined): void;
-  /** Stops the session of the tree row selected, or the one shown. */
+  /** Stops the session of the tree row selected, or the one shown; forgets one already stopped. */
   stop?(row: Row | undefined): void;
   forget?(row: Row | undefined): void;
   /** Zooms the window a level in or out, or back to the zoom the settings keep. */
@@ -102,8 +105,9 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         return frame.toggle("details");
       case "shell.open":
         return parts.terminal?.([], selectedRow(frame));
-      case "neovim.open":
-        return parts.terminal?.(["nvim"], selectedRow(frame));
+      case "editor.save":
+        deepActive()?.closest(".text-editor")?.dispatchEvent(new Event(SAVE_EVENT));
+        return;
       case "filter":
         frame.toggle("sidebar", true);
         frame.sidebar.querySelector<HTMLInputElement>(".filter-field-input")?.focus();
@@ -142,11 +146,12 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         return parts.waiting(-1);
       case "session.new":
         return parts.draft();
+      case "session.here":
+        return parts.draftHere?.(selectedRow(frame));
       case "session.rename": {
         const active = deepActive();
-        const key = active?.dataset.key;
         return parts.rename?.(
-          key?.startsWith("session:") ? key.slice("session:".length) : undefined,
+          active?.dataset.session,
           active?.closest<HTMLElement>("[data-machine]")?.dataset.machine,
         );
       }
@@ -199,7 +204,8 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       event.preventDefault();
       event.stopPropagation();
       took.add(event);
-      if (pressed.run === "keys.help" && event.repeat) return;
+      // Held down, the keys that stop a session would go on to forget it.
+      if ((pressed.run === "keys.help" || pressed.run === "session.stop") && event.repeat) return;
       run(pressed.run, area);
     }
     announce(keys.repeating ? "REPEAT" : undefined);
@@ -342,13 +348,12 @@ function deepActive(): HTMLElement | undefined {
 function selectedRow(frame: Shell): Row | undefined {
   const row = deepActive()?.closest<HTMLElement>("[data-key]");
   if (!row || !frame.sidebar.contains(row)) return undefined;
-  const key = row.dataset.key ?? "";
   const cwd = row.dataset.terminalChoose === undefined ? row.dataset.terminalCwd : null;
   const machine = row.closest<HTMLElement>("[data-machine]")?.dataset.machine;
   return {
     ...(machine === undefined ? {} : { machine }),
-    ...(key.startsWith("session:") ? { session: key.slice("session:".length) } : {}),
-    ...(key.startsWith("terminal:") ? { terminal: key.slice("terminal:".length) } : {}),
+    ...(row.dataset.session === undefined ? {} : { session: row.dataset.session }),
+    ...(row.dataset.terminal === undefined ? {} : { terminal: row.dataset.terminal }),
     ...(cwd === undefined ? {} : { cwd }),
     ...(row.dataset.conversation === undefined ? {} : { conversation: row.dataset.conversation }),
   };
@@ -367,6 +372,7 @@ function detailsTab(frame: Shell, number: number): void {
 function areaOf(frame: Shell, active: HTMLElement | undefined): Area {
   if (active === undefined) return "content";
   if (active.closest(".term-view")) return "terminal";
+  if (active.closest(".text-editor-text, .text-editor-name")) return "editor";
   if (writes(active)) return "prompt";
   if (active.closest(".files")) return "files";
   const pane = paneOf(frame, active);
@@ -425,7 +431,10 @@ function movePane(frame: Shell, action: Action, area: Area): void {
               ? 0
               : last;
   const pane = shown[to];
-  if (pane !== undefined && (to !== from || area === "prompt" || area === "terminal"))
+  if (
+    pane !== undefined &&
+    (to !== from || area === "prompt" || area === "editor" || area === "terminal")
+  )
     focusPane(frame, pane);
 }
 

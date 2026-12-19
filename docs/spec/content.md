@@ -26,11 +26,11 @@ follow the focused pane. While the tree's cursor is on a machine, the details
 describe that machine instead. A terminal shown more than once uses the focused
 pane's size.
 
-A session or terminal opened from the tree takes the place of the focused
+A session, terminal or file opened from the tree takes the place of the focused
 pane's view, whose session or terminal keeps running. A click or Enter opens
 it so; with Shift, or from the row's menu, it opens in a tab of its own. A
-new-session draft holding text or images not yet sent, or starting its session, is
-not replaced: the row then opens in a tab of its own too. What is already
+new-session draft holding text or images not yet sent, or starting its session, and
+an [editor](editors.md) holding changes not saved are not replaced: the row then opens in a tab of its own too. What is already
 shown is selected either way. What is started from the tree, and what the
 command picker finds, opens in a tab of its own.
 
@@ -40,8 +40,8 @@ contents. Invalid stored layouts are ignored.
 
 A command picker finds sessions and known work folders by name or path,
 without closing the current views. It can narrow sessions by their state and
-brings those waiting on the user first. A chosen folder can start a session,
-a shell, or a Neovim terminal on its machine.
+brings those waiting on the user first. A chosen folder can start a session
+or a terminal on its machine.
 
 The details panel of a session is laid out on a page of the browser's
 settings, on a picture of the panel: its tabs, each named and with an icon

@@ -8,8 +8,8 @@ reads the sources again, so newly created folders can be offered.
 An address naming a repository offers a ghq clone after matching work folders,
 unless ghq already keeps it. The clone runs in a terminal on the machine so
 the user can answer authentication and trust questions there. A successful
-clone takes its directory as the chosen folder, for a new-session draft,
-shell or Neovim. A failed clone stays in its terminal with its output. When
+clone takes its directory as the chosen folder, for a new-session draft
+or a terminal. A failed clone stays in its terminal with its output. When
 the user has moved elsewhere, completing a clone does not change their view.
 
 The `adroit.github` extension offers `github:` to search the accounts the

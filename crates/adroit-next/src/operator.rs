@@ -479,6 +479,7 @@ mod tests {
             worktree: None,
             session: None,
             name: None,
+            editing: None,
             title: title.map(Into::into),
             program: None,
             running,

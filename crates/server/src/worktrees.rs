@@ -25,6 +25,13 @@ impl Provided {
         }
     }
     async fn provider(&self, cwd: &str) -> Result<(String, String), String> {
+        let (folder, provider, _) = self.kept(cwd).await?;
+        Ok((folder, provider))
+    }
+
+    /// The folder `cwd` leads to, the provider that keeps it, and the root of
+    /// the worktree it is in.
+    async fn kept(&self, cwd: &str) -> Result<(String, String, String), String> {
         let folder = tokio::fs::canonicalize(cwd)
             .await
             .map_or_else(|_| cwd.to_string(), |real| real.display().to_string());
@@ -33,7 +40,7 @@ impl Provided {
             .vcs_root(&folder)
             .await
             .ok_or_else(|| format!("{cwd} is in no repository a version control keeps"))?;
-        Ok((folder, kept.provider))
+        Ok((folder, kept.provider, kept.root))
     }
 }
 
@@ -85,6 +92,19 @@ impl Worktrees for Provided {
                 .await
                 .push((made.path.clone(), provider, made.worktree));
             Ok(made.path)
+        })
+    }
+
+    fn delete<'a>(&'a self, path: &'a str) -> Boxed<'a, Result<(), String>> {
+        Box::pin(async move {
+            let (folder, provider, root) = self.kept(path).await?;
+            if root != folder {
+                return Err(format!("{path} is not the root of a worktree"));
+            }
+            self.extensions
+                .ask_vcs::<()>(&provider, &Request::DeleteWorktree { root })
+                .await
+                .map_err(|error| format!("the worktree could not be deleted: {error}"))
         })
     }
 

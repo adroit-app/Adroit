@@ -10,6 +10,7 @@ own record stays for a new session to resume.
 A workspace stays in the tree once its last session is forgotten, so work can
 start there again, until the user takes it out. It returns when a session
 starts there. Its folder is offered to start in either way, while it exists.
+A folder can also be put in the tree before anything has started in it.
 
 A running session lists the processes its agent started, such as shells
 and servers, and any of them can be asked to end. The agent itself ends
@@ -51,8 +52,8 @@ tree and tab and remains available after the host stops. A name the user
 gives is kept through later agent titles. Clearing that name keeps it until
 the agent supplies another title, and lets the agent name the session again.
 
-A name can be edited by double-clicking the session tab or pressing `R` in
-the tree or content. Enter accepts it; Escape or leaving the field cancels.
+A name can be edited by double-clicking the session tab or pressing
+`F2` in the tree, content or details. Enter accepts it; Escape or leaving the field cancels.
 A first prompt line beginning `name:` supplies a user name as well. A
 continued conversation keeps the name the user gave it.
 
@@ -63,9 +64,19 @@ streams accept the code wherever they accept an Adroit session id; a code
 names the conversation's latest session, while an older session's full id
 still opens that older record.
 
-Under each repository the tree lists the sessions in its main worktree, then
-its other worktrees with the sessions in each. A session holds the terminals
-opened from it.
+Under each workspace the tree lists its files, every session, terminal and
+[editor](editors.md) in it, its worktrees included, and then its worktrees, each
+with its own. A session holds the terminals and editors opened from it, which
+are listed among the workspace's too. Each of these lists can be left out of
+the tree, which the window remembers. A workspace, a worktree and each list
+tell how many of each kind run in them.
+
+The sessions, terminals or editors that run in a workspace, a worktree or the
+whole tree can be stopped together, after the user confirms.
+
+A worktree other than the main one can be deleted from the tree, after the
+user confirms. What is not committed in it goes with it; its branch and
+commits stay. It is refused while a session or a terminal runs in it.
 
 The tree distinguishes starting a host, working on a turn, waiting for the
 user, idle, sleeping, failed and stopped conversations. A conversation whose

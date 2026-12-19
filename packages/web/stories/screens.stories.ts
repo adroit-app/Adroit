@@ -120,7 +120,7 @@ export const PhoneSessionMenu: StoryObj = {
       showContextMenu(
         0,
         480,
-        rowEntries({ kind: "session", name: "Session", buttons: [] }).map((entry) => ({
+        rowEntries({ kind: "session", name: "Session" }).map((entry) => ({
           label: entry.label,
           apart: entry.apart,
           run() {},

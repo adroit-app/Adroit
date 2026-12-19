@@ -16,6 +16,7 @@ adroit-link = { workspace = true, features = ["native"] }
 adroit-mcp.workspace = true
 adroit-extension.workspace = true
 adroit-extension-host.workspace = true
+adroit-editors.workspace = true
 adroit-github.workspace = true
 adroit-resources.workspace = true
 adroit-usage-limits.workspace = true

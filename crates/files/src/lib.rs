@@ -9,10 +9,12 @@ use adroit_protocol::work::Folder;
 
 mod create;
 pub mod scratch;
+mod text;
 mod tickets;
 mod transfer;
 
 pub use create::create;
+pub use text::*;
 pub use tickets::*;
 pub use transfer::*;
 

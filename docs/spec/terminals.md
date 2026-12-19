@@ -10,7 +10,9 @@ runs, so terminals started after it run there. The terminal host is shared by
 the machine's [environments](environments.md), so this ends the terminals of
 all of them.
 
-The page can open the user's shell or Neovim in a worktree. A terminal opened
+The page can open the user's shell in a worktree, and a file in an
+[editor](editors.md). A terminal an editor runs in is listed among the editors
+rather than the terminals, by the file it was opened for. A terminal opened
 from a session, by the user or by its agent, is listed in the tree under that
 session, and goes on under the session that continues its conversation, after
 the server restarts too. A terminal opened from no session, or whose session

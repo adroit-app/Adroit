@@ -28,23 +28,29 @@ import {
   replayWhileOpen,
   resumeConversation,
 } from "./cached-opening.ts";
+import { type CarryBack, carryBack } from "./carry-back.ts";
 import { machineHost, offerSessionPaths } from "./chat-host.ts";
 import { offerImagePicker, offerWindowRequests, shellHost } from "./chat-window.ts";
+import { closeAsked } from "./close-all.ts";
 import { type ContentView, content } from "./content.ts";
 import { ConversationCache } from "./conversation-cache.ts";
 import { conversationOpening } from "./conversation-opening.ts";
+import { settleCopy } from "./copy-dialog.ts";
 import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
 import { noticeExtra, tappedNotice } from "./desktop-notice.ts";
 import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { ConversationWatch } from "./digest.ts";
 import { element } from "./dom.ts";
 import { draftPlace, draftScreen } from "./draft.ts";
-import type { ClipHolder } from "./file-operations.ts";
-import { fileView } from "./file-view.ts";
-import { type FolderImages, folderImages } from "./folder-images.ts";
-import { chooseFolder } from "./folder-dialog.ts";
-import type { FilePlaces, FileReply } from "./folders.ts";
-import { completing, completions, recentFolders } from "./start-folders.ts";
+import { EditedFile } from "./edited-file.ts";
+import {
+  chosenEditor,
+  type EditingReply,
+  type EditingRequest,
+  type Editor,
+  keptEditor,
+  OWN,
+} from "./editors.ts";
 import {
   DEFAULT,
   type Environment,
@@ -63,8 +69,13 @@ import {
   toldLast,
 } from "./environments.ts";
 import { watchEnvironments } from "./environments-watch.ts";
-import { forgetAsked, forgetSession } from "./forget.ts";
+import type { ClipHolder } from "./file-operations.ts";
+import { fileView } from "./file-view.ts";
 import { firstPromptPreview, showFirst } from "./first-prompt-preview.ts";
+import { chooseFolder } from "./folder-dialog.ts";
+import { type FolderImages, folderImages } from "./folder-images.ts";
+import type { FilePlaces, FileReply } from "./folders.ts";
+import { forgetAsked, forgetSession } from "./forget.ts";
 import { InitialPrompts, joinFirst } from "./initial-prompts.ts";
 import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
@@ -80,8 +91,8 @@ import {
   removeDialog,
   renameDialog,
 } from "./machine-add.ts";
+import { machineText, type Over, type TextReply } from "./machine-text.ts";
 import { machineView } from "./machine-view.ts";
-import { keptMarkdownImages, markdownPolicy } from "./markdown-images.ts";
 import {
   addMachine,
   at,
@@ -93,6 +104,7 @@ import {
   renameMachine,
   routed,
 } from "./machines.ts";
+import { keptMarkdownImages, markdownPolicy } from "./markdown-images.ts";
 import { followMenu } from "./menu.ts";
 import { nativeSession } from "./native-session.ts";
 import { NEOVIM_EVENT, neovimLink } from "./neovim-link.ts";
@@ -107,7 +119,7 @@ import { bindPromptDraft, PromptDrafts } from "./prompt-drafts.ts";
 import { relayReview } from "./relay-review.ts";
 import { noteTerminalInput, relayReply } from "./relays.ts";
 import { requestPolicy } from "./requests.ts";
-import type { EnvironmentChange } from "./row-menu.ts";
+import { type EnvironmentChange, openFolderLabel } from "./row-menu.ts";
 import { bindRowMenu } from "./row-menu-dom.ts";
 import {
   type AskServer,
@@ -124,6 +136,7 @@ import { namePrompts } from "./session-names.ts";
 import { readTarget } from "./session-reading.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
 import {
+  hasEnded,
   keptChoices,
   rememberAgentLabels,
   type Session,
@@ -152,8 +165,10 @@ import {
 } from "./settings-window.ts";
 import { type Shell, shell } from "./shell.ts";
 import { newSessionHref, type OpenWhere, type Sidebar, sidebar } from "./sidebar.ts";
+import { every, sidebarFrame } from "./sidebar-frame.ts";
 import { NARROW_QUERY } from "./sides.ts";
 import { profileSignIn, type SignIn, SignInRequired } from "./sign-in.ts";
+import { completing, completions, recentFolders } from "./start-folders.ts";
 import { status } from "./status-line.ts";
 import {
   keepTerminals,
@@ -163,16 +178,27 @@ import {
   terminalId,
   terminalName,
 } from "./terminals.ts";
+import { textEditor } from "./text-editor.ts";
 import { applyFont, applyTheme, chatTheme, keptTheme, themeKind } from "./theme.ts";
 import { readTimeline } from "./timeline.ts";
-import { machineName, standing, windowName } from "./tree-rows.ts";
+import { listedPrograms, type Listed as Program } from "./tree-programs.ts";
+import { baseName, type Closable, machineName, standing, windowName } from "./tree-rows.ts";
 import { UnsettledPrompts } from "./unsettled.ts";
 import { showView } from "./view-dialog.ts";
 import { fitViewport } from "./viewport.ts";
 import { WaitingNotices } from "./waiting-notices.ts";
 import { WindowReadings } from "./window-readings.ts";
 import { followKeptZoom, keptNotify, zoomBy } from "./window-settings.ts";
-import { addedAbout, runCommand, type StartOffer, type WorkWatch, watchWork } from "./work.ts";
+import {
+  addedAbout,
+  type Folders,
+  runCommand,
+  type Sight,
+  type StartOffer,
+  type WorkWatch,
+  watchWork,
+} from "./work.ts";
+import { deleteWorktreeAsked } from "./worktree-delete.ts";
 
 const app = document.getElementById("app") as HTMLElement;
 const conversationCache = new ConversationCache();
@@ -281,6 +307,14 @@ interface Place {
   watch?: SessionsWatch;
   terminalWatch?: TerminalsWatch;
   work?: WorkWatch;
+  /** The folders and the workspaces its tree lists the files and the worktrees of. */
+  sight: Pick<Sight, "folders" | "worktrees">;
+  /** Its scratch folder, once it told it. */
+  scratch?: string;
+  /** The worktrees linked to each workspace its tree shows. */
+  worktrees: ReadonlyMap<string, readonly string[]>;
+  /** The entries of the folders its tree shows the files of. */
+  files: Folders;
 }
 
 /** Signing in, on a machine, to the account of the profile `agent` names. */
@@ -328,6 +362,16 @@ function shownTerminal(place?: Place): string | undefined {
   const { place: current, hash } = here();
   if (place !== undefined && current !== place) return undefined;
   return terminalId(hash);
+}
+
+/** The path of the file the page's place `hash` edits, if it is one. */
+function editPath(hash: string): string | undefined {
+  const path = /^#\/edit\/(.+)$/.exec(hash)?.[1];
+  try {
+    return path === undefined ? undefined : decodeURIComponent(path);
+  } catch {
+    return undefined;
+  }
 }
 
 function everySession(): Session[] {
@@ -472,18 +516,65 @@ async function main(): Promise<void> {
   // Notifications are asked for at the first press, as browsers want.
   if ("Notification" in globalThis && Notification.permission === "default")
     addEventListener("pointerdown", () => void Notification.requestPermission(), { once: true });
+  /** The files open in Adroit's own editor, by what the layout knows each by. */
+  const edited = new Map<string, EditedFile>();
+  addEventListener("beforeunload", (event) => {
+    if ([...edited.values()].some((file) => file.unsaved)) event.preventDefault();
+  });
+  let programs = new Map<string, Program[]>();
   const drawTrees = () => {
+    const editing = contents.layout.tabs
+      .flatMap((tab) => panes(tab.root))
+      .flatMap(({ resource }) => (resource.kind === "edit" ? [resource] : []));
+    programs = listedPrograms(
+      [...places.values()].map(({ key, terminals, sessions, folders, scratch, worktrees }) => ({
+        key,
+        terminals,
+        worktrees: [
+          ...sessions.filter((one) => !one.scratch),
+          ...folders.map(({ path }) => ({ workspace: path, worktree: path })),
+          ...[...worktrees].flatMap(([workspace, linked]) =>
+            linked.map((worktree) => ({ workspace, worktree })),
+          ),
+          ...(scratch === undefined
+            ? []
+            : [
+                {
+                  workspace: scratch,
+                  worktree: scratch,
+                  scratch: { root: scratch, directory: scratch, temporary: false },
+                },
+              ]),
+        ],
+      })),
+      [...new Map(editing.map((one) => [resourceKey(one), one])).values()],
+    );
     for (const place of places.values()) {
+      const listed = (programs.get(place.key) ?? []).map((one) => ({
+        ...one,
+        address: addressOf(one.resource),
+      }));
       place.tree.update(
         place.sessions,
         shownId(place),
-        place.terminals,
-        shownTerminal(place),
+        listed,
+        listed.find((one) => one.address === location.hash)?.id,
         place.folders,
       );
       tellWaiting(place);
     }
     frame.standing(standing(everySession()));
+  };
+  /** Where the page shows `resource`, as its address. */
+  const addressOf = (resource: Resource): string => {
+    const named = "path" in resource ? resource.path : resource.id;
+    const hash =
+      resource.kind === "draft"
+        ? named
+        : resource.kind === "file"
+          ? "#/"
+          : `#/${resource.kind}/${encodeURIComponent(named)}`;
+    return at(resource.machine, home, hash);
   };
   const sendInitial = (place: Place, listed: Session[]) => {
     const linked = place.link;
@@ -581,11 +672,31 @@ async function main(): Promise<void> {
       }
       if (resource.kind === "terminal") {
         const one = place?.terminals.find((terminal) => terminal.id === resource.id);
+        if (one?.editing) return baseName(one.editing.path);
         return one ? terminalName(one) : "Terminal";
       }
-      return resource.kind === "file"
-        ? (resource.path.split("/").at(-1) ?? resource.path)
-        : "New session";
+      return "path" in resource ? baseName(resource.path) : "New session";
+    },
+    changed(layout) {
+      const open = new Set(
+        layout.tabs.flatMap((tab) => panes(tab.root)).map((pane) => resourceKey(pane.resource)),
+      );
+      for (const key of edited.keys()) if (!open.has(key)) edited.delete(key);
+    },
+    closing(gone, close) {
+      const unsaved = gone.filter((one) => edited.get(resourceKey(one))?.unsaved);
+      if (unsaved.length === 0) return false;
+      const names = unsaved.map((one) => ("path" in one ? baseName(one.path) : ""));
+      askDialog(
+        {
+          title: `Close ${new Intl.ListFormat("en").format(names)}`,
+          body: "What you typed since the last save is lost.",
+          go: "Close without saving",
+          risk: "danger",
+        },
+        close,
+      );
+      return true;
     },
     selected(resource, view) {
       shownSession = view?.session;
@@ -601,15 +712,7 @@ async function main(): Promise<void> {
               contents.retry(paneId);
           });
         });
-      const hash =
-        resource?.kind === "session"
-          ? `#/session/${encodeURIComponent(resource.id)}`
-          : resource?.kind === "terminal"
-            ? `#/terminal/${encodeURIComponent(resource.id)}`
-            : resource?.kind === "draft"
-              ? resource.id
-              : "#/";
-      const address = place ? on(place, hash) : hash;
+      const address = resource && place ? addressOf(resource) : "#/";
       if (location.hash !== address) history.replaceState(null, "", address);
       showDetails();
       drawTrees();
@@ -730,6 +833,34 @@ async function main(): Promise<void> {
         pane.describes(false);
         return { close: () => file.close() };
       }
+      if (resource.kind === "edit") {
+        const key = resourceKey(resource);
+        let file = edited.get(key);
+        if (!file) {
+          const { path } = resource;
+          // Asked on whichever link the machine has then, as what is typed outlives one.
+          const files = machineText(async (request) => {
+            if (!place.link) throw new Error(`${place.name} is not linked`);
+            return place.link.ask<TextReply>("file", request);
+          });
+          const text = await files.read(path);
+          if (!current()) return;
+          file =
+            edited.get(key) ??
+            new EditedFile(files, path.slice(0, path.lastIndexOf("/")), path, text);
+          edited.set(key, file);
+        }
+        const held = file;
+        const editor = textEditor(held);
+        pane.center.replaceChildren(editor.element);
+        pane.describes(false);
+        if (focused()) editor.focus();
+        return {
+          close: () => editor.close(),
+          focus: () => editor.focus(),
+          unsent: () => held.unsaved,
+        };
+      }
       const draft = await showDraft(
         pane,
         place,
@@ -816,6 +947,166 @@ async function main(): Promise<void> {
     if (reply.op !== "started")
       throw new Error("The machine did not answer with the started terminal");
     if (place.link === linked) showTerminal(place, reply.terminal, from, focus());
+  };
+  /** The editors of the app's computer, which only the app reaches. */
+  let editors: readonly Editor[] = [];
+  const askEditing = async (request: EditingRequest, place = places.get(home)) => {
+    const link = place?.link;
+    if (!link) throw new Error(`${place?.name ?? "This computer"} is not linked`);
+    const reply = await link.ask<EditingReply>("editing", request);
+    if (reply.op === "refused") throw new Error(reply.reason);
+    return reply;
+  };
+  const listEditors = async (): Promise<readonly Editor[]> => {
+    const reply = await askEditing({ op: "editors" });
+    editors = reply.op === "editors" ? reply.editors : [];
+    return editors;
+  };
+  const carrying: CarryBack | undefined =
+    desktop && !settingsWindow
+      ? carryBack({
+          async read(terminal) {
+            const reply = await askEditing({ op: "read", terminal });
+            if (reply.op !== "text") throw new Error("The copy was not read");
+            return reply;
+          },
+          async write({ machine, path }, text, over: Over) {
+            const place = places.get(machine);
+            if (!place?.link) throw new Error(`${place?.name ?? "Its machine"} is not linked`);
+            return place.link.ask<TextReply>("file", { op: "write_text", path, text, over });
+          },
+          async carried(terminal, version) {
+            await askEditing({ op: "carried", terminal, version });
+          },
+          async discard(terminal) {
+            await askEditing({ op: "discard", terminal });
+          },
+          settle: (copy) => settleCopy(copy, places.get(copy.machine)?.name ?? "its machine"),
+          failed: ({ machine, path }, reason) =>
+            status.failed(
+              `${baseName(path)} is kept on this computer until ${places.get(machine)?.name ?? "its machine"} takes it`,
+              reason,
+            ),
+        })
+      : undefined;
+  const watchCopies = async (link: Link) => {
+    const stream = link.open("editing");
+    await stream.sendJson({ op: "watch" });
+    for (;;) {
+      const reply = await stream.recvJson<EditingReply>();
+      if (reply === undefined) return;
+      if (reply.op === "copies") carrying?.seen(reply.copies);
+    }
+  };
+  /** Opens the file `path` of `place` to be edited, or shown where it is not text. */
+  const openPath = async (
+    place: Place,
+    path: string,
+    where: OpenWhere,
+    asked = keptEditor(localStorage),
+  ) => {
+    const show = (resource: Resource) => {
+      contents.open(resource, where);
+      if (narrow.matches) frame.toggle("sidebar", false, false);
+    };
+    const editor = chosenEditor(editors, asked);
+    const open = programs
+      .get(place.key)
+      ?.find(
+        (one) =>
+          one.running &&
+          one.editor === editor.name &&
+          (one.editing?.path ?? ("path" in one.resource ? one.resource.path : "")) === path,
+      );
+    if (open) return show(open.resource);
+    const linked = place.link;
+    if (!linked) throw new Error(`${place.name} is not linked`);
+    const read = await linked
+      .ask<TextReply>("file", { op: "read_text", path })
+      .catch((error: unknown) => console.debug("The file is shown, not edited", error));
+    if (place.link !== linked) return;
+    if (read?.op !== "text") return show({ kind: "file", machine: place.key, path });
+    if (editor.id === OWN.id) return show({ kind: "edit", machine: place.key, path });
+    const host = place.machine.home ? place : places.get(home);
+    const reply = await askEditing(
+      {
+        op: "open",
+        editor: editor.id,
+        file: place.machine.home
+          ? { on: "here", path }
+          : { on: "elsewhere", machine: place.key, path, text: read.text },
+        cols: 80,
+        rows: 24,
+      },
+      host,
+    );
+    if (reply.op !== "opened" || !host) throw new Error("The editor was not opened");
+    const { terminal } = reply;
+    host.terminals = [...host.terminals.filter((one) => one.id !== terminal.id), terminal];
+    show({ kind: "terminal", machine: host.key, id: terminal.id });
+  };
+  /** Closes what `closes` names of `place`; resolves with why what was not. */
+  const closeOn = async (place: Place, closes: Closable): Promise<string[]> => {
+    const listed = programs.get(place.key) ?? [];
+    const ending = [...closes.terminals, ...closes.editors].flatMap(
+      (id) => listed.find((one) => one.id === id) ?? [],
+    );
+    const own = new Set(
+      ending.flatMap(({ resource }) => (resource.kind === "edit" ? [resourceKey(resource)] : [])),
+    );
+    contents.prune((one) => !own.has(resourceKey(one)));
+    const stop = async (from: Place | undefined, stream: "sessions" | "terminals", id: string) => {
+      if (!from?.link) throw new Error(`${from?.name ?? "Its machine"} is not linked`);
+      const reply = await from.link.ask<SessionsReply | TerminalsReply>(stream, { op: "stop", id });
+      if (reply.op === "refused") throw new Error(reply.reason);
+    };
+    const stopped = await Promise.allSettled([
+      ...closes.sessions.map((id) => stop(place, "sessions", id)),
+      ...ending
+        .filter(({ resource }) => resource.kind === "terminal")
+        .map(({ host, id }) => stop(places.get(host), "terminals", id)),
+    ]);
+    return stopped.flatMap((one) =>
+      one.status === "rejected"
+        ? [one.reason instanceof Error ? one.reason.message : String(one.reason)]
+        : [],
+    );
+  };
+  const closeAllOn = async (closing: readonly (readonly [Place, Closable])[]) => {
+    const refused = (
+      await Promise.all(closing.map(([place, closes]) => closeOn(place, closes)))
+    ).flat();
+    if (refused.length > 0) status.failed("Not everything was closed", refused.join("; "));
+  };
+  const tellPlaces = (place: Place) =>
+    place.tree.places({
+      ...(place.scratch === undefined ? {} : { scratch: place.scratch }),
+      worktrees: new Map(
+        [...place.worktrees].map(([path, linked]) => [path, linked.map((path) => ({ path }))]),
+      ),
+      files: place.files,
+    });
+  const deleteWorktreeOn = async (place: Place, path: string, name: string, closes: Closable) => {
+    const refused = await closeOn(place, closes);
+    if (refused.length > 0) throw new Error(refused.join("; "));
+    if (!place.link) throw new Error(`${place.name} is not linked`);
+    const reply = await place.link.ask<SessionsReply>("sessions", { op: "delete_worktree", path });
+    if (reply.op === "refused") throw new Error(reply.reason);
+    place.worktrees = new Map(
+      [...place.worktrees].map(([of, linked]) => [of, linked.filter((one) => one !== path)]),
+    );
+    tellPlaces(place);
+    status.say(`Deleted ${name}`);
+  };
+  const addWorkspaceTo = async (place: Place) => {
+    const linked = place.link;
+    if (!linked) throw new Error(`${place.name} is not linked`);
+    const path = await chooseDirectory(place, linked, "", "The folder to add as a workspace");
+    if (path === null) return;
+    const reply = await linked.ask<SessionsReply>("sessions", { op: "add_folder", path });
+    if (reply.op === "refused") throw new Error(reply.reason);
+    // With nothing in it yet, it would rest folded.
+    if (reply.op === "folder_added") place.tree.unfold(reply.path);
   };
   const cloneNotices = element("div", { className: "clone-notices" });
   frame.element.append(cloneNotices);
@@ -1012,7 +1303,22 @@ async function main(): Promise<void> {
     frame.settings.href = on(current(), "#/settings");
     for (const place of places.values()) place.details.shown(place === described);
   };
-  const trees = element("div", { className: "sidebar-machines" });
+  const everyEnvironment = sidebarFrame({
+    find: () => pick(current()),
+    storage: localStorage,
+    addEnvironment: () => changeEnvironment(current(), "add"),
+    closeAll(closes) {
+      const closing = everyPlace().flatMap((place) => {
+        const held = closes.get(place.tree);
+        return held ? [[place, held] as const] : [];
+      });
+      askDialog(
+        closeAsked("every environment", every([...closes.values()])),
+        () => void closeAllOn(closing),
+      );
+    },
+  });
+  const trees = everyEnvironment.element;
   /** Lists, in place, each machine the browser's list holds that the window does not. */
   const joinListed = () => {
     if (settingsWindow) return;
@@ -1185,38 +1491,57 @@ async function main(): Promise<void> {
       (title, drawn, start) => showOn(place)(title, drawn, start),
       () => restartOn(machine, "server"),
     );
-    const tree = sidebar(
-      Date.now,
-      { name: listed.name },
-      (cwd, command, session) => openTerminal(place, cwd, command, undefined, session),
-      () => pick(place),
-      () => scratchDraft(place),
-      {
-        at: (hash) => at(key, home, hash),
-        open(hash, where) {
-          if (location.hash === hash) return;
-          opening = { hash, where };
-          location.hash = hash;
-        },
-        hideFolder(path) {
-          const link = place.link;
-          if (!link) {
-            status.failed("The folder was not removed", `${place.name} is not linked`);
-            return;
-          }
-          void link.ask<SessionsReply>("sessions", { op: "hide_folder", path }).then(
-            (reply) => {
-              if (reply.op === "refused") status.failed("The folder was not removed", reply.reason);
-            },
-            (error: unknown) => status.failed("The folder was not removed", error),
-          );
-        },
-        // The machine is renamed and removed where its default environment is headed.
-        ...(machine.home || id !== DEFAULT
-          ? {}
-          : { rename: () => renameOn(machine), remove: () => removeOn(machine) }),
+    const tree = sidebar(Date.now, { name: listed.name }, () => scratchDraft(place), {
+      at: (hash) => at(key, home, hash),
+      open(hash, where) {
+        if (location.hash === hash) return;
+        opening = { hash, where };
+        location.hash = hash;
       },
-    );
+      hideFolder(path) {
+        const link = place.link;
+        if (!link) {
+          status.failed("The folder was not removed", `${place.name} is not linked`);
+          return;
+        }
+        void link.ask<SessionsReply>("sessions", { op: "hide_folder", path }).then(
+          (reply) => {
+            if (reply.op === "refused") status.failed("The folder was not removed", reply.reason);
+          },
+          (error: unknown) => status.failed("The folder was not removed", error),
+        );
+      },
+      addWorkspace: () =>
+        void addWorkspaceTo(place).catch((error: unknown) =>
+          status.failed("The workspace was not added", error),
+        ),
+      closeAll: (name, closes) =>
+        askDialog(closeAsked(name, closes), () => void closeAllOn([[place, closes]])),
+      deleteWorktree: (path, name, closes) =>
+        askDialog(
+          deleteWorktreeAsked(name, closes),
+          () =>
+            void deleteWorktreeOn(place, path, name, closes).catch((error: unknown) =>
+              status.failed(`${name} was not deleted`, error),
+            ),
+        ),
+      openFile: (path, where, editor) =>
+        void openPath(place, path, where, editor).catch((error: unknown) =>
+          status.failed(`${baseName(path)} was not opened`, error),
+        ),
+      editors() {
+        const unasked = chosenEditor(editors, keptEditor(localStorage));
+        return [OWN, ...editors].filter((one) => one.id !== unasked.id);
+      },
+      looks(sight) {
+        place.sight = sight;
+        place.work?.look(sight);
+      },
+      // The machine is renamed and removed where its default environment is headed.
+      ...(machine.home || id !== DEFAULT
+        ? {}
+        : { rename: () => renameOn(machine), remove: () => removeOn(machine) }),
+    });
     const place: Place = {
       key,
       id,
@@ -1227,10 +1552,13 @@ async function main(): Promise<void> {
       sessions: [],
       folders: [],
       terminals: [],
+      sight: { folders: [], worktrees: [] },
+      worktrees: new Map(),
+      files: new Map(),
       tree,
       details,
     };
-    tree.element.dataset.machine = key;
+    tree.element.dataset.machine = tree.waiting.dataset.machine = key;
     places.set(key, place);
     // One removed and listed again keeps copies of its conversations again.
     if (id !== DEFAULT) void conversationCache.allowMachine(key);
@@ -1243,7 +1571,6 @@ async function main(): Promise<void> {
     if (selected === place) selected = undefined;
     const shown = hereKey() === place.key;
     places.delete(place.key);
-    place.tree.element.remove();
     place.details.remove();
     void conversationCache.removeMachine(place.key);
     contents.prune((one) => one.machine !== place.key);
@@ -1251,6 +1578,15 @@ async function main(): Promise<void> {
       history.replaceState(null, "", at(place.machine.server, home, "#/"));
       void route();
     }
+  };
+  const listTrees = () => {
+    const listed = everyPlace();
+    const last = listed.at(-1);
+    for (const place of listed)
+      place.tree.offerEnvironment(
+        place === last ? () => changeEnvironment(place, "add") : undefined,
+      );
+    everyEnvironment.list(listed.map((place) => place.tree));
   };
   /** Lists `machine`'s environments as it told them and this browser keeps them. */
   const list = (machine: Held) => {
@@ -1278,13 +1614,7 @@ async function main(): Promise<void> {
       } else if (!usable && !entered.includes(place)) entered.push(place);
       return place;
     });
-    let above: Element | undefined;
-    for (const { tree } of machine.places) {
-      if (above === undefined) {
-        if (tree.element.parentElement !== trees) trees.append(tree.element);
-      } else if (above.nextElementSibling !== tree.element) above.after(tree.element);
-      above = tree.element;
-    }
+    listTrees();
     for (const place of entered) linkIn(place);
     for (const place of before) if (!machine.places.includes(place)) leave(place);
     showDetails();
@@ -1398,12 +1728,17 @@ async function main(): Promise<void> {
     const place = routedPlace ?? current();
     const id = shownId();
     const terminal = shownTerminal();
+    const edit = editPath(hash);
     showDetails();
     drawTrees();
     // A narrow screen opens on the tree, as a home; after that each move
     // shows what was moved to, which the tree would cover.
     if (narrow.matches && !relinked) {
-      frame.toggle("sidebar", move === 1 && id === undefined && terminal === undefined, false);
+      frame.toggle(
+        "sidebar",
+        move === 1 && id === undefined && terminal === undefined && edit === undefined,
+        false,
+      );
       frame.toggle("details", false, false);
     }
     try {
@@ -1422,6 +1757,8 @@ async function main(): Promise<void> {
           where,
           !choosingAView,
         );
+      } else if (edit !== undefined) {
+        contents.open({ kind: "edit", machine: place.key, path: edit }, where, !choosingAView);
       } else if (settings !== undefined) {
         contents.hide();
         if (!place.link) {
@@ -1461,6 +1798,7 @@ async function main(): Promise<void> {
               ? askProfiles(place.link.open("profiles"), request)
               : Promise.resolve({ op: "refused", reason: `${place.name} is not linked` }),
           profileKey: place.key,
+          ...(desktop ? { editors: listEditors } : {}),
           restored() {
             joinListed();
             listAgain();
@@ -1507,7 +1845,7 @@ async function main(): Promise<void> {
     reveal: (machine) =>
       desktop && machine !== undefined && machineOf(machine) === home
         ? {
-            label: /Mac/.test(navigator.userAgent) ? "Reveal in Finder" : "Show in Folder",
+            label: openFolderLabel(navigator.userAgent),
             show: (path) =>
               void desktop("reveal", { path }).catch((error) =>
                 status.failed("The folder could not be shown", error),
@@ -1569,6 +1907,19 @@ async function main(): Promise<void> {
     },
     zoom: desktop ? zoomBy : undefined,
     draft: () => scratchDraft(current()),
+    draftHere(row) {
+      const place = (row?.machine && places.get(row.machine)) || current();
+      const id = row === undefined ? shownId(place) : row.session;
+      const terminal = row === undefined ? shownTerminal(place) : row.terminal;
+      const session = place.sessions.find((one) => one.id === id);
+      const opened = place.terminals.find((one) => one.id === terminal);
+      const cwd = (session ?? opened)?.scratch
+        ? undefined
+        : (row?.cwd ?? session?.worktree ?? opened?.worktree ?? opened?.cwd);
+      // In no folder, or the scratch folder's empty one, it is a scratch session.
+      if (cwd) location.hash = on(place, newSessionHref(cwd));
+      else scratchDraft(place);
+    },
     resume: (machine) => resumeDraft((machine && places.get(machine)) || current()),
     restart: (what, machine) =>
       restartOn(((machine && places.get(machine)) || current()).machine, what),
@@ -1618,6 +1969,8 @@ async function main(): Promise<void> {
     stop(row) {
       const place = (row?.machine && places.get(row.machine)) || current();
       const id = row === undefined ? shownId(place) : row.session;
+      const session = place.sessions.find((one) => one.id === id);
+      if (session && hasEnded(session)) return forgetOn(place, session);
       const linked = place.link;
       if (id === undefined || !linked) return;
       linked
@@ -1748,8 +2101,32 @@ async function main(): Promise<void> {
     place.details.update([]);
     place.details.linked((request) => made.ask<ServerReply>("server", request));
     place.work = watchWork(made.open("work"));
-    place.work.look({ subjects: [{ kind: "machine" }], client: "web" });
-    place.work.watch((work) => place.details.update(addedAbout(work, { kind: "machine" })));
+    place.work.look({ subjects: [{ kind: "machine" }], client: "web", ...place.sight });
+    place.files = new Map();
+    place.work.watch((work) => {
+      place.details.update(addedAbout(work, { kind: "machine" }));
+      place.files = work.folders;
+      place.worktrees = work.worktrees ?? new Map();
+      tellPlaces(place);
+    });
+    void scratchDirectory(made, false).then(
+      (scratch) => {
+        if (place.link !== made) return;
+        place.scratch = scratch;
+        tellPlaces(place);
+      },
+      (error: unknown) => console.debug("Scratch is listed once it is used", error),
+    );
+    if (desktop && place.key === home) {
+      void listEditors().catch((error: unknown) =>
+        console.debug("Files open in Adroit's own editor", error),
+      );
+      if (carrying)
+        void watchCopies(made).catch((error: unknown) =>
+          console.debug("The copies edited here are watched no more", error),
+        );
+    }
+    carrying?.again();
     void watch.ended.then((reason) => {
       if (reason === null || place.watch !== watch) return;
       if (current() === place && settingsPlace(here().hash) === undefined) failed(frame, reason);
@@ -2035,10 +2412,15 @@ function heldFiles(link: Link): ClipHolder {
  * the app runs on, whose folders that dialog shows, else by walking the
  * machine's folders in the page.
  */
-async function chooseDirectory(place: Place, link: Link, from: string): Promise<string | null> {
+async function chooseDirectory(
+  place: Place,
+  link: Link,
+  from: string,
+  title?: string,
+): Promise<string | null> {
   if (desktop && place.machine.home) {
     try {
-      return await desktop<string | null>("pick_folder", { from: from || null });
+      return await desktop<string | null>("pick_folder", { from: from || null, title });
     } catch (error) {
       console.debug("The system's folder dialog did not open; the page's is shown", error);
     }
