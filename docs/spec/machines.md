@@ -6,6 +6,18 @@ terminals are under a heading of its own in the tree, and the window works
 with each as it does with its own: starting sessions and terminals, reading
 and answering them, its settings and its details.
 
+## Serving the page
+
+A machine's server carries the page of its own version. It serves the page
+while the top-level boolean `serve_page` in the machine's settings is on,
+which the General settings switch; it is off by default. A change takes effect
+at once, with no restart. Turning it off stops new pages from opening; windows
+already open and paired devices stay linked. `adroit-next serve --page` serves
+a page from a folder instead, whatever the setting says.
+
+The page is served to browsers on the machine itself and to what proxies
+there, never over the local network's plain HTTP.
+
 ## Adding a machine
 
 Adding a machine asks for the address of that machine's page, which it serves

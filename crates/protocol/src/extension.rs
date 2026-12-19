@@ -305,6 +305,9 @@ pub struct MachineSettings {
     /// The program a Neovim terminal runs.
     #[serde(default)]
     pub neovim: Program,
+    /// Whether the machine serves the browser page built into its server.
+    #[serde(default)]
+    pub serve_page: bool,
 }
 
 /// How a terminal's program is started: its command, empty for Adroit's own
@@ -336,6 +339,7 @@ pub enum MachineChange {
     PickerRoots(Vec<String>),
     Shell(Program),
     Neovim(Program),
+    ServePage(bool),
 }
 
 /// An extension the machine runs, and its settings.
@@ -739,6 +743,7 @@ mod tests {
                         env: BTreeMap::from([("LANG".into(), "C.UTF-8".into())]),
                     },
                     neovim: Program::default(),
+                    serve_page: true,
                 },
             },
             json!({"op": "machine", "settings": {
@@ -747,7 +752,12 @@ mod tests {
                 "picker": {"ghq": false, "roots": ["~/src"]},
                 "shell": {"command": ["fish", "-l"], "env": {"LANG": "C.UTF-8"}},
                 "neovim": {"command": [], "env": {}},
+                "serve_page": true,
             }}),
+        );
+        round_trip(
+            MachineChange::ServePage(true),
+            json!({"key": "serve_page", "value": true}),
         );
         round_trip(
             SettingsRequest::SetMachine {

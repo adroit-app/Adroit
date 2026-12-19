@@ -524,6 +524,7 @@ const ASK_SETTINGS: AskSettings = async (request) =>
           picker: { ghq: true, roots: ["~/src", "~/work"] },
           shell: { command: [], env: {} },
           neovim: { command: [], env: {} },
+          serve_page: true,
         },
       }
     : request.op === "set_machine" && request.change.key === "scratch_dir"

@@ -2,14 +2,61 @@
 
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use adroit_link::{Error, Identity, local, web_socket};
+use adroit_protocol::extension::{MachineChange, MachineSettings, PickerSettings, ThemeFile};
+use adroit_server::page::Page;
 use adroit_server::serve::{Config, serve};
+use adroit_server::settings::KeepSettings;
+use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+/// The machine's settings, of which only whether the page is served matters.
+#[derive(Default)]
+struct Serving(AtomicBool);
+
+impl KeepSettings for Serving {
+    fn keep(&self, _: &str, _: &str, _: &Value) -> Result<(), String> {
+        unreachable!()
+    }
+
+    fn machine(&self) -> Result<MachineSettings, String> {
+        Ok(MachineSettings {
+            keep_awake: false,
+            scratch_dir: String::new(),
+            picker: PickerSettings {
+                ghq: false,
+                roots: Vec::new(),
+            },
+            shell: Default::default(),
+            neovim: Default::default(),
+            serve_page: self.0.load(Ordering::SeqCst),
+        })
+    }
+
+    fn keep_machine(&self, _: &MachineChange) -> Result<(), String> {
+        unreachable!()
+    }
+
+    fn themes(&self) -> Result<(String, Vec<ThemeFile>), String> {
+        unreachable!()
+    }
+}
+
 async fn start(state: &Path, page: Option<&Path>) -> SocketAddr {
+    let page = page.map(|page| Page::Folder(page.to_path_buf()));
+    start_with(state, page, None).await
+}
+
+async fn start_with(
+    state: &Path,
+    page: Option<Page>,
+    keep_settings: Option<Arc<dyn KeepSettings>>,
+) -> SocketAddr {
     let web = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = web.local_addr().unwrap();
     tokio::spawn(serve(Config {
@@ -25,9 +72,9 @@ async fn start(state: &Path, page: Option<&Path>) -> SocketAddr {
         link: Default::default(),
         tcp: None,
         web: Some(web),
-        page: page.map(Path::to_path_buf),
+        page,
         extensions: Vec::new(),
-        keep_settings: None,
+        keep_settings,
         places: None,
         service: false,
         requests: None,
@@ -111,9 +158,11 @@ async fn with_no_page_a_request_is_told_so() {
     let dir = tempfile::tempdir().unwrap();
     let address = start(&dir.path().join("state"), None).await;
 
-    let (head, _) = get(address, "/").await;
+    let (head, body) = get(address, "/").await;
 
     assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+    // No switch would help, so none is named.
+    assert!(!String::from_utf8(body).unwrap().contains("settings"));
 }
 
 #[tokio::test]
@@ -137,4 +186,48 @@ async fn a_browser_still_links_on_the_port_the_page_is_served_on() {
 
     // Not paired, so refused: but by the link, after its handshake.
     assert!(matches!(linked, Err(Error::Refused(_))));
+}
+
+#[tokio::test]
+async fn the_built_page_is_served_while_the_settings_say_so_without_a_restart() {
+    const BUILT: Page = Page::Built(&[
+        ("assets/app.js", b"built script"),
+        ("index.html", b"built page"),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let settings = Arc::new(Serving::default());
+    let state = dir.path().join("state");
+    let address = start_with(&state, Some(BUILT), Some(settings.clone())).await;
+
+    let (off, _) = get(address, "/").await;
+    settings.0.store(true, Ordering::SeqCst);
+    let (on, page) = get(address, "/").await;
+    let (_, script) = get(address, "/assets/app.js?v=1").await;
+    let (missing, _) = get(address, "/assets/none.js").await;
+    settings.0.store(false, Ordering::SeqCst);
+    let (off_again, _) = get(address, "/index.html").await;
+    let (late, _) = get(address, "/assets/app.js").await;
+
+    assert!(off.starts_with("HTTP/1.1 404"), "{off}");
+    assert!(on.starts_with("HTTP/1.1 200"), "{on}");
+    assert!(on.contains("text/html"), "{on}");
+    assert_eq!(page, b"built page");
+    assert_eq!(script, b"built script");
+    assert!(missing.starts_with("HTTP/1.1 404"), "{missing}");
+    assert!(off_again.starts_with("HTTP/1.1 404"), "{off_again}");
+    // A window already open loads parts of the page only as it needs them.
+    assert!(late.starts_with("HTTP/1.1 200"), "{late}");
+}
+
+#[tokio::test]
+async fn a_folder_named_to_the_server_is_served_whatever_the_settings_say() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = page(dir.path());
+    let state = dir.path().join("state");
+    let off: Arc<Serving> = Arc::default();
+    let address = start_with(&state, Some(Page::Folder(page)), Some(off)).await;
+
+    let (head, _) = get(address, "/").await;
+
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
 }

@@ -7,6 +7,7 @@
 //! instead, since a page altered on its way could take the browser's key.
 //! The link itself needs no such care: Noise keeps it.
 
+use std::borrow::Cow;
 use std::io;
 use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
@@ -15,6 +16,33 @@ use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
+
+/// A browser page the server has to serve.
+#[derive(Clone, Debug)]
+pub enum Page {
+    /// The files in a folder, served whatever the settings say.
+    Folder(PathBuf),
+    /// The files built into the program, each under its path in the page,
+    /// opened while the machine's settings say so.
+    Built(&'static [(&'static str, &'static [u8])]),
+}
+
+impl Page {
+    /// The file a request for `target` asks for, and its name.
+    async fn read(&self, target: &str) -> Option<(PathBuf, Cow<'static, [u8]>)> {
+        match self {
+            Self::Folder(folder) => {
+                let (file, body) = read_file(folder, target).await?;
+                Some((file, body.into()))
+            }
+            Self::Built(files) => {
+                let file = file_for(Path::new(""), target)?;
+                let (_, body) = files.iter().find(|(name, _)| Path::new(name) == file)?;
+                Some((file, (*body).into()))
+            }
+        }
+    }
+}
 
 /// The longest request head read.
 const MAX_HEAD: usize = 16 * 1024;
@@ -93,15 +121,27 @@ pub fn is_upgrade(head: &[u8]) -> bool {
     })
 }
 
+/// Whether `target` asks for the page itself, rather than a part it loads.
+fn opens_page(target: &str) -> bool {
+    file_for(Path::new(""), target).is_some_and(|file| file == Path::new("index.html"))
+}
+
 /// Answers the request whose head is `head` with a file of `page`, and closes
-/// the connection.
-pub async fn answer(mut stream: TcpStream, head: &[u8], page: Option<&Path>, peer: IpAddr) {
-    let response = respond(head, page, peer).await;
+/// the connection. Unless `open`, the page opens nowhere anew, while the
+/// windows already showing it still get the parts they load as they go.
+pub async fn answer(
+    mut stream: TcpStream,
+    head: &[u8],
+    page: Option<&Page>,
+    open: bool,
+    peer: IpAddr,
+) {
+    let response = respond(head, page, open, peer).await;
     let _ = stream.write_all(&response).await;
     let _ = stream.shutdown().await;
 }
 
-async fn respond(head: &[u8], page: Option<&Path>, peer: IpAddr) -> Vec<u8> {
+async fn respond(head: &[u8], page: Option<&Page>, open: bool, peer: IpAddr) -> Vec<u8> {
     let head = String::from_utf8_lossy(head);
     let mut request = head.lines().next().unwrap_or_default().split(' ');
     let (method, target) = (
@@ -129,11 +169,20 @@ async fn respond(head: &[u8], page: Option<&Path>, peer: IpAddr) -> Vec<u8> {
         return response(
             "404 Not Found",
             "text/plain; charset=utf-8",
-            b"no page is served here\n",
+            b"This server was built without a page to serve.\n",
             method,
         );
     };
-    match read_file(page, target).await {
+    if !open && opens_page(target) {
+        return response(
+            "404 Not Found",
+            "text/plain; charset=utf-8",
+            b"This machine serves no page: turn on \"Serve the web page\" in its General \
+              settings, from the desktop app.\n",
+            method,
+        );
+    }
+    match page.read(target).await {
         Some((file, body)) => response("200 OK", content_type(&file), &body, method),
         None => response(
             "404 Not Found",

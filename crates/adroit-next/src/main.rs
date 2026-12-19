@@ -12,6 +12,7 @@ use std::process::ExitCode;
 use adroit_chat::{AgentSpec, Kind};
 use adroit_protocol::session::AcpRevision;
 use adroit_protocol::terminals::TerminalsRequest;
+use adroit_server::page::Page;
 use adroit_vcs_provider::Vcs;
 use clap::{Args, Parser, Subcommand};
 
@@ -27,6 +28,9 @@ mod session_cli;
 mod settings;
 mod terminal_cli;
 mod themes;
+
+/// The browser page built into this program; empty when none was built before it.
+const PAGE: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/page.rs"));
 
 #[derive(Parser)]
 #[command(name = "adroit-next", version, about)]
@@ -140,7 +144,9 @@ enum Command {
         /// Admit no browser.
         #[arg(long, conflicts_with = "listen_web")]
         no_listen_web: bool,
-        /// The folder of the browser page, served where browsers link.
+        /// The folder of a browser page to serve where browsers link, whatever
+        /// the settings say, instead of the one built into this program, which
+        /// the `serve_page` setting turns on.
         #[arg(long, conflicts_with = "no_listen_web")]
         page: Option<PathBuf>,
         /// Run by the user's service, which starts it again once it ends.
@@ -1236,7 +1242,9 @@ fn run(command: Command) -> Result<(), String> {
                         },
                         tcp,
                         web,
-                        page,
+                        page: page
+                            .map(Page::Folder)
+                            .or((!PAGE.is_empty()).then_some(Page::Built(PAGE))),
                         extensions: extensions::turned_on(&settings.extensions, &folder, &program)?,
                         places: Some(keep_settings.clone()),
                         service,

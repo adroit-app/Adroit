@@ -105,6 +105,7 @@ impl KeepSettings for SettingsFile {
             },
             shell: settings.shell,
             neovim: settings.neovim,
+            serve_page: settings.serve_page,
         })
     }
 
@@ -121,6 +122,7 @@ impl KeepSettings for SettingsFile {
                 }
             }
             MachineChange::KeepAwake(_)
+            | MachineChange::ServePage(_)
             | MachineChange::PickerGhq(_)
             | MachineChange::Shell(_)
             | MachineChange::Neovim(_) => {}
@@ -128,6 +130,7 @@ impl KeepSettings for SettingsFile {
         self.edit(|document| {
             match change {
                 MachineChange::KeepAwake(on) => document["keep_awake"] = toml_edit::value(*on),
+                MachineChange::ServePage(on) => document["serve_page"] = toml_edit::value(*on),
                 MachineChange::ScratchDir(dir) => {
                     document["scratch_dir"] = toml_edit::value(dir.trim());
                 }
@@ -548,6 +551,7 @@ mod tests {
         let written = file.machine().unwrap();
 
         assert!(missing.keep_awake && missing.picker.ghq && missing.scratch_dir.is_empty());
+        assert!(!missing.serve_page);
         assert_eq!(written.scratch_dir, "~/scratch");
         assert_eq!(written.picker.roots, ["~/src"]);
         assert!(written.keep_awake && written.picker.ghq);
@@ -566,6 +570,7 @@ mod tests {
         file.keep_machine(&MachineChange::ScratchDir("~/scratch".into()))
             .unwrap();
         file.keep_machine(&MachineChange::PickerGhq(false)).unwrap();
+        file.keep_machine(&MachineChange::ServePage(true)).unwrap();
         file.keep_machine(&MachineChange::PickerRoots(vec![
             "~/src".into(),
             "/work".into(),
@@ -575,7 +580,7 @@ mod tests {
         let after = std::fs::read_to_string(&path).unwrap();
         assert!(after.starts_with("# mine\n"), "{after}");
         let read = file.machine().unwrap();
-        assert!(!read.keep_awake && !read.picker.ghq);
+        assert!(!read.keep_awake && !read.picker.ghq && read.serve_page);
         assert_eq!(read.scratch_dir, "~/scratch");
         assert_eq!(read.picker.roots, ["~/src", "/work"]);
     }

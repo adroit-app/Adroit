@@ -86,6 +86,7 @@ impl KeepSettings for Kept {
             },
             shell: Default::default(),
             neovim: Default::default(),
+            serve_page: false,
         })
     }
 

@@ -16,6 +16,9 @@
 //! kind = "acp"
 //! command = ["zed-agent", "--acp"]
 //!
+//! # Whether browsers are served the page built into the program.
+//! serve_page = true
+//!
 //! [sessions]
 //! max_entry = 33554432
 //! kept_days = 30
@@ -79,6 +82,9 @@ pub struct Settings {
     /// Inhibit idle system sleep while new session hosts run.
     #[serde(default = "keep_awake")]
     pub keep_awake: bool,
+    /// Serve browsers the page built into this program.
+    #[serde(default)]
+    pub serve_page: bool,
     /// The agents sessions can be started with, by id.
     #[serde(default = "agents", deserialize_with = "by_id")]
     pub agents: BTreeMap<String, Agent>,
@@ -106,6 +112,7 @@ impl Default for Settings {
             scratch_dir: String::new(),
             picker: PickerSettings::default(),
             keep_awake: keep_awake(),
+            serve_page: false,
             agents: agents(),
             sessions: SessionSettings::default(),
             link: LinkSettings::default(),

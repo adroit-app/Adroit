@@ -1,5 +1,5 @@
-// The machine's General settings: what keeps it awake, where scratch sessions
-// run, and what the picker offers. Each change is kept in the machine's
+// The machine's General settings: what keeps it awake, whether it serves the
+// web page, where scratch sessions run, and what the picker offers. Each change is kept in the machine's
 // settings file as soon as it is made.
 
 import { element } from "./dom.ts";
@@ -69,6 +69,13 @@ function rows(machine: string, now: MachineSettings, ask: AskSettings): HTMLElem
     });
   });
 
+  const pageSaid = saidLine();
+  const page = toggle(now.serve_page ?? false, (on) => {
+    void keep({ key: "serve_page", value: on }, page, pageSaid, () => {
+      page.checked = !on;
+    });
+  });
+
   const scratchSaid = saidLine();
   let scratchKept = now.scratch_dir;
   const scratch = textField({
@@ -118,6 +125,14 @@ function rows(machine: string, now: MachineSettings, ask: AskSettings): HTMLElem
           said: awakeSaid,
         },
         awake,
+      ),
+      settingRow(
+        {
+          label: "Serve the web page",
+          hint: `Adroit in a browser: on ${machine} itself, and on other machines over the HTTPS address tailscale serve gives it. Takes effect at once; a browser still has to be paired.`,
+          said: pageSaid,
+        },
+        page,
       ),
     ),
     settingGroup(

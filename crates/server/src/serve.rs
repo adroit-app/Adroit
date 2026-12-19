@@ -109,8 +109,8 @@ pub struct Config {
     /// Where paired browsers link over WebSocket, if anywhere, and where the
     /// page is served.
     pub web: Option<std::net::TcpListener>,
-    /// The folder of the browser page, if one is served.
-    pub page: Option<PathBuf>,
+    /// The browser page, if there is one to serve.
+    pub page: Option<crate::page::Page>,
     /// The extensions the user turned on, run beside the server.
     pub extensions: Vec<adroit_extension_host::Extension>,
     /// What keeps the settings a window changes, if anything does.
@@ -155,6 +155,19 @@ pub(super) struct Shared {
 }
 
 impl Shared {
+    /// Whether `page` can be opened now: one built into the program only while
+    /// the settings, read afresh, say so.
+    fn opens(&self, page: &crate::page::Page) -> bool {
+        match page {
+            crate::page::Page::Folder(_) => true,
+            crate::page::Page::Built(_) => self
+                .keep_settings
+                .as_ref()
+                .and_then(|settings| settings.machine().ok())
+                .is_some_and(|settings| settings.serve_page),
+        }
+    }
+
     pub(super) async fn repository_id(&self, path: &str) -> Result<Option<String>, String> {
         self.extensions
             .vcs_identity(path)
@@ -377,7 +390,9 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
                     return;
                 };
                 if !crate::page::is_upgrade(&head) {
-                    crate::page::answer(stream, &head, page.as_deref(), peer.ip()).await;
+                    let page = page.as_ref().as_ref();
+                    let open = page.is_some_and(|page| shared.opens(page));
+                    crate::page::answer(stream, &head, page, open, peer.ip()).await;
                     return;
                 }
                 let replayed = crate::page::Replayed::new(head, stream);

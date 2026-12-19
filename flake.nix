@@ -67,9 +67,105 @@
             # The tests run in CI and with `just test`.
             doCheck = false;
           };
+          # The page's parts in WebAssembly, as `just wasm` builds them.
+          wasm =
+            let
+              parts = build // {
+                pname = "adroit-next-wasm";
+                src = lib.fileset.toSource {
+                  root = ./.;
+                  fileset = lib.fileset.unions [
+                    ./Cargo.toml
+                    ./Cargo.lock
+                    ./crates
+                    # Read by crates/term-view/build.rs.
+                    ./packages/term/fonts
+                  ];
+                };
+                cargoExtraArgs = "--package adroit-link-web --package adroit-term-view --target wasm32-unknown-unknown";
+              };
+            in
+            craneLib.buildPackage (
+              parts
+              // {
+                cargoArtifacts = craneLib.buildDepsOnly parts;
+                doNotPostBuildInstallCargoBinaries = true;
+                installPhaseCommand = ''
+                  install -Dm644 -t "$out" target/wasm32-unknown-unknown/release/adroit_{link_web,term_view}.wasm
+                '';
+                dontFixup = true;
+              }
+            );
+          # What bun.lock pins, for every platform so that one hash holds on
+          # each. When bun.lock changes, the build fails and tells the new one.
+          nodeModules = pkgs.stdenvNoCC.mkDerivation {
+            pname = "adroit-next-node-modules";
+            version = "0.0.0";
+            src = lib.fileset.toSource {
+              root = ./.;
+              fileset = lib.fileset.unions [
+                ./package.json
+                ./bun.lock
+                (lib.fileset.fileFilter (file: file.name == "package.json") ./packages)
+              ];
+            };
+            nativeBuildInputs = [ pkgs.bun ];
+            buildPhase = ''
+              export HOME=$TMPDIR
+              bun install --frozen-lockfile --ignore-scripts --no-progress --os='*' --cpu='*' --libc='*'
+            '';
+            installPhase = ''
+              mkdir "$out"
+              cp -R --parents node_modules packages/*/node_modules "$out"
+            '';
+            # Rewriting what it holds would tie it to this build's store.
+            dontFixup = true;
+            outputHashMode = "recursive";
+            outputHash = "sha256-SaJ+2pBDq1MINjtjXjNAfhqEUq/9ztb8Vb8FETfmpPI=";
+          };
+          # The page the program carries, as `just page` builds it.
+          page = pkgs.stdenvNoCC.mkDerivation {
+            pname = "adroit-next-page";
+            version = "0.0.0";
+            src = lib.fileset.toSource {
+              root = ./.;
+              fileset = lib.fileset.unions [
+                ./package.json
+                ./tsconfig.json
+                ./assets
+                ./packages
+              ];
+            };
+            nativeBuildInputs = [
+              pkgs.bun
+              pkgs.wasm-bindgen-cli
+            ];
+            # The bundler is a prebuilt library that looks for the compiler's.
+            LD_LIBRARY_PATH = lib.optionalString pkgs.stdenv.hostPlatform.isLinux (
+              lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ]
+            );
+            buildPhase = ''
+              export HOME=$TMPDIR
+              cp -R --no-preserve=mode ${nodeModules}/. .
+              wasm-bindgen --target web --out-dir packages/link/wasm ${wasm}/adroit_link_web.wasm
+              wasm-bindgen --target web --out-dir packages/term/wasm ${wasm}/adroit_term_view.wasm
+              bun --bun node_modules/vite/bin/vite.js build --config packages/web/vite.config.ts --logLevel warn
+            '';
+            installPhase = ''
+              cp -R packages/web/dist "$out"
+            '';
+          };
           adroit-next = craneLib.buildPackage (
             nix-github-release.lib.stampCargo { inherit pkgs version; } (
-              build // { cargoArtifacts = craneLib.buildDepsOnly build; }
+              build
+              // {
+                cargoArtifacts = craneLib.buildDepsOnly build;
+                # Where crates/adroit-next/build.rs looks for it.
+                preBuild = ''
+                  mkdir -p packages/web
+                  cp -R --no-preserve=mode ${page} packages/web/dist
+                '';
+              }
             )
           );
         in

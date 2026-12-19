@@ -33,6 +33,8 @@ export interface MachineSettings {
   picker: { ghq: boolean; roots: string[] };
   shell: Program;
   neovim: Program;
+  /** Left out by a server older than the setting. */
+  serve_page?: boolean;
 }
 
 /** One change to the machine's own settings. */
@@ -42,7 +44,8 @@ export type MachineChange =
   | { key: "picker_ghq"; value: boolean }
   | { key: "picker_roots"; value: string[] }
   | { key: "shell"; value: Program }
-  | { key: "neovim"; value: Program };
+  | { key: "neovim"; value: Program }
+  | { key: "serve_page"; value: boolean };
 
 export type SettingsRequest =
   | { op: "list" }
