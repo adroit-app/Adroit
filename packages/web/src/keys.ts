@@ -64,6 +64,7 @@ export type Action =
   | "cursor.first"
   | "cursor.last"
   | "cursor.go"
+  | "cursor.go_tab"
   | "cursor.fold"
   | "prompt.write"
   | "chat.read"
@@ -149,6 +150,7 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
     "g g": "cursor.first",
     G: "cursor.last",
     Enter: "cursor.go",
+    "Shift+Enter": "cursor.go_tab",
     o: "cursor.go",
     l: "cursor.go",
     h: "cursor.fold",
@@ -572,7 +574,8 @@ const DOES: Readonly<Record<Action, string>> = {
   "cursor.up": "Move to the previous row",
   "cursor.first": "Move to the first row",
   "cursor.last": "Move to the last row",
-  "cursor.go": "Open the row, or fold or unfold it",
+  "cursor.go": "Open the row in place of what is shown, or fold or unfold it",
+  "cursor.go_tab": "Open the row in a tab of its own, or fold or unfold it",
   "cursor.fold": "Fold the row, or go to the row it sits under",
   "prompt.write": "Write in the prompt",
   "prompt.leave": "Leave the prompt",

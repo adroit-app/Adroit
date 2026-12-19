@@ -24,6 +24,7 @@ import {
   moveTab,
   neighbour,
   onlyPane,
+  openInPlace,
   openResource,
   type PaneNode,
   panes,
@@ -41,6 +42,7 @@ import {
   splitPane,
 } from "./layout.ts";
 import { pointerDrag } from "./pointer-drag.ts";
+import type { OpenWhere } from "./sidebar.ts";
 import type { SessionScreen } from "./session-screen.ts";
 import type { Crumb, Keep, Shell } from "./shell.ts";
 import { NARROW_QUERY } from "./sides.ts";
@@ -57,6 +59,8 @@ export interface ContentView {
   session?: SessionScreen;
   terminal?: TerminalScreen;
   draft?: DraftScreen;
+  /** Whether it holds what the user wrote and closing it would lose. */
+  unsent?(): boolean;
   displayed?(through: number): Promise<void>;
   waiting?: boolean;
 }
@@ -746,17 +750,13 @@ export function content(frame: Shell, parts: ContentParts) {
     get layout() {
       return layout;
     },
-    open(resource: Resource, force = false, focus = true) {
+    /** Opens `resource` in a tab of its own, or in place of the focused pane's view. */
+    open(resource: Resource, where: OpenWhere = "tab", focus = true) {
       shown = true;
-      update(
-        openResource(
-          layout,
-          resource,
-          { tab: crypto.randomUUID(), pane: crypto.randomUUID() },
-          force,
-        ),
-        focus,
-      );
+      const pane = activePane(layout);
+      const replaces = where === "here" && !(pane && mounts.get(pane.id)?.view?.unsent?.());
+      const next = { tab: crypto.randomUUID(), pane: crypto.randomUUID() };
+      update((replaces ? openInPlace : openResource)(layout, resource, next), focus);
     },
     show() {
       shown = true;

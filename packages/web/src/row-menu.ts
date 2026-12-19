@@ -2,6 +2,7 @@
 // already do, and copying what names it.
 
 import type { Action } from "./keys.ts";
+import type { OpenWhere } from "./sidebar.ts";
 
 /** A row as its menu sees it. */
 export interface RowShape {
@@ -30,7 +31,7 @@ export type Entry = (
   | { label: string; copy: string }
   | { label: string; reveal: string }
   | { label: string; start: true }
-  | { label: string; open: true }
+  | { label: string; open: OpenWhere }
   | { label: string; fold: true }
 ) & { apart?: true };
 
@@ -51,7 +52,8 @@ export function rowEntries(row: RowShape): Entry[] {
   switch (row.kind) {
     case "session":
       return [
-        { label: "Open", open: true },
+        { label: "Open", open: "here" },
+        { label: "Open in new tab", open: "tab" },
         { label: "Rename", action: "session.rename", apart: true },
         { label: "Copy name", copy: row.name },
         ...HERE,
@@ -61,7 +63,8 @@ export function rowEntries(row: RowShape): Entry[] {
       ];
     case "terminal":
       return [
-        { label: "Open", open: true },
+        { label: "Open", open: "here" },
+        { label: "Open in new tab", open: "tab" },
         { label: "Copy name", copy: row.name, apart: true },
         ...HERE,
       ];

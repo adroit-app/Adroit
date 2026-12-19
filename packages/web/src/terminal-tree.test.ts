@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Session } from "./sessions.ts";
 import type { Terminal } from "./terminals.ts";
 import { treeRows } from "./tree-rows.ts";
 
@@ -12,6 +13,19 @@ const terminal: Terminal = {
   cols: 80,
   running: true,
 };
+function session(overrides: Partial<Session>): Session {
+  return {
+    id: "s",
+    cwd: "/repo",
+    workspace: "/repo",
+    worktree: "/repo",
+    agent: "claude",
+    started: 0,
+    running: true,
+    waiting: false,
+    ...overrides,
+  };
+}
 describe("terminals in the work tree", () => {
   it("keeps an origin worktree visible even without sessions and despite a new cwd", () => {
     const rows = treeRows([], { machine: "Local", filter: "", terminals: [terminal] });
@@ -26,11 +40,94 @@ describe("terminals in the work tree", () => {
     });
     expect(rows.some((row) => row.kind === "workspace" && row.path === "/elsewhere")).toBe(false);
   });
+  it("lists a terminal under the session it was opened from, wherever it works", () => {
+    const rows = treeRows(
+      [
+        session({ id: "main", code: "k7f3", started: 2 }),
+        session({ id: "fix", code: "m2pq", started: 1, worktree: "/repo/fix", cwd: "/repo/fix" }),
+      ],
+      {
+        machine: "Local",
+        filter: "",
+        terminals: [
+          { ...terminal, id: "of-main", session: "k7f3" },
+          { ...terminal, id: "of-fix", session: "m2pq", worktree: "/repo", cwd: "/repo" },
+          { ...terminal, id: "by-hand", worktree: "/repo/fix" },
+        ],
+      },
+    );
+    expect(rows.map((row) => "  ".repeat(row.depth) + ("id" in row ? row.id : row.name))).toEqual([
+      "Local",
+      "  repo",
+      "    Sessions",
+      "      main",
+      "        Terminals",
+      "          of-main",
+      "    Worktrees",
+      "      fix",
+      "        fix",
+      "          Terminals",
+      "            of-fix",
+      "        Terminals",
+      "          by-hand",
+    ]);
+    expect(rows.find((row) => row.kind === "group" && row.session === "m2pq")).toMatchObject({
+      startTerminal: "/repo/fix",
+    });
+  });
+  it("lists a conversation's terminals under its latest session, whatever is folded", () => {
+    const under = (turned: Set<string>) => {
+      const rows = treeRows(
+        [
+          session({ id: "old", code: "k7f3", started: 1 }),
+          session({ id: "new", code: "k7f3", started: 2, worktree: "/repo/fix", cwd: "/repo/fix" }),
+        ],
+        {
+          machine: "Local",
+          filter: "",
+          terminals: [{ ...terminal, session: "k7f3" }],
+          turned,
+        },
+      );
+      return rows.flatMap((row) =>
+        row.kind === "session" || row.kind === "terminal"
+          ? [row.id]
+          : row.kind === "group" && row.session
+            ? [row.startTerminal]
+            : [],
+      );
+    };
+    expect(under(new Set())).toEqual(["old", "new", "/repo/fix", "term"]);
+    expect(under(new Set(["sessions:/repo"]))).toEqual(["new", "/repo/fix", "term"]);
+    expect(under(new Set(["worktrees:/repo"]))).toEqual(["old"]);
+  });
+  it("lists a terminal by its folder once the session it was opened from is gone", () => {
+    const rows = treeRows([], {
+      machine: "Local",
+      filter: "",
+      terminals: [{ ...terminal, session: "gone" }],
+    });
+    expect(rows.find((row) => row.kind === "worktree")).toMatchObject({ path: "/repo/topic" });
+    expect(rows.find((row) => row.kind === "terminal")).toMatchObject({ id: "term" });
+  });
+  it("keeps a terminal and its session together when the filter finds either", () => {
+    const of = (filter: string) =>
+      treeRows(
+        [session({ id: "s", code: "k7f3", title: "Login" }), session({ id: "other", title: "x" })],
+        {
+          machine: "Local",
+          filter,
+          terminals: [{ ...terminal, session: "k7f3", worktree: "/repo", cwd: "/repo" }],
+        },
+      ).flatMap((row) => ("id" in row ? [row.id] : []));
+    expect(of("neovim")).toEqual(["s", "term"]);
+    expect(of("login")).toEqual(["s", "term"]);
+  });
   it("folds the terminals independently of sessions and expands matching filters", () => {
     const options = {
       machine: "Local",
       terminals: [terminal],
-      turned: new Set(["terminals:/repo"]),
+      turned: new Set(["worktree-terminals:/repo/topic"]),
     };
     expect(treeRows([], { ...options, filter: "" }).some((row) => row.kind === "terminal")).toBe(
       false,

@@ -10,3 +10,10 @@ export function element<K extends keyof HTMLElementTagNameMap>(
   made.append(...children);
   return made;
 }
+
+/** Clicks `target` as a click with Shift held does. */
+export function shiftClick(target: HTMLElement): void {
+  target.dispatchEvent(
+    new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: true }),
+  );
+}

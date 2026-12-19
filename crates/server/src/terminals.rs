@@ -159,7 +159,11 @@ impl Terminals {
                 command,
                 cols,
                 rows,
-            } => match self.start(&cwd, command, cols, rows).await {
+                session,
+            } => match self
+                .start_from(&cwd, command, cols, rows, session.as_deref())
+                .await
+            {
                 Ok(terminal) => TerminalsReply::Started { terminal },
                 Err(reason) => TerminalsReply::Refused { reason },
             },
@@ -216,6 +220,19 @@ impl Terminals {
     ) -> Result<Terminal, String> {
         self.start_tagged(cwd, command, cols, rows, Vec::new())
             .await
+    }
+
+    /// Starts a terminal opened from the conversation `session` names.
+    pub(crate) async fn start_from(
+        &self,
+        cwd: &str,
+        command: Vec<String>,
+        cols: u16,
+        rows: u16,
+        session: Option<&str>,
+    ) -> Result<Terminal, String> {
+        let tags = session.map(session_tag).into_iter().collect();
+        self.start_tagged(cwd, command, cols, rows, tags).await
     }
 
     pub(crate) async fn start_tagged(
@@ -572,6 +589,20 @@ impl Terminals {
     }
 }
 
+/// The label a terminal opened from a conversation carries in the terminal
+/// host, which keeps it while servers come and go.
+const SESSION_TAG: &str = "adroit.session:";
+
+pub(crate) fn session_tag(code: &str) -> String {
+    format!("{SESSION_TAG}{code}")
+}
+
+fn session_of(tags: &[String]) -> Option<String> {
+    tags.iter()
+        .find_map(|tag| tag.strip_prefix(SESSION_TAG))
+        .map(Into::into)
+}
+
 fn terminal(terminal: adroit_term::Terminal, origin: Option<Origin>) -> Terminal {
     Terminal {
         scratch: None,
@@ -579,6 +610,7 @@ fn terminal(terminal: adroit_term::Terminal, origin: Option<Origin>) -> Terminal
         cwd: terminal.cwd,
         workspace: origin.as_ref().map(|place| place.workspace.clone()),
         worktree: origin.map(|place| place.worktree),
+        session: session_of(&terminal.tags),
         title: terminal.title,
         running: !terminal.exited,
         cols: terminal.cols,
@@ -676,6 +708,31 @@ mod tests {
         assert!(pieces.iter().all(|p| p.len() <= adroit_link::MAX_MESSAGE));
         assert_eq!(pieces.len(), 3);
         assert_eq!(pieces.concat(), frame);
+    }
+
+    #[test]
+    fn a_terminal_tells_the_conversation_it_was_opened_from_among_its_other_labels() {
+        let tagged = |tags: &[&str]| {
+            terminal(
+                adroit_term::Terminal {
+                    id: 1,
+                    tags: tags.iter().map(|tag| tag.to_string()).collect(),
+                    cwd: None,
+                    started_in: None,
+                    title: None,
+                    exited: false,
+                    cols: 80,
+                    rows: 24,
+                },
+                None,
+            )
+            .session
+        };
+        assert_eq!(
+            tagged(&["handoff", "adroit.session:k7f3"]).as_deref(),
+            Some("k7f3")
+        );
+        assert_eq!(tagged(&["handoff"]), None);
     }
 
     #[tokio::test]

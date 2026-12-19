@@ -89,25 +89,39 @@ export function focusPane(layout: Layout, id: string): Layout {
   };
 }
 
+/** The pane showing `resource`, the active tab's and each tab's focused one first. */
+function paneShowing(layout: Layout, resource: Resource): PaneNode | undefined {
+  const active = activeTab(layout);
+  const ordered = [...(active ? [active] : []), ...layout.tabs.filter((tab) => tab !== active)];
+  for (const tab of ordered) {
+    const listed = panes(tab.root).filter(
+      (pane) => resourceKey(pane.resource) === resourceKey(resource),
+    );
+    const found = listed.find((pane) => pane.id === tab.focused) ?? listed[0];
+    if (found) return found;
+  }
+}
+
+/** Shows `resource` in the focused pane, or where it is already shown. */
+export function openInPlace(
+  layout: Layout,
+  resource: Resource,
+  next: { tab: string; pane: string },
+): Layout {
+  const pane = activePane(layout);
+  return pane && !paneShowing(layout, resource)
+    ? replaceResource(layout, pane.id, resource)
+    : openResource(layout, resource, next);
+}
+
 export function openResource(
   layout: Layout,
   resource: Resource,
   next: { tab: string; pane: string },
   force = false,
 ): Layout {
-  if (!force) {
-    const active = activeTab(layout);
-    const ordered = [...(active ? [active] : []), ...layout.tabs.filter((tab) => tab !== active)];
-    for (const tab of ordered) {
-      const listed = panes(tab.root);
-      const focused = listed.find((pane) => pane.id === tab.focused);
-      const found =
-        focused && resourceKey(focused.resource) === resourceKey(resource)
-          ? focused
-          : listed.find((pane) => resourceKey(pane.resource) === resourceKey(resource));
-      if (found) return focusPane(layout, found.id);
-    }
-  }
+  const shown = force ? undefined : paneShowing(layout, resource);
+  if (shown) return focusPane(layout, shown.id);
   fresh(layout, next.tab, next.pane);
   const pane: PaneNode = { kind: "pane", id: next.pane, resource };
   const tab: LayoutTab = { id: next.tab, root: pane, focused: pane.id };

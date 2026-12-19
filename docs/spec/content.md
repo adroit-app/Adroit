@@ -26,6 +26,14 @@ follow the focused pane. While the tree's cursor is on a machine, the details
 describe that machine instead. A terminal shown more than once uses the focused
 pane's size.
 
+A session or terminal opened from the tree takes the place of the focused
+pane's view, whose session or terminal keeps running. A click or Enter opens
+it so; with Shift, or from the row's menu, it opens in a tab of its own. A
+new-session draft holding text or images not yet sent, or starting its session, is
+not replaced: the row then opens in a tab of its own too. What is already
+shown is selected either way. What is started from the tree, and what the
+command picker finds, opens in a tab of its own.
+
 Tabs, focused panes and split sizes are restored in the same browser for
 the paired machine. Layout storage holds references to resources, not their
 contents. Invalid stored layouts are ignored.

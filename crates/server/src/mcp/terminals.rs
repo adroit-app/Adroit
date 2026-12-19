@@ -21,15 +21,16 @@ impl TerminalTools for Machine {
         cols: u16,
         rows: u16,
     ) -> Result<Terminal, String> {
-        let own;
+        let own = self.shared.sessions.party(&self.own);
         let cwd = match cwd {
             Some(cwd) => cwd,
-            None => {
-                own = self.shared.sessions.party(&self.own)?;
-                &own.cwd
-            }
+            None => &own.as_ref().map_err(Clone::clone)?.cwd,
         };
-        self.shared.terminals.start(cwd, command, cols, rows).await
+        let session = own.as_ref().ok().map(|own| own.code.as_str());
+        self.shared
+            .terminals
+            .start_from(cwd, command, cols, rows, session)
+            .await
     }
 
     async fn terminal_input(

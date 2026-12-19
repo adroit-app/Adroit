@@ -114,6 +114,8 @@ export interface DraftScreen {
   resume(): void;
   /** Puts the keys on the prompt. */
   focus(): void;
+  /** Whether it holds a prompt not yet sent, or is starting its session. */
+  unsent(): boolean;
   close(): void;
 }
 
@@ -595,7 +597,16 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     const chosen = await parts.choose(cwd);
     if (chosen !== null) place(chosen);
   });
+  let starting = 0;
   async function started(prompt: ContentBlock[]): Promise<string | undefined> {
+    starting++;
+    try {
+      return await start(prompt);
+    } finally {
+      starting--;
+    }
+  }
+  async function start(prompt: ContentBlock[]): Promise<string | undefined> {
     if (revisionDirty) await loadOptions();
     while (loadingOptions) await optionsRead;
     let chosenBase: Fetched | undefined;
@@ -637,6 +648,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
       else requestAnimationFrame(() => resume.focus());
     },
     focus,
+    unsent: () => starting > 0 || chat.draft.trim() !== "" || chat.attachments.length > 0,
     close() {
       letGo?.();
     },

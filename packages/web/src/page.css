@@ -612,6 +612,14 @@ div.list-row[role="button"]:hover {
 .icon-button.list-row-start {
   margin-left: auto;
 }
+.icon-button.list-row-start ~ .list-row-start {
+  margin-left: 0;
+}
+@media (hover: hover) {
+  .list-row:not(:hover, :focus-within) > .list-row-start.on-demand {
+    display: none;
+  }
+}
 .sidebar-tools {
   display: inline-flex;
   gap: 2px;

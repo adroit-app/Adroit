@@ -16,6 +16,7 @@ import {
   moveTab,
   neighbour,
   onlyPane,
+  openInPlace,
   openResource,
   panes,
   paneToTab,
@@ -90,6 +91,38 @@ describe("the content's tabs and split windows", () => {
     expect(duplicate.tabs).toHaveLength(3);
     expect(activePane(duplicate)?.resource).toEqual(session);
     expect(duplicate.tabs.map((tab) => tab.focused)).toEqual(["p1", "p2", "p3"]);
+  });
+});
+
+describe("opening in place of what is shown", () => {
+  const other: Resource = { ...session, id: "session-b" };
+  const unused = { tab: "unused", pane: "unused-pane" };
+
+  it("gives the focused pane another view, leaving the other tabs and the split alone", () => {
+    let layout = openResource(createLayout(), other, { tab: "t1", pane: "p1" });
+    layout = openResource(layout, session, { tab: "t2", pane: "p2" });
+    layout = splitPane(layout, "p2", "columns", { split: "s1", pane: "p3" });
+    const opened = openInPlace(layout, terminal, unused);
+    expect(opened.tabs.map((tab) => tab.id)).toEqual(["t1", "t2"]);
+    expect(opened.tabs[0]).toEqual(layout.tabs[0]);
+    expect(visible(opened).map((pane) => [pane.id, pane.resource])).toEqual([
+      ["p2", session],
+      ["p3", terminal],
+    ]);
+    expect(activePane(opened)?.id).toBe("p3");
+  });
+
+  it("selects the view already showing it, replacing nothing", () => {
+    let layout = openResource(createLayout(), other, { tab: "t1", pane: "p1" });
+    layout = openResource(layout, session, { tab: "t2", pane: "p2" });
+    const opened = openInPlace(layout, other, unused);
+    expect(opened.tabs).toEqual(layout.tabs);
+    expect(activePane(opened)?.id).toBe("p1");
+  });
+
+  it("opens the first tab when nothing is shown", () => {
+    const opened = openInPlace(createLayout(), session, { tab: "t1", pane: "p1" });
+    expect(opened).toEqual(openResource(createLayout(), session, { tab: "t1", pane: "p1" }));
   });
 });
 

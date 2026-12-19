@@ -9,6 +9,8 @@ export interface Terminal {
   title: string | null;
   workspace?: string | null;
   worktree?: string | null;
+  /** The code of the conversation it was opened from. */
+  session?: string;
   running: boolean;
   rows: number;
   cols: number;

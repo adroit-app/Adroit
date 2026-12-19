@@ -8,10 +8,13 @@ Restarting the terminal host, which a window asks of its machine, ends every
 terminal there and starts the host again on the program the machine's server
 runs, so terminals started after it run there.
 
-The page can open the user's shell or Neovim in a worktree. The tree groups
-a terminal by the directory it started in, independently of later directory
-and title reports from its program. A terminal whose starting place is
-unknown remains listed at the machine.
+The page can open the user's shell or Neovim in a worktree. A terminal opened
+from a session, by the user or by its agent, is listed in the tree under that
+session, and goes on under the session that continues its conversation, after
+the server restarts too. A terminal opened from no session, or whose session
+is no longer listed, is grouped by the directory it started in, independently
+of later directory and title reports from its program. A terminal whose
+starting place is then unknown remains listed at the machine.
 
 The machine's settings file accepts `[shell]` and `[neovim]` tables, each
 with a `command`, an array of the program and its arguments, and `env`, a

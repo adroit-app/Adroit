@@ -125,6 +125,18 @@ async fn terminal_tools_use_felis_capture_keys_and_native_command_completion() {
     let started: Value = serde_json::from_str(&reply).unwrap();
     let id = started["id"].as_str().unwrap();
     assert_eq!(started["cwd"], dir.path().to_str().unwrap());
+    let opened_from = started["session"].as_str().unwrap();
+    let (reply, failed) = mcp.call("sessions", json!({})).await;
+    assert!(!failed, "{reply}");
+    let sessions: Value = serde_json::from_str(&reply).unwrap();
+    assert!(
+        sessions
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|session| session["id"] == "calling" && session["code"] == opened_from),
+        "{sessions}"
+    );
     let (reply, failed) = mcp.call("terminals", json!({})).await;
     assert!(!failed, "{reply}");
     let listed: Value = serde_json::from_str(&reply).unwrap();
@@ -133,7 +145,7 @@ async fn terminal_tools_use_felis_capture_keys_and_native_command_completion() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|terminal| terminal["id"] == id)
+            .any(|terminal| terminal["id"] == id && terminal["session"] == opened_from)
     );
     let (reply, failed) = mcp
         .call(

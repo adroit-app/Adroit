@@ -474,6 +474,7 @@ mod tests {
             cwd: cwd.map(Into::into),
             workspace: None,
             worktree: None,
+            session: None,
             title: title.map(Into::into),
             running,
             cols: 80,

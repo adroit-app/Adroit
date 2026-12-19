@@ -648,13 +648,19 @@ async fn open_native(
     let program =
         std::env::current_exe().map_err(|_| "the native terminal runner could not be found")?;
     let command = handoff.terminal_command(&program)?;
+    let session = sessions
+        .party(&id)
+        .ok()
+        .map(|party| crate::terminals::session_tag(&party.code));
     let terminal = terminals
         .start_tagged(
             handoff.cwd(),
             command,
             cols,
             rows,
-            vec![handoff.tag().into()],
+            std::iter::once(handoff.tag().into())
+                .chain(session)
+                .collect(),
         )
         .await?;
     if let Err(reason) = handoff.registered(&terminal.id) {

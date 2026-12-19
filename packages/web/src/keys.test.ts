@@ -124,6 +124,8 @@ describe("Keys", () => {
     const keys = new Keys();
 
     expect(keys.press("j", "tree")).toEqual({ run: "cursor.down" });
+    expect(keys.press("Enter", "tree")).toEqual({ run: "cursor.go" });
+    expect(keys.press("Shift+Enter", "tree")).toEqual({ run: "cursor.go_tab" });
     expect(keys.press("j", "content")).toEqual({});
     expect(keys.press("Ctrl+q", "content")).toEqual({ pending: "Ctrl+q" });
     expect(keys.press("h", "content")).toEqual({ run: "window.left" });

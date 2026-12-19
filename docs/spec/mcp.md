@@ -151,7 +151,8 @@ A successful `start_session` returns `id`, its retained `code`, its nullable
 `terminals` lists the machine's terminals. `start_terminal` takes optional
 `cwd`, an argv array `command`, `cols` and `rows`; omitted choices use the
 calling conversation's folder, the user's shell and an 80 by 24 terminal.
-It returns the listed terminal's metadata. `stop_terminal` ends the terminal
+It returns the listed terminal's metadata, whose `session` is the calling
+conversation's code. `stop_terminal` ends the terminal
 named by `id`. Starting a terminal lists it in Adroit without moving a window.
 
 `terminal_screen` reads the terminal named by `id`, returning `rows` of

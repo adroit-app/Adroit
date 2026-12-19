@@ -33,6 +33,9 @@ pub enum TerminalsRequest {
         command: Vec<String>,
         cols: u16,
         rows: u16,
+        /// The code of the conversation it is opened from, if any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
     },
     /// Ends a terminal, hanging up its program.
     Stop { id: String },
@@ -107,6 +110,10 @@ pub struct Terminal {
     pub workspace: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
+    /// The code of the conversation it was opened from, which stays through
+    /// the sessions that continue it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
     /// The title its program set.
     pub title: Option<String>,
     /// Whether its program still runs; one that ended is let go shortly.
@@ -159,6 +166,7 @@ mod tests {
                 cwd: Some("/src/adroit".into()),
                 workspace: None,
                 worktree: None,
+                session: None,
                 title: Some("vim".into()),
                 running: true,
                 cols: 80,
@@ -189,6 +197,7 @@ mod tests {
                 command: vec!["vim".into(), "README.md".into()],
                 cols: 120,
                 rows: 40,
+                session: None,
             },
             json!({"op": "start", "cwd": "/src/adroit", "command": ["vim", "README.md"], "cols": 120, "rows": 40}),
         );
@@ -202,8 +211,34 @@ mod tests {
                 command: vec![],
                 cols: 80,
                 rows: 24,
+                session: None,
             },
             json!({"op": "start", "cwd": "/src/adroit", "cols": 80, "rows": 24}),
+        );
+    }
+
+    #[test]
+    fn a_terminal_names_the_conversation_it_is_opened_from() {
+        round_trip_request(
+            TerminalsRequest::Start {
+                cwd: "/src/adroit".into(),
+                command: vec![],
+                cols: 80,
+                rows: 24,
+                session: Some("k7f3".into()),
+            },
+            json!({"op": "start", "cwd": "/src/adroit", "cols": 80, "rows": 24, "session": "k7f3"}),
+        );
+        let (terminal, mut wire) = terminal();
+        wire["session"] = json!("k7f3");
+        round_trip_reply(
+            TerminalsReply::Started {
+                terminal: Terminal {
+                    session: Some("k7f3".into()),
+                    ..terminal
+                },
+            },
+            json!({"op": "started", "terminal": wire}),
         );
     }
 

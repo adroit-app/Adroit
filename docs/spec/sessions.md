@@ -55,6 +55,10 @@ streams accept the code wherever they accept an Adroit session id; a code
 names the conversation's latest session, while an older session's full id
 still opens that older record.
 
+Under each repository the tree lists the sessions in its main worktree, then
+its other worktrees with the sessions in each. A session holds the terminals
+opened from it.
+
 The tree distinguishes starting a host, working on a turn, waiting for the
 user, idle, sleeping, failed and stopped conversations. A conversation whose
 agent ended its turn but left work running in the background is shown apart

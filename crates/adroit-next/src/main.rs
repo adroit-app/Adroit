@@ -1472,6 +1472,7 @@ fn run(command: Command) -> Result<(), String> {
                         command,
                         cols,
                         rows,
+                        session: None,
                     },
                 ))
             }

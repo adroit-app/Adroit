@@ -2,6 +2,7 @@
 // them.
 
 import { showContextMenu } from "./context-menu.ts";
+import { shiftClick } from "./dom.ts";
 import type { Action } from "./keys.ts";
 import { type Entry, type RowShape, rowEntries } from "./row-menu.ts";
 import { status } from "./status-line.ts";
@@ -94,5 +95,6 @@ function choose(tree: HTMLElement, at: string, entry: Entry, parts: RowMenuParts
     if (row.dataset.start) location.assign(row.dataset.start);
     else if (parts.scratch) parts.scratch(machineOf(row));
     else parts.run("session.new");
-  } else row.click();
+  } else if ("open" in entry && entry.open === "tab") shiftClick(row);
+  else row.click();
 }

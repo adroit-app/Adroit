@@ -4,7 +4,8 @@ import { rowEntries } from "./row-menu.ts";
 describe("what a tree row's menu offers", () => {
   it("opens, names, starts beside and stops a session, in groups drawn apart", () => {
     expect(rowEntries({ kind: "session", name: "Fix the bug", buttons: [] })).toEqual([
-      { label: "Open", open: true },
+      { label: "Open", open: "here" },
+      { label: "Open in new tab", open: "tab" },
       { label: "Rename", action: "session.rename", apart: true },
       { label: "Copy name", copy: "Fix the bug" },
       { label: "New session here", start: true, apart: true },
@@ -22,7 +23,8 @@ describe("what a tree row's menu offers", () => {
 
   it("opens and copies a terminal, and starts beside it", () => {
     expect(rowEntries({ kind: "terminal", name: "zsh", buttons: [] })).toEqual([
-      { label: "Open", open: true },
+      { label: "Open", open: "here" },
+      { label: "Open in new tab", open: "tab" },
       { label: "Copy name", copy: "zsh", apart: true },
       { label: "New session here", start: true, apart: true },
       { label: "Shell here", action: "shell.open" },

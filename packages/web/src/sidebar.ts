@@ -26,17 +26,27 @@ export interface Sidebar {
   rename(name: string): void;
 }
 
+/** Where a row opens: in place of the view shown, or in a tab of its own. */
+export type OpenWhere = "here" | "tab";
+
 /** What a machine's part of the tree does besides drawing it. */
 export interface SidebarMachine {
   /** The page's place `hash` as a place on this machine. */
   at(hash: string): string;
+  /** Opens the row leading to the page's place `hash`. */
+  open?(hash: string, where: OpenWhere): void;
   /** Asks to rename it, for a machine the window added. */
   rename?(): void;
   /** Asks to remove it, for a machine the window added. */
   remove?(): void;
 }
 
-export type OpenTerminal = (cwd: string | null, command: string[]) => Promise<void>;
+/** Opens a terminal, from the conversation `session` names when there is one. */
+export type OpenTerminal = (
+  cwd: string | null,
+  command: string[],
+  session?: string,
+) => Promise<void>;
 
 /** Each depth of the tree steps in this far. */
 const STEP = 14;
@@ -63,10 +73,10 @@ export function sidebar(
   listError.hidden = true;
   const open: OpenTerminal | undefined =
     openTerminal &&
-    (async (cwd, command) => {
+    (async (cwd, command, session) => {
       error.hidden = true;
       try {
-        await openTerminal(cwd, command);
+        await openTerminal(cwd, command, session);
       } catch (reason) {
         error.textContent = reason instanceof Error ? reason.message : String(reason);
         error.hidden = false;
@@ -123,16 +133,21 @@ export function sidebar(
     rows,
     inbox,
   );
+  const rowAt = (event: Event) =>
+    event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[data-key]") : null;
+  // A press with Shift selects the text up to it, and the click still opens the row.
+  panel.addEventListener("mousedown", (event) => {
+    if (event.shiftKey && rowAt(event)) event.preventDefault();
+  });
   panel.addEventListener("click", (event) => {
-    if (
-      !draft ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.altKey ||
-      event.shiftKey
-    )
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey) return;
+    const row = rowAt(event);
+    if (row && place.open) {
+      event.preventDefault();
+      place.open(row.hash, event.shiftKey ? "tab" : "here");
       return;
+    }
+    if (!draft || event.shiftKey) return;
     const anchor = event.target instanceof Element ? event.target.closest("a") : null;
     if (anchor?.getAttribute("href") !== at(newSessionHref())) return;
     event.preventDefault();
@@ -234,6 +249,7 @@ function drawRow(
     indent(link, row.depth);
     link.dataset.key = `terminal:${row.id}`;
     link.dataset.kind = "terminal";
+    if (row.session !== undefined) link.dataset.conversation = row.session;
     if (row.cwd !== null) link.dataset.start = at(newSessionHref(row.cwd));
     if (shown) link.ariaCurrent = "page";
     return link;
@@ -255,6 +271,7 @@ function drawRow(
     indent(link, row.depth);
     link.dataset.key = `session:${row.id}`;
     link.dataset.kind = "session";
+    if (row.code !== undefined) link.dataset.conversation = row.code;
     if (row.ended) link.dataset.ended = "";
     if (row.startIn !== undefined) link.dataset.start = at(newSessionHref(row.startIn));
     if (shown) link.ariaCurrent = "page";
@@ -303,6 +320,10 @@ function drawRow(
         element("span", { className: "list-row-name" }, row.name),
         start(at, row.scratch ? undefined : row.path, "Start a session here"),
       );
+      if (row.startTerminal !== undefined) {
+        drawn.dataset.terminalCwd = row.startTerminal;
+        drawn.append(...terminalStarts(row.startTerminal, openTerminal));
+      }
       break;
     case "group":
       drawn.classList.add("group");
@@ -312,10 +333,11 @@ function drawRow(
       // A row of terminals in no known folder asks for one, as its buttons do.
       if (row.startTerminal === null) drawn.dataset.terminalChoose = "";
       else if (row.startTerminal !== undefined) drawn.dataset.terminalCwd = row.startTerminal;
+      if (row.session !== undefined) drawn.dataset.conversation = row.session;
       if (openTerminal && row.startTerminal !== undefined)
         drawn.append(
-          terminalStart(row.startTerminal, [], "Open shell here", openTerminal),
-          terminalStart(row.startTerminal, ["nvim"], "Open Neovim here", openTerminal),
+          terminalStart(row.startTerminal, [], "Open shell here", openTerminal, row.session),
+          terminalStart(row.startTerminal, ["nvim"], "Open Neovim here", openTerminal, row.session),
         );
       break;
     case "worktree":
@@ -328,10 +350,22 @@ function drawRow(
         mark(row.scratch ? "folder" : "git-branch", 14),
         element("span", { className: "list-row-name" }, row.name),
         start(at, row.path, "Start a session here"),
+        ...terminalStarts(row.path, openTerminal),
       );
       break;
   }
   return drawn;
+}
+
+/** The buttons starting a terminal in a folder's row, which show where the pointer or the keys are. */
+function terminalStarts(cwd: string, open: OpenTerminal | undefined): HTMLElement[] {
+  if (!open) return [];
+  const buttons = [
+    terminalStart(cwd, [], "Open shell here", open),
+    terminalStart(cwd, ["nvim"], "Open Neovim here", open),
+  ];
+  for (const button of buttons) button.classList.add("on-demand");
+  return buttons;
 }
 
 function terminalStart(
@@ -339,6 +373,7 @@ function terminalStart(
   command: string[],
   title: string,
   open: OpenTerminal,
+  session?: string,
 ): HTMLButtonElement {
   const button = element(
     "button",
@@ -348,7 +383,7 @@ function terminalStart(
   button.addEventListener("click", async () => {
     button.disabled = true;
     try {
-      await open(cwd, command);
+      await open(cwd, command, session);
     } finally {
       button.disabled = false;
     }

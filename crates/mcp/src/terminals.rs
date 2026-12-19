@@ -151,6 +151,7 @@ mod tests {
                 cwd: Some(cwd.unwrap_or("/src/me").into()),
                 workspace: None,
                 worktree: None,
+                session: None,
                 title: None,
                 running: true,
                 cols,

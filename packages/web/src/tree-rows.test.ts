@@ -190,9 +190,7 @@ describe("treeRows", () => {
       path: root,
       scratch: true,
     });
-    expect(rows.find((row) => row.kind === "group" && row.name === "Terminals")).toMatchObject({
-      startTerminal: "",
-    });
+    expect(rows.find((row) => row.kind === "workspace")).toMatchObject({ startTerminal: "" });
     const ended = treeRows([], {
       machine: "mac",
       filter: "",
@@ -226,13 +224,13 @@ describe("treeRows", () => {
 
     expect(outline(rows)).toEqual([
       "environment mac -",
-      "workspace app -",
-      "  group Sessions (1) -",
-      "    session a",
+      "  workspace app -",
+      "    group Sessions (1) -",
+      "      session a",
     ]);
   });
 
-  it("lists every session of a workspace with worktrees, then each worktree folded", () => {
+  it("lists the sessions of a workspace's own folder apart from those of its worktrees", () => {
     const rows = treeRows(
       [session({ id: "a", started: 2 }), session({ id: "b", started: 1, worktree: FIX, cwd: FIX })],
       { machine: "mac", filter: "" },
@@ -240,29 +238,26 @@ describe("treeRows", () => {
 
     expect(outline(rows)).toEqual([
       "environment mac -",
-      "workspace app -",
-      "  group Sessions (2) -",
-      "    session a",
-      "    session b",
-      "  worktree app +",
-      "  worktree .claude/worktrees/fix +",
+      "  workspace app -",
+      "    group Sessions (1) -",
+      "      session a",
+      "    group Worktrees (1) -",
+      "      worktree .claude/worktrees/fix -",
+      "        session b",
     ]);
   });
 
-  it("folds a workspace's sessions apart from those of its main worktree", () => {
+  it("folds a workspace's sessions and its worktrees apart", () => {
     const rows = treeRows(
       [session({ id: "a", started: 2 }), session({ id: "b", started: 1, worktree: FIX, cwd: FIX })],
-      { machine: "mac", filter: "", turned: new Set(["worktree:/src/app", "sessions:/src/app"]) },
+      { machine: "mac", filter: "", turned: new Set(["worktrees:/src/app", "sessions:/src/app"]) },
     );
 
     expect(outline(rows)).toEqual([
       "environment mac -",
-      "workspace app -",
-      "  group Sessions (2) +",
-      "  worktree app -",
-      "    group Sessions (1) -",
-      "      session a",
-      "  worktree .claude/worktrees/fix +",
+      "  workspace app -",
+      "    group Sessions (1) +",
+      "    group Worktrees (1) +",
     ]);
   });
 
@@ -272,18 +267,17 @@ describe("treeRows", () => {
       {
         machine: "mac",
         filter: "",
-        turned: new Set([`worktree:${FIX}`, "sessions:/src/app"]),
+        turned: new Set([`worktree:${FIX}`]),
       },
     );
 
     expect(outline(rows)).toEqual([
       "environment mac -",
-      "workspace app -",
-      "  group Sessions (2) +",
-      "  worktree app +",
-      "  worktree .claude/worktrees/fix -",
+      "  workspace app -",
       "    group Sessions (1) -",
-      "      session b",
+      "      session a",
+      "    group Worktrees (1) -",
+      "      worktree .claude/worktrees/fix +",
     ]);
   });
 
@@ -301,7 +295,7 @@ describe("treeRows", () => {
           turned: new Set(["workspace:/src/app"]),
         }),
       ),
-    ).toEqual(["environment mac -", "workspace app +"]);
+    ).toEqual(["environment mac -", "  workspace app +"]);
   });
 
   it("tells a session waiting on the user from one working, one stopped and one released", () => {
@@ -353,9 +347,9 @@ describe("treeRows", () => {
     );
     expect(outline(rows)).toEqual([
       "environment mac -",
-      "workspace api -",
-      "  group Sessions (1) -",
-      "    session a",
+      "  workspace api -",
+      "    group Sessions (1) -",
+      "      session a",
     ]);
   });
 });

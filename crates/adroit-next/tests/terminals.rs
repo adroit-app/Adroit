@@ -129,6 +129,7 @@ async fn start(connection: &adroit_link::Connection, cwd: &Path, script: &str) -
             command: vec!["/bin/sh".into(), "-c".into(), script.into()],
             cols: 80,
             rows: 24,
+            session: None,
         },
     )
     .await;
