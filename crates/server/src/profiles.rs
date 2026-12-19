@@ -43,7 +43,8 @@ pub(crate) async fn answer(
                 let home = std::env::home_dir()
                     .ok_or("this machine names no home folder for signing in")?;
                 let cwd = home.to_str().ok_or("the sign-in folder cannot be named")?;
-                let terminal = terminals.start(cwd, command, cols, rows).await?;
+                let name = format!("Sign in to {profile}");
+                let terminal = terminals.start(cwd, command, cols, rows, &name).await?;
                 ProfilesReply::Login { terminal }
             }
         })

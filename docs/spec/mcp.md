@@ -11,8 +11,9 @@ For agents that accept standing instructions, Adroit gives its session rules
 through the agent's native instruction channel on every opening or resumption,
 including waking a sleeping host. These instructions ask the agent to record
 multi-step work on the visible task timeline and keep its progress current,
-and to close its session unasked once its work is certainly over, otherwise
-leaving it open without asking the user.
+to keep the session's name in step with the work whenever it updates the
+timeline, and to close its session unasked once its work is certainly over,
+otherwise leaving it open without asking the user.
 They remain separate from the user's messages. Agents without that channel
 continue to receive the MCP server's instructions.
 
@@ -152,7 +153,8 @@ A successful `start_session` returns `id`, its retained `code`, its nullable
 
 ## Terminal tools
 
-`terminals` lists the machine's terminals. `start_terminal` takes optional
+`terminals` lists the machine's terminals. `start_terminal` takes a `name`
+that says what the terminal is for, which Adroit lists it by, and optional
 `cwd`, an argv array `command`, `cols` and `rows`; omitted choices use the
 calling conversation's folder, the user's shell and an 80 by 24 terminal.
 It returns the listed terminal's metadata, whose `session` is the calling

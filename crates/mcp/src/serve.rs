@@ -15,7 +15,9 @@ const REVISIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-
 const INSTRUCTIONS: &str = "You run in an Adroit session. These tools reach the machine's other \
 Adroit sessions: list them, start one with a prompt, prompt one, read what one said, or stop one. \
 Each is shown to the user in Adroit. For multi-step work, keep your plan and progress current \
-with timeline_tasks instead of a private to-do list; the user follows that timeline in Adroit.";
+with timeline_tasks instead of a private to-do list; the user follows that timeline in Adroit. \
+Each time you update it, check that your session's name still says what the work is now, and \
+change it with rename_session when it does not.";
 
 /// Serves the tools to the agent of the session `caller` until it closes
 /// `read`.
@@ -241,6 +243,29 @@ mod tests {
             "{description}"
         );
         assert!(!description.contains("has agreed"), "{description}");
+    }
+
+    #[tokio::test]
+    async fn an_agent_is_told_to_keep_the_session_name_in_step_with_its_plan() {
+        let answers = exchange(
+            &Fake::default(),
+            &[
+                json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
+                json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            ],
+        )
+        .await;
+
+        let instructions = answers[0]["result"]["instructions"].as_str().unwrap();
+        assert!(instructions.contains("rename_session"), "{instructions}");
+        let plan = answers[1]["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "timeline_tasks")
+            .unwrap();
+        let description = plan["description"].as_str().unwrap();
+        assert!(description.contains("rename_session"), "{description}");
     }
 
     #[tokio::test]

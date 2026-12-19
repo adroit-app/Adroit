@@ -162,7 +162,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "rename_session",
-            "description": "Name your own session for the work it does, in the user's language. Name it after the first answer and when its goal changes; keep a name the user gave it when refused.",
+            "description": "Name your own session for the work it does, in the user's language. Name it when you record a plan, or after the first answer without one, and again when a timeline update shows the name no longer fits the work; keep a name the user gave it when refused.",
             "inputSchema": {"type":"object", "properties":{"name":{"type":"string", "minLength":1}}, "required":["name"], "additionalProperties":false},
         },
         {
@@ -172,7 +172,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "timeline_tasks",
-            "description": "Record your multi-step plan as task trees in Adroit and keep it current. Add a root for each goal and children for its steps; weight siblings by their relative size. Mark tasks in_progress, completed or blocked as work changes, explaining results in note. Operations apply in order: invalid ones are reported and valid neighbors remain. You can change only your own conversation's timeline.",
+            "description": "Record your multi-step plan as task trees in Adroit and keep it current. Add a root for each goal and children for its steps; weight siblings by their relative size. Mark tasks in_progress, completed or blocked as work changes, explaining results in note. Operations apply in order: invalid ones are reported and valid neighbors remain. You can change only your own conversation's timeline. With each update, check that your session's name still says what the work is now, and change it with rename_session when it does not.",
             "inputSchema": {"type":"object","properties":{"ops":{"type":"array","minItems":1,"maxItems":256,"items":{
                 "type":"object","properties":{
                     "op":{"type":"string","enum":["add","update","remove"]},

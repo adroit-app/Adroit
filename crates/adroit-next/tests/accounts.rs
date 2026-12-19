@@ -348,6 +348,7 @@ async fn profile_edits_and_account_operations_share_the_live_machine_snapshot() 
     else {
         panic!("expected the selected account's login terminal");
     };
+    assert_eq!(terminal.name.as_deref(), Some("Sign in to work"));
     host.input(
         adroit_term::id_of(&terminal.id).unwrap(),
         "OWNED_TERMINAL_INPUT",

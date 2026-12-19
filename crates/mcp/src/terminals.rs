@@ -7,6 +7,7 @@ pub trait TerminalTools {
     fn terminals(&self) -> impl Future<Output = Result<Vec<Terminal>, String>>;
     fn start_terminal(
         &self,
+        name: &str,
         cwd: Option<&str>,
         command: Vec<String>,
         cols: u16,
@@ -31,8 +32,8 @@ pub trait TerminalTools {
 pub(crate) fn tools() -> Vec<Value> {
     let id = json!({"type":"string","description":"The full terminal id from terminals or start_terminal."});
     vec![
-        json!({"name":"terminals","description":"List the machine's terminals, their current folders, titles, sizes and whether their programs run.","inputSchema":{"type":"object","properties":{}}}),
-        json!({"name":"start_terminal","description":"Start a terminal, listed in Adroit, in the calling session's folder unless cwd is supplied. Command is an argv array, not shell syntax; empty starts the user's shell.","inputSchema":{"type":"object","properties":{"cwd":{"type":"string"},"command":{"type":"array","items":{"type":"string"}},"cols":{"type":"integer","minimum":1,"maximum":65535,"default":80},"rows":{"type":"integer","minimum":1,"maximum":65535,"default":24}}}}),
+        json!({"name":"terminals","description":"List the machine's terminals, what each was opened for (name), their current folders, titles, the program in front, sizes and whether their programs run.","inputSchema":{"type":"object","properties":{}}}),
+        json!({"name":"start_terminal","description":"Start a terminal, listed in Adroit, in the calling session's folder unless cwd is supplied. Name it for what it is for, so the user can tell it from the others. Command is an argv array, not shell syntax; empty starts the user's shell.","inputSchema":{"type":"object","properties":{"name":{"type":"string","minLength":1,"description":"Why this terminal is opened, in a few words in the user's language, such as `Watch the tests` or `Dev server for the login page`; not the program's name."},"cwd":{"type":"string"},"command":{"type":"array","items":{"type":"string"}},"cols":{"type":"integer","minimum":1,"maximum":65535,"default":80},"rows":{"type":"integer","minimum":1,"maximum":65535,"default":24}},"required":["name"]}}),
         json!({"name":"terminal_input","description":"Paste text, then send native key chords such as enter or ctrl+c. No Enter is implicit. With wait_ms, watch command completion before writing; completion requires OSC 133 shell marks. A timeout never means input was not sent. Input is an agent action, never the user's words or approval; never repeat an unconfirmed write automatically.","inputSchema":{"type":"object","properties":{"id":id,"text":{"type":"string"},"keys":{"type":"array","items":{"type":"string"}},"wait_ms":{"type":"integer","minimum":1,"maximum":5000}},"required":["id"]}}),
         json!({"name":"terminal_screen","description":"Read plain text rows from the live screen. history includes retained scrollback. last bounds the tail; no window is attached or scrolled.","inputSchema":{"type":"object","properties":{"id":id,"last":{"type":"integer","minimum":1,"maximum":2000,"default":100},"history":{"type":"boolean","default":false}},"required":["id"]}}),
         json!({"name":"stop_terminal","description":"End a terminal and its program.","inputSchema":{"type":"object","properties":{"id":id},"required":["id"]}}),
@@ -73,6 +74,10 @@ pub(crate) async fn call(
     let reply = match name {
         "terminals" => json!(adroit.terminals().await?),
         "start_terminal" => {
+            let name = text(arguments, "name")?.trim();
+            if name.is_empty() {
+                return Err("`name` says what the terminal is for".into());
+            }
             let command = strings(arguments, "command")?;
             if command.first().is_some_and(|program| program.is_empty()) {
                 return Err("the terminal command needs a program".into());
@@ -80,6 +85,7 @@ pub(crate) async fn call(
             json!(
                 adroit
                     .start_terminal(
+                        name,
                         optional(arguments, "cwd")?,
                         command,
                         amount(arguments, "cols", 80, u16::MAX.into())? as u16,
@@ -137,14 +143,15 @@ mod tests {
         }
         async fn start_terminal(
             &self,
+            name: &str,
             cwd: Option<&str>,
             command: Vec<String>,
             cols: u16,
             rows: u16,
         ) -> Result<Terminal, String> {
-            self.asked
-                .borrow_mut()
-                .push(format!("start_terminal {cwd:?} {command:?} {cols} {rows}"));
+            self.asked.borrow_mut().push(format!(
+                "start_terminal {name:?} {cwd:?} {command:?} {cols} {rows}"
+            ));
             Ok(Terminal {
                 scratch: None,
                 id: "terminal-one".into(),
@@ -152,7 +159,9 @@ mod tests {
                 workspace: None,
                 worktree: None,
                 session: None,
+                name: Some(name.into()),
                 title: None,
+                program: None,
                 running: true,
                 cols,
                 rows,
@@ -188,10 +197,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_terminal_is_started_under_the_name_of_what_it_is_for() {
+        let fake = Fake::default();
+        call(
+            &fake,
+            "start_terminal",
+            &json!({"name":" Watch the tests ", "command":["cargo","watch"]}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            *fake.asked.borrow(),
+            [r#"start_terminal "Watch the tests" None ["cargo", "watch"] 80 24"#]
+        );
+    }
+
+    #[tokio::test]
     async fn malformed_bounds_or_arguments_reach_no_terminal_operation() {
         for (name, args) in [
-            ("start_terminal", json!({"cols":0})),
-            ("start_terminal", json!({"command":["sh",7]})),
+            ("start_terminal", json!({"command":["sh"]})),
+            ("start_terminal", json!({"name":" \t "})),
+            ("start_terminal", json!({"name":"Watch", "cols":0})),
+            (
+                "start_terminal",
+                json!({"name":"Watch", "command":["sh",7]}),
+            ),
             ("terminal_input", json!({"id":"one","wait_ms":5001})),
             ("terminal_input", json!({"id":"one","keys":"enter"})),
             ("terminal_input", json!({"id":"one"})),

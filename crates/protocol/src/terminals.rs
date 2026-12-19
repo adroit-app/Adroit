@@ -36,6 +36,9 @@ pub enum TerminalsRequest {
         /// The code of the conversation it is opened from, if any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session: Option<String>,
+        /// What it is opened for, in a few words for the user.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
     /// Ends a terminal, hanging up its program.
     Stop { id: String },
@@ -66,7 +69,7 @@ pub enum TerminalsReply {
         terminals: Vec<Terminal>,
     },
     Started {
-        terminal: Terminal,
+        terminal: Box<Terminal>,
     },
     Stopped {
         id: String,
@@ -114,8 +117,14 @@ pub struct Terminal {
     /// the sessions that continue it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// What it was opened for, as whoever opened it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// The title its program set.
     pub title: Option<String>,
+    /// The program in front in it now: its shell, or what the shell runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
     /// Whether its program still runs; one that ended is let go shortly.
     pub running: bool,
     pub cols: u16,
@@ -167,7 +176,9 @@ mod tests {
                 workspace: None,
                 worktree: None,
                 session: None,
+                name: None,
                 title: Some("vim".into()),
+                program: None,
                 running: true,
                 cols: 80,
                 rows: 24,
@@ -198,6 +209,7 @@ mod tests {
                 cols: 120,
                 rows: 40,
                 session: None,
+                name: None,
             },
             json!({"op": "start", "cwd": "/src/adroit", "command": ["vim", "README.md"], "cols": 120, "rows": 40}),
         );
@@ -212,6 +224,7 @@ mod tests {
                 cols: 80,
                 rows: 24,
                 session: None,
+                name: None,
             },
             json!({"op": "start", "cwd": "/src/adroit", "cols": 80, "rows": 24}),
         );
@@ -226,6 +239,7 @@ mod tests {
                 cols: 80,
                 rows: 24,
                 session: Some("k7f3".into()),
+                name: None,
             },
             json!({"op": "start", "cwd": "/src/adroit", "cols": 80, "rows": 24, "session": "k7f3"}),
         );
@@ -233,10 +247,38 @@ mod tests {
         wire["session"] = json!("k7f3");
         round_trip_reply(
             TerminalsReply::Started {
-                terminal: Terminal {
+                terminal: Box::new(Terminal {
                     session: Some("k7f3".into()),
                     ..terminal
-                },
+                }),
+            },
+            json!({"op": "started", "terminal": wire}),
+        );
+    }
+
+    #[test]
+    fn a_terminal_tells_what_it_was_opened_for_and_the_program_in_front() {
+        round_trip_request(
+            TerminalsRequest::Start {
+                cwd: "/src/adroit".into(),
+                command: vec![],
+                cols: 80,
+                rows: 24,
+                session: None,
+                name: Some("Watch the tests".into()),
+            },
+            json!({"op": "start", "cwd": "/src/adroit", "cols": 80, "rows": 24, "name": "Watch the tests"}),
+        );
+        let (terminal, mut wire) = terminal();
+        wire["name"] = json!("Watch the tests");
+        wire["program"] = json!("cargo");
+        round_trip_reply(
+            TerminalsReply::Started {
+                terminal: Box::new(Terminal {
+                    name: Some("Watch the tests".into()),
+                    program: Some("cargo".into()),
+                    ..terminal
+                }),
             },
             json!({"op": "started", "terminal": wire}),
         );
@@ -339,7 +381,9 @@ mod tests {
     fn a_started_terminal_is_named_back() {
         let (terminal, wire) = terminal();
         round_trip_reply(
-            TerminalsReply::Started { terminal },
+            TerminalsReply::Started {
+                terminal: Box::new(terminal),
+            },
             json!({"op": "started", "terminal": wire}),
         );
     }

@@ -104,6 +104,8 @@ export function terminalScreen(
     const facts = element("dl", { className: "terminal-facts" });
     for (const [key, value] of [
       ["State", terminal.running ? "Running" : "Ended"],
+      ["Title", terminal.title],
+      ["Program", terminal.program],
       ["Folder", terminal.cwd],
       ["Worktree", terminal.worktree],
       ["Workspace", terminal.workspace],

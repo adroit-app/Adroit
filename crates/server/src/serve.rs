@@ -800,6 +800,7 @@ async fn open_native(
             rows,
             std::iter::once(handoff.tag().into())
                 .chain(session)
+                .chain(crate::terminals::name_tag("Agent's own terminal"))
                 .collect(),
         )
         .await?;

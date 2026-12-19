@@ -48,6 +48,11 @@ async fn session_rules_reach_supported_agents_on_new_resume_and_checkpoint_resto
                                         "{told}"
                                     );
                                     assert!(told.contains("`timeline_tasks`"), "{told}");
+                                    assert!(told.contains("`rename_session`"), "{told}");
+                                    assert!(
+                                        told.contains("Name each terminal for what it is for"),
+                                        "{told}"
+                                    );
                                     assert!(told.contains("keep it current"), "{told}");
                                     assert!(told.contains("in place of a todo list"), "{told}");
                                     assert!(told.contains("confer no user permission"), "{told}");

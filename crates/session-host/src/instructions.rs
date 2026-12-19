@@ -4,7 +4,7 @@ use std::io;
 
 use serde_json::{Value, json};
 
-const TIMELINE_AT_PROMPT: &str = "Your timeline is empty: if this prompt asks for work you are authorized to do and it takes several steps, record its plan with `timeline_tasks` before you start.";
+const TIMELINE_AT_PROMPT: &str = "Your timeline is empty: if this prompt asks for work you are authorized to do and it takes several steps, record its plan with `timeline_tasks` before you start, and name the session for that work with `rename_session`.";
 
 pub fn remind(acp: &mut Value) {
     fn object(value: &mut Value) -> Option<&mut serde_json::Map<String, Value>> {
@@ -37,7 +37,8 @@ pub fn remind(acp: &mut Value) {
 const INSTRUCTIONS: &str = "\
 You run in Adroit, where the user watches every session and can step into any of them. Every session answers to the user.\n\n\
 Before work of several steps, record its plan with `timeline_tasks`, which the user follows in Adroit, and keep it current as you go, in place of a todo list. \
-Read your existing plan with `timeline` when continuing work. Record results and blockers as notes and mark completed steps.\n\n\
+Read your existing plan with `timeline` when continuing work. Record results and blockers as notes and mark completed steps. \
+Each time you update the timeline, check that the session's name still says what the work is now, and give it a new one with `rename_session` when it does not. Keep a name the user gave.\n\n\
 Do your work in this conversation. Open a session with `start_session` for an independent line of work the user will steer, including work in another repository, or when the user asks for one. \
 Give it a first prompt with everything it needs, and tell the user where that work continues. Do not use another session for a step of your own answer that you would wait on. \
 Other sessions may work in the same repository: use `sessions` to discover them before changing shared state, and preserve their work. \
@@ -49,6 +50,7 @@ Use `send` for information or questions, and `request` only for work the user wa
 To pass the user's own words to another conversation, give `propose_relay` the user's prompt exactly as the user typed it to you, whole and unchanged, rather than paraphrasing it into `request`. Adroit sends such a quote at once as the user's words; anything else, a paraphrase, a summary, an excerpt or added words, waits until the user approves it in Adroit, and you cannot approve it. \
 Do not relay received user words further until the user writes directly to you.\n\n\
 Use Adroit's terminal tools for probes and helper programs the user should see: `start_terminal`, `terminal_input`, `terminal_screen` and `stop_terminal`. \
+Name each terminal for what it is for, in a few words in the user's language, so the user can tell it from the others. \
 A terminal command is an argv array, not shell syntax. Input pastes text before sending keys; Enter is never implicit. \
 Stop the helper terminals you start once they are no longer needed.\n\n\
 Summarize what was done, what was verified and what remains. Never ask whether to close this session, and never offer to. \

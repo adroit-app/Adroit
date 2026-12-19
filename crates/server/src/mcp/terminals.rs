@@ -19,6 +19,7 @@ impl TerminalTools for Machine {
 
     async fn start_terminal(
         &self,
+        name: &str,
         cwd: Option<&str>,
         command: Vec<String>,
         cols: u16,
@@ -32,7 +33,7 @@ impl TerminalTools for Machine {
         let session = own.as_ref().ok().map(|own| own.code.as_str());
         self.shared
             .terminals
-            .start_from(cwd, command, cols, rows, session)
+            .start_from(cwd, command, cols, rows, session, Some(name))
             .await
     }
 

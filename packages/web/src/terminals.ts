@@ -6,7 +6,11 @@ export interface Terminal {
   scratch?: ScratchPlace;
   id: string;
   cwd: string | null;
+  /** What it was opened for, as whoever opened it said. */
+  name?: string;
   title: string | null;
+  /** The program in front in it now: its shell, or what the shell runs. */
+  program?: string;
   workspace?: string | null;
   worktree?: string | null;
   /** The code of the conversation it was opened from. */
@@ -35,7 +39,7 @@ export function terminalId(hash: string): string | undefined {
   }
 }
 export function terminalName(terminal: Terminal): string {
-  return terminal.title?.trim() || "Terminal";
+  return terminal.name?.trim() || terminal.title?.trim() || terminal.program?.trim() || "Terminal";
 }
 
 export function watchTerminals(

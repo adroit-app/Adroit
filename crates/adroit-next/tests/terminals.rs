@@ -130,13 +130,14 @@ async fn start(connection: &adroit_link::Connection, cwd: &Path, script: &str) -
             cols: 80,
             rows: 24,
             session: None,
+            name: None,
         },
     )
     .await;
     let TerminalsReply::Started { terminal } = reply else {
         panic!("expected started, got {reply:?}");
     };
-    terminal
+    *terminal
 }
 
 async fn list(connection: &adroit_link::Connection) -> Vec<Terminal> {

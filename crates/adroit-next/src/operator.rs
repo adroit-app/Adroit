@@ -348,7 +348,7 @@ pub async fn stop_terminal(state: &Path, id: String) -> Result<(), String> {
 }
 
 /// A terminal as `terminal list` shows it: its id, whether its program runs,
-/// its size, where it works and its title.
+/// its size, where it works and what it was opened for, or else its title.
 fn terminal_line(terminal: &Terminal) -> String {
     let state = if terminal.running {
         "running"
@@ -360,7 +360,7 @@ fn terminal_line(terminal: &Terminal) -> String {
         "{}  {state}  {}x{}  {cwd}",
         terminal.id, terminal.cols, terminal.rows
     );
-    match &terminal.title {
+    match terminal.name.as_ref().or(terminal.title.as_ref()) {
         Some(title) if !title.is_empty() => format!("{line}  {title}"),
         _ => line,
     }
@@ -479,7 +479,9 @@ mod tests {
             workspace: None,
             worktree: None,
             session: None,
+            name: None,
             title: title.map(Into::into),
+            program: None,
             running,
             cols: 80,
             rows: 24,
@@ -495,6 +497,18 @@ mod tests {
         assert_eq!(
             terminal_line(&terminal(false, Some("/work"), None)),
             "t1  exited  80x24  /work"
+        );
+    }
+
+    #[test]
+    fn a_terminal_is_shown_by_what_it_was_opened_for_before_its_title() {
+        let named = Terminal {
+            name: Some("Watch the tests".into()),
+            ..terminal(true, Some("/work"), Some("vim"))
+        };
+        assert_eq!(
+            terminal_line(&named),
+            "t1  running  80x24  /work  Watch the tests"
         );
     }
 

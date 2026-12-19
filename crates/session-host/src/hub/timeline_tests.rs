@@ -69,6 +69,7 @@ fn an_empty_timeline_reminds_the_agent_without_changing_the_user_message_or_log(
     assert_eq!(context.len(), 2);
     assert_eq!(context[0], "Client context");
     assert!(context[1].as_str().unwrap().contains("`timeline_tasks`"));
+    assert!(context[1].as_str().unwrap().contains("`rename_session`"));
     let logged = out
         .iter()
         .find_map(|out| {

@@ -173,7 +173,9 @@ function findsTerminal(terminal: Terminal, words: string): boolean {
     words === "" ||
     [
       terminal.scratch ? "Scratch" : "",
+      terminal.name,
       terminal.title,
+      terminal.program,
       terminal.cwd,
       terminal.workspace,
       terminal.worktree,

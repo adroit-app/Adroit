@@ -123,14 +123,15 @@ offers them.
 
 ```console
 $ adroit-next terminal list
-$ adroit-next terminal start [--cwd <path>] [-- <program> <args>...]
+$ adroit-next terminal start [--cwd <path>] [--name <name>] [-- <program> <args>...]
 $ adroit-next terminal stop <id>
 $ adroit-next terminal input <id> [--text <text>] [--paste <text>] [--keys <key>...] [--json]
 $ adroit-next terminal screen <id> [--json]
 $ adroit-next terminal wait <id> (--text <text> | --regex <regex>) [--new] [--timeout <secs>] [--json]
 ```
 
-A terminal is named by its id, as `list` and `start` print it.
+A terminal is named by its id, as `list` and `start` print it. `--name` says
+what it is for, which `list` and a window then show.
 
 `input` sends what it is given to the terminal's program, in the order
 given, and returns once the terminal has taken it. `--text` is typed as it

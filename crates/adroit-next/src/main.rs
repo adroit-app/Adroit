@@ -401,6 +401,9 @@ enum TerminalCommand {
         /// The directory it runs in [default: this one].
         #[arg(long)]
         cwd: Option<PathBuf>,
+        /// What it is for, as Adroit lists it [default: what runs in it].
+        #[arg(long)]
+        name: Option<String>,
         /// How many columns wide it starts; a window resizes it.
         #[arg(long, default_value_t = 80)]
         cols: u16,
@@ -1540,6 +1543,7 @@ fn run(command: Command) -> Result<(), String> {
             TerminalCommand::Start {
                 state,
                 cwd,
+                name,
                 cols,
                 rows,
                 command,
@@ -1560,6 +1564,7 @@ fn run(command: Command) -> Result<(), String> {
                         cols,
                         rows,
                         session: None,
+                        name,
                     },
                 ))
             }

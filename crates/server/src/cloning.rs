@@ -508,7 +508,13 @@ impl Clones {
         .chain(args)
         .collect();
         let terminal = match terminals
-            .start(&home.display().to_string(), command, size.0, size.1)
+            .start(
+                &home.display().to_string(),
+                command,
+                size.0,
+                size.1,
+                &format!("Clone {}", target.path),
+            )
             .await
         {
             Ok(terminal) => terminal,

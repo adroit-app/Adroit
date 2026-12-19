@@ -14,6 +14,7 @@ mod id;
 
 pub use attach::{Attached, Keys, Screen, input_of};
 pub use error::{Error, Result};
+pub use felis_protocol::messages::MAX_TAG_BYTES;
 pub use host::{Capture, Host, Start, Terminal, WaitEnd};
 pub use id::{id_of, name_of};
 

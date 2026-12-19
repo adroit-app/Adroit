@@ -115,6 +115,17 @@ describe("terminals in the work tree", () => {
       ["/left", true],
     ]);
   });
+  it("finds a terminal by what it was opened for and by the program in front", () => {
+    const found = (filter: string) =>
+      treeRows([], {
+        machine: "Local",
+        filter,
+        terminals: [{ ...terminal, name: "Watch the tests", program: "cargo" }],
+      }).flatMap((row) => (row.kind === "terminal" ? [row.name] : []));
+    expect(found("watch")).toEqual(["Watch the tests"]);
+    expect(found("cargo")).toEqual(["Watch the tests"]);
+    expect(found("nothing like it")).toEqual([]);
+  });
   it("lists a terminal by its folder once the session it was opened from is gone", () => {
     const rows = treeRows([], {
       machine: "Local",

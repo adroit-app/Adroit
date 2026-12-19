@@ -125,7 +125,7 @@ async fn terminal_tools_use_felis_capture_keys_and_native_command_completion() {
     let (reply, failed) = mcp
         .call(
             "start_terminal",
-            json!({"command":["perl",program],"cols":80,"rows":24}),
+            json!({"name":"日本語を返す","command":["perl",program],"cols":80,"rows":24}),
         )
         .await;
     assert!(!failed, "{reply}");
@@ -152,7 +152,11 @@ async fn terminal_tools_use_felis_capture_keys_and_native_command_completion() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|terminal| terminal["id"] == id && terminal["session"] == opened_from)
+            .any(|terminal| terminal["id"] == id
+                && terminal["session"] == opened_from
+                && terminal["name"] == "日本語を返す"
+                && terminal["program"].is_string()),
+        "{listed}"
     );
     let (reply, failed) = mcp
         .call(

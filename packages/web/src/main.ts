@@ -160,6 +160,7 @@ import {
   type TerminalsReply,
   type TerminalsWatch,
   terminalId,
+  terminalName,
 } from "./terminals.ts";
 import { applyFont, applyTheme, chatTheme, keptTheme, themeKind } from "./theme.ts";
 import { readTimeline } from "./timeline.ts";
@@ -579,7 +580,7 @@ async function main(): Promise<void> {
       }
       if (resource.kind === "terminal") {
         const one = place?.terminals.find((terminal) => terminal.id === resource.id);
-        return one?.title ?? "Terminal";
+        return one ? terminalName(one) : "Terminal";
       }
       return resource.kind === "file"
         ? (resource.path.split("/").at(-1) ?? resource.path)

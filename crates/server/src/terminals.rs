@@ -314,11 +314,21 @@ impl Terminals {
                 cols,
                 rows,
                 session,
+                name,
             } => match self
-                .start_from(&cwd, command, cols, rows, session.as_deref())
+                .start_from(
+                    &cwd,
+                    command,
+                    cols,
+                    rows,
+                    session.as_deref(),
+                    name.as_deref(),
+                )
                 .await
             {
-                Ok(terminal) => TerminalsReply::Started { terminal },
+                Ok(terminal) => TerminalsReply::Started {
+                    terminal: Box::new(terminal),
+                },
                 Err(reason) => TerminalsReply::Refused { reason },
             },
             TerminalsRequest::Stop { id } => match self.stop(&id).await {
@@ -364,15 +374,16 @@ impl Terminals {
     }
 
     /// Starts a terminal running `command`, or the user's shell, in `cwd`,
-    /// starting the host first when none runs.
+    /// starting the host first when none runs. `name` says what it is for.
     pub async fn start(
         &self,
         cwd: &str,
         command: Vec<String>,
         cols: u16,
         rows: u16,
+        name: &str,
     ) -> Result<Terminal, String> {
-        self.start_tagged(cwd, command, cols, rows, Vec::new())
+        self.start_from(cwd, command, cols, rows, None, Some(name))
             .await
     }
 
@@ -384,8 +395,13 @@ impl Terminals {
         cols: u16,
         rows: u16,
         session: Option<&str>,
+        name: Option<&str>,
     ) -> Result<Terminal, String> {
-        let tags = session.map(session_tag).into_iter().collect();
+        let tags = session
+            .map(session_tag)
+            .into_iter()
+            .chain(name.and_then(name_tag))
+            .collect();
         self.start_tagged(cwd, command, cols, rows, tags).await
     }
 
@@ -686,6 +702,31 @@ fn session_of(tags: &[String]) -> Option<String> {
         .map(Into::into)
 }
 
+/// The label that keeps what a terminal was opened for, where its session's
+/// is kept.
+const NAME_TAG: &str = "adroit.name:";
+
+/// The label for `name`, on one line and cut to what the terminal host keeps
+/// of one, since it refuses to start a terminal with a longer label.
+pub(crate) fn name_tag(name: &str) -> Option<String> {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() {
+        return None;
+    }
+    let most = adroit_term::MAX_TAG_BYTES - NAME_TAG.len();
+    if name.len() <= most {
+        return Some(format!("{NAME_TAG}{name}"));
+    }
+    let cut = name.floor_char_boundary(most - '…'.len_utf8());
+    Some(format!("{NAME_TAG}{}…", name[..cut].trim_end()))
+}
+
+fn purpose_of(tags: &[String]) -> Option<String> {
+    tags.iter()
+        .find_map(|tag| tag.strip_prefix(NAME_TAG))
+        .map(Into::into)
+}
+
 fn terminal(terminal: adroit_term::Terminal, origin: Option<Origin>) -> Terminal {
     Terminal {
         scratch: None,
@@ -694,7 +735,9 @@ fn terminal(terminal: adroit_term::Terminal, origin: Option<Origin>) -> Terminal
         workspace: origin.as_ref().map(|place| place.workspace.clone()),
         worktree: origin.map(|place| place.worktree),
         session: session_of(&terminal.tags),
+        name: purpose_of(&terminal.tags),
         title: terminal.title,
+        program: terminal.foreground,
         running: !terminal.exited,
         cols: terminal.cols,
         rows: terminal.rows,
@@ -805,6 +848,7 @@ mod tests {
                     cwd: None,
                     started_in: None,
                     title: None,
+                    foreground: None,
                     exited: false,
                     cols: 80,
                     rows: 24,
@@ -818,6 +862,26 @@ mod tests {
             Some("k7f3")
         );
         assert_eq!(tagged(&["handoff"]), None);
+    }
+
+    #[test]
+    fn what_a_terminal_was_opened_for_is_read_back_from_its_label() {
+        let read = |name: &str| name_tag(name).and_then(|tag| purpose_of(&["handoff".into(), tag]));
+        assert_eq!(
+            read("  Watch\nthe  tests ").as_deref(),
+            Some("Watch the tests")
+        );
+        assert_eq!(read(" \n "), None);
+        assert_eq!(purpose_of(&["handoff".into()]), None);
+    }
+
+    #[test]
+    fn a_name_longer_than_a_label_holds_is_cut_between_characters() {
+        let tag = name_tag(&"試験を見張る".repeat(20)).unwrap();
+        assert!(tag.len() <= adroit_term::MAX_TAG_BYTES, "{}", tag.len());
+        let read = purpose_of(&[tag]).unwrap();
+        assert!(read.starts_with("試験を見張る試験を見張る"), "{read}");
+        assert!(read.ends_with('…'), "{read}");
     }
 
     #[tokio::test]
@@ -839,7 +903,10 @@ mod tests {
             dir.path().join("missing").display().to_string(),
             file.display().to_string(),
         ] {
-            let refusal = terminals.start(&cwd, vec![], 80, 24).await.unwrap_err();
+            let refusal = terminals
+                .start(&cwd, vec![], 80, 24, "Test")
+                .await
+                .unwrap_err();
             assert!(refusal.contains(&cwd), "{refusal}");
         }
         assert!(!terminals.program.dir.join("host.json").exists());
@@ -856,7 +923,7 @@ mod tests {
         let (terminals, dir) = terminals(failing);
 
         let refusal = terminals
-            .start(&dir.path().display().to_string(), vec![], 80, 24)
+            .start(&dir.path().display().to_string(), vec![], 80, 24, "Test")
             .await
             .unwrap_err();
 

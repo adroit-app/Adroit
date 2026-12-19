@@ -95,6 +95,12 @@ describe("the machine's kept terminals", () => {
     expect(terminalName({ ...terminal, title: null })).toBe("Terminal");
     expect(terminalName(terminal)).toBe("shell");
   });
+  it("calls a terminal by what it was opened for, then its title, then the program in front", () => {
+    const told = { ...terminal, name: "Watch the tests", title: "zsh", program: "cargo" };
+    expect(terminalName(told)).toBe("Watch the tests");
+    expect(terminalName({ ...told, name: " " })).toBe("zsh");
+    expect(terminalName({ ...told, name: undefined, title: "" })).toBe("cargo");
+  });
   it("watches replacements in host order and finishes a refused watch", async () => {
     const sent: unknown[] = [];
     const seen: Terminal[][] = [];

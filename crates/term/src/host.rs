@@ -32,6 +32,8 @@ pub struct Terminal {
     pub started_in: Option<String>,
     /// The title its program set.
     pub title: Option<String>,
+    /// The name of the program in its foreground, when the system tells it.
+    pub foreground: Option<String>,
     /// Its program has ended; the host lets the terminal go shortly.
     pub exited: bool,
     pub cols: u16,
@@ -134,6 +136,7 @@ fn terminal(info: SessionInfo) -> Terminal {
         cwd: info.cwd.or_else(|| info.spawn_cwd.clone()),
         started_in: info.spawn_cwd,
         title: info.title,
+        foreground: info.foreground,
         exited: info.exited,
         cols: info.dims.cols,
         rows: info.dims.rows,

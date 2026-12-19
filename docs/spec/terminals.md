@@ -18,6 +18,12 @@ is no longer listed, is grouped by the directory it started in, independently
 of later directory and title reports from its program. A terminal whose
 starting place is then unknown remains listed at the machine.
 
+A terminal is listed by what it was opened for, in the words of whoever
+opened it: an agent names each terminal it starts, and one Adroit opens for a
+sign-in, a clone or an agent's own screen says so. The name stays until the
+terminal ends. A terminal opened with no name, as a shell opened by hand is,
+is listed by the title its program set, or else by the program in front in it.
+
 The machine's settings file accepts `[shell]` and `[neovim]` tables, each
 with a `command`, an array of the program and its arguments, and `env`, a
 table of variables set for it. A shell terminal runs the shell's command,
