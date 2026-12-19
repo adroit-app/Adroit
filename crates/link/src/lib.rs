@@ -8,6 +8,8 @@
 //! is registered without one ([`local`]).
 
 pub mod admit;
+#[cfg(feature = "native")]
+mod device;
 mod error;
 mod key;
 #[cfg(feature = "native")]
@@ -24,6 +26,8 @@ pub mod web;
 pub mod wire;
 
 pub use admit::*;
+#[cfg(feature = "native")]
+pub use device::*;
 pub use error::*;
 pub use key::*;
 pub use mux::*;

@@ -10,7 +10,7 @@ use adroit_chat::host::{Request as HostRequest, Services};
 use adroit_desktop::carry::Carrier;
 use serde_json::Value;
 use tauri::State;
-use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, WebviewWindowBuilder, Window, WindowEvent};
 
 mod menu_bar;
@@ -36,6 +36,33 @@ async fn link_home(
     let life = carrier.life(window.label());
     let link = adroit_desktop::link_home(&home.0).await?;
     carrier.hold(life, link)
+}
+
+#[tauri::command]
+async fn link_machine(
+    window: Window,
+    carrier: State<'_, Carrier>,
+    home: State<'_, Home>,
+    address: String,
+    server: String,
+) -> Result<u64, String> {
+    let life = carrier.life(window.label());
+    let link = adroit_desktop::link_machine(&home.0, &address, &server).await?;
+    carrier.hold(life, link)
+}
+
+#[tauri::command]
+async fn pair_machine(
+    home: State<'_, Home>,
+    address: String,
+    code: String,
+    queued: Channel<()>,
+) -> Result<String, String> {
+    adroit_desktop::pair_machine(&home.0, &address, &code, || {
+        // Only a window that has closed cannot be told.
+        let _ = queued.send(());
+    })
+    .await
 }
 
 #[tauri::command]
@@ -239,6 +266,8 @@ fn main() {
             home_server,
             home_name,
             link_home,
+            link_machine,
+            pair_machine,
             link_closed,
             link_free,
             stream_open,

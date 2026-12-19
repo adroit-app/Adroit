@@ -1,7 +1,8 @@
 # Machines in one window
 
 The browser page lists, besides the machine that served it, every other
-machine the browser was paired with from it. Each machine's sessions and
+machine the browser was paired with from it, and the desktop app, besides the
+machine it runs on, every other one it was paired with. Each machine's sessions and
 terminals are under a heading of its own in the tree, or one for each of its
 [environments](environments.md) when it holds several, and the window works
 with each as it does with its own: starting sessions and terminals, reading
@@ -23,7 +24,8 @@ there, never over the local network's plain HTTP.
 
 Adding a machine asks for the address of that machine's page, which it serves
 over HTTPS (`tailscale serve` in front of its server); the page's own machine
-may be given as a `localhost` address. Until the machine accepts pairing
+may be given as a `localhost` address. The [desktop app](desktop.md)
+asks for the machine's host name or IP address instead. Until the machine accepts pairing
 requests, the window asks the user to allow pairing in an already connected
 Adroit or with `adroit-next pair` on the machine. Once its request is waiting,
 it shows the code to type in that connected Adroit or on the machine, and

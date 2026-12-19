@@ -2,6 +2,8 @@ import { expect, it } from "vitest";
 import {
   addMachine,
   at,
+  deviceAddress,
+  deviceName,
   linkAddress,
   loadMachines,
   loadRemoved,
@@ -52,6 +54,31 @@ it("links where the page of an address typed is served, over a WebSocket", () =>
   expect(linkAddress("http://b.tail.ts.net")).toBeUndefined();
   expect(linkAddress("not an address")).toBeUndefined();
 });
+
+it.each([
+  ["studio", "studio", "studio"],
+  [" studio.local ", "studio.local", "studio"],
+  ["studio.tail.ts.net:9000", "studio.tail.ts.net:9000", "studio"],
+  ["studio:80", "studio:80", "studio"],
+  ["192.168.1.20", "192.168.1.20", "192.168.1.20"],
+  ["192.168.1.20:9000", "192.168.1.20:9000", "192.168.1.20"],
+  ["fd00::1", "[fd00::1]", "[fd00::1]"],
+  ["[fd00::1]:9000", "[fd00::1]:9000", "[fd00::1]"],
+  ["https://studio.tail.ts.net:8443/", "studio.tail.ts.net", "studio"],
+])(
+  "reaches the machine the desktop app is given as %s at %s, called %s",
+  (typed, address, name) => {
+    expect(deviceAddress(typed)).toBe(address);
+    expect(deviceName(address)).toBe(name);
+  },
+);
+
+it.each(["", "not an address", "studio/page", "me@studio", "studio:port", "ssh://studio"])(
+  "names no machine for the desktop app by %j",
+  (typed) => {
+    expect(deviceAddress(typed)).toBeUndefined();
+  },
+);
 
 it("routes the page's own machine as before, and another under its fingerprint", () => {
   const home = "a".repeat(64);

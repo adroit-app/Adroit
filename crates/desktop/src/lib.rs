@@ -6,7 +6,10 @@ pub mod carry;
 
 use std::path::{Path, PathBuf};
 
-use adroit_link::{Connection, Identity, byte_stream, connect, local};
+use adroit_link::{
+    Connection, Fingerprint, Identity, PairingCode, byte_stream, connect, device_identity, local,
+    pair, reach, with_port,
+};
 use tokio::net::UnixStream;
 
 /// Links to the server whose state folder is `state`, on this machine, as a
@@ -35,6 +38,43 @@ pub async fn home_server(state: &Path) -> Result<String, String> {
         .await
         .map_err(|e| format!("the server is not running: {e}"))?;
     Ok(server.to_string())
+}
+
+/// Links to the server with the key `server` on another machine, at `address`,
+/// as the device this computer paired with it as. The key is the one in
+/// `state`, which the command line links with too.
+pub async fn link_machine(state: &Path, address: &str, server: &str) -> Result<Connection, String> {
+    let server: Fingerprint = server.parse().map_err(|e| format!("{e}"))?;
+    let identity = device_identity(state)?;
+    let address = with_port(address);
+    let stream = reach(&address)
+        .await
+        .map_err(|e| format!("cannot reach {address}: {e}"))?;
+    let (read, write) = byte_stream(stream);
+    connect(read, write, &identity, server)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Asks the machine at `address` once to pair with this computer, calling
+/// `queued` when its user can type `code` there, and gives its server's key.
+pub async fn pair_machine(
+    state: &Path,
+    address: &str,
+    code: &str,
+    queued: impl FnOnce(),
+) -> Result<String, String> {
+    let code: PairingCode = code.parse().map_err(|e| format!("{e}"))?;
+    let identity = device_identity(state)?;
+    let address = with_port(address);
+    let stream = reach(&address)
+        .await
+        .map_err(|e| format!("cannot reach {address}: {e}"))?;
+    let (read, write) = byte_stream(stream);
+    pair(read, write, &identity, &host_name(), &code, queued)
+        .await
+        .map(|server| server.to_string())
+        .map_err(|e| e.to_string())
 }
 
 /// What this machine calls itself: the computer name on macOS, elsewhere its
@@ -182,11 +222,16 @@ mod tests {
     use super::*;
 
     fn shell(script: &str) -> tempfile::TempDir {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("shell");
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Not written from here: a child another test forks meanwhile would
+        // hold the file open for writing, and Linux runs no such program.
+        let wrote = std::process::Command::new("/bin/sh")
+            .args(["-c", "printf '%s' \"$1\" > \"$0\" && chmod 755 \"$0\""])
+            .arg(dir.path().join("shell"))
+            .arg(format!("#!/bin/sh\n{script}\n"))
+            .status()
+            .unwrap();
+        assert!(wrote.success());
         dir
     }
 

@@ -4,9 +4,18 @@
 its own, for the machine it runs on.
 
 The app links to that machine's server as its own user, with no pairing, as
-soon as the server runs, and links again whenever the link is lost. It keeps
-no key of its own, and adding another machine is offered in a browser, not
-in the app.
+soon as the server runs, and links again whenever the link is lost. It needs
+no key for that.
+
+Other machines are [added](machines.md#adding-a-machine) from below the tree,
+by a host name or an IP address that reaches the machine on the local network
+or over Tailscale, with a port unless its server links devices at 7413. The
+address of the machine's page is taken too, for its host alone; the machine
+need not serve a page. The app pairs and links with the key this computer's
+[command line](command-line.md) uses, kept in the state folder and never given
+to the page, so the machine lists both as one device, and forgetting it there
+ends both. The machines the app lists are its own: one added in the command
+line or in a browser is not listed in it, nor the other way round.
 
 New Window in the Session menu opens another window on the same machine. Each
 window is a page of its own, sharing the conversations' drafts, and a

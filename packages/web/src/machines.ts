@@ -10,7 +10,7 @@ const REMOVED = "adroit-next.machines.removed";
 export interface Machine {
   /** The fingerprint of the machine's key. */
   server: string;
-  /** Where it links browsers: a `wss:` URL. */
+  /** Where it links this client: a `wss:` URL in a browser, a host in the desktop app. */
   address: string;
   /** What this window calls it. */
   name: string;
@@ -107,6 +107,35 @@ export function linkAddress(typed: string): string | undefined {
   if (url.protocol === "https:") return `wss://${url.host}`;
   if (url.protocol === "http:" && url.hostname === "localhost") return `ws://${url.host}`;
   return undefined;
+}
+
+/**
+ * The host the desktop app links to a machine at, with the port if `typed`
+ * names one. A page's address names the same machine, but not the port its
+ * server links devices at, so only its host is taken.
+ */
+export function deviceAddress(typed: string): string | undefined {
+  const text = typed.trim();
+  const page = /^https?:\/\//i.test(text);
+  // An IPv6 address reads as a URL's host only in brackets.
+  const host = /^[0-9a-f:]*:[0-9a-f:]*:[0-9a-f:.]*$/i.test(text) ? `[${text}]` : text;
+  let url: URL;
+  try {
+    // Of a scheme without a default port, as a URL drops the one it has.
+    url = new URL(page ? text : `link://${host}`);
+  } catch {
+    return undefined;
+  }
+  if (!url.hostname || url.username || url.password) return undefined;
+  if (page) return url.hostname;
+  if (url.pathname || url.search || url.hash || /[\s%]/.test(url.host)) return undefined;
+  return url.host;
+}
+
+/** What a machine at `address`, as `deviceAddress` gives it, is called until it is renamed. */
+export function deviceName(address: string): string {
+  const host = address.replace(/:\d+$/, "");
+  return /^[\d.]+$|^\[/.test(host) ? host : (host.split(".")[0] ?? host);
 }
 
 // A machine's fingerprint, with the id of an environment of it that is not its default one.

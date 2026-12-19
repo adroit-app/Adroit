@@ -2,18 +2,22 @@
 // renaming one and removing one, and what else is asked of a machine before
 // it is done, each in a dialog over the page.
 
-import { generateCode, pair } from "@next-adroit/link";
+import { generateCode } from "@next-adroit/link";
 import { answerByKeys } from "./answer-keys.ts";
 import { element } from "./dom.ts";
 import { addable, idFor } from "./environments.ts";
 import { icon } from "./icons.ts";
-import { linkAddress, type Machine } from "./machines.ts";
+import type { Machine } from "./machines.ts";
 import { pairingInstructions } from "./pair-screen.ts";
 import { pairWhenAccepted } from "./pairing-attempt.ts";
 
 export interface MachineAdding {
-  /** The browser's key, the one it links to every machine with. */
-  secret: Uint8Array;
+  /** What an address looks like here, what it is of, and what to say when one typed is not one. */
+  asks: { example: string; hint: string; wrong: string };
+  /** The machine the address typed names, if it names one. */
+  read(typed: string): Pick<Machine, "address" | "name"> | undefined;
+  /** Asks the machine at `address` to pair, and gives its key; `queued` once the code can be typed there. */
+  pair(address: string, code: string, queued: () => void): Promise<string>;
   added(machine: Machine): void;
 }
 
@@ -57,7 +61,7 @@ function addDialog(adding: MachineAdding): void {
   const address = element("input", {
     type: "text",
     className: "field-input",
-    placeholder: "https://machine.tailnet.ts.net",
+    placeholder: adding.asks.example,
     autofocus: true,
     spellcheck: false,
   });
@@ -67,7 +71,7 @@ function addDialog(adding: MachineAdding): void {
   const form = element(
     "form",
     { method: "dialog", className: "dialog-form" },
-    dialogField("Address", address, "Of the machine's page, which it serves over HTTPS."),
+    dialogField("Address", address, adding.asks.hint),
     told,
     element("div", { className: "view-buttons" }, go, cancel),
   );
@@ -81,21 +85,18 @@ function addDialog(adding: MachineAdding): void {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (pairing) return;
-    const url = linkAddress(address.value);
-    if (url === undefined) {
-      told.replaceChildren(
-        element("p", { className: "problem" }, "Give the HTTPS address of the machine's page."),
-      );
+    const named = adding.read(address.value);
+    if (named === undefined) {
+      told.replaceChildren(element("p", { className: "problem" }, adding.asks.wrong));
       return;
     }
     const code = generateCode();
     pairing = true;
     address.disabled = go.disabled = true;
     void (async () => {
-      const name = navigator.userAgent.includes("iPhone") ? "iPhone" : "browser";
       try {
         const server = await pairWhenAccepted(
-          (queued) => pair(url, adding.secret, name, code, queued),
+          (queued) => adding.pair(named.address, code, queued),
           (state) => {
             if (pairing) told.replaceChildren(...pairingInstructions(code, state));
           },
@@ -103,7 +104,7 @@ function addDialog(adding: MachineAdding): void {
         );
         if (!pairing || server === undefined) return;
         shown.close();
-        adding.added({ server, address: url, name: new URL(url).hostname });
+        adding.added({ server, ...named });
       } catch (error) {
         if (!pairing) return;
         pairing = false;

@@ -17,6 +17,11 @@ export async function linkHome(invoke: Invoke): Promise<Link> {
   return new Link(shellLink(await invoke<number>("link_home"), invoke));
 }
 
+/** Links to the machine at `address` whose key is `server`, as the shell paired with it. */
+export async function linkMachine(invoke: Invoke, address: string, server: string): Promise<Link> {
+  return new Link(shellLink(await invoke<number>("link_machine", { address, server }), invoke));
+}
+
 function shellLink(link: number, invoke: Invoke): Carrier {
   return {
     open: (name) => shellStream(invoke<number>("stream_open", { link, name }), invoke),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Invoke, linkHome } from "./shell.ts";
+import { type Invoke, linkHome, linkMachine } from "./shell.ts";
 
 /** A shell that answers as the desktop app's does, recording what it was asked. */
 function shell(received: Array<Uint8Array | undefined>) {
@@ -12,6 +12,7 @@ function shell(received: Array<Uint8Array | undefined>) {
     asked.push({ command, args, headers: options?.headers });
     switch (command) {
       case "link_home":
+      case "link_machine":
         return 1;
       case "stream_open":
         return 7;
@@ -40,6 +41,16 @@ describe("a link through the desktop shell", () => {
     expect(new TextDecoder().decode(sent?.args as Uint8Array)).toBe('{"op":"list"}');
     expect(sent?.headers).toEqual({ stream: "7" });
     expect(asked.some((one) => one.command === "stream_finish")).toBe(true);
+  });
+
+  it("links to another machine by its address and key, the streams opened on that link", async () => {
+    const { asked, invoke } = shell([]);
+    (await linkMachine(invoke, "studio:7413", "b".repeat(64))).open("work");
+
+    expect(asked.slice(0, 2)).toEqual([
+      { command: "link_machine", args: { address: "studio:7413", server: "b".repeat(64) } },
+      { command: "stream_open", args: { link: 1, name: "work" } },
+    ]);
   });
 
   it("opens an environment's streams in it, and the machine's own without it", async () => {

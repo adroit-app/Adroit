@@ -15,8 +15,8 @@ import "./focus.css";
 import "./mobile.css";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
-import { type Invoke, linkHome } from "@next-adroit/link/shell";
-import { addPluginListener, invoke } from "@tauri-apps/api/core";
+import { type Invoke, linkHome, linkMachine } from "@next-adroit/link/shell";
+import { addPluginListener, Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { RunCommand, ShowView } from "./added-view.ts";
@@ -97,6 +97,8 @@ import { machineView } from "./machine-view.ts";
 import {
   addMachine,
   at,
+  deviceAddress,
+  deviceName,
   linkAddress,
   loadMachines,
   MACHINES,
@@ -1323,7 +1325,6 @@ async function main(): Promise<void> {
   const trees = everyEnvironment.element;
   /** Lists, in place, each machine the browser's list holds that the window does not. */
   const joinListed = () => {
-    if (settingsWindow) return;
     for (const machine of loadMachines(localStorage))
       if (!machines.has(machine.server)) join(machine);
   };
@@ -1357,9 +1358,11 @@ async function main(): Promise<void> {
     else if (!(target && frame.details.parentElement?.contains(target))) select(null);
   });
   const adding = addMachinePrompt({
-    secret: device.secret,
+    ...(desktop ? addingByShell(desktop) : addingByPage(device.secret)),
     added(machine) {
       if (machine.server === home) {
+        // The app reaches its own machine by its local socket, whatever its address.
+        if (desktop) return;
         // Where no machine served the page, pairing again with its own is how
         // the user tells it the machine's new address.
         if (!served) {
@@ -1377,8 +1380,7 @@ async function main(): Promise<void> {
       else join(machine);
     },
   });
-  // The desktop's page holds no key to pair with, so only a browser adds a machine.
-  frame.sidebar.append(trees, ...(desktop ? [] : [adding.element]));
+  frame.sidebar.append(trees, adding.element);
   const drawRestarting = () =>
     frame.restarting(
       [...machines.values()].filter((machine) => machine.restarting).map((machine) => machine.name),
@@ -1446,10 +1448,10 @@ async function main(): Promise<void> {
     machines.set(machine.server, machine);
     list(machine);
     void keepLinked({
-      connect: () =>
-        machine.home && desktop
-          ? linkHome(desktop)
-          : connect(machine.url, device.secret, machine.server),
+      connect: () => {
+        if (!desktop) return connect(machine.url, device.secret, machine.server);
+        return machine.home ? linkHome(desktop) : linkMachine(desktop, machine.url, machine.server);
+      },
       linked: (made) => linkedMachine(machine, made),
       lost: (reason) => lostMachine(machine, reason),
       failed: (reason) => {
@@ -2229,13 +2231,53 @@ async function desktopHome(shell: Invoke): Promise<string> {
   }
 }
 
+/** What a machine is told this page's device is called. */
+function pageDevice(): string {
+  return navigator.userAgent.includes("iPhone") ? "iPhone" : "browser";
+}
+
+type Adding = Omit<Parameters<typeof addMachinePrompt>[0], "added">;
+
+/** Adding a machine by the page's own key, over the WebSocket beside that machine's page. */
+function addingByPage(secret: Uint8Array): Adding {
+  return {
+    asks: {
+      example: "https://machine.tailnet.ts.net",
+      hint: "Of the machine's page, which it serves over HTTPS.",
+      wrong: "Give the HTTPS address of the machine's page.",
+    },
+    read(typed) {
+      const address = linkAddress(typed);
+      return address === undefined ? undefined : { address, name: new URL(address).hostname };
+    },
+    pair: (address, code, queued) => pair(address, secret, pageDevice(), code, queued),
+  };
+}
+
+/** Adding a machine by the key the desktop app's shell keeps. */
+function addingByShell(shell: Invoke): Adding {
+  return {
+    asks: {
+      example: "studio.local",
+      hint: "The machine's host name or IP address, on your network or Tailscale.",
+      wrong: "Give the machine's host name or IP address.",
+    },
+    read(typed) {
+      const address = deviceAddress(typed);
+      return address === undefined ? undefined : { address, name: deviceName(address) };
+    },
+    pair: (address, code, queued) =>
+      shell<string>("pair_machine", { address, code, queued: new Channel<null>(queued) }),
+  };
+}
+
 /**
  * Pairs a new key with the machine: with `given`, the code the machine put in
  * the page's address, or else with one shown here for the user to type on it.
  */
 async function pairDevice(given: string | undefined): Promise<Device> {
   const secret = generateSecret();
-  const name = navigator.userAgent.includes("iPhone") ? "iPhone" : "browser";
+  const name = pageDevice();
   let problem: string | undefined;
   for (;;) {
     if (!served) {

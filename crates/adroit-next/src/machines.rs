@@ -6,14 +6,13 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use adroit_link::{Connection, Fingerprint, Identity, PairError, PairingCode, byte_stream};
+use adroit_link::{
+    Connection, Fingerprint, PairError, PairingCode, byte_stream, device_identity,
+    reach as reach_at, with_port,
+};
 use serde::{Deserialize, Serialize};
-use tokio::net::TcpStream;
 
 const CATALOG: &str = "machines.toml";
-const KEY: &str = "device.key";
-/// Where a machine's server links paired devices unless it was told otherwise.
-const PORT: u16 = 7413;
 
 /// A machine besides this one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,62 +112,6 @@ pub(crate) fn remove(state: &Path, name: &str) -> Result<(), String> {
     write(state, &catalog)
 }
 
-/// The key this computer pairs and links with, made the first time it is
-/// needed and readable by this user alone.
-fn identity(state: &Path) -> Result<Identity, String> {
-    let path = state.join(KEY);
-    match std::fs::read(&path) {
-        Ok(bytes) => {
-            let secret: [u8; 32] = bytes
-                .try_into()
-                .map_err(|_| format!("{} is not a key", path.display()))?;
-            Ok(Identity::from_secret(secret))
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            let identity = Identity::generate();
-            let mut file = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&path)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            file.write_all(&identity.secret())
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            Ok(identity)
-        }
-        Err(e) => Err(format!("{}: {e}", path.display())),
-    }
-}
-
-/// `address` with the port paired devices link at when it names none.
-pub(crate) fn with_port(address: &str) -> String {
-    let bracketed = address.starts_with('[') && address.ends_with(']');
-    let has_port = !bracketed
-        && address.rsplit_once(':').is_some_and(|(host, port)| {
-            !host.is_empty() && port.parse::<u16>().is_ok() && !host.contains(':')
-        });
-    if has_port || address.parse::<std::net::SocketAddr>().is_ok() {
-        address.to_string()
-    } else {
-        format!("{address}:{PORT}")
-    }
-}
-
-/// Connects to `address`, noticing within a minute a machine that stops
-/// answering: the link sends nothing while a command waits, and a peer
-/// gone without a word would otherwise hold it for hours.
-async fn reach_at(address: &str) -> std::io::Result<TcpStream> {
-    let stream = TcpStream::connect(address).await?;
-    let alive = socket2::TcpKeepalive::new()
-        .with_time(Duration::from_secs(15))
-        .with_interval(Duration::from_secs(5))
-        .with_retries(6);
-    socket2::SockRef::from(&stream).set_tcp_keepalive(&alive)?;
-    Ok(stream)
-}
-
 /// What a machine is called unless the user names it: its host.
 pub(crate) fn host_name(address: &str) -> String {
     let address = address.trim_start_matches('[');
@@ -191,8 +134,7 @@ pub(crate) async fn add(
     name: Option<&str>,
     told: impl Fn(&PairingCode),
 ) -> Result<Machine, String> {
-    std::fs::create_dir_all(state).map_err(|e| format!("{}: {e}", state.display()))?;
-    let identity = identity(state)?;
+    let identity = device_identity(state)?;
     let address = with_port(address);
     let code = PairingCode::generate();
     told(&code);
@@ -254,7 +196,7 @@ pub(crate) async fn link_elsewhere(state: &Path) -> Option<Result<Connection, St
     Some(
         async {
             let machine = named(state, name)?;
-            let identity = identity(state)?;
+            let identity = device_identity(state)?;
             let stream = reach_at(&machine.address).await.map_err(|e| {
                 format!("cannot reach {} at {}: {e}", machine.name, machine.address)
             })?;
@@ -269,6 +211,8 @@ pub(crate) async fn link_elsewhere(state: &Path) -> Option<Result<Connection, St
 
 #[cfg(test)]
 mod tests {
+    use adroit_link::Identity;
+
     use super::*;
 
     fn machine(name: &str, address: &str, key: u8) -> Machine {
@@ -313,26 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn the_key_is_made_once_and_kept_for_this_user_alone() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let first = identity(dir.path()).unwrap();
-        let again = identity(dir.path()).unwrap();
-        assert_eq!(first.fingerprint(), again.fingerprint());
-        let mode = std::fs::metadata(dir.path().join(KEY))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o600);
-    }
-
-    #[test]
-    fn an_address_without_a_port_links_where_servers_listen() {
-        assert_eq!(with_port("build.example"), "build.example:7413");
-        assert_eq!(with_port("build.example:9000"), "build.example:9000");
-        assert_eq!(with_port("10.0.0.2"), "10.0.0.2:7413");
-        assert_eq!(with_port("[::1]:9000"), "[::1]:9000");
-        assert_eq!(with_port("[::1]"), "[::1]:7413");
+    fn a_machine_is_called_by_its_host_unless_named() {
         assert_eq!(host_name("build.tail.ts.net:7413"), "build");
         assert_eq!(host_name("10.0.0.2:7413"), "10.0.0.2");
     }
