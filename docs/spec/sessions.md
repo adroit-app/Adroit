@@ -149,6 +149,10 @@ where the desktop app runs it, and may carry images; sending it starts the
 session with that prompt. A start that is refused leaves the prompt in the
 draft, saying why, to send again once what it starts from is changed.
 
+The window shows the first prompt as sent from the moment it is sent until the
+agent takes it in, while the agent starts and after its conversation opens. One
+the agent refuses stays in the conversation, saying why, to send again.
+
 Where a draft starts is chosen under its "Starts in" field: scratch, the
 folders the machine's sessions started in lately, and, once a path is typed,
 the folders inside it. Scratch is offered on its own and never among the

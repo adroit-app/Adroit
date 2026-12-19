@@ -46,7 +46,8 @@ import { chooseFolder } from "./folder-dialog.ts";
 import type { FilePlaces, FileReply } from "./folders.ts";
 import { completing, completions, recentFolders } from "./start-folders.ts";
 import { forgetAsked, forgetSession } from "./forget.ts";
-import { InitialPrompts } from "./initial-prompts.ts";
+import { firstPromptPreview, showFirst } from "./first-prompt-preview.ts";
+import { InitialPrompts, joinFirst } from "./initial-prompts.ts";
 import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
 import type { Action } from "./keys.ts";
@@ -425,7 +426,7 @@ async function main(): Promise<void> {
             },
             (error) => place.tree.error(String(error)),
           );
-          await send({ prompt, idempotencyKey: key });
+          return await send({ prompt, idempotencyKey: key });
         } finally {
           chat.close();
         }
@@ -1757,6 +1758,13 @@ async function showSession(
 ): Promise<ContentView | undefined> {
   const waiting = conversationOpening(frame.center);
   signal.addEventListener("abort", waiting.close, { once: true });
+  const firstPrompt = firstPrompts.prompt(id);
+  if (firstPrompt) {
+    savedPreview?.close();
+    savedPreview = firstPromptPreview(firstPrompt, chatTheme());
+    savedPreview.mount(frame.center);
+    signal.addEventListener("abort", savedPreview.close, { once: true });
+  }
   let session = place.sessions.find((one) => one.id === id);
   if (session === undefined) {
     const listed = await link.ask<SessionsReply>("sessions", { op: "list" }).catch((error) => {
@@ -1782,6 +1790,8 @@ async function showSession(
   if (session.state === "starting") {
     waiting.close();
     signal.removeEventListener("abort", waiting.close);
+    const prompted = firstPrompt && savedPreview;
+    if (prompted) return { waiting: true, close: () => prompted.close() };
     const starting = conversationOpening(frame.center, "Starting your agent");
     signal.addEventListener("abort", starting.close, { once: true });
     return { waiting: true, close: () => starting.close() };
@@ -1830,16 +1840,24 @@ async function showSession(
     const reply = await link.ask<SessionsReply>("sessions", { op: "rename", id, title });
     if (reply.op === "refused") throw new Error(reply.reason);
   };
+  const send = unsettled.keep(
+    place.drafts,
+    id,
+    namePrompts(connection.prompt, renameSession, (error) => {
+      if (current())
+        showOn(place)("Could not save the session name", element("p", {}, String(error)));
+    }),
+  );
+  // An agent may take long to say it took its first prompt in: until then the
+  // prompt is shown as one sent here.
+  const first = connection.readOnly ? undefined : firstPrompts.show(id);
+  if (first) {
+    signal.addEventListener("abort", first.release, { once: true });
+    showFirst(chat, first);
+  }
   chat.connection = {
     ...watched.tee(connection),
-    prompt: unsettled.keep(
-      place.drafts,
-      id,
-      namePrompts(connection.prompt, renameSession, (error) => {
-        if (current())
-          showOn(place)("Could not save the session name", element("p", {}, String(error)));
-      }),
-    ),
+    prompt: first ? joinFirst(first, send) : send,
   };
   const host = machineHost(link);
   offerSessionPaths(chat, host, session.cwd);
@@ -2005,6 +2023,7 @@ async function showSession(
     },
     close() {
       preview?.close();
+      first?.release();
       native.close();
       draft.close();
       void prompt?.close().catch((error) => console.debug("Neovim had closed already", error));

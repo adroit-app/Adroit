@@ -90,6 +90,7 @@ details-check: playwright-pin storybook-build
     bun scripts/check-mobile.ts
     bun scripts/check-mobile-workflows.ts
     bun scripts/check-cache.ts
+    bun scripts/check-first-prompt.ts
     bun scripts/check-pairing.ts
     bun scripts/check-kept-scroll.ts
 
