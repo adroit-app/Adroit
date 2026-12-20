@@ -112,6 +112,10 @@ class LiveFixture extends HTMLElement {
     let first = true;
     let closed = false;
     let receive: ((bytes: Uint8Array | undefined) => void) | undefined;
+    let screenDrawn = () => {};
+    const drawn = new Promise<void>((resolve) => {
+      screenDrawn = resolve;
+    });
     const channel: TerminalChannel = {
       async recv() {
         if (closed) return;
@@ -119,6 +123,9 @@ class LiveFixture extends HTMLElement {
           first = false;
           return decode(trace.initial);
         }
+        // An attachment asks for more only once it has drawn what it was given;
+        // the view's idle() waits for input alone.
+        screenDrawn();
         return new Promise((resolve) => {
           receive = resolve;
         });
@@ -139,7 +146,7 @@ class LiveFixture extends HTMLElement {
     this.#view = view;
     this.#stage.replaceChildren(view.element);
     view.focus();
-    void view.ready
+    void Promise.all([view.ready, drawn])
       .then(() => this.#settled())
       .then(() => {
         if (this.#view !== view) return;
