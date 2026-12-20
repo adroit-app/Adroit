@@ -57,16 +57,18 @@ try {
   const mac = await page.evaluate(() => /Mac/.test(navigator.userAgent));
   const held = mac ? ["Meta"] : ["Control", "Shift"];
   const stop = async (presses = 1) => {
-    for (const key of held) await page.keyboard.down(key);
-    for (let at = 0; at < presses; at++) await page.keyboard.down("Backspace");
-    await page.keyboard.up("Backspace");
-    for (const key of held) await page.keyboard.up(key);
+    await page.keyboard.press("Control+q");
+    await page.keyboard.down("Shift");
+    for (let at = 0; at < presses; at++) await page.keyboard.down("C");
+    await page.keyboard.up("C");
+    await page.keyboard.up("Shift");
   };
   const ended = page.locator("output");
-  await page.getByLabel("filter").focus();
-  await stop();
-  assert.equal(await asked.count(), 0, "deleting in a field beside it stops nothing");
-  await page.getByLabel("terminal").focus();
+  for (const field of ["filter", "terminal"]) {
+    await page.getByLabel(field).focus();
+    await page.keyboard.press([...held, "Backspace"].join("+"));
+    assert.equal(await asked.count(), 0, "deleting stops nothing");
+  }
   await stop(3);
   await asked.waitFor();
   assert.equal(await ended.textContent(), "", "keys held down do not say yes");

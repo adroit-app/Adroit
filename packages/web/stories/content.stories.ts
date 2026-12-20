@@ -171,7 +171,6 @@ export const PanesByKeys: StoryObj = {
     fixture.replace(layout);
     bindKeys(frame, {
       waiting() {},
-      draft() {},
       move: (action) => fixture.navigate(action),
       enter: (action) => fixture.enter(action),
       signal: lifetime.signal,
@@ -198,13 +197,11 @@ const endedByKeys = (bound?: KeyFile): StoryObj => ({
     frame.center.append(element("div", { className: "term-view" }, terminal), told);
     const endings = new Endings(
       ({ title, lost, go }, yes, area) =>
-        askDialog({ title, body: lost, go }, yes, { action: "session.stop", area }),
+        askDialog({ title, body: lost, go }, yes, { action: "program.stop", area }),
       () => {},
     );
     bindKeys(frame, {
       waiting() {},
-      draft() {},
-      stops: () => true,
       stop: (_row, area) =>
         void endings.press({
           key: "terminal",
@@ -222,8 +219,8 @@ const endedByKeys = (bound?: KeyFile): StoryObj => ({
 export const EndedByKeys = endedByKeys();
 /** A terminal ended by keys the user bound: one in its own area, and a sequence. */
 export const EndedByOwnKeys = endedByKeys({
-  global: { "Ctrl+q e z": "session.stop" },
-  areas: { terminal: { "Ctrl+x": "session.stop" } },
+  global: { "Ctrl+q e z": "program.stop" },
+  areas: { terminal: { "Ctrl+x": "program.stop" } },
 });
 /** Two terminals asked about at once, as when both answered late. */
 export const EndedTogether: StoryObj = {
@@ -233,7 +230,7 @@ export const EndedTogether: StoryObj = {
       askDialog(
         { title: `End the ${name}`, body: "make is still running.", go: "End anyway" },
         () => told.append(`${name} `),
-        { action: "session.stop", area: "terminal" },
+        { action: "program.stop", area: "terminal" },
       );
     return told;
   },

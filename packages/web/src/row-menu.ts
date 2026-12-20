@@ -68,7 +68,7 @@ export type Entry = (
 // What starts in the folder of the row, as Adroit's menu offers it on every row.
 const HERE: readonly Entry[] = [
   { label: "New session here", start: true, apart: true },
-  { label: "Terminal here", action: "shell.open_tab" },
+  { label: "Terminal here", action: "terminal.new_tab" },
 ];
 
 // What restarts on the machine a heading names, as the old Adroit's menu bar offered.
@@ -103,7 +103,7 @@ export function rowEntries(row: RowShape): Entry[] {
         ...HERE,
         row.ended
           ? { label: "Forget…", action: "session.forget", apart: true }
-          : { label: "Stop", action: "session.stop", apart: true },
+          : { label: "Stop", action: "program.stop", apart: true },
       ];
     case "terminal":
       return [
@@ -166,9 +166,9 @@ export function openFolderLabel(userAgent: string): string {
 }
 
 const ACTION_ICONS: Partial<Record<Action, IconName>> = {
-  "shell.open_tab": "terminal",
+  "terminal.new_tab": "terminal",
   "session.rename": "pencil",
-  "session.stop": "player-stop",
+  "program.stop": "player-stop",
   "session.forget": "trash",
   "server.restart": "refresh",
   "terminal_host.restart": "refresh",
@@ -184,8 +184,8 @@ const ENVIRONMENT_ICONS: Readonly<Record<EnvironmentChange, IconName>> = {
 /** The action whose keys do what `entry` does. */
 export function entryAction(entry: Entry): Action | undefined {
   // The keys that stop a session forget one already stopped.
-  if ("action" in entry) return entry.action === "session.forget" ? "session.stop" : entry.action;
-  return "start" in entry ? "session.here_tab" : undefined;
+  if ("action" in entry) return entry.action === "session.forget" ? "program.stop" : entry.action;
+  return "start" in entry ? "session.new_tab" : undefined;
 }
 
 /** The icon drawn before `entry`. */

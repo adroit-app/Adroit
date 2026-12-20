@@ -32,12 +32,10 @@ export interface KeyParts {
   enter?(action: Action): void;
   /** Shows the session that needs the user `step` after the one shown. */
   waiting(step: 1 | -1): void;
-  /** Starts drafting a new session. */
-  draft(): void;
   /** Starts drafting a new session, at `where`, in the folder of the tree row selected, or of what is shown. */
-  draftHere?(row: Row | undefined, where: OpenWhere): void;
-  /** Starts drafting a new session that continues a kept conversation. */
-  resume?(machine?: string): void;
+  draft?(row: Row | undefined, where: OpenWhere): void;
+  /** Starts drafting a new scratch session, at `where`. */
+  scratch?(where: OpenWhere): void;
   /** Opens the settings of the machine the window is on. */
   settings?(): void;
   /** Opens the settings' page about Adroit. */
@@ -47,8 +45,6 @@ export interface KeyParts {
   terminal?(command: string[], row: Row | undefined, where: OpenWhere): void;
   /** Restarts, after asking, `what` on the machine `machine`, or else on the window's. */
   restart?(what: Restarted, machine: string | undefined): void;
-  /** Whether the tree row selected, or else what is shown, is something to stop. */
-  stops?(row: Row | undefined): boolean;
   /**
    * Stops the session, terminal or editor of the tree row selected, or the one
    * shown; forgets a session already stopped. `area` is where it was asked for.
@@ -60,6 +56,18 @@ export interface KeyParts {
   /** Takes the keys away from the page when aborted. */
   signal?: AbortSignal;
 }
+
+/** The actions on panes that move between them, also out of the content. */
+const MOVES: ReadonlySet<Action> = new Set([
+  "pane.left",
+  "pane.right",
+  "pane.up",
+  "pane.down",
+  "pane.next",
+  "pane.prev",
+  "pane.first",
+  "pane.last",
+]);
 
 /** Binds the page's keys, and gives what runs an action as its key would. */
 export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => void {
@@ -73,13 +81,9 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
     frame.keysAt(area, pending, focusMode(area, editor?.dataset.mode, insideChat(active)));
   };
   const run = (action: Action, area: Area) => {
-    if (
-      action.startsWith("tab.") ||
-      action.startsWith("pane.") ||
-      /^window\.(wider|narrower|taller|shorter)$/.test(action)
-    )
+    if (action.startsWith("tab.") || (action.startsWith("pane.") && !MOVES.has(action)))
       return parts.layout?.(action);
-    if (action.startsWith("details.tab ")) return detailsTab(frame, Number(action.slice(-1)));
+    if (action.startsWith("details.tab_")) return detailsTab(frame, Number(action.slice(-1)));
     switch (action) {
       case "file.new":
       case "directory.new":
@@ -93,7 +97,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         return;
       case "file.mark":
       case "file.copy":
-      case "file.move":
+      case "file.cut":
       case "file.paste":
       case "file.trash":
         deepActive()
@@ -102,7 +106,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
             new CustomEvent("adroit-file-operation", { detail: action.slice("file.".length) }),
           );
         return;
-      case "keys.help":
+      case "keys.open":
         return showKeyList(area);
       case "zoom.in":
         return parts.zoom?.(1);
@@ -114,20 +118,18 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         return frame.toggle("sidebar");
       case "details.toggle":
         return frame.toggle("details");
-      case "shell.open":
+      case "terminal.new":
         return parts.terminal?.([], selectedRow(frame), "here");
-      case "shell.open_tab":
+      case "terminal.new_tab":
         return parts.terminal?.([], selectedRow(frame), "tab");
       case "editor.save":
         deepActive()?.closest(".text-editor")?.dispatchEvent(new Event(SAVE_EVENT));
         return;
-      case "filter":
+      case "tree.filter":
         frame.toggle("sidebar", true);
         frame.sidebar.querySelector<HTMLInputElement>(".filter-field-input")?.focus();
         return;
-      case "session.resume":
-        return parts.resume?.(selectedRow(frame)?.machine);
-      case "session.stop":
+      case "program.stop":
         return parts.stop?.(selectedRow(frame), area);
       case "session.forget":
         return parts.forget?.(selectedRow(frame));
@@ -143,29 +145,31 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         return parts.about?.();
       case "picker.open":
         return parts.picker?.();
-      case "window.left":
-      case "window.right":
-      case "window.up":
-      case "window.down":
-      case "window.next":
-      case "window.prev":
-      case "window.top":
-      case "window.bottom":
+      case "pane.left":
+      case "pane.right":
+      case "pane.up":
+      case "pane.down":
+      case "pane.next":
+      case "pane.prev":
+      case "pane.first":
+      case "pane.last":
         if (moveInChat(deepActive(), action)) return;
         if (inContent(frame) && parts.move?.(action)) return;
-        if (action !== "window.up" && action !== "window.down")
+        if (action !== "pane.up" && action !== "pane.down")
           movePane(frame, action, area, parts.enter);
         return;
-      case "waiting.next":
+      case "session.next_waiting":
         return parts.waiting(1);
-      case "waiting.prev":
+      case "session.prev_waiting":
         return parts.waiting(-1);
       case "session.new":
-        return parts.draft();
-      case "session.here":
-        return parts.draftHere?.(selectedRow(frame), "here");
-      case "session.here_tab":
-        return parts.draftHere?.(selectedRow(frame), "tab");
+        return parts.draft?.(selectedRow(frame), "here");
+      case "session.new_tab":
+        return parts.draft?.(selectedRow(frame), "tab");
+      case "session.scratch":
+        return parts.scratch?.("here");
+      case "session.scratch_tab":
+        return parts.scratch?.("tab");
       case "session.rename": {
         const active = deepActive();
         return parts.rename?.(
@@ -181,9 +185,9 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         return moveRow(frame, -Infinity);
       case "cursor.last":
         return moveRow(frame, Infinity);
-      case "cursor.go":
+      case "cursor.open":
         return deepActive()?.click();
-      case "cursor.go_tab": {
+      case "cursor.open_tab": {
         const row = deepActive();
         if (row) shiftClick(row);
         return;
@@ -218,16 +222,12 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       announce(pressed.pending);
       return;
     }
-    if (pressed.run === "session.stop" && !takesStop(parts)) {
-      announce();
-      return;
-    }
     if (pressed.run !== undefined) {
       event.preventDefault();
       event.stopPropagation();
       took.add(event);
       // Held down, the keys that stop a session would go on to forget it.
-      if ((pressed.run === "keys.help" || pressed.run === "session.stop") && event.repeat) return;
+      if ((pressed.run === "keys.open" || pressed.run === "program.stop") && event.repeat) return;
       run(pressed.run, area);
     }
     announce(keys.repeating ? "REPEAT" : undefined);
@@ -429,20 +429,6 @@ function writes(element: HTMLElement): boolean {
   );
 }
 
-/**
- * Whether stopping is for the page, rather than deleting in the text being
- * written: a field beside the conversation, as a filter or a name, is not of
- * what would be stopped, and a draft has nothing to stop.
- */
-function takesStop(parts: KeyParts): boolean {
-  const active = deepActive();
-  if (!active || !writes(active)) return true;
-  const own =
-    active.closest(".term-view, .text-editor-text") !== null ||
-    (insideChat(active) && !active.closest(".transcript-search"));
-  return own && parts.stops?.(undefined) !== false;
-}
-
 function panes(frame: Shell): HTMLElement[] {
   return [frame.sidebar, frame.center, frame.details.parentElement]
     .filter((pane): pane is HTMLElement => pane instanceof HTMLElement)
@@ -479,15 +465,15 @@ function movePane(
   const from = at < 0 ? shown.indexOf(frame.center) : at;
   const last = shown.length - 1;
   const to =
-    action === "window.left"
+    action === "pane.left"
       ? Math.max(0, from - 1)
-      : action === "window.right"
+      : action === "pane.right"
         ? Math.min(last, from + 1)
-        : action === "window.next"
+        : action === "pane.next"
           ? (from + 1) % shown.length
-          : action === "window.prev"
+          : action === "pane.prev"
             ? (from + last) % shown.length
-            : action === "window.top"
+            : action === "pane.first"
               ? 0
               : last;
   const pane = shown[to];

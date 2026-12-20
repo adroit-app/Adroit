@@ -3,8 +3,8 @@
 
 import { element } from "./dom.ts";
 import { type HelpGroup, helpGroups } from "./key-help.ts";
-import type { Area } from "./keys.ts";
-import { shownKey } from "./shell.ts";
+import { type Area, boundKeys, pressable } from "./keys.ts";
+import { MAC, shownKey } from "./shell.ts";
 import { showView } from "./view-dialog.ts";
 import "./key-help.css";
 
@@ -29,10 +29,11 @@ export function showKeyList(area: Area): void {
 }
 
 export function keyList(area?: Area): HTMLElement {
+  const bindings = boundKeys().filter((bound) => pressable(bound.keys, MAC));
   return element(
     "div",
     { className: "keys-help-columns" },
-    ...helpGroups(undefined, area).map(group),
+    ...helpGroups(bindings, area).map(group),
   );
 }
 

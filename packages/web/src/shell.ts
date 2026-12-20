@@ -402,7 +402,8 @@ const GLYPHS: Record<SessionState, [IconName, string]> = {
   moved: ["arrow-forward-up", "Released to be continued elsewhere"],
 };
 
-const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
+/** Whether this computer's keyboard has Command, which `Mod` then is. */
+export const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 /** The key a prompt sends with on this computer. */
 export const SEND_KEY = sendKey(MAC);

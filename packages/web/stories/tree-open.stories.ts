@@ -70,8 +70,7 @@ export const FromTheTree: StoryObj = {
     let started = 0;
     const run = bindKeys(frame, {
       waiting() {},
-      draft() {},
-      draftHere: (_, where) => fixture.open(session(`session-${++started}`), where),
+      draft: (_, where) => fixture.open(session(`session-${++started}`), where),
       terminal(_command, _row, where) {
         const folder = fixture.view?.draft?.folder();
         const id = `terminal-${++started}${folder === undefined ? "" : `@${folder}`}`;

@@ -155,7 +155,7 @@ function choose(tree: HTMLElement, at: string, entry: Entry, parts: RowMenuParts
   else if ("start" in entry) {
     if (row.dataset.start) location.assign(row.dataset.start);
     else if (parts.scratch) parts.scratch(machineOf(row));
-    else parts.run("session.new");
+    else parts.run("session.scratch_tab");
   } else if ("open" in entry && entry.open === "tab") shiftClick(row);
   else row.click();
 }

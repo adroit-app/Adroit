@@ -94,14 +94,14 @@ try {
   await start("t");
   await shows(`${a} *terminal-1`, "the keys for a terminal replace what the focused pane shows");
   assert.equal(await focused(), "opened", "the keys for a terminal move the focus to it");
-  await start("l");
+  await start("n");
   await shows(`${a} *session-2`, "the keys for a session replace what the focused pane shows");
   if (mac) {
     await page.keyboard.press("Meta+Shift+t");
     await shows(`${a} session-2 *terminal-3`, "with Shift a terminal opens in a tab");
-    await page.keyboard.press("Meta+Shift+l");
+    await page.keyboard.press("Meta+Shift+n");
   } else {
-    for (const key of ["Control+q", "g", "Shift+T", "Control+q", "g", "Shift+L"])
+    for (const key of ["Control+q", "g", "Shift+T", "Control+q", "g", "Shift+N"])
       await page.keyboard.press(key);
   }
   await shows(`${a} session-2 terminal-3 *session-4`, "with Shift a session opens in a tab");

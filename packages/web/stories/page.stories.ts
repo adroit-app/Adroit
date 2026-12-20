@@ -242,26 +242,6 @@ export const StartKnownSettings: StoryObj = {
   },
 };
 
-export const StartResuming: StoryObj = {
-  render: () => {
-    const frame = framed(undefined);
-    draftScreen(frame, {
-      machine: "mac-studio",
-      agents: [{ id: "claude", label: "Claude Code" }],
-      cwd: SESSIONS[0]?.workspace ?? "/Users/me/src/next-Adroit",
-      kept: async () => [{ id: "k1", title: "Lay the page out as Adroit's window" }],
-      choose: async () => null,
-      start: async () => undefined,
-    }).resume();
-    return frame.element;
-  },
-  play: async ({ canvasElement }) => {
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    const choice = canvasElement.querySelector('select[aria-label="Continues"]');
-    if (!choice || document.activeElement !== choice)
-      throw new Error(`the keys are on ${document.activeElement?.outerHTML.slice(0, 80)}`);
-  },
-};
 export const WorktreeStart: StoryObj = {
   render: () => {
     const frame = framed(undefined);
@@ -570,7 +550,6 @@ export const SessionByKeys: StoryObj = {
     asked.length = 0;
     bindKeys(frame, {
       waiting() {},
-      draft() {},
       signal: unbind.signal,
       terminal: (command, row) =>
         asked.push(`${command.join(" ") || "shell"} ${JSON.stringify(row)}`),
@@ -606,7 +585,8 @@ export const SessionByKeys: StoryObj = {
     const row = canvasElement.querySelector<HTMLElement>('.sidebar [data-key="session:s-wait"]');
     if (!row) throw new Error("no row for the session");
     row.focus();
-    press("Backspace", mod);
+    press("q", { ctrlKey: true });
+    press("C", { shiftKey: true });
     press("t", mod);
     press("/");
     if (!document.activeElement?.classList.contains("filter-field-input"))
@@ -1423,7 +1403,7 @@ export const SettingsKeysRecording: StoryObj = {
       field.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey, bubbles: true }));
     if (field.value !== "Ctrl+q k") throw new Error(`recorded ${field.value}`);
     const notes = canvasElement.querySelector(".binding-notes")?.textContent ?? "";
-    if (!notes.includes("Ctrl+q k is window.up")) throw new Error(`said ${notes}`);
+    if (!notes.includes("Ctrl+q k is pane.up")) throw new Error(`said ${notes}`);
   },
 };
 

@@ -18,27 +18,31 @@ describe("menuKeys", () => {
     expect(keys["settings.open"]).toBe("Cmd+,");
     expect(keys["tab.close"]).toBe("Cmd+W");
     expect(keys["tab.1"]).toBe("Cmd+1");
+    expect(keys["tab.next"]).toBe("Cmd+]");
+    expect(keys["session.new"]).toBe("Cmd+N");
+    expect(keys["session.new_tab"]).toBe("Cmd+Shift+N");
   });
 
   it("leaves out keys pressed one after another, and keys without Command", () => {
     const keys = menuKeys();
 
-    expect(keys["pane.rows"]).toBeUndefined();
-    expect(keys["keys.help"]).toBeUndefined();
-    expect(keys["tab.next"]).toBeUndefined();
+    expect(keys["pane.split_down"]).toBeUndefined();
+    expect(keys["keys.open"]).toBeUndefined();
+    expect(keys["tab.recent"]).toBeUndefined();
   });
 
-  it("leaves out the keys that stop, which a field beside the conversation and a dialog take", () => {
-    expect(menuKeys()["session.stop"]).toBeUndefined();
+  it("leaves out a chord that stops, which the question it asks takes as its answer", () => {
+    use('[global]\n"Mod+e" = "program.stop"');
+    expect(menuKeys()["program.stop"]).toBeUndefined();
   });
 
   it("follows a keys.toml that binds a chord elsewhere or takes it away, its own chord first", () => {
-    use('[global]\n"Mod+b" = "none"\n"Mod+t" = "tree.toggle"\n"Mod+d" = "filter"');
+    use('[global]\n"Mod+b" = "none"\n"Mod+t" = "tree.toggle"\n"Mod+d" = "tree.filter"');
 
     const keys = menuKeys();
 
     expect(keys["tree.toggle"]).toBe("Cmd+T");
-    expect(keys.filter).toBe("Cmd+D");
+    expect(keys["tree.filter"]).toBe("Cmd+D");
     expect(keys["details.toggle"]).toBeUndefined();
   });
 

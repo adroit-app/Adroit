@@ -131,13 +131,25 @@ export interface Section {
 // A name ending in `.` takes every action it begins; any other only itself,
 // before any heading's prefix.
 const SECTIONS: readonly (readonly [string, readonly string[]])[] = [
-  ["Sessions", ["session.", "waiting.", "shell.", "editor.", "filter", "picker.open"]],
-  ["Tree", ["cursor."]],
+  ["Sessions", ["session.", "terminal.", "program.", "editor.", "picker."]],
+  ["Tree", ["cursor.", "tree.filter"]],
   ["Files", ["file.", "directory."]],
   ["Tabs", ["tab."]],
-  ["Application", ["settings.", "keys.", "tree.toggle", "details.toggle"]],
-  ["Windows", ["window.", "pane."]],
-  ["Prompt", ["prompt."]],
+  [
+    "Application",
+    [
+      "settings.",
+      "about.",
+      "keys.",
+      "zoom.",
+      "server.",
+      "terminal_host.",
+      "tree.toggle",
+      "details.toggle",
+    ],
+  ],
+  ["Panes", ["pane."]],
+  ["Prompt", ["prompt.", "chat."]],
   ["Details", ["details."]],
 ];
 
@@ -313,10 +325,10 @@ const TITLES: Readonly<Record<Place, string>> = {
 const HINTS: Readonly<Record<Place, string>> = {
   global:
     "Everywhere, after the area's own bindings; while writing, only keys held with Ctrl or Command, and F1.",
-  tree: "The tree of sessions, folders and terminals.",
+  tree: "The tree of sessions, directories and terminals.",
   content: "What the window shows: a session, a file, Settings.",
   details: "The panel on the right.",
-  files: "A folder's files and directories in the details, before the details' bindings.",
+  files: "A directory's files and directories in the details, before the details' bindings.",
   prompt: "A prompt or another text being written.",
   editor: "A file written in Monaco.",
   terminal: "A terminal, before it takes the key.",

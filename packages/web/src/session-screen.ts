@@ -222,7 +222,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         ? [
             {
               label: "Stop session",
-              keys: keysIn("session.stop", "content"),
+              keys: keysIn("program.stop", "content"),
               run: () => act(parts.stop),
               last: true,
             },
@@ -232,7 +232,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         ? [
             {
               label: "Forget session…",
-              keys: keysIn("session.stop", "content"),
+              keys: keysIn("program.stop", "content"),
               run: () => parts.forget?.(),
               last: true,
             },

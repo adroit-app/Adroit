@@ -173,8 +173,8 @@ function page(width: number, names: readonly string[], storage?: Storage) {
   bound = new AbortController();
   const run = bindKeys(frame, {
     waiting() {},
-    draft: () => log("Start a scratch session"),
-    draftHere: (row) => log(`Start a session in ${where(row)}`),
+    scratch: () => log("Start a scratch session"),
+    draft: (row) => log(`Start a session in ${where(row)}`),
     terminal: (command, row) => log(`Open ${command[0] ?? "a terminal"} in ${where(row)}`),
     rename: (id) => log(`Rename ${on(id)?.title}`),
     stop(row) {
@@ -305,20 +305,15 @@ export const StoppedTwice: StoryObj = {
   render: () => page(420, ["workstation"]).frame.element,
   play: async ({ canvasElement }) => {
     const row = () => canvasElement.querySelector<HTMLElement>('[data-key="session:c8wd"]');
-    const held = /Mac/.test(navigator.userAgent)
-      ? { metaKey: true }
-      : { ctrlKey: true, shiftKey: true };
     const stop = (repeat: boolean) => {
       row()?.focus();
-      row()?.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "Backspace",
-          bubbles: true,
-          cancelable: true,
-          repeat,
-          ...held,
-        }),
-      );
+      for (const pressed of [
+        { key: "q", ctrlKey: true },
+        { key: "C", shiftKey: true, repeat },
+      ])
+        row()?.dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...pressed }),
+        );
     };
     const asked = () => document.querySelector("dialog[open]") !== null;
     stop(false);

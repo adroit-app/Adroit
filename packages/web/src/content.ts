@@ -323,18 +323,18 @@ export function content(frame: Shell, parts: ContentParts) {
           : [
               {
                 label: "Split right",
-                keys: keysIn("pane.columns", "content"),
+                keys: keysIn("pane.split_right", "content"),
                 run: () => split("columns"),
               },
               {
                 label: "Split below",
-                keys: keysIn("pane.rows", "content"),
+                keys: keysIn("pane.split_down", "content"),
                 run: () => split("rows"),
               },
               {
                 label: "Keep only this window",
-                keys: keysIn("pane.only", "content"),
-                run: () => rearrange("only"),
+                keys: keysIn("pane.close_others", "content"),
+                run: () => rearrange("close_others"),
               },
             ],
       close: () => closes((layout) => closePane(layout, pane.id)),
@@ -754,12 +754,12 @@ export function content(frame: Shell, parts: ContentParts) {
       { label: "Merge previous tab", run: mergePrevious },
       choice("Exchange panes", "exchange", true),
       choice("Rotate panes", "rotate"),
-      choice("Keep only this pane", "only"),
+      choice("Keep only this pane", "close_others"),
       choice("Equal sizes", "equalize"),
-      choice("Move to left edge", "edge-left", true),
-      choice("Move to right edge", "edge-right"),
-      choice("Move to top edge", "edge-up"),
-      choice("Move to bottom edge", "edge-down"),
+      choice("Move to left edge", "move_left", true),
+      choice("Move to right edge", "move_right"),
+      choice("Move to top edge", "move_up"),
+      choice("Move to bottom edge", "move_down"),
     ]);
   });
   controls.append(arrange);
@@ -769,11 +769,16 @@ export function content(frame: Shell, parts: ContentParts) {
     if (!pane) return;
     if (action === "exchange") update(exchangeFocused(layout), true);
     else if (action === "rotate") update(rotatePanes(layout), true);
-    else if (action === "only") closes((layout) => onlyPane(layout, pane.id));
+    else if (action === "close_others") closes((layout) => onlyPane(layout, pane.id));
     else if (action === "equalize") update(equalize(layout));
-    else if (["edge-left", "edge-right", "edge-up", "edge-down"].includes(action))
+    else if (["move_left", "move_right", "move_up", "move_down"].includes(action))
       update(
-        movePaneToEdge(layout, pane.id, action.slice(5) as Direction, crypto.randomUUID()),
+        movePaneToEdge(
+          layout,
+          pane.id,
+          action.slice("move_".length) as Direction,
+          crypto.randomUUID(),
+        ),
         true,
       );
   }
@@ -938,7 +943,7 @@ export function content(frame: Shell, parts: ContentParts) {
       const at = layout.tabs.findIndex((tab) => tab.id === layout.active);
       if (at >= 0 && layout.active !== null) update(moveTab(layout, layout.active, at + step));
     },
-    /** Grows the focused window by `step` along `axis`; a negative step shrinks it. */
+    /** Grows the focused pane by `step` along `axis`; a negative step shrinks it. */
     resize(axis: "rows" | "columns", step: number) {
       if (narrow.matches) return;
       update(resizeFocused(layout, axis, step));
@@ -947,7 +952,7 @@ export function content(frame: Shell, parts: ContentParts) {
     navigate(action: string) {
       if (!shown) return false;
       const current = activePane(layout);
-      if (action === "window.top" || action === "window.bottom") return false;
+      if (action === "pane.first" || action === "pane.last") return false;
       const tab = activeTab(layout);
       const all = tab
         ? panes(tab.root)
@@ -956,7 +961,7 @@ export function content(frame: Shell, parts: ContentParts) {
         : [];
       const index = all.findIndex((one) => one.pane.id === current?.id);
       if (index < 0) return false;
-      const direction = action.slice("window.".length);
+      const direction = action.slice("pane.".length);
       if (["left", "right", "up", "down"].includes(direction) && current && tab) {
         const next = neighbour(
           layout,
@@ -968,7 +973,7 @@ export function content(frame: Shell, parts: ContentParts) {
         update(focusPane(layout, next), true);
         return true;
       }
-      const step = action === "window.prev" ? -1 : 1;
+      const step = action === "pane.prev" ? -1 : 1;
       const next = all[index + step];
       if (!next) return false;
       update(focusPane(layout, next.pane.id), true);
@@ -981,13 +986,13 @@ export function content(frame: Shell, parts: ContentParts) {
       const all = panes(tab.root);
       const previous = previousPanes.get(tab.id);
       const id =
-        action === "window.right"
+        action === "pane.right"
           ? edgePane(layout, "left", previous)
-          : action === "window.left"
+          : action === "pane.left"
             ? edgePane(layout, "right", previous)
-            : action === "window.next"
+            : action === "pane.next"
               ? all[0]?.id
-              : action === "window.prev"
+              : action === "pane.prev"
                 ? all.at(-1)?.id
                 : undefined;
       if (id !== undefined) focus(id);

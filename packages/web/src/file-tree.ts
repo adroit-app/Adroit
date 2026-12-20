@@ -532,7 +532,8 @@ export function fileTree(
     element.addEventListener("adroit-file-operation", (event) => {
       if (!(event instanceof CustomEvent)) return;
       const name: unknown = event.detail;
-      if (name === "mark" || name === "copy" || name === "move") does[name]?.();
+      if (name === "cut") does.move?.();
+      else if (name === "mark" || name === "copy") does[name]?.();
       else if (name === "paste" || name === "trash") does[name]?.();
     });
   }

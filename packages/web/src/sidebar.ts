@@ -654,7 +654,7 @@ function waiting(
       element(
         "span",
         { className: "sidebar-title-keys", title: "The previous and the next that needs you" },
-        ...(["waiting.prev", "waiting.next"] as const).flatMap((action) => {
+        ...(["session.prev_waiting", "session.next_waiting"] as const).flatMap((action) => {
           const keys = keysOf(action);
           return keys === undefined ? [] : [element("kbd", {}, shownKey(keys))];
         }),

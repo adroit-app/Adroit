@@ -8,8 +8,8 @@ export type ChatPlace = "input" | "transcript";
 /** Where in the Chat `action` moves the focus from `place`, if it stays in the Chat. */
 export function chatStep(action: string, place: ChatPlace | undefined): ChatPlace | undefined {
   if (action === "chat.read" && place !== undefined) return "transcript";
-  if (action === "window.up" && place === "input") return "transcript";
-  if (action === "window.down" && place === "transcript") return "input";
+  if (action === "pane.up" && place === "input") return "transcript";
+  if (action === "pane.down" && place === "transcript") return "input";
   return undefined;
 }
 

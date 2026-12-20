@@ -18,7 +18,7 @@ describe("boundKeys", () => {
     expect(bound).toContainEqual({
       area: "global",
       keys: "Ctrl+q h",
-      action: "window.left",
+      action: "pane.left",
       does: "Move to the pane to the left",
     });
     expect(bound).toContainEqual({

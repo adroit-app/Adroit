@@ -58,7 +58,7 @@ function page(path?: string, { typed = "", raced = false } = {}) {
   frame.center.append(editor.element);
   bound?.abort();
   bound = new AbortController();
-  bindKeys(frame, { waiting() {}, draft() {}, signal: bound.signal });
+  bindKeys(frame, { waiting() {}, signal: bound.signal });
   return frame.element;
 }
 

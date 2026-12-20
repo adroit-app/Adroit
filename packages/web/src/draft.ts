@@ -119,8 +119,6 @@ let drafts = 0;
 
 export interface DraftScreen {
   scratch(): void;
-  /** Puts the keys on the choice of a kept conversation to continue. */
-  resume(): void;
   /** Puts the keys on the prompt. */
   focus(): void;
   /** The folder chosen to start in; empty for a scratch one. */
@@ -628,10 +626,6 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
       worktree.value = "";
       place("");
       focus();
-    },
-    resume() {
-      if (resume.isConnected) resume.focus();
-      else requestAnimationFrame(() => resume.focus());
     },
     focus,
     folder() {

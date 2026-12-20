@@ -88,7 +88,7 @@ export function terminalScreen(
           : [
               {
                 label: "Stop terminal",
-                keys: keysIn("session.stop", "terminal"),
+                keys: keysIn("program.stop", "terminal"),
                 run: () => void stopTerminal(),
                 last: true,
               },

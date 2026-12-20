@@ -9,6 +9,7 @@ import {
   keyName,
   keysIn,
   keysOf,
+  pressable,
   sendKey,
   useKeyFile,
 } from "./keys.ts";
@@ -27,11 +28,11 @@ const press = (
 describe("the key list", () => {
   it("opens from every area, including while writing or using a terminal", () => {
     for (const area of ["tree", "content", "details", "files", "prompt", "terminal"] as const)
-      expect(new Keys().press("F1", area)).toEqual({ run: "keys.help" });
+      expect(new Keys().press("F1", area)).toEqual({ run: "keys.open" });
     expect(boundKeys()).toContainEqual({
       area: "global",
       keys: "F1",
-      action: "keys.help",
+      action: "keys.open",
       does: "Show the key list",
     });
   });
@@ -125,12 +126,12 @@ describe("Keys", () => {
     const keys = new Keys();
 
     expect(keys.press("j", "tree")).toEqual({ run: "cursor.down" });
-    expect(keys.press("Enter", "tree")).toEqual({ run: "cursor.go" });
-    expect(keys.press("Shift+Enter", "tree")).toEqual({ run: "cursor.go_tab" });
+    expect(keys.press("Enter", "tree")).toEqual({ run: "cursor.open" });
+    expect(keys.press("Shift+Enter", "tree")).toEqual({ run: "cursor.open_tab" });
     expect(keys.press("j", "content")).toEqual({});
     expect(keys.press("Ctrl+q", "content")).toEqual({ pending: "Ctrl+q" });
-    expect(keys.press("h", "content")).toEqual({ run: "window.left" });
-    expect(keys.press("Mod+j", "tree")).toEqual({ run: "waiting.next" });
+    expect(keys.press("h", "content")).toEqual({ run: "pane.left" });
+    expect(keys.press("Mod+j", "tree")).toEqual({ run: "session.next_waiting" });
   });
 
   it("reads a later key held with Ctrl as the key alone, as Vim's Ctrl-w does", () => {
@@ -139,7 +140,7 @@ describe("Keys", () => {
     keys.press("Ctrl+q", "tree");
     expect(keys.prefixed).toBe(true);
     expect(keys.pending).toBe("Ctrl+q");
-    expect(keys.press("Ctrl+l", "tree")).toEqual({ run: "window.right" });
+    expect(keys.press("Ctrl+l", "tree")).toEqual({ run: "pane.right" });
     expect(keys.prefixed).toBe(false);
     expect(keys.pending).toBeUndefined();
   });
@@ -161,9 +162,9 @@ describe("Keys", () => {
     expect(keys.press("j", "prompt")).toEqual({});
     expect(keys.press("i", "prompt")).toEqual({});
     expect(keys.press("Escape", "prompt")).toEqual({ run: "prompt.leave" });
-    expect(keys.press("Mod+j", "prompt")).toEqual({ run: "waiting.next" });
+    expect(keys.press("Mod+j", "prompt")).toEqual({ run: "session.next_waiting" });
     expect(keys.press("Ctrl+q", "prompt")).toEqual({ pending: "Ctrl+q" });
-    expect(keys.press("l", "prompt")).toEqual({ run: "window.right" });
+    expect(keys.press("l", "prompt")).toEqual({ run: "pane.right" });
   });
 });
 
@@ -177,7 +178,7 @@ describe("hints", () => {
     expect(keys.press("Escape", "terminal")).toEqual({});
     expect(keys.press("i", "terminal")).toEqual({});
     expect(keys.press("Ctrl+q", "terminal")).toEqual({ pending: "Ctrl+q" });
-    expect(keys.press("h", "terminal")).toEqual({ run: "window.left" });
+    expect(keys.press("h", "terminal")).toEqual({ run: "pane.left" });
   });
   it("names the keys bound in the area the keys are in, with those that hold everywhere", () => {
     const tree = hints("tree");
@@ -191,14 +192,30 @@ describe("hints", () => {
   });
 });
 
-it("renames the session with F2, left to the programs of a terminal", () => {
+it("renames the session with R, left to what is typed in", () => {
   const keys = new Keys();
   for (const area of ["tree", "content", "details"] as const)
-    expect(keys.press("F2", area).run).toBe("session.rename");
-  expect(keys.press("F2", "terminal").run).toBeUndefined();
-  expect(keys.press("F2", "prompt").run).toBeUndefined();
-  expect(keys.press("R", "content").run).toBe("session.rename");
-  expect(keys.press("R", "prompt").run).toBeUndefined();
+    expect(keys.press("R", area).run).toBe("session.rename");
+  for (const area of ["terminal", "prompt", "editor"] as const)
+    expect(keys.press("R", area).run).toBeUndefined();
+});
+
+it("writes in the prompt with each key Vim begins inserting with", () => {
+  for (const key of ["i", "I", "a", "A", "o", "O"])
+    expect(new Keys().press(key, "content")).toEqual({ run: "prompt.write" });
+});
+
+it("moves, opens and folds in the tree with the arrow keys as with Vim's", () => {
+  for (const [arrow, letter] of [
+    ["ArrowDown", "j"],
+    ["ArrowUp", "k"],
+    ["ArrowRight", "l"],
+    ["ArrowLeft", "h"],
+  ] as const) {
+    const { run } = new Keys().press(letter, "tree");
+    expect(run).toBeDefined();
+    expect(new Keys().press(arrow, "tree")).toEqual({ run });
+  }
 });
 
 it("routes tab and split bindings without leaking them to terminal programs", () => {
@@ -206,9 +223,11 @@ it("routes tab and split bindings without leaking them to terminal programs", ()
     const keys = new Keys();
     expect(keys.press("Ctrl+Tab", area)).toEqual({ run: "tab.next" });
     expect(keys.press("Ctrl+Shift+Tab", area)).toEqual({ run: "tab.prev" });
+    expect(keys.press("Mod+]", area)).toEqual({ run: "tab.next" });
+    expect(keys.press("Mod+[", area)).toEqual({ run: "tab.prev" });
     for (const [key, action] of [
-      ["s", "pane.rows"],
-      ["v", "pane.columns"],
+      ["s", "pane.split_down"],
+      ["v", "pane.split_right"],
       ["c", "pane.close"],
       ["=", "pane.equalize"],
     ] as const) {
@@ -242,15 +261,15 @@ it("reserves pane rearrangement and vertical navigation even while typing in a t
   for (const [key, action] of [
     ["x", "pane.exchange"],
     ["r", "pane.rotate"],
-    ["o", "pane.only"],
-    ["H", "pane.edge-left"],
-    ["J", "pane.edge-down"],
-    ["K", "pane.edge-up"],
-    ["L", "pane.edge-right"],
-    ["j", "window.down"],
-    ["k", "window.up"],
-    ["ArrowDown", "window.down"],
-    ["ArrowUp", "window.up"],
+    ["o", "pane.close_others"],
+    ["H", "pane.move_left"],
+    ["J", "pane.move_down"],
+    ["K", "pane.move_up"],
+    ["L", "pane.move_right"],
+    ["j", "pane.down"],
+    ["k", "pane.up"],
+    ["ArrowDown", "pane.down"],
+    ["ArrowUp", "pane.up"],
   ]) {
     const keys = new Keys();
     keys.press("Ctrl+q", "terminal");
@@ -285,12 +304,13 @@ describe("keys.toml", () => {
     useKeyFile(file);
   };
 
-  it("leaves deleting with a modifier to the text being written, but for stopping", () => {
-    used('[global]\n"Mod+Delete" = "tab.close"\n"Ctrl+Backspace" = "session.stop"\n');
+  it("leaves deleting with a modifier to the text being written, whatever it is bound to", () => {
+    used('[global]\n"Mod+Delete" = "tab.close"\n"Ctrl+Backspace" = "program.stop"\n');
     for (const area of ["prompt", "editor"] as const) {
       expect(new Keys().press("Mod+Delete", area)).toEqual({});
-      expect(new Keys().press("Ctrl+Backspace", area)).toEqual({ run: "session.stop" });
+      expect(new Keys().press("Ctrl+Backspace", area)).toEqual({});
     }
+    expect(new Keys().press("Ctrl+Backspace", "tree")).toEqual({ run: "program.stop" });
   });
 
   it("replaces, adds and takes away bindings area by area, the rest staying Adroit's", () => {
@@ -301,14 +321,14 @@ describe("keys.toml", () => {
 j = "none"
 
 [global]
-"Ctrl+q w" = "window.next"
+"Ctrl+q w" = "pane.next"
 `);
     expect(new Keys().press("Ctrl+n", "tree")).toEqual({ run: "cursor.down" });
     expect(new Keys().press("j", "tree")).toEqual({});
     expect(new Keys().press("k", "tree")).toEqual({ run: "cursor.up" });
     const keys = new Keys();
     keys.press("Ctrl+q", "content");
-    expect(keys.press("w", "content")).toEqual({ run: "window.next" });
+    expect(keys.press("w", "content")).toEqual({ run: "pane.next" });
     expect(boundKeys()).toContainEqual({
       area: "tree",
       keys: "Ctrl+n",
@@ -335,7 +355,7 @@ j = "none"
   });
 
   it("lets an area's none hide a global sequence there, its first key and all", () => {
-    used('[global]\n"z x" = "window.next"\n[terminal]\n"z x" = "none"\n');
+    used('[global]\n"z x" = "pane.next"\n[terminal]\n"z x" = "none"\n');
     expect(new Keys().press("z", "terminal")).toEqual({});
     expect(new Keys().press("z", "tree")).toEqual({ pending: "z" });
   });
@@ -348,17 +368,17 @@ j = "none"
   });
 
   it("reads a later key written with Ctrl after the prefix as the key alone, as it is pressed", () => {
-    used('[global]\n"Ctrl+q Ctrl+x" = "keys.help"\n');
+    used('[global]\n"Ctrl+q Ctrl+x" = "keys.open"\n');
     const keys = new Keys();
     keys.press("Ctrl+q", "content");
-    expect(keys.press("Ctrl+x", "content")).toEqual({ run: "keys.help" });
+    expect(keys.press("Ctrl+x", "content")).toEqual({ run: "keys.open" });
   });
 
   it("keeps a global sequence beginning with F1 while writing", () => {
-    used('[global]\nF1 = "none"\n"F1 x" = "keys.help"\n');
+    used('[global]\nF1 = "none"\n"F1 x" = "keys.open"\n');
     const keys = new Keys();
     keys.press("F1", "prompt");
-    expect(keys.press("x", "prompt")).toEqual({ run: "keys.help" });
+    expect(keys.press("x", "prompt")).toEqual({ run: "keys.open" });
   });
 
   it("keeps Adroit's own bindings for an empty file", () => {
@@ -376,44 +396,45 @@ describe("showing and putting away the page's parts", () => {
     }
   });
 
-  it("shows the details' tab by its number in the details, as old keys.toml files name it", () => {
-    expect(new Keys().press("3", "details")).toEqual({ run: "details.tab 3" });
+  it("shows the details' tab by its number in the details", () => {
+    expect(new Keys().press("3", "details")).toEqual({ run: "details.tab_3" });
     expect(new Keys().press("3", "tree")).toEqual({});
-    const file = keyFile('[tree]\n"Ctrl+3" = "details.tab 3"\n');
-    expect(typeof file).toBe("object");
   });
 });
 
 describe("sessions, terminals, editors and stopping", () => {
-  it("drafts a session, opens a terminal and stops a session from every area, with no keys of the tree alone", () => {
-    for (const area of ["tree", "content", "details", "files", "prompt", "terminal"] as const) {
-      expect(new Keys().press("Mod+l", area)).toEqual({ run: "session.here" });
-      expect(new Keys().press("Mod+t", area)).toEqual({ run: "shell.open" });
-    }
+  const after = (area: (typeof AREA_NAMES)[number], ...pressed: string[]) => {
+    const keys = new Keys();
+    return pressed.map((key) => keys.press(key, area)).at(-1);
+  };
+
+  it("drafts a session and opens a terminal, in a tab of its own with Shift, from every area", () => {
     for (const area of AREA_NAMES)
-      expect(new Keys().press("Mod+Backspace", area)).toEqual({ run: "session.stop" });
-    for (const key of ["$", "e", "R", "X"]) expect(new Keys().press(key, "tree")).toEqual({});
+      for (const [key, run] of [
+        ["n", "session.new"],
+        ["N", "session.new_tab"],
+        ["t", "terminal.new"],
+        ["T", "terminal.new_tab"],
+      ] as const) {
+        expect(after(area, `Mod+${key}`)).toEqual({ run });
+        expect(after(area, "Ctrl+q", "g", key)).toEqual({ run });
+      }
   });
 
-  it("starts in a tab of its own with Shift, or by keys that need no Command", () => {
+  it("stops with the same keys in every area, and leaves deleting to text", () => {
     for (const area of AREA_NAMES) {
-      expect(new Keys().press("Mod+L", area)).toEqual({ run: "session.here_tab" });
-      expect(new Keys().press("Mod+T", area)).toEqual({ run: "shell.open_tab" });
-      for (const [key, run] of [
-        ["L", "session.here_tab"],
-        ["T", "shell.open_tab"],
-      ] as const) {
-        const keys = new Keys();
-        keys.press("Ctrl+q", area);
-        keys.press("g", area);
-        expect(keys.press(key, area)).toEqual({ run });
-      }
+      expect(after(area, "Ctrl+q", "C")).toEqual({ run: "program.stop" });
+      expect(after(area, "Mod+Backspace")).toEqual({});
     }
+  });
+
+  it("binds no keys of the tree alone to what it starts and stops", () => {
+    for (const key of ["$", "e", "o", "X"]) expect(new Keys().press(key, "tree")).toEqual({});
   });
 
   it("passes over an action there is no longer, keeping the file's other bindings", () => {
-    expect(keyFile('[global]\n"Mod+g" = "neovim.open"\n"Mod+y" = "shell.open"\n')).toEqual({
-      global: { "Mod+y": "shell.open" },
+    expect(keyFile('[global]\n"Mod+g" = "neovim.open"\n"Mod+y" = "terminal.new"\n')).toEqual({
+      global: { "Mod+y": "terminal.new" },
       areas: {},
     });
   });
@@ -426,35 +447,35 @@ describe("sessions, terminals, editors and stopping", () => {
     expect(new Keys().press("Mod+s", "editor")).toEqual({ run: "editor.save" });
     for (const area of ["tree", "content", "prompt"] as const)
       expect(new Keys().press("Mod+s", area)).toEqual({});
-    expect(new Keys().press("Mod+t", "editor")).toEqual({ run: "shell.open" });
-    expect(new Keys().press("Mod+f", "editor")).toEqual({});
+    expect(new Keys().press("Mod+t", "editor")).toEqual({ run: "terminal.new" });
     expect(new Keys().press("j", "editor")).toEqual({});
   });
 });
 
-describe("tabs and window sizes", () => {
+describe("tabs and pane sizes", () => {
   const sequence = (keys: Keys, ...pressed: string[]) =>
     pressed.map((key) => keys.press(key, "content"));
 
-  it("closes, returns to and moves tabs, and resizes the focused window", () => {
+  it("closes, returns to and moves tabs, and resizes the focused pane", () => {
     expect(new Keys().press("Mod+w", "prompt")).toEqual({ run: "tab.close" });
-    expect(sequence(new Keys(), "Ctrl+q", "g", "Tab").at(-1)).toEqual({ run: "tab.last" });
+    expect(sequence(new Keys(), "Ctrl+q", "g", "w").at(-1)).toEqual({ run: "tab.close" });
+    expect(sequence(new Keys(), "Ctrl+q", "g", "Tab").at(-1)).toEqual({ run: "tab.recent" });
     expect(sequence(new Keys(), "Ctrl+q", "g", ">").at(-1)).toEqual({ run: "tab.move_next" });
     expect(sequence(new Keys(), "Ctrl+q", "g", "<").at(-1)).toEqual({ run: "tab.move_prev" });
-    expect(sequence(new Keys(), "Ctrl+q", ">").at(-1)).toEqual({ run: "window.wider" });
-    expect(sequence(new Keys(), "Ctrl+q", "<").at(-1)).toEqual({ run: "window.narrower" });
-    expect(sequence(new Keys(), "Ctrl+q", "+").at(-1)).toEqual({ run: "window.taller" });
-    expect(sequence(new Keys(), "Ctrl+q", "-").at(-1)).toEqual({ run: "window.shorter" });
+    expect(sequence(new Keys(), "Ctrl+q", ">").at(-1)).toEqual({ run: "pane.wider" });
+    expect(sequence(new Keys(), "Ctrl+q", "<").at(-1)).toEqual({ run: "pane.narrower" });
+    expect(sequence(new Keys(), "Ctrl+q", "+").at(-1)).toEqual({ run: "pane.taller" });
+    expect(sequence(new Keys(), "Ctrl+q", "-").at(-1)).toEqual({ run: "pane.shorter" });
   });
 
   it("repeats a stepping action on its last key, or a sibling's, until another key", () => {
     const keys = new Keys();
     expect(sequence(keys, "Ctrl+q", ">", ">", "<", "+")).toEqual([
       { pending: "Ctrl+q" },
-      { run: "window.wider" },
-      { run: "window.wider" },
-      { run: "window.narrower" },
-      { run: "window.taller" },
+      { run: "pane.wider" },
+      { run: "pane.wider" },
+      { run: "pane.narrower" },
+      { run: "pane.taller" },
     ]);
     expect(keys.repeating).toBe(true);
     expect(keys.press("i", "content")).toEqual({ run: "prompt.write" });
@@ -479,7 +500,7 @@ describe("forgetting the keys typed", () => {
     keys.press("Ctrl+q", "content");
     keys.press(">", "content");
     keys.forgetTyped();
-    expect(keys.press(">", "content")).toEqual({ run: "window.wider" });
+    expect(keys.press(">", "content")).toEqual({ run: "pane.wider" });
     keys.reset();
     expect(keys.repeating).toBe(false);
   });
@@ -498,20 +519,27 @@ describe("ending repeating before anything takes the key", () => {
   });
 });
 
-describe("filtering and resuming", () => {
-  it("filters the tree and resumes a conversation from every area, with one key in the tree", () => {
-    for (const area of ["tree", "content", "details", "files", "prompt", "terminal"] as const) {
-      expect(new Keys().press("Mod+f", area)).toEqual({ run: "filter" });
-      expect(new Keys().press("Mod+o", area)).toEqual({ run: "session.resume" });
-    }
-    expect(new Keys().press("/", "tree")).toEqual({ run: "filter" });
+describe("filtering", () => {
+  it("filters the tree with a key of the tree alone", () => {
+    expect(new Keys().press("/", "tree")).toEqual({ run: "tree.filter" });
+    for (const area of AREA_NAMES) expect(new Keys().press("Mod+f", area)).toEqual({});
+  });
+});
+
+describe("pressable", () => {
+  it("is whether a chord can be told apart, as Mod holds Shift itself beside macOS", () => {
+    expect(pressable("Mod+N", true)).toBe(true);
+    expect(pressable("Mod+N", false)).toBe(false);
+    for (const keys of ["Mod+n", "Mod+]", "Mod+Enter", "Ctrl+q g N", "R"])
+      expect(pressable(keys, false), keys).toBe(true);
   });
 });
 
 describe("an action named from elsewhere", () => {
   it("is one when the page has it, and not otherwise", () => {
     expect(isAction("prompt.leave")).toBe(true);
-    expect(isAction("window.next")).toBe(true);
+    expect(isAction("pane.next")).toBe(true);
+    expect(isAction("window.next")).toBe(false);
     expect(isAction("about.open")).toBe(true);
     expect(isAction("prompt.dance")).toBe(false);
     expect(isAction("toString")).toBe(false);
@@ -528,8 +556,8 @@ describe("sendKey", () => {
 
 describe("keysIn", () => {
   it("names the keys an action has where the focus is, the window's own before those of anywhere", () => {
-    expect(keysIn("session.rename", "content")).toBe("F2");
-    expect(keysIn("session.stop", "content")).toBe("Mod+Backspace");
+    expect(keysIn("session.rename", "content")).toBe("R");
+    expect(keysIn("program.stop", "content")).toBe("Ctrl+q C");
     expect(keysIn("cursor.down", "content")).toBeUndefined();
   });
 });

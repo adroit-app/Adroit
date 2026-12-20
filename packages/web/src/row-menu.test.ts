@@ -9,8 +9,8 @@ describe("what a tree row's menu offers", () => {
       { label: "Rename", action: "session.rename", apart: true },
       { label: "Copy name", copy: "Fix the bug" },
       { label: "New session here", start: true, apart: true },
-      { label: "Terminal here", action: "shell.open_tab" },
-      { label: "Stop", action: "session.stop", apart: true },
+      { label: "Terminal here", action: "terminal.new_tab" },
+      { label: "Stop", action: "program.stop", apart: true },
     ]);
   });
 
@@ -21,12 +21,12 @@ describe("what a tree row's menu offers", () => {
   });
 
   it("forgets with the keys that stop, as they do to an ended session", () => {
-    expect(entryAction({ label: "Forget…", action: "session.forget" })).toBe("session.stop");
+    expect(entryAction({ label: "Forget…", action: "session.forget" })).toBe("program.stop");
     expect(entryAction({ label: "Rename", action: "session.rename" })).toBe("session.rename");
   });
 
   it("names the keys that start in a tab, as it does", () => {
-    expect(entryAction({ label: "New session here", start: true })).toBe("session.here_tab");
+    expect(entryAction({ label: "New session here", start: true })).toBe("session.new_tab");
   });
 
   it("opens and copies a terminal, and starts beside it", () => {
@@ -35,7 +35,7 @@ describe("what a tree row's menu offers", () => {
       { label: "Open in new tab", open: "tab" },
       { label: "Copy name", copy: "zsh", apart: true },
       { label: "New session here", start: true, apart: true },
-      { label: "Terminal here", action: "shell.open_tab" },
+      { label: "Terminal here", action: "terminal.new_tab" },
     ]);
   });
 

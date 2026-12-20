@@ -123,7 +123,7 @@ export function rowChoices(row: FileRow, can: TreeAbilities): FileChoice[] {
               action: "file.mark",
             },
             { act: "copy", label: `Copy${several}`, icon: "copy", action: "file.copy" },
-            { act: "move", label: `Cut${several}`, icon: "arrow-right", action: "file.move" },
+            { act: "move", label: `Cut${several}`, icon: "arrow-right", action: "file.cut" },
           ] satisfies FileChoice[])
         : []),
       { act: "path", label: "Copy path", icon: "link" },

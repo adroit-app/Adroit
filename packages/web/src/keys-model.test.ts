@@ -39,7 +39,7 @@ describe("sections", () => {
       "Files",
       "Tabs",
       "Application",
-      "Windows",
+      "Panes",
       "Prompt",
       "Details",
     ]);
@@ -47,6 +47,12 @@ describe("sections", () => {
     expect(tree?.actions.map((one) => one.action)).toContain("tree.toggle");
     const names = listed.flatMap((section) => section.actions.map((one) => one.action));
     expect(new Set(names).size).toBe(names.length);
+    const under = (title: string) =>
+      listed.find((section) => section.title === title)?.actions.map((one) => one.action);
+    expect(under("Sessions")).toContain("program.stop");
+    expect(under("Tree")).toContain("tree.filter");
+    expect(under("Panes")).toContain("pane.left");
+    expect(under("Details")?.every((name) => name.startsWith("details."))).toBe(true);
   });
 
   it("gathers an action's keys with the areas each runs it in", () => {
@@ -72,7 +78,7 @@ describe("sections", () => {
   });
 
   it("says an action Adroit binds nowhere works everywhere and has no keys", () => {
-    const unbound = action(file({ global: { "Ctrl+q g Tab": "none" } }), "tab.last");
+    const unbound = action(file({ global: { "Ctrl+q g Tab": "none" } }), "tab.recent");
     expect(unbound.places).toEqual(["global"]);
     expect(unbound.keys).toEqual([]);
   });
@@ -214,7 +220,7 @@ describe("clashes", () => {
 
   it("names bindings the keys begin, or that begin them", () => {
     expect(clashes(EMPTY, "tree", "g")).toEqual(["g g is cursor.first"]);
-    expect(clashes(EMPTY, "global", "Ctrl+q")).toContain("Ctrl+q s is pane.rows");
+    expect(clashes(EMPTY, "global", "Ctrl+q")).toContain("Ctrl+q s is pane.split_down");
   });
 
   it("names a global binding the area's own wins over", () => {

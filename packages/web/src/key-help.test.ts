@@ -12,10 +12,10 @@ const bound = (area: Bound["area"], keys: string, action: Bound["action"], does 
 describe("the keys help", () => {
   const bindings = [
     bound("global", "Mod+b", "tree.toggle"),
-    bound("global", "F1", "keys.help"),
-    bound("tree", "j", "filter"),
-    bound("tree", "Down", "filter"),
-    bound("details", "1", "details.tab 1"),
+    bound("global", "F1", "keys.open"),
+    bound("tree", "j", "tree.filter"),
+    bound("tree", "Down", "tree.filter"),
+    bound("details", "1", "details.tab_1"),
   ];
 
   it("lists the area the focus is in first, marked as here, then everywhere, then the rest", () => {
@@ -33,7 +33,9 @@ describe("the keys help", () => {
 
   it("gives an action one row with every key that runs it", () => {
     const tree = helpGroups(bindings, undefined).find((group) => group.place === "tree");
-    expect(tree?.rows).toEqual([{ action: "filter", does: "filter", keys: ["j", "Down"] }]);
+    expect(tree?.rows).toEqual([
+      { action: "tree.filter", does: "tree.filter", keys: ["j", "Down"] },
+    ]);
   });
 
   it("names and explains each area", () => {
@@ -43,7 +45,7 @@ describe("the keys help", () => {
   });
 
   it("marks a row a keys.toml changed", () => {
-    const groups = helpGroups([{ ...bound("tree", "x", "filter"), changed: true }], undefined);
+    const groups = helpGroups([{ ...bound("tree", "x", "tree.filter"), changed: true }], undefined);
     expect(groups[0]?.rows[0]?.changed).toBe(true);
   });
 });

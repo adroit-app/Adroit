@@ -11,64 +11,64 @@ export type Action =
   | "directory.new"
   | "file.mark"
   | "file.copy"
-  | "file.move"
+  | "file.cut"
   | "file.paste"
   | "file.trash"
-  | "keys.help"
+  | "keys.open"
   | "tree.toggle"
   | "details.toggle"
-  | `details.tab ${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
+  | `details.tab_${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
   | "settings.open"
   | "about.open"
-  | "shell.open"
-  | "shell.open_tab"
+  | "terminal.new"
+  | "terminal.new_tab"
   | "editor.save"
-  | "session.stop"
+  | "program.stop"
   | "session.forget"
-  | "session.resume"
   | "server.restart"
   | "terminal_host.restart"
-  | "filter"
+  | "tree.filter"
   | "picker.open"
   | "tab.next"
   | "tab.prev"
   | "tab.close"
-  | "tab.last"
+  | "tab.recent"
   | "tab.move_next"
   | "tab.move_prev"
-  | "window.wider"
-  | "window.narrower"
-  | "window.taller"
-  | "window.shorter"
+  | "pane.wider"
+  | "pane.narrower"
+  | "pane.taller"
+  | "pane.shorter"
   | `tab.${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
-  | "pane.rows"
-  | "pane.columns"
+  | "pane.split_down"
+  | "pane.split_right"
   | "pane.close"
   | "pane.equalize"
   | "pane.exchange"
   | "pane.rotate"
-  | "pane.only"
-  | `pane.edge-${"left" | "right" | "up" | "down"}`
-  | "window.left"
-  | "window.right"
-  | "window.up"
-  | "window.down"
-  | "window.next"
-  | "window.prev"
-  | "window.top"
-  | "window.bottom"
-  | "waiting.next"
-  | "waiting.prev"
+  | "pane.close_others"
+  | `pane.move_${"left" | "right" | "up" | "down"}`
+  | "pane.left"
+  | "pane.right"
+  | "pane.up"
+  | "pane.down"
+  | "pane.next"
+  | "pane.prev"
+  | "pane.first"
+  | "pane.last"
+  | "session.next_waiting"
+  | "session.prev_waiting"
+  | "session.scratch"
+  | "session.scratch_tab"
   | "session.new"
-  | "session.here"
-  | "session.here_tab"
+  | "session.new_tab"
   | "session.rename"
   | "cursor.down"
   | "cursor.up"
   | "cursor.first"
   | "cursor.last"
-  | "cursor.go"
-  | "cursor.go_tab"
+  | "cursor.open"
+  | "cursor.open_tab"
   | "cursor.fold"
   | "prompt.write"
   | "chat.read"
@@ -80,34 +80,31 @@ export type Action =
 type Bindings = Readonly<Record<string, Action>>;
 
 const GLOBAL: Bindings = {
-  F1: "keys.help",
+  F1: "keys.open",
   "Mod+b": "tree.toggle",
   "Mod+d": "details.toggle",
   "Mod+,": "settings.open",
-  "Mod+l": "session.here",
-  "Mod+t": "shell.open",
-  "Mod+Backspace": "session.stop",
-  "Mod+o": "session.resume",
-  "Mod+f": "filter",
   "Mod+p": "picker.open",
+  "Mod+j": "session.next_waiting",
+  "Mod+k": "session.prev_waiting",
+  // A browser keeps Mod with n, t and w for its own windows and tabs, so each
+  // has the same letter after Ctrl+q g.
+  "Mod+n": "session.new",
+  "Ctrl+q g n": "session.new",
+  "Mod+t": "terminal.new",
+  "Ctrl+q g t": "terminal.new",
+  "Mod+w": "tab.close",
+  "Ctrl+q g w": "tab.close",
+  // Where Mod holds Shift itself, no chord tells Mod+N from Mod+n; these come
+  // first, as the keys named for the actions on every platform.
+  "Ctrl+q g N": "session.new_tab",
+  "Ctrl+q g T": "terminal.new_tab",
+  "Mod+N": "session.new_tab",
+  "Mod+T": "terminal.new_tab",
+  "Mod+]": "tab.next",
+  "Mod+[": "tab.prev",
   "Ctrl+Tab": "tab.next",
   "Ctrl+Shift+Tab": "tab.prev",
-  "Ctrl+q s": "pane.rows",
-  "Ctrl+q v": "pane.columns",
-  "Ctrl+q c": "pane.close",
-  "Ctrl+q =": "pane.equalize",
-  "Ctrl+q x": "pane.exchange",
-  "Ctrl+q r": "pane.rotate",
-  "Ctrl+q o": "pane.only",
-  "Ctrl+q H": "pane.edge-left",
-  "Ctrl+q J": "pane.edge-down",
-  "Ctrl+q K": "pane.edge-up",
-  "Ctrl+q L": "pane.edge-right",
-  "Ctrl+q j": "window.down",
-  "Ctrl+q k": "window.up",
-  "Ctrl+q [": "chat.read",
-  "Ctrl+q ArrowDown": "window.down",
-  "Ctrl+q ArrowUp": "window.up",
   "Mod+1": "tab.1",
   "Mod+2": "tab.2",
   "Mod+3": "tab.3",
@@ -117,70 +114,83 @@ const GLOBAL: Bindings = {
   "Mod+7": "tab.7",
   "Mod+8": "tab.8",
   "Mod+9": "tab.9",
-  "Ctrl+q h": "window.left",
-  "Ctrl+q ArrowLeft": "window.left",
-  "Ctrl+q l": "window.right",
-  "Ctrl+q ArrowRight": "window.right",
-  "Ctrl+q q": "window.next",
-  "Ctrl+q Q": "window.prev",
-  "Ctrl+q t": "window.top",
-  "Ctrl+q b": "window.bottom",
-  "Ctrl+q n": "session.new",
-  // A browser keeps Mod+t for its own tabs.
-  "Ctrl+q T": "shell.open",
-  // Where Mod holds Shift itself, no chord tells Mod+T from Mod+t; these come
-  // first, as the keys named for the actions on every platform.
-  "Ctrl+q g L": "session.here_tab",
-  "Ctrl+q g T": "shell.open_tab",
-  "Mod+L": "session.here_tab",
-  "Mod+T": "shell.open_tab",
-  "Mod+w": "tab.close",
-  "Ctrl+q g Tab": "tab.last",
+  "Ctrl+q g Tab": "tab.recent",
   "Ctrl+q g >": "tab.move_next",
   "Ctrl+q g <": "tab.move_prev",
-  "Ctrl+q >": "window.wider",
-  "Ctrl+q <": "window.narrower",
-  "Ctrl+q +": "window.taller",
-  "Ctrl+q -": "window.shorter",
-  "Mod+j": "waiting.next",
-  "Mod+k": "waiting.prev",
+  "Ctrl+q h": "pane.left",
+  "Ctrl+q ArrowLeft": "pane.left",
+  "Ctrl+q j": "pane.down",
+  "Ctrl+q ArrowDown": "pane.down",
+  "Ctrl+q k": "pane.up",
+  "Ctrl+q ArrowUp": "pane.up",
+  "Ctrl+q l": "pane.right",
+  "Ctrl+q ArrowRight": "pane.right",
+  "Ctrl+q q": "pane.next",
+  "Ctrl+q Q": "pane.prev",
+  "Ctrl+q t": "pane.first",
+  "Ctrl+q b": "pane.last",
+  "Ctrl+q H": "pane.move_left",
+  "Ctrl+q J": "pane.move_down",
+  "Ctrl+q K": "pane.move_up",
+  "Ctrl+q L": "pane.move_right",
+  "Ctrl+q s": "pane.split_down",
+  "Ctrl+q v": "pane.split_right",
+  "Ctrl+q c": "pane.close",
+  "Ctrl+q C": "program.stop",
+  "Ctrl+q o": "pane.close_others",
+  "Ctrl+q >": "pane.wider",
+  "Ctrl+q <": "pane.narrower",
+  "Ctrl+q +": "pane.taller",
+  "Ctrl+q -": "pane.shorter",
+  "Ctrl+q =": "pane.equalize",
+  "Ctrl+q x": "pane.exchange",
+  "Ctrl+q r": "pane.rotate",
 };
 
 const AREAS: Readonly<Record<Area, Bindings>> = {
   tree: {
-    F2: "session.rename",
-    "/": "filter",
     j: "cursor.down",
     ArrowDown: "cursor.down",
     k: "cursor.up",
     ArrowUp: "cursor.up",
     "g g": "cursor.first",
     G: "cursor.last",
-    Enter: "cursor.go",
-    "Shift+Enter": "cursor.go_tab",
-    o: "cursor.go",
-    l: "cursor.go",
+    l: "cursor.open",
+    ArrowRight: "cursor.open",
+    Enter: "cursor.open",
+    "Shift+Enter": "cursor.open_tab",
     h: "cursor.fold",
+    ArrowLeft: "cursor.fold",
+    "/": "tree.filter",
+    R: "session.rename",
   },
-  content: { i: "prompt.write", a: "prompt.write", F2: "session.rename", R: "session.rename" },
+  content: {
+    i: "prompt.write",
+    I: "prompt.write",
+    a: "prompt.write",
+    A: "prompt.write",
+    o: "prompt.write",
+    O: "prompt.write",
+    R: "session.rename",
+  },
   details: {
-    F2: "session.rename",
-    "1": "details.tab 1",
-    "2": "details.tab 2",
-    "3": "details.tab 3",
-    "4": "details.tab 4",
-    "5": "details.tab 5",
-    "6": "details.tab 6",
-    "7": "details.tab 7",
-    "8": "details.tab 8",
-    "9": "details.tab 9",
+    R: "session.rename",
+    "1": "details.tab_1",
+    "2": "details.tab_2",
+    "3": "details.tab_3",
+    "4": "details.tab_4",
+    "5": "details.tab_5",
+    "6": "details.tab_6",
+    "7": "details.tab_7",
+    "8": "details.tab_8",
+    "9": "details.tab_9",
   },
   files: {
     N: "file.new",
     K: "directory.new",
     "-": "file.mark",
     C: "file.copy",
-    M: "file.move",
+    M: "file.cut",
     P: "file.paste",
     D: "file.trash",
   },
@@ -238,12 +248,8 @@ export function boundAt(area: Area): Readonly<Record<string, Action | "none">> {
 // The area's own bindings over the global ones, so that its none hides one.
 function boundIn(area: Area): Changes {
   const global = table("global");
-  if (area === "editor") {
-    // Finding in the file is the editor's own.
-    const { "Mod+f": _, ...kept } = held(global);
-    return { ...kept, ...table(area) };
-  }
-  return { ...(area === "prompt" ? held(global) : global), ...table(area) };
+  const writes = area === "prompt" || area === "editor";
+  return { ...(writes ? held(global) : global), ...table(area) };
 }
 
 // Actions that step through something, by what they step through: once a
@@ -253,12 +259,12 @@ const STEPS: Partial<Record<Action, string>> = {
   "tab.prev": "tab",
   "tab.move_next": "tab",
   "tab.move_prev": "tab",
-  "window.wider": "size",
-  "window.narrower": "size",
-  "window.taller": "size",
-  "window.shorter": "size",
-  "waiting.next": "waiting",
-  "waiting.prev": "waiting",
+  "pane.wider": "size",
+  "pane.narrower": "size",
+  "pane.taller": "size",
+  "pane.shorter": "size",
+  "session.next_waiting": "waiting",
+  "session.prev_waiting": "waiting",
 };
 
 /** After a prefix held with Ctrl, a key held with Ctrl is the key alone. */
@@ -470,11 +476,10 @@ export class Keys {
 function held(bindings: Changes): Changes {
   return Object.fromEntries(
     Object.entries(bindings).filter(
-      ([keys, action]) =>
+      ([keys]) =>
         /^((Mod|Cmd|Ctrl)\+|F1( |$))/.test(keys) &&
-        // Deleting with a modifier is the text's own, but for ending what it is written in.
-        (action === "session.stop" ||
-          !/^(Mod|Cmd|Ctrl|Alt)(\+\w+)*\+(Backspace|Delete)$/.test(keys)),
+        // Deleting with a modifier is the text's own.
+        !/^(Mod|Cmd|Ctrl|Alt)(\+\w+)*\+(Backspace|Delete)$/.test(keys),
     ),
   );
 }
@@ -528,52 +533,51 @@ export function hints(area: Area, mac = true): Hint[] {
 }
 
 const DOES: Readonly<Record<Action, string>> = {
-  "file.new": "Create a file in the selected folder",
-  "directory.new": "Create a directory in the selected folder",
+  "file.new": "Create a file in the selected directory",
+  "directory.new": "Create a directory in the selected directory",
   "file.mark": "Mark the selected file or directory, or unmark it",
   "file.copy": "Copy the marked or selected files, to paste them",
-  "file.move": "Cut the marked or selected files, to move them where they are pasted",
-  "file.paste": "Paste what was copied or cut into the selected folder",
+  "file.cut": "Cut the marked or selected files, to move them where they are pasted",
+  "file.paste": "Paste what was copied or cut into the selected directory",
   "file.trash": "Move the marked or selected files to the trash, after asking",
-  "keys.help": "Show the key list",
+  "keys.open": "Show the key list",
   "tree.toggle": "Show or hide the tree",
   "details.toggle": "Show or hide the details",
-  "details.tab 1": "Show the details' first tab",
-  "details.tab 2": "Show the details' second tab",
-  "details.tab 3": "Show the details' third tab",
-  "details.tab 4": "Show the details' fourth tab",
-  "details.tab 5": "Show the details' fifth tab",
-  "details.tab 6": "Show the details' sixth tab",
-  "details.tab 7": "Show the details' seventh tab",
-  "details.tab 8": "Show the details' eighth tab",
-  "details.tab 9": "Show the details' ninth tab",
+  "details.tab_1": "Show the details' first tab",
+  "details.tab_2": "Show the details' second tab",
+  "details.tab_3": "Show the details' third tab",
+  "details.tab_4": "Show the details' fourth tab",
+  "details.tab_5": "Show the details' fifth tab",
+  "details.tab_6": "Show the details' sixth tab",
+  "details.tab_7": "Show the details' seventh tab",
+  "details.tab_8": "Show the details' eighth tab",
+  "details.tab_9": "Show the details' ninth tab",
   "settings.open": "Open Settings",
   "about.open": "Open About in Settings",
-  "shell.open":
-    "Open a terminal in the folder selected or shown, in place of what the focused pane shows",
-  "shell.open_tab": "Open a terminal in the folder selected or shown, in a tab of its own",
+  "terminal.new":
+    "Open a terminal in the directory selected or shown, in place of what the focused pane shows",
+  "terminal.new_tab": "Open a terminal in the directory selected or shown, in a tab of its own",
   "editor.save": "Save the file written in Monaco",
-  "session.stop":
+  "program.stop":
     "Stop the session, keeping its conversation, or forget one already stopped, after asking; end the terminal or editor, asking first when something runs or is not saved in it, where pressing it again says yes",
   "session.forget":
     "Forget the stopped session selected in the tree, or else the one shown, after asking; its agent keeps the conversation, for a new session to resume",
-  "session.resume": "Choose a kept conversation to continue in a new session",
   "server.restart":
     "Restart the server of the machine selected in the tree, or else of the window, after asking; sessions and terminals go on",
   "terminal_host.restart":
     "Restart the terminal host of the machine selected in the tree, or else of the window, after asking, ending its terminals",
-  filter: "Narrow the tree to what holds the words typed",
-  "picker.open": "Find a session or folder",
+  "tree.filter": "Narrow the tree to what holds the words typed",
+  "picker.open": "Find a session or directory",
   "tab.next": "Show the next tab",
   "tab.prev": "Show the previous tab",
   "tab.close": "Close the tab; what it shows keeps running",
-  "tab.last": "Show the tab shown before this one",
+  "tab.recent": "Show the tab shown before this one",
   "tab.move_next": "Move the tab one place toward the last",
   "tab.move_prev": "Move the tab one place toward the first",
-  "window.wider": "Make the focused window wider",
-  "window.narrower": "Make the focused window narrower",
-  "window.taller": "Make the focused window taller",
-  "window.shorter": "Make the focused window shorter",
+  "pane.wider": "Make the focused pane wider",
+  "pane.narrower": "Make the focused pane narrower",
+  "pane.taller": "Make the focused pane taller",
+  "pane.shorter": "Make the focused pane shorter",
   "tab.1": "Show tab 1",
   "tab.2": "Show tab 2",
   "tab.3": "Show tab 3",
@@ -583,38 +587,40 @@ const DOES: Readonly<Record<Action, string>> = {
   "tab.7": "Show tab 7",
   "tab.8": "Show tab 8",
   "tab.9": "Show tab 9",
-  "pane.rows": "Split the pane below",
-  "pane.columns": "Split the pane to the right",
+  "pane.split_down": "Split the pane below",
+  "pane.split_right": "Split the pane to the right",
   "pane.close": "Close the pane",
-  "pane.equalize": "Equalize split sizes",
+  "pane.equalize": "Give the panes equal sizes",
   "pane.exchange": "Exchange panes",
   "pane.rotate": "Rotate panes",
-  "pane.only": "Keep only this pane",
-  "pane.edge-left": "Move pane to the left edge",
-  "pane.edge-right": "Move pane to the right edge",
-  "pane.edge-up": "Move pane to the top edge",
-  "pane.edge-down": "Move pane to the bottom edge",
-  "window.up": "Move to the pane above",
-  "window.down": "Move to the pane below",
-  "window.left": "Move to the pane to the left",
-  "window.right": "Move to the pane to the right",
-  "window.next": "Move to the next pane, going round",
-  "window.prev": "Move to the previous pane, going round",
-  "window.top": "Move to the first pane",
-  "window.bottom": "Move to the last pane",
-  "waiting.next": "Show the next session that needs you: asking, failed or finished",
-  "waiting.prev": "Show the previous session that needs you: asking, failed or finished",
-  "session.new": "Draft a new session",
-  "session.here":
-    "Draft a new session in the folder selected or shown, in place of what the focused pane shows",
-  "session.here_tab": "Draft a new session in the folder selected or shown, in a tab of its own",
+  "pane.close_others": "Close the other panes",
+  "pane.move_left": "Move the pane to the left edge",
+  "pane.move_right": "Move the pane to the right edge",
+  "pane.move_up": "Move the pane to the top edge",
+  "pane.move_down": "Move the pane to the bottom edge",
+  "pane.up": "Move to the pane above",
+  "pane.down": "Move to the pane below",
+  "pane.left": "Move to the pane to the left",
+  "pane.right": "Move to the pane to the right",
+  "pane.next": "Move to the next pane, going round",
+  "pane.prev": "Move to the previous pane, going round",
+  "pane.first": "Move to the first pane",
+  "pane.last": "Move to the last pane",
+  "session.next_waiting": "Show the next session that needs you: asking, failed or finished",
+  "session.prev_waiting": "Show the previous session that needs you: asking, failed or finished",
+  "session.scratch":
+    "Draft a new scratch session, in no directory chosen, in place of what the focused pane shows",
+  "session.scratch_tab": "Draft a new scratch session, in no directory chosen, in a tab of its own",
+  "session.new":
+    "Draft a new session in the directory selected or shown, in place of what the focused pane shows",
+  "session.new_tab": "Draft a new session in the directory selected or shown, in a tab of its own",
   "session.rename": "Rename the session",
   "cursor.down": "Move to the next row",
   "cursor.up": "Move to the previous row",
   "cursor.first": "Move to the first row",
   "cursor.last": "Move to the last row",
-  "cursor.go": "Open the row in place of what is shown, or fold or unfold it",
-  "cursor.go_tab": "Open the row in a tab of its own, or fold or unfold it",
+  "cursor.open": "Open the row in place of what is shown, or fold or unfold it",
+  "cursor.open_tab": "Open the row in a tab of its own, or fold or unfold it",
   "cursor.fold": "Fold the row, or go to the row it sits under",
   "prompt.write": "Write in the prompt",
   "prompt.leave": "Leave the prompt",
@@ -657,6 +663,11 @@ export function boundKeys(): Bound[] {
 /** The keys that run `action` wherever the focus is, when any do. */
 export function keysOf(action: Action): string | undefined {
   return boundKeys().find((bound) => bound.area === "global" && bound.action === action)?.keys;
+}
+
+/** Whether `keys` can be told from other keys: beside macOS Mod holds Shift, so no letter follows it there. */
+export function pressable(keys: string, mac: boolean): boolean {
+  return mac || !keys.split(" ").some((key) => /^Mod\+[A-Z]$/.test(key));
 }
 
 /** Every action, in the order the key list tells them. */

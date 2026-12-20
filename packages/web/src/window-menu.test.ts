@@ -9,9 +9,9 @@ describe("windowMenu", () => {
   it("lists what the view offers, then what any window does, and the view's ending last and apart", () => {
     const menu = windowMenu(
       [
-        { label: "Rename", keys: "F2", run },
+        { label: "Rename", keys: "R", run },
         { label: "Copy name", run },
-        { label: "Stop session", keys: "Mod+Backspace", run, last: true },
+        { label: "Stop session", keys: "Ctrl+q C", run, last: true },
       ],
       [
         { label: "Split right", keys: "Ctrl+q v", run },
@@ -20,11 +20,11 @@ describe("windowMenu", () => {
     );
 
     expect(labels(menu)).toEqual([
-      "Rename [F2]",
+      "Rename [R]",
       "Copy name",
       "| Split right [Ctrl+q v]",
       "Split below",
-      "| Stop session [Mod+Backspace]",
+      "| Stop session [Ctrl+q C]",
     ]);
   });
 

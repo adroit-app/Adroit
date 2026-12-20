@@ -22,15 +22,17 @@ The embedded chat owns its transcript bindings; `keys.toml` changes Adroit's
 host bindings.
 
 An action that steps through something, such as the tabs, the sessions that
-need the user or a window's size, repeats: once a sequence bound to it runs, its
+need the user or a pane's size, repeats: once a sequence bound to it runs, its
 last key alone runs it again, and so does another key that completes, after
 the same keys before it, a binding stepping through the same. A key held with
 Ctrl repeats only as it is bound. The mode chip says `REPEAT` meanwhile, and
 any other key ends it and does what it does.
 
 The keys that start a session or a terminal open it where the
-[content](content.md) says. Beside macOS, where the key every such chord holds
-includes Shift, a sequence opens it in a tab of its own.
+[content](content.md) says. What a browser keeps a chord for has a sequence
+too. Beside macOS, where the key every such chord holds includes Shift, only
+the sequence opens it in a tab of its own, and the key list leaves the chord
+out.
 
 The bindings can be changed with a `keys.toml`, kept by the browser:
 
@@ -40,7 +42,7 @@ The bindings can be changed with a `keys.toml`, kept by the browser:
 j = "none"
 
 [global]
-"Ctrl+q w" = "window.next"
+"Ctrl+q w" = "pane.next"
 ```
 
 Each table is an area, or `global` for every area after its own, and each
@@ -61,8 +63,8 @@ still be written by hand there.
 
 The keys that stop a session, pressed on one already stopped, offer to forget
 it, which the user confirms. Holding them down only stops it.
-They work while its prompt is being written too; in any other field, and in a
-draft, they delete as the field does.
+They do so wherever the focus is, also while text is being written. Deleting
+with a modifier is always the text's own.
 
 The same keys end a terminal or an editor, shown or selected in the tree. A
 terminal whose shell waits for a command, and an editor of Adroit's own with

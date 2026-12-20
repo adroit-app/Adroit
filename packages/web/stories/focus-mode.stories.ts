@@ -36,7 +36,7 @@ export const FocusedEditor: StoryObj = {
     chat.setAttribute("aria-label", "Fixture conversation");
     chat.connection = draftConnection(async () => undefined);
     frame.center.append(chat);
-    bindKeys(frame, { waiting() {}, draft() {}, signal: lifetime.signal });
+    bindKeys(frame, { waiting() {}, signal: lifetime.signal });
     const handlers = new Set<(notice: NeovimNotice) => void>();
     let editor = "";
     const draw = (mode: NeovimMode) => {

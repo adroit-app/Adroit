@@ -168,17 +168,20 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
             title: "Session",
             role: Role::Plain,
             items: vec![
-                page("session.new", "New Scratch Session"),
+                page("session.new", "New Session"),
+                page("session.new_tab", "New Session in New Tab"),
+                page("session.scratch", "New Scratch Session"),
+                page("session.scratch_tab", "New Scratch Session in New Tab"),
                 page("picker.open", "Go to or Start Session…"),
-                page("session.resume", "Resume Conversation…"),
                 Sep,
-                page("shell.open", "Open Terminal"),
+                page("terminal.new", "New Terminal"),
+                page("terminal.new_tab", "New Terminal in New Tab"),
                 Sep,
                 page("tab.close", "Close Tab"),
                 Item::Own {
                     id: NEW_WINDOW,
                     label: "New Window",
-                    key: Some(if mac { "Cmd+N" } else { "Ctrl+Shift+N" }),
+                    key: mac.then_some("Cmd+Alt+N"),
                 },
                 Item::Own {
                     id: CLOSE_WINDOW,
@@ -187,7 +190,7 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
                 },
                 Sep,
                 page("session.rename", "Rename…"),
-                page("session.stop", "Stop Session"),
+                page("program.stop", "Stop"),
             ],
         },
         MenuSpec {
@@ -202,7 +205,7 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
                 page("tree.toggle", "Toggle Tree"),
                 page("details.toggle", "Toggle Details"),
                 Sep,
-                page("filter", "Filter…"),
+                page("tree.filter", "Filter…"),
                 Sep,
                 Item::Page {
                     action: "zoom.in",
@@ -229,19 +232,19 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
             items: vec![
                 page("tab.next", "Next Tab"),
                 page("tab.prev", "Previous Tab"),
-                page("tab.last", "Tab Before"),
+                page("tab.recent", "Recent Tab"),
                 Sep,
-                page("waiting.next", "Next That Needs You"),
-                page("waiting.prev", "Previous That Needs You"),
+                page("session.next_waiting", "Next That Needs You"),
+                page("session.prev_waiting", "Previous That Needs You"),
                 Sep,
-                page("window.left", "Left Window"),
-                page("window.down", "Window Below"),
-                page("window.up", "Window Above"),
-                page("window.right", "Right Window"),
-                page("window.next", "Next Window"),
-                page("window.prev", "Previous Window"),
-                page("window.top", "First Window"),
-                page("window.bottom", "Last Window"),
+                page("pane.left", "Left Pane"),
+                page("pane.down", "Pane Below"),
+                page("pane.up", "Pane Above"),
+                page("pane.right", "Right Pane"),
+                page("pane.next", "Next Pane"),
+                page("pane.prev", "Previous Pane"),
+                page("pane.first", "First Pane"),
+                page("pane.last", "Last Pane"),
                 page("prompt.write", "Prompt"),
             ],
         },
@@ -249,25 +252,25 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
             title: "Layout",
             role: Role::Plain,
             items: vec![
-                page("pane.columns", "Split Side by Side"),
-                page("pane.rows", "Split One Above the Other"),
-                page("pane.close", "Close Split"),
-                page("pane.only", "Close Other Splits"),
+                page("pane.split_right", "Split Side by Side"),
+                page("pane.split_down", "Split One Above the Other"),
+                page("pane.close", "Close Pane"),
+                page("pane.close_others", "Close Other Panes"),
                 Sep,
-                page("pane.edge-left", "Move Window to the Left"),
-                page("pane.edge-down", "Move Window to the Bottom"),
-                page("pane.edge-up", "Move Window to the Top"),
-                page("pane.edge-right", "Move Window to the Right"),
+                page("pane.move_left", "Move Pane to the Left"),
+                page("pane.move_down", "Move Pane to the Bottom"),
+                page("pane.move_up", "Move Pane to the Top"),
+                page("pane.move_right", "Move Pane to the Right"),
                 page("pane.exchange", "Exchange"),
                 page("pane.rotate", "Rotate"),
                 page("tab.move_prev", "Move Tab Left"),
                 page("tab.move_next", "Move Tab Right"),
                 Sep,
                 page("pane.equalize", "Equal Sizes"),
-                page("window.wider", "Wider"),
-                page("window.narrower", "Narrower"),
-                page("window.taller", "Taller"),
-                page("window.shorter", "Shorter"),
+                page("pane.wider", "Wider"),
+                page("pane.narrower", "Narrower"),
+                page("pane.taller", "Taller"),
+                page("pane.shorter", "Shorter"),
             ],
         },
         MenuSpec {
@@ -278,7 +281,7 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
         MenuSpec {
             title: "Help",
             role: Role::Help,
-            items: vec![page("keys.help", "Keyboard Shortcuts")],
+            items: vec![page("keys.open", "Keyboard Shortcuts")],
         },
     ]
 }
@@ -498,7 +501,7 @@ fn settings_acts(action: &str) -> bool {
         "settings.open"
             | "about.open"
             | "tab.close"
-            | "keys.help"
+            | "keys.open"
             | "zoom.in"
             | "zoom.out"
             | "zoom.reset"
@@ -589,7 +592,7 @@ mod tests {
             key_of(&find(true, "tab.close"), &page_keys).as_deref(),
             Some("Cmd+W")
         );
-        assert_eq!(key_of(&find(true, "filter"), &page_keys), None);
+        assert_eq!(key_of(&find(true, "tree.filter"), &page_keys), None);
     }
 
     #[test]
@@ -620,13 +623,27 @@ mod tests {
         );
         assert_eq!(
             key_of(&find(true, NEW_WINDOW), &page_keys).as_deref(),
-            Some("Cmd+N")
+            Some("Cmd+Alt+N")
         );
     }
 
     #[test]
+    fn a_new_window_leaves_the_keys_of_a_new_session_to_the_page() {
+        let page_keys = keys(&[("session.new", "Cmd+N"), ("session.new_tab", "Cmd+Shift+N")]);
+        assert_eq!(
+            key_of(&find(true, "session.new"), &page_keys).as_deref(),
+            Some("Cmd+N")
+        );
+        assert_eq!(
+            key_of(&find(true, NEW_WINDOW), &page_keys).as_deref(),
+            Some("Cmd+Alt+N")
+        );
+        assert_eq!(key_of(&find(false, NEW_WINDOW), &HashMap::new()), None);
+    }
+
+    #[test]
     fn an_item_of_the_app_s_own_gives_way_to_a_key_the_page_binds() {
-        let page_keys = keys(&[("session.new", "Cmd+N"), ("filter", "cmd+=")]);
+        let page_keys = keys(&[("tree.toggle", "Cmd+Alt+N"), ("tree.filter", "cmd+=")]);
         assert_eq!(key_of(&find(true, NEW_WINDOW), &page_keys), None);
         assert_eq!(key_of(&find(true, "zoom.in"), &page_keys), None);
         assert_eq!(
@@ -653,7 +670,7 @@ mod tests {
     #[test]
     fn the_settings_window_does_only_what_it_has_itself() {
         assert!(settings_acts("tab.close"));
-        assert!(settings_acts("keys.help"));
+        assert!(settings_acts("keys.open"));
         assert!(settings_acts("about.open"));
         assert!(!settings_acts("tree.toggle"));
         assert!(!settings_acts("session.new"));

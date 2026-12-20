@@ -684,8 +684,6 @@ async function main(): Promise<void> {
       }),
     );
   };
-  // Set until the new session's draft is drawn to take the keys to its kept conversations.
-  let resuming = false;
   // The place a row of the tree or a key asked to open, until the page has moved to it.
   let opening: { hash: string; where: OpenWhere } | undefined;
   const contents = content(frame, {
@@ -930,10 +928,6 @@ async function main(): Promise<void> {
           }),
         signInOn,
       );
-      if (draft && resuming && resource.id === NEW) {
-        resuming = false;
-        draft.resume();
-      }
       return {
         draft,
         unsent: () => draft?.unsent() ?? false,
@@ -941,10 +935,7 @@ async function main(): Promise<void> {
           draft?.close();
         },
         focus() {
-          if (draft && resuming && resource.id === NEW) {
-            resuming = false;
-            draft.resume();
-          } else draft?.focus();
+          draft?.focus();
         },
       };
     },
@@ -1163,7 +1154,7 @@ async function main(): Promise<void> {
   };
   const endings = new Endings(
     ({ title, lost, go }, yes, area) =>
-      askDialog({ title, body: lost, go, risk: "danger" }, yes, { action: "session.stop", area }),
+      askDialog({ title, body: lost, go, risk: "danger" }, yes, { action: "program.stop", area }),
     (error) => status.failed("It was not ended", error),
   );
   const endProgram = (program: Program, area: Area) => {
@@ -1289,21 +1280,6 @@ async function main(): Promise<void> {
         view.draft?.scratch();
     });
     go(on(place, newSessionHref()), where);
-  };
-  const resumeDraft = (place: Place) => {
-    const fresh = on(place, newSessionHref());
-    if (location.hash !== fresh) {
-      // The draft takes it when it is drawn or shown again.
-      resuming = true;
-      location.hash = fresh;
-      return;
-    }
-    // On a narrow screen the tree would cover it, as routing would put it away.
-    if (narrow.matches) frame.toggle("sidebar", false, false);
-    contents.each((resource, view) => {
-      if (resource.kind === "draft" && resource.id === NEW && resource.machine === place.key)
-        view.draft?.resume();
-    });
   };
   const pick = (place: Place) => {
     const linked = place.link;
@@ -2137,16 +2113,16 @@ async function main(): Promise<void> {
       if (action === "tab.next" || action === "tab.prev")
         contents.cycle(action === "tab.next" ? 1 : -1);
       else if (action === "tab.close") contents.closeTab();
-      else if (action === "tab.last") contents.lastTab();
+      else if (action === "tab.recent") contents.lastTab();
       else if (action === "tab.move_next" || action === "tab.move_prev")
         contents.moveTab(action === "tab.move_next" ? 1 : -1);
-      else if (action === "window.wider" || action === "window.narrower")
-        contents.resize("columns", action === "window.wider" ? RESIZE_STEP : -RESIZE_STEP);
-      else if (action === "window.taller" || action === "window.shorter")
-        contents.resize("rows", action === "window.taller" ? RESIZE_STEP : -RESIZE_STEP);
+      else if (action === "pane.wider" || action === "pane.narrower")
+        contents.resize("columns", action === "pane.wider" ? RESIZE_STEP : -RESIZE_STEP);
+      else if (action === "pane.taller" || action === "pane.shorter")
+        contents.resize("rows", action === "pane.taller" ? RESIZE_STEP : -RESIZE_STEP);
       else if (/^tab\.[1-9]$/.test(action)) contents.select(Number(action.slice(4)) - 1);
-      else if (action === "pane.rows" || action === "pane.columns")
-        contents.split(action === "pane.rows" ? "rows" : "columns");
+      else if (action === "pane.split_down" || action === "pane.split_right")
+        contents.split(action === "pane.split_down" ? "rows" : "columns");
       else if (action === "pane.close") contents.closePane();
       else if (action === "pane.equalize") contents.equalize();
       else if (action.startsWith("pane.")) contents.rearrange(action.slice("pane.".length));
@@ -2173,8 +2149,8 @@ async function main(): Promise<void> {
       if (one) location.hash = on(one.place, `#/session/${encodeURIComponent(one.session.id)}`);
     },
     zoom: desktop ? zoomBy : undefined,
-    draft: () => scratchDraft(current()),
-    draftHere(row, where) {
+    scratch: (where) => scratchDraft(current(), where),
+    draft(row, where) {
       const place = (row?.machine && places.get(row.machine)) || current();
       const id = row === undefined ? shownId(place) : row.session;
       const terminal = row === undefined ? shownTerminal(place) : row.terminal;
@@ -2191,7 +2167,6 @@ async function main(): Promise<void> {
       if (cwd) go(on(place, newSessionHref(cwd)), where);
       else scratchDraft(place, where);
     },
-    resume: (machine) => resumeDraft((machine && places.get(machine)) || current()),
     restart: (what, machine) =>
       restartOn(((machine && places.get(machine)) || current()).machine, what),
     settings: () => {
@@ -2243,11 +2218,6 @@ async function main(): Promise<void> {
       openTerminal(place, cwd, command, undefined, from, where).catch((error: unknown) =>
         status.failed("The terminal could not be opened", error),
       );
-    },
-    stops(row) {
-      const place = (row?.machine && places.get(row.machine)) || current();
-      const id = row === undefined ? shownId(place) : row.session;
-      return id !== undefined || programAt(place, row) !== undefined;
     },
     stop(row, area) {
       const place = (row?.machine && places.get(row.machine)) || current();

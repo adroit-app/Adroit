@@ -12,11 +12,11 @@ function read(text: string): KeyFile {
 describe("writtenKeys", () => {
   it("writes the tables of a file from nothing, global first", () => {
     const text = writtenKeys("", {
-      global: { "Ctrl+q w": "window.next" },
+      global: { "Ctrl+q w": "pane.next" },
       areas: { tree: { "Ctrl+n": "cursor.down", j: "none" } },
     });
     expect(text).toBe(
-      '[global]\n"Ctrl+q w" = "window.next"\n\n[tree]\n"Ctrl+n" = "cursor.down"\nj = "none"\n',
+      '[global]\n"Ctrl+q w" = "pane.next"\n\n[tree]\n"Ctrl+n" = "cursor.down"\nj = "none"\n',
     );
   });
 
@@ -39,9 +39,9 @@ describe("writtenKeys", () => {
   });
 
   it("finds a binding written with a later key held with Ctrl", () => {
-    const before = '[global]\n"Ctrl+q Ctrl+w" = "window.next"\n';
-    const text = writtenKeys(before, { global: { "Ctrl+q w": "window.prev" }, areas: {} });
-    expect(text).toBe('[global]\n"Ctrl+q Ctrl+w" = "window.prev"\n');
+    const before = '[global]\n"Ctrl+q Ctrl+w" = "pane.next"\n';
+    const text = writtenKeys(before, { global: { "Ctrl+q w": "pane.prev" }, areas: {} });
+    expect(text).toBe('[global]\n"Ctrl+q Ctrl+w" = "pane.prev"\n');
   });
 
   it("empties every table on reset, keeping the comments", () => {
@@ -57,7 +57,7 @@ describe("writtenKeys", () => {
 
   it("always writes what it is given", () => {
     const wanted: KeyFile = {
-      global: { "Mod+\\": "tree.toggle", 'Ctrl+"': "filter" },
+      global: { "Mod+\\": "tree.toggle", 'Ctrl+"': "tree.filter" },
       areas: { details: { "1": "none" } },
     };
     expect(read(writtenKeys("[details]\n# one\n", wanted))).toEqual(wanted);
