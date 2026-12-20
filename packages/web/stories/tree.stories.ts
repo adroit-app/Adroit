@@ -1,4 +1,4 @@
-import { init } from "@next-adroit/link";
+import { init } from "@adroit/link";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { closeAsked } from "../src/close-all.ts";
 import { element } from "../src/dom.ts";
@@ -23,7 +23,7 @@ export default meta;
 const SRC = "/Users/me/src";
 const APP = `${SRC}/bookshop`;
 const MAP = `${SRC}/weather-map`;
-const SCRATCH = "/Users/me/.local/share/adroit-next/scratch";
+const SCRATCH = "/Users/me/.local/share/adroit/scratch";
 const HOUR = 3_600_000;
 
 function session(code: string, title: string, workspace: string, more: Partial<Session> = {}) {

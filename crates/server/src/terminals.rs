@@ -113,7 +113,7 @@ pub(crate) struct HostProgram {
     /// The folder the terminal host's files live in.
     dir: PathBuf,
     /// The program that runs it, and the arguments before its own:
-    /// `adroit-next terminal-host`.
+    /// `adroit terminal-host`.
     command: Vec<String>,
     /// Held while a host is being started, so two requests at once start one.
     starting: Mutex<()>,

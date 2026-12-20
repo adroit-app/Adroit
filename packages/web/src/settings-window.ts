@@ -2,7 +2,7 @@
 // tree and the details around it, showing the settings of the machine the
 // window it was opened from is on.
 
-import type { Invoke } from "@next-adroit/link/shell";
+import type { Invoke } from "@adroit/link/shell";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./settings-window.css";
 

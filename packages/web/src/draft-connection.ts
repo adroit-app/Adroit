@@ -7,7 +7,7 @@ import type {
   ContentBlock,
   SessionConfigOption,
 } from "@adroit-app/chat-core";
-import { startupValues, withStartupValue } from "@next-adroit/chat";
+import { startupValues, withStartupValue } from "@adroit/chat";
 import { SignInRequired } from "./sign-in.ts";
 
 /** Why a start was refused: in words, or that it waits for a sign-in, as the agent says it. */

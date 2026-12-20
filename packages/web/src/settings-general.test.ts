@@ -12,9 +12,9 @@ describe("folderLines", () => {
 });
 
 it("offers an environment its own scratch folder, and the default one the machine's", () => {
-  expect(scratchByDefault()).toBe("~/.local/share/adroit-next/scratch");
-  expect(scratchByDefault("default")).toBe("~/.local/share/adroit-next/scratch");
-  expect(scratchByDefault("work")).toBe("~/.local/share/adroit-next/environments/work/scratch");
+  expect(scratchByDefault()).toBe("~/.local/share/adroit/scratch");
+  expect(scratchByDefault("default")).toBe("~/.local/share/adroit/scratch");
+  expect(scratchByDefault("work")).toBe("~/.local/share/adroit/environments/work/scratch");
 });
 
 it("offers serving the page and announcing the machine only where the machine reads them, in its default environment", () => {

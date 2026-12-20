@@ -3,11 +3,11 @@
   "bundle": {
     "active": true,
     "targets": ["app", "dmg", "deb", "rpm"],
-    "externalBin": ["binaries/adroit-next"]
+    "externalBin": ["binaries/adroit"]
   },
   "build": {
     "beforeBundleCommand": {
-      "script": "perl scripts/unnix.pl target/release/adroit-next-desktop crates/desktop-app/binaries",
+      "script": "perl scripts/unnix.pl target/release/adroit-desktop crates/desktop-app/binaries",
       "cwd": "../.."
     }
   }

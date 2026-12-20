@@ -13,7 +13,7 @@ use felis_protocol::codec::{self, WireCodec};
 use felis_protocol::frame::Frame;
 use felis_protocol::messages::InputMsg;
 
-const EXE: &str = env!("CARGO_BIN_EXE_adroit-next");
+const EXE: &str = env!("CARGO_BIN_EXE_adroit");
 
 async fn native_link(state: &State) -> adroit_link::Connection {
     use adroit_link::{Identity, byte_stream, connect, local};

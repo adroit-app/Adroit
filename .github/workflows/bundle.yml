@@ -1,6 +1,6 @@
 name: Bundle
 
-# The desktop app, bundled with the `adroit-next` it starts (`just bundle`):
+# The desktop app, bundled with the `adroit` it starts (`just bundle`):
 # a disk image for macOS, and deb and rpm packages for Linux. ci.yml calls it
 # with a placeholder version, so the bundling is exercised before a release
 # depends on it; release.yml calls it with the tag.
@@ -16,9 +16,9 @@ on:
         description: The version to stamp, without a leading v
         type: string
         default: 0.0.0-ci
-      # Signs the macOS app by the identity "lambdalisue Release", from the
-      # organization's secrets; ad hoc otherwise. Every release is signed
-      # by the same one, so an update keeps what users let the app do.
+      # Signs the macOS app by the identity "Adroit Release", from the
+      # secrets of the environment "release"; ad hoc otherwise. Every release
+      # is signed by the same one, so an update keeps what users let the app do.
       sign:
         type: boolean
         default: false
@@ -55,7 +55,7 @@ jobs:
         if: inputs.sign
         run: |
           scripts/import-identity.sh "$RUNNER_TEMP/signing.keychain-db"
-          echo "APPLE_SIGNING_IDENTITY=lambdalisue Release" >>"$GITHUB_ENV"
+          echo "APPLE_SIGNING_IDENTITY=Adroit Release" >>"$GITHUB_ENV"
         env:
           MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
           MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}

@@ -1,4 +1,4 @@
-import { type ConversationReplay, replayConversation } from "@next-adroit/chat";
+import { type ConversationReplay, replayConversation } from "@adroit/chat";
 import "./cached-conversation.css";
 import { element } from "./dom.ts";
 

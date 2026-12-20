@@ -27,6 +27,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "adroit"
+version = "0.0.0"
+dependencies = [
+ "acp-adapter",
+ "adroit-chat",
+ "adroit-delegation",
+ "adroit-editors",
+ "adroit-extension",
+ "adroit-extension-host",
+ "adroit-files",
+ "adroit-github",
+ "adroit-link",
+ "adroit-mcp",
+ "adroit-protocol",
+ "adroit-resources",
+ "adroit-server",
+ "adroit-session-host",
+ "adroit-sessions",
+ "adroit-takeover",
+ "adroit-term",
+ "adroit-usage-limits",
+ "adroit-vcs",
+ "adroit-vcs-provider",
+ "clap",
+ "felis-client-core",
+ "felis-protocol",
+ "libc",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml",
+ "toml_edit",
+ "unicode-width",
+]
+
+[[package]]
 name = "adroit-chat"
 version = "0.22.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -85,6 +123,7 @@ dependencies = [
  "adroit-chat",
  "adroit-desktop",
  "adroit-link",
+ "adroit-takeover",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -215,43 +254,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "adroit-next"
-version = "0.0.0"
-dependencies = [
- "acp-adapter",
- "adroit-chat",
- "adroit-delegation",
- "adroit-editors",
- "adroit-extension",
- "adroit-extension-host",
- "adroit-files",
- "adroit-github",
- "adroit-link",
- "adroit-mcp",
- "adroit-protocol",
- "adroit-resources",
- "adroit-server",
- "adroit-session-host",
- "adroit-sessions",
- "adroit-term",
- "adroit-usage-limits",
- "adroit-vcs",
- "adroit-vcs-provider",
- "clap",
- "felis-client-core",
- "felis-protocol",
- "libc",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "toml",
- "toml_edit",
- "unicode-width",
-]
-
-[[package]]
 name = "adroit-processes"
 version = "0.0.0"
 dependencies = [
@@ -340,6 +342,13 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "adroit-takeover"
+version = "0.0.0"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]

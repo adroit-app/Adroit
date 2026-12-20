@@ -1,6 +1,6 @@
 [package]
 name = "adroit-desktop-app"
-description = "The adroit-next desktop app: the page in a Tauri window, with Adroit Link held by its shell"
+description = "The adroit desktop app: the page in a Tauri window, with Adroit Link held by its shell"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,13 +8,14 @@ repository.workspace = true
 publish = false
 
 [[bin]]
-name = "adroit-next-desktop"
+name = "adroit-desktop"
 path = "src/main.rs"
 
 [dependencies]
 adroit-chat = { workspace = true, features = ["window"] }
 adroit-desktop = { path = "../desktop" }
 adroit-link = { workspace = true, features = ["native"] }
+adroit-takeover.workspace = true
 serde_json.workspace = true
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-notification = "2.8.1"

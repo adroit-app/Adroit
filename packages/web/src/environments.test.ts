@@ -120,8 +120,7 @@ it("remembers what each machine told last, so its places open before it links", 
 
 it("reads what does not parse as nothing kept", () => {
   const storage = memory();
-  for (const key of ["told", "names", "hidden"])
-    storage.setItem(`adroit-next.environments.${key}`, "{");
+  for (const key of ["told", "names", "hidden"]) storage.setItem(`adroit.environments.${key}`, "{");
   expect(toldLast(storage, MAC).map((one) => one.id)).toEqual(["default"]);
   expect(loadHidden(storage)).toEqual([]);
   expect(named(storage, MAC, { id: "work", name: "Work" })).toBe("Work");

@@ -23,12 +23,12 @@ fn to_stop(table: &[Entry], host: u32, pid: u32, started: u64, with_children: bo
 fn table() -> Vec<Entry> {
     vec![
         entry(1, None, "launchd"),
-        entry(100, Some(1), "adroit-next"),
+        entry(100, Some(1), "adroit"),
         entry(101, Some(100), "claude"),
         entry(102, Some(101), "zsh"),
         entry(103, Some(102), "npm"),
         entry(104, Some(103), "node"),
-        entry(105, Some(101), "adroit-next-mcp"),
+        entry(105, Some(101), "adroit-mcp"),
         entry(200, Some(1), "other"),
         entry(201, Some(200), "zsh"),
     ]
@@ -46,13 +46,13 @@ fn lists_what_the_agent_started_but_not_the_host_or_the_agent_itself() {
 #[test]
 fn lists_nothing_for_a_host_that_is_gone_or_started_nothing() {
     assert!(started_by(&table(), 999, &[]).is_empty());
-    assert!(started_by(&[entry(100, Some(1), "adroit-next")], 100, &[]).is_empty());
+    assert!(started_by(&[entry(100, Some(1), "adroit")], 100, &[]).is_empty());
 }
 
 #[test]
 fn survives_a_table_whose_parents_loop() {
     let looped = vec![
-        entry(100, Some(1), "adroit-next"),
+        entry(100, Some(1), "adroit"),
         entry(101, Some(100), "claude"),
         entry(102, Some(103), "a"),
         entry(103, Some(102), "b"),
@@ -115,7 +115,7 @@ fn leaves_out_what_the_host_runs_to_keep_the_machine_awake() {
 fn knows_a_keep_awake_helper_whose_name_linux_cut_short() {
     let mut table = table();
     let mut helper = entry(106, Some(100), "gnome-session-i");
-    helper.command = "gnome-session-inhibit --app-id adroit-next --inhibit suspend cat".into();
+    helper.command = "gnome-session-inhibit --app-id adroit --inhibit suspend cat".into();
     table.extend([helper, entry(107, Some(106), "cat")]);
     let pids: Vec<u32> = started_by(&table, 100, &[])
         .iter()

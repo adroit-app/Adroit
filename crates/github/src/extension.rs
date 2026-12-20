@@ -37,7 +37,7 @@ permissions = ["vcs"]
 adroit = "^0.1"
 
 [entry]
-command = ["adroit-next", "extension", "github"]
+command = ["adroit", "extension", "github"]
 
 [[contributes.status]]
 id = "open"

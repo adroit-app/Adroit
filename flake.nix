@@ -1,6 +1,12 @@
 {
   description = "Drive any coding agent over ACP, from the desktop, a browser or an iPhone";
 
+  # What releases are built into.
+  nixConfig = {
+    extra-substituters = [ "https://adroit.cachix.org" ];
+    extra-trusted-public-keys = [ "adroit.cachix.org-1:fWcTwjPH//igrya2gumlBcKRSzhRr3p4JqHAsFL8N9Y=" ];
+  };
+
   inputs = {
     nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz";
     rust-overlay = {
@@ -49,7 +55,7 @@
           # github:lambdalisue/nix-github-release.
           version = nix-github-release.lib.version { inherit self; };
           build = {
-            pname = "adroit-next";
+            pname = "adroit";
             # Cargo.toml's placeholder, so the dependency layer stays cached
             # across releases; the package itself is stamped with the version.
             version = "0.0.0";
@@ -61,7 +67,7 @@
                 ./crates
               ];
             };
-            cargoExtraArgs = "--package adroit-next";
+            cargoExtraArgs = "--package adroit";
             strictDeps = true;
             buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ];
             # The tests run in CI and with `just test`.
@@ -71,7 +77,7 @@
           wasm =
             let
               parts = build // {
-                pname = "adroit-next-wasm";
+                pname = "adroit-wasm";
                 src = lib.fileset.toSource {
                   root = ./.;
                   fileset = lib.fileset.unions [
@@ -99,7 +105,7 @@
           # What bun.lock pins, for every platform so that one hash holds on
           # each. When bun.lock changes, the build fails and tells the new one.
           nodeModules = pkgs.stdenvNoCC.mkDerivation {
-            pname = "adroit-next-node-modules";
+            pname = "adroit-node-modules";
             version = "0.0.0";
             src = lib.fileset.toSource {
               root = ./.;
@@ -121,11 +127,11 @@
             # Rewriting what it holds would tie it to this build's store.
             dontFixup = true;
             outputHashMode = "recursive";
-            outputHash = "sha256-1b+mhQwj/HVnDvTBOPbAuvN+CiBE+RwMTI22r66YF5Q=";
+            outputHash = "sha256-9gvEiXBs7MWb+5WR5jk06MdtYCEiGEItCbAlYL7bdQc=";
           };
           # The page the program carries, as `just page` builds it.
           page = pkgs.stdenvNoCC.mkDerivation {
-            pname = "adroit-next-page";
+            pname = "adroit-page";
             version = "0.0.0";
             src = lib.fileset.toSource {
               root = ./.;
@@ -155,12 +161,12 @@
               cp -R packages/web/dist "$out"
             '';
           };
-          adroit-next = craneLib.buildPackage (
+          adroit = craneLib.buildPackage (
             nix-github-release.lib.stampCargo { inherit pkgs version; } (
               build
               // {
                 cargoArtifacts = craneLib.buildDepsOnly build;
-                # Where crates/adroit-next/build.rs looks for it.
+                # Where crates/adroit/build.rs looks for it.
                 preBuild = ''
                   mkdir -p packages/web
                   cp -R --no-preserve=mode ${page} packages/web/dist
@@ -170,8 +176,8 @@
           );
         in
         {
-          inherit adroit-next;
-          default = adroit-next;
+          inherit adroit;
+          default = adroit;
         }
       );
 

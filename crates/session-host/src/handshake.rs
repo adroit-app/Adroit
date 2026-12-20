@@ -521,7 +521,7 @@ mod tests {
 
     /// An MCP server the session gives its agent.
     static SERVER: std::sync::LazyLock<Value> = std::sync::LazyLock::new(
-        || json!({"type": "stdio", "name": "adroit", "command": "/bin/adroit-next", "args": ["mcp"]}),
+        || json!({"type": "stdio", "name": "adroit", "command": "/bin/adroit", "args": ["mcp"]}),
     );
 
     pub(super) fn result(request: &Value, result: Value) -> Value {

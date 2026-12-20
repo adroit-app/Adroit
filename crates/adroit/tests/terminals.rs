@@ -1,4 +1,4 @@
-//! Terminals as the adroit-next program keeps them: in a terminal host the
+//! Terminals as the adroit program keeps them: in a terminal host the
 //! server starts, reached by a client of this user through the server.
 
 mod common;
@@ -48,7 +48,7 @@ impl State {
 
     fn serve(&self) -> Server {
         Server(
-            Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+            Command::new(env!("CARGO_BIN_EXE_adroit"))
                 .env("SHELL", "/bin/sh")
                 .args(["serve", "--no-listen", "--no-listen-web", "--state"])
                 .arg(self.path())
@@ -59,9 +59,9 @@ impl State {
         )
     }
 
-    /// Runs `adroit-next terminal <verb>` on this state folder, with `rest`.
+    /// Runs `adroit terminal <verb>` on this state folder, with `rest`.
     fn terminal(&self, verb: &str, rest: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args(["terminal", verb, "--state"])
             .arg(self.path())
             .args(rest)

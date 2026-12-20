@@ -2,7 +2,7 @@
 // renaming one and removing one, and what else is asked of a machine before
 // it is done, each in a dialog over the page.
 
-import { generateCode } from "@next-adroit/link";
+import { generateCode } from "@adroit/link";
 import { answerByKeys } from "./answer-keys.ts";
 import { element } from "./dom.ts";
 import { addable, idFor } from "./environments.ts";

@@ -1,5 +1,5 @@
 #!/usr/bin/env perl
-# A stand-in for `adroit-next session-host` in the server's tests: it leaves
+# A stand-in for `adroit session-host` in the server's tests: it leaves
 # the arguments it was given beside its socket, and the startup it was told
 # on its standard input, then listens there.
 use strict;

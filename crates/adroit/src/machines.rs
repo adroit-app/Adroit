@@ -57,9 +57,7 @@ pub(crate) fn named(state: &Path, name: &str) -> Result<Machine, String> {
     list(state)?
         .into_iter()
         .find(|machine| machine.name == name)
-        .ok_or_else(|| {
-            format!("no machine is called {name}: `adroit-next machine list` lists them")
-        })
+        .ok_or_else(|| format!("no machine is called {name}: `adroit machine list` lists them"))
 }
 
 /// Keeps `machine`. One kept already under its key takes the new address and

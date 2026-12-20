@@ -1,5 +1,5 @@
 //! A real terminal host, served by this test binary in a process of its own,
-//! as `adroit-next terminal-host` serves one.
+//! as `adroit terminal-host` serves one.
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};

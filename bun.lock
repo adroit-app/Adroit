@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "next-adroit",
+      "name": "adroit",
       "devDependencies": {
         "@biomejs/biome": "^2.6.10",
         "@storybook/web-components-vite": "11.0.2",
@@ -18,26 +18,26 @@
       },
     },
     "packages/chat": {
-      "name": "@next-adroit/chat",
+      "name": "@adroit/chat",
       "dependencies": {
         "@adroit-app/chat-core": "0.22.2",
       },
     },
     "packages/link": {
-      "name": "@next-adroit/link",
+      "name": "@adroit/link",
     },
     "packages/term": {
-      "name": "@next-adroit/term",
+      "name": "@adroit/term",
     },
     "packages/web": {
-      "name": "@next-adroit/web",
+      "name": "@adroit/web",
       "dependencies": {
         "@adroit-app/chat-core": "0.22.2",
         "@adroit-app/chat-ui": "0.22.2",
         "@arto-app/markdown": "0.50.1",
-        "@next-adroit/chat": "workspace:*",
-        "@next-adroit/link": "workspace:*",
-        "@next-adroit/term": "workspace:*",
+        "@adroit/chat": "workspace:*",
+        "@adroit/link": "workspace:*",
+        "@adroit/term": "workspace:*",
         "@tabler/icons": "3.55.0",
         "@tauri-apps/api": "2.13.0",
         "monaco-editor": "0.58.0",
@@ -146,13 +146,13 @@
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.7", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3", "@emnapi/runtime": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3" } }, "sha512-zJccwplOAbgfZju95IUHazLnx9RAPtPN2YGJXI6UbrgeaR9QfPjGrQL6ERkSAtnVCA4Q+83ApGyaX5zdpCaKkQ=="],
 
-    "@next-adroit/chat": ["@next-adroit/chat@workspace:packages/chat"],
+    "@adroit/chat": ["@adroit/chat@workspace:packages/chat"],
 
-    "@next-adroit/link": ["@next-adroit/link@workspace:packages/link"],
+    "@adroit/link": ["@adroit/link@workspace:packages/link"],
 
-    "@next-adroit/term": ["@next-adroit/term@workspace:packages/term"],
+    "@adroit/term": ["@adroit/term@workspace:packages/term"],
 
-    "@next-adroit/web": ["@next-adroit/web@workspace:packages/web"],
+    "@adroit/web": ["@adroit/web@workspace:packages/web"],
 
     "@oxc-parser/binding-android-arm-eabi": ["@oxc-parser/binding-android-arm-eabi@0.155.0", "", { "os": "android", "cpu": "arm" }, "sha512-A6xv7hDtnTm+xlZ7utn6rRQpRMJHRhVr3gjRGqlx0RUX84mNk0pAsy6YN/wWhuOTkaZhRrrzaLxf0NfbH77j2w=="],
 

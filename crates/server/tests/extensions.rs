@@ -115,7 +115,7 @@ impl KeepSettings for Kept {
 
     fn themes(&self) -> Result<(String, Vec<ThemeFile>), String> {
         Ok((
-            "~/.config/adroit-next/themes".into(),
+            "~/.config/adroit/themes".into(),
             vec![ThemeFile {
                 name: "Mine".into(),
                 text: "background = #101010\n".into(),
@@ -435,7 +435,7 @@ async fn a_window_reads_the_themes_in_the_machine_s_themes_folder() {
     assert!(matches!(
         read,
         SettingsReply::Themes { folder, themes }
-            if folder == "~/.config/adroit-next/themes" && themes[0].name == "Mine"
+            if folder == "~/.config/adroit/themes" && themes[0].name == "Mine"
     ));
 }
 

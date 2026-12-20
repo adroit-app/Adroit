@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 
 /// The launchd label, and the systemd unit's name without its suffix.
-const NAME: &str = "app.adroit-next.serve";
-const UNIT: &str = "adroit-next.service";
+const NAME: &str = "app.adroit.serve";
+const UNIT: &str = "adroit.service";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Platform {
@@ -169,7 +169,7 @@ fn systemd(plan: &Plan) -> Unit {
     // would take the session hosts and the terminal host with the server.
     let text = format!(
         "[Unit]\n\
-Description=Adroit (next): this machine's sessions\n\
+Description=Adroit: this machine's sessions\n\
 \n\
 [Service]\n\
 ExecStart={command}\n\
@@ -248,6 +248,65 @@ fn domain() -> String {
     format!("gui/{}", unsafe { libc::getuid() })
 }
 
+/// Takes the agent `loaded` from launchd, and waits until it is gone.
+fn unload(loaded: &str, run: &dyn Run) {
+    let _ = run.run("launchctl", &words(&["bootout", loaded]));
+    // bootout returns while launchd still holds the agent, and loading it
+    // again before it is let go fails with an I/O error.
+    for _ in 0..50 {
+        if run.run("launchctl", &words(&["print", loaded])).is_err() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// Whether the service `name`, without its suffix, is one of the Adroit this
+/// one replaces, whose program is gone with it, or this one's under the name
+/// it was built under, which holds the addresses the server listens on.
+fn replaced(name: &str, platform: Platform) -> bool {
+    let (built_as, prefix, between) = match platform {
+        Platform::Launchd => ("app.adroit-next.serve", "app.adroit.", '.'),
+        Platform::Systemd => ("adroit-next", "adroit-", '-'),
+    };
+    name == built_as
+        || name
+            .strip_prefix(prefix)
+            .and_then(|rest| rest.rsplit_once(between))
+            .is_some_and(|(_, role)| ["daemon", "gateway", "host"].contains(&role))
+}
+
+/// Stops and removes the services the name Adroit was used for before.
+pub(crate) fn retire(home: &Path, platform: Platform, run: &dyn Run) -> Result<(), String> {
+    let (dir, suffix) = match platform {
+        Platform::Launchd => (home.join("Library/LaunchAgents"), ".plist"),
+        Platform::Systemd => (manager_config(run, home).join("systemd/user"), ".service"),
+    };
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("{}: {error}", dir.display())),
+    };
+    for entry in entries.flatten() {
+        let file = entry.file_name().to_string_lossy().into_owned();
+        let Some(name) = file
+            .strip_suffix(suffix)
+            .filter(|name| replaced(name, platform))
+        else {
+            continue;
+        };
+        match platform {
+            Platform::Launchd => unload(&format!("{}/{name}", domain()), run),
+            Platform::Systemd => {
+                let _ = run.run("systemctl", &words(&["--user", "disable", "--now", &file]));
+            }
+        }
+        std::fs::remove_file(entry.path())
+            .map_err(|error| format!("{}: {error}", entry.path().display()))?;
+    }
+    Ok(())
+}
+
 /// Writes the service and starts it, or restarts it with what it now runs.
 pub(crate) fn enable(unit: &Unit, platform: Platform, run: &dyn Run) -> Result<(), String> {
     write(&unit.file, &unit.text)?;
@@ -256,16 +315,7 @@ pub(crate) fn enable(unit: &Unit, platform: Platform, run: &dyn Run) -> Result<(
             let domain = domain();
             // One loaded before runs what it was loaded with until it is
             // loaded again.
-            let loaded = format!("{domain}/{NAME}");
-            let _ = run.run("launchctl", &words(&["bootout", &loaded]));
-            // bootout returns while launchd still holds the agent, and
-            // loading it again before it is let go fails with an I/O error.
-            for _ in 0..50 {
-                if run.run("launchctl", &words(&["print", &loaded])).is_err() {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
+            unload(&format!("{domain}/{NAME}"), run);
             run.run(
                 "launchctl",
                 &words(&["bootstrap", &domain, &unit.file.display().to_string()]),
@@ -351,7 +401,7 @@ mod tests {
 
     fn plan(home: &Path) -> Plan {
         Plan {
-            program: "/opt/Adroit & Co/bin/adroit-next".into(),
+            program: "/opt/Adroit & Co/bin/adroit".into(),
             state: home.join("state"),
             serve: vec!["--listen".into(), "0.0.0.0:7413".into()],
             environment: vec![
@@ -385,11 +435,11 @@ mod tests {
         let unit = unit(&plan(Path::new("/Users/u")), Platform::Launchd);
         assert_eq!(
             unit.file,
-            Path::new("/Users/u/Library/LaunchAgents/app.adroit-next.serve.plist")
+            Path::new("/Users/u/Library/LaunchAgents/app.adroit.serve.plist")
         );
         assert!(
             unit.text
-                .contains("<string>/opt/Adroit &amp; Co/bin/adroit-next</string>\n\t\t<string>serve</string>\n\t\t<string>--service</string>\n\t\t<string>--state</string>\n\t\t<string>/Users/u/state</string>\n\t\t<string>--listen</string>")
+                .contains("<string>/opt/Adroit &amp; Co/bin/adroit</string>\n\t\t<string>serve</string>\n\t\t<string>--service</string>\n\t\t<string>--state</string>\n\t\t<string>/Users/u/state</string>\n\t\t<string>--listen</string>")
         );
         assert!(
             unit.text
@@ -423,10 +473,10 @@ mod tests {
         let unit = unit(&plan(Path::new("/home/u")), Platform::Systemd);
         assert_eq!(
             unit.file,
-            Path::new("/home/u/.config/systemd/user/adroit-next.service")
+            Path::new("/home/u/.config/systemd/user/adroit.service")
         );
         assert!(unit.text.contains(
-            "ExecStart=\"/opt/Adroit & Co/bin/adroit-next\" \"serve\" \"--service\" \"--state\" \"/home/u/state\" \"--listen\" \"0.0.0.0:7413\"\n"
+            "ExecStart=\"/opt/Adroit & Co/bin/adroit\" \"serve\" \"--service\" \"--state\" \"/home/u/state\" \"--listen\" \"0.0.0.0:7413\"\n"
         ));
         assert!(unit.text.contains("KillMode=process\n"));
         assert!(unit.text.contains("WorkingDirectory=/work/my repo\n"));
@@ -467,8 +517,8 @@ mod tests {
             *run.0.borrow(),
             [
                 "systemctl --user daemon-reload",
-                "systemctl --user enable adroit-next.service",
-                "systemctl --user restart adroit-next.service",
+                "systemctl --user enable adroit.service",
+                "systemctl --user restart adroit.service",
             ]
         );
         run.0.borrow_mut().clear();
@@ -477,7 +527,7 @@ mod tests {
         assert_eq!(
             *run.0.borrow(),
             [
-                "systemctl --user disable --now adroit-next.service",
+                "systemctl --user disable --now adroit.service",
                 "systemctl --user daemon-reload",
             ]
         );
@@ -491,9 +541,84 @@ mod tests {
         enable(&unit, Platform::Launchd, &run).unwrap();
         let ran = run.0.borrow();
         assert!(ran[0].starts_with("launchctl bootout gui/"));
-        assert!(ran[0].ends_with("/app.adroit-next.serve"));
+        assert!(ran[0].ends_with("/app.adroit.serve"));
         assert!(ran.last().unwrap().starts_with("launchctl bootstrap gui/"));
-        assert!(ran.last().unwrap().ends_with("app.adroit-next.serve.plist"));
+        assert!(ran.last().unwrap().ends_with("app.adroit.serve.plist"));
+    }
+
+    #[test]
+    fn a_service_is_retired_where_the_manager_looks_for_it() {
+        struct Elsewhere(PathBuf);
+        impl Run for Elsewhere {
+            fn run(&self, _: &str, _: &[String]) -> Result<String, String> {
+                Ok(format!("XDG_CONFIG_HOME={}\n", self.0.display()))
+            }
+        }
+        let home = tempfile::tempdir().unwrap();
+        let config = home.path().join("elsewhere");
+        let file = config.join("systemd/user/adroit-next.service");
+        write(&file, "").unwrap();
+
+        retire(home.path(), Platform::Systemd, &Elsewhere(config)).unwrap();
+
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn the_services_the_name_was_used_for_are_stopped_and_removed_and_no_other() {
+        let home = tempfile::tempdir().unwrap();
+        let cases = [
+            (
+                Platform::Launchd,
+                "Library/LaunchAgents",
+                [
+                    "app.adroit-next.serve.plist",
+                    "app.adroit.default.gateway.plist",
+                    "app.adroit.work.host.plist",
+                ],
+                ["app.adroit.serve.plist", "app.adroit.chat.plist"],
+            ),
+            (
+                Platform::Systemd,
+                ".config/systemd/user",
+                [
+                    "adroit-next.service",
+                    "adroit-default-gateway.service",
+                    "adroit-work-daemon.service",
+                ],
+                ["adroit.service", "adroit-chat.service"],
+            ),
+        ];
+        for (platform, dir, gone, kept) in cases {
+            let dir = home.path().join(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            for file in gone.iter().chain(&kept) {
+                std::fs::write(dir.join(file), "").unwrap();
+            }
+            let run = Recorded::default();
+
+            retire(home.path(), platform, &run).unwrap();
+
+            let ran = run.0.borrow();
+            for file in gone {
+                assert!(!dir.join(file).exists(), "{file}");
+                let name = file.strip_suffix(".plist").unwrap_or(file);
+                assert!(
+                    ran.iter().any(|one| one.ends_with(name)
+                        && (one.contains("bootout") || one.contains("disable --now"))),
+                    "{name}: {ran:?}"
+                );
+            }
+            for file in kept {
+                assert!(dir.join(file).exists(), "{file}");
+                let name = file.strip_suffix(".plist").unwrap_or(file);
+                assert!(
+                    !ran.iter().any(|one| one.ends_with(&format!("/{name}"))
+                        || one.ends_with(&format!(" {name}"))),
+                    "{name}: {ran:?}"
+                );
+            }
+        }
     }
 
     /// launchd, which still holds an agent for a while after `bootout`

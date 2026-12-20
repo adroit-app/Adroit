@@ -1,4 +1,4 @@
-//! The adroit-next program as it is run: a session host and the server as
+//! The adroit program as it is run: a session host and the server as
 //! two processes, reached by a client of this user.
 
 mod common;
@@ -23,9 +23,9 @@ impl Drop for Running {
     }
 }
 
-fn adroit_next(args: &[&str]) -> Running {
+fn adroit(args: &[&str]) -> Running {
     Running(
-        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args(args)
             .spawn()
             .unwrap(),
@@ -56,7 +56,7 @@ async fn a_client_reaches_a_session_host_through_the_server() {
     ]
     .iter()
     .collect();
-    let _server = adroit_next(&[
+    let _server = adroit(&[
         "serve",
         "--no-listen",
         "--no-listen-web",
@@ -65,7 +65,7 @@ async fn a_client_reaches_a_session_host_through_the_server() {
     ]);
     wait_for(&state.join(local::SOCKET_FILE)).await;
     let socket = sessions.join("s1.sock");
-    let mut host = Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+    let mut host = Command::new(env!("CARGO_BIN_EXE_adroit"))
         .args(["session-host", "--startup-stdin", "--socket"])
         .arg(&socket)
         .arg("--log")
@@ -190,7 +190,7 @@ async fn a_client_whose_agent_needs_a_sign_in_is_told_so_rather_than_of_a_failur
         ),
     )
     .unwrap();
-    let _server = adroit_next(&[
+    let _server = adroit(&[
         "serve",
         "--no-listen",
         "--no-listen-web",
@@ -248,7 +248,7 @@ async fn a_client_starts_a_session_of_an_agent_from_the_settings_and_prompts_it(
         ),
     )
     .unwrap();
-    let _server = adroit_next(&[
+    let _server = adroit(&[
         "serve",
         "--no-listen",
         "--no-listen-web",
@@ -583,7 +583,7 @@ async fn with_no_agent_set_up_claude_code_runs_through_acp_adapter_inside_the_se
     )
     .unwrap();
     let _server = Running(
-        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args(["serve", "--no-listen", "--no-listen-web", "--state"])
             .arg(&state)
             .arg("--settings")
@@ -673,7 +673,7 @@ async fn a_stopped_session_is_listed_as_not_running() {
         ),
     )
     .unwrap();
-    let _server = adroit_next(&[
+    let _server = adroit(&[
         "serve",
         "--no-listen",
         "--no-listen-web",
@@ -752,7 +752,7 @@ async fn a_session_whose_agent_asks_for_permission_is_listed_as_waiting_until_an
         ),
     )
     .unwrap();
-    let _server = adroit_next(&[
+    let _server = adroit(&[
         "serve",
         "--no-listen",
         "--no-listen-web",
@@ -840,7 +840,7 @@ async fn a_session_host_runs_from_a_copy_that_outlives_a_restart_while_stale_cop
     )
     .unwrap();
     let serve = || {
-        adroit_next(&[
+        adroit(&[
             "serve",
             "--no-listen",
             "--no-listen-web",
@@ -882,7 +882,7 @@ async fn a_session_host_runs_from_a_copy_that_outlives_a_restart_while_stale_cop
     assert!(copy.starts_with(state.join("hosts")), "{}", copy.display());
     let stale = state.join("hosts").join("stale");
     std::fs::create_dir(&stale).unwrap();
-    std::fs::write(stale.join("adroit-next"), "old").unwrap();
+    std::fs::write(stale.join("adroit"), "old").unwrap();
     drop(connection);
     drop(server);
 
@@ -926,7 +926,7 @@ async fn the_sessions_command_lists_each_session_with_its_state() {
         ),
     )
     .unwrap();
-    let _server = adroit_next(&[
+    let _server = adroit(&[
         "serve",
         "--no-listen",
         "--no-listen-web",
@@ -959,7 +959,7 @@ async fn the_sessions_command_lists_each_session_with_its_state() {
         panic!("expected started");
     };
 
-    let output = Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+    let output = Command::new(env!("CARGO_BIN_EXE_adroit"))
         .args(["sessions", "--state", state.to_str().unwrap()])
         .output()
         .unwrap();
@@ -999,7 +999,7 @@ async fn the_release_command_stops_a_session_and_names_it_to_continue_elsewhere(
         ),
     )
     .unwrap();
-    let _server = adroit_next(&[
+    let _server = adroit(&[
         "serve",
         "--no-listen",
         "--no-listen-web",
@@ -1032,7 +1032,7 @@ async fn the_release_command_stops_a_session_and_names_it_to_continue_elsewhere(
         panic!("expected started");
     };
 
-    let output = Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+    let output = Command::new(env!("CARGO_BIN_EXE_adroit"))
         .args(["release", "--state", state.to_str().unwrap(), &session.id])
         .output()
         .unwrap();
@@ -1047,7 +1047,7 @@ async fn the_release_command_stops_a_session_and_names_it_to_continue_elsewhere(
         released,
         serde_json::json!({"agent": "fake", "cwd": dir.path().display().to_string(), "session": "fake-1"})
     );
-    let listed = Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+    let listed = Command::new(env!("CARGO_BIN_EXE_adroit"))
         .args(["sessions", "--state", state.to_str().unwrap()])
         .output()
         .unwrap();
@@ -1084,7 +1084,7 @@ async fn a_client_continues_a_session_the_agent_kept_in_the_folder() {
         ),
     )
     .unwrap();
-    let _server = adroit_next(&[
+    let _server = adroit(&[
         "serve",
         "--no-listen",
         "--no-listen-web",
@@ -1196,7 +1196,7 @@ async fn sleep_and_wake(reopen: bool, stop: bool) {
     .collect();
     let settings = dir.path().join("settings.toml");
     std::fs::write(&settings, format!("keep_awake = false\n[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, \"checkpoint\", \"idle\"]\n[sessions]\nidle_seconds = 1\n", agent.display().to_string())).unwrap();
-    let _server = adroit_next(&[
+    let _server = adroit(&[
         "serve",
         "--no-listen",
         "--no-listen-web",

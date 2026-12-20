@@ -2,12 +2,6 @@
 
 Drive any coding agent over ACP, from the desktop, a browser or an iPhone.
 
-This repository is `next-Adroit`, the rebuild of Adroit on the Agent Client
-Protocol. It becomes `Adroit` once it does everything the current Adroit
-does. Until then it runs beside the current Adroit and must not collide with
-it: the binary is `adroit-next`, its state lives under `adroit-next`, and it
-listens on its own port.
-
 ## How it is built
 
 - **Test first.** Red → green → refactor. Write the failing test before the
@@ -79,7 +73,8 @@ macOS execution checks are requested through the Native verification workflow.
 | `crates/work/` | the `work` stream: what a window shows of the machine's work, kept current while it is shown |
 | `crates/mcp/` | the MCP server each session gives its agent: the tools that reach the machine's other sessions |
 | `crates/delegation/` | the correspondence and task plans a machine retains for stable conversations, beyond the lifetime of their hosts |
-| `crates/adroit-next/` | the `adroit-next` program: the server, and the session hosts and the terminal host it runs |
+| `crates/adroit/` | the `adroit` program: the server, and the session hosts and the terminal host it runs |
+| `crates/takeover/` | making the folders named `adroit` on a machine this Adroit's: the replaced one's set aside, and those kept under its temporary name |
 | `crates/desktop/` | what the desktop app's shell does for its page: holding Adroit Link to each machine and carrying its streams |
 | `crates/desktop-app/` | the desktop app: the page in a Tauri window, with Adroit Link held by its shell |
 | `crates/ios-app/` | the iOS app: the page in a Tauri webview, linking to its machine as a browser does |
@@ -137,12 +132,13 @@ Scoped Commits:
 | `editors` | `crates/editors/` |
 | `files` | `crates/files/` |
 | `work` | `crates/work/` |
-| `app` | `crates/adroit-next/` |
+| `app` | `crates/adroit/` |
 | `desktop` | `crates/desktop/`, `crates/desktop-app/` |
 | `ios` | `crates/ios-app/` |
 | `mcp` | `crates/mcp/` |
 | `delegation` | `crates/delegation/` |
 | `processes` | `crates/processes/` |
+| `takeover` | `crates/takeover/` |
 | `link` | `crates/link/`, `crates/link-web/`, `packages/link/` |
 | `chat` | `packages/chat/` |
 | `web` | `packages/web/` |

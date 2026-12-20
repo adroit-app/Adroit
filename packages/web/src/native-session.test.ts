@@ -1,4 +1,4 @@
-import type { Link } from "@next-adroit/link";
+import type { Link } from "@adroit/link";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Session } from "./sessions.ts";
 
@@ -24,7 +24,7 @@ vi.mock("./dom.ts", () => ({
     return element;
   },
 }));
-vi.mock("@next-adroit/term", () => ({
+vi.mock("@adroit/term", () => ({
   TerminalView: class {
     submitted?: () => void;
     constructor() {

@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "adroit-next",
-  "identifier": "app.adroit.next",
+  "productName": "Adroit",
+  "identifier": "app.adroit.adroit",
   "build": {
     "frontendDist": "../../packages/web/dist"
   },
   "app": {
-    "windows": [{ "title": "adroit-next", "width": 1280, "height": 800, "dragDropEnabled": false }],
+    "windows": [{ "title": "Adroit", "width": 1280, "height": 800, "dragDropEnabled": false }],
     "security": { "csp": null }
   },
   "bundle": {

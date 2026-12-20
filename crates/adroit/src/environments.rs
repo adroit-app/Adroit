@@ -203,8 +203,8 @@ mod tests {
         std::fs::write(&path, text).unwrap();
         EnvironmentFiles::new(
             Arc::new(SettingsFile::new(path)),
-            "/hosts/adroit-next".into(),
-            Some("/data/adroit-next".into()),
+            "/hosts/adroit".into(),
+            Some("/data/adroit".into()),
         )
     }
 
@@ -305,10 +305,10 @@ mod tests {
         assert_eq!(env(&home), pairs(&[("ACCOUNT", "home")]));
         assert_eq!(env(&work), pairs(&[("ACCOUNT", "work")]));
         assert_eq!(env(&fresh), []);
-        assert_eq!(home.scratch, Some("/data/adroit-next/scratch".into()));
+        assert_eq!(home.scratch, Some("/data/adroit/scratch".into()));
         assert_eq!(
             work.scratch,
-            Some("/data/adroit-next/environments/work/scratch".into())
+            Some("/data/adroit/environments/work/scratch".into())
         );
         assert!(
             work.host

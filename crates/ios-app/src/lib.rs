@@ -1,4 +1,4 @@
-//! The adroit-next iOS app: the browser page in the app's one window. The
+//! The adroit iOS app: the browser page in the app's one window. The
 //! page holds its own key and links to the machine it paired with, as a
 //! browser does; the app's core answers it nothing.
 

@@ -52,7 +52,7 @@ pub fn turned_on(
             return Err(problem.clone());
         }
         if let Some(problem) = read.known.problem.as_ref().filter(|_| read.known.enabled) {
-            eprintln!("adroit-next: {problem}");
+            eprintln!("adroit: {problem}");
         }
         on.extend(read.known.on(Runs::Machine).cloned());
     }
@@ -492,17 +492,12 @@ default = 5
 
     #[test]
     fn adroit_s_own_run_from_this_program_unless_turned_off() {
-        let on = turned_on(
-            &BTreeMap::new(),
-            Path::new("/c"),
-            Path::new("/p/adroit-next"),
-        )
-        .unwrap();
+        let on = turned_on(&BTreeMap::new(), Path::new("/c"), Path::new("/p/adroit")).unwrap();
 
         assert_eq!(on[0].manifest.id, "adroit.resources");
         assert_eq!(
             on[0].manifest.entry.command,
-            ["/p/adroit-next", "extension", "resources"]
+            ["/p/adroit", "extension", "resources"]
         );
         assert_eq!(
             on[0].settings,
@@ -603,7 +598,7 @@ default = 5
         Installed {
             file: Arc::new(SettingsFile::new(dir.join("settings.toml"))),
             folder: dir.into(),
-            program: "/p/adroit-next".into(),
+            program: "/p/adroit".into(),
             dir: dir.join("state/extensions"),
         }
     }

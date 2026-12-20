@@ -7,7 +7,7 @@
 // Whatever is sent again goes under the key it was first sent with, so the
 // agent runs it once.
 
-import { type SessionChat, unanswered } from "@next-adroit/chat";
+import { type SessionChat, unanswered } from "@adroit/chat";
 import type { DraftComposer, DraftStorage, PromptDrafts } from "./prompt-drafts.ts";
 
 type Request = Parameters<SessionChat["prompt"]>[0];

@@ -27,7 +27,7 @@ describe("the device kept in the browser", () => {
 
   it("is nothing when what is kept does not read", () => {
     const storage = new MemoryStorage();
-    storage.setItem("adroit-next.device", "{");
+    storage.setItem("adroit.device", "{");
 
     expect(loadDevice(storage)).toBeUndefined();
   });

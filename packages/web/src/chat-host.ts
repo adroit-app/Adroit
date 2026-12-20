@@ -3,7 +3,7 @@
 
 import type { CompletionProvider, FileFinder } from "@adroit-app/chat-core";
 import { fileFinder, type HostTransport, pathProvider } from "@adroit-app/chat-core/host";
-import type { Link } from "@next-adroit/link";
+import type { Link } from "@adroit/link";
 
 export type HostReply = { op: "answered"; value: unknown } | { op: "refused"; reason: string };
 

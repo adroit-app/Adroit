@@ -1,6 +1,6 @@
 #!/usr/bin/env perl
 # Copies a program into a folder under the name Tauri looks for a bundled
-# program by: its name and the target it was built for, `adroit-next-<target>`.
+# program by: its name and the target it was built for, `adroit-<target>`.
 use strict;
 use warnings;
 use File::Basename qw(basename);

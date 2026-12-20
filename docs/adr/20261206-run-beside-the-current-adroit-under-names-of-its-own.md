@@ -1,6 +1,6 @@
 # Run beside the current Adroit under names of its own
 
-Status: Accepted
+Status: Superseded by `20261221-take-the-name-adroit-and-keep-the-old-one-s-folders-aside.md`
 
 ## Context
 

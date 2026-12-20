@@ -1,0 +1,11 @@
+[package]
+name = "adroit-takeover"
+description = "Taking the name Adroit over on a machine: the folders of the Adroit this one replaces, and those this one kept under its earlier name"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dev-dependencies]
+tempfile.workspace = true

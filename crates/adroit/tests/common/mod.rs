@@ -13,9 +13,8 @@ pub fn seeded(dir: &Path) -> PathBuf {
     static SHARED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     let shared = SHARED.get_or_init(|| {
         let hosts = tempfile::tempdir().unwrap().keep();
-        let copy =
-            adroit_sessions::hosts::install(Path::new(env!("CARGO_BIN_EXE_adroit-next")), &hosts)
-                .unwrap();
+        let copy = adroit_sessions::hosts::install(Path::new(env!("CARGO_BIN_EXE_adroit")), &hosts)
+            .unwrap();
         Command::new(&copy).arg("--version").output().unwrap();
         copy
     });

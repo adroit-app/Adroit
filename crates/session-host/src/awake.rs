@@ -80,14 +80,14 @@ fn inhibitors() -> Vec<(String, Vec<String>)> {
     }
     #[cfg(target_os = "linux")]
     {
-        let reason = format!("adroit-next: session host {}", std::process::id());
+        let reason = format!("adroit: session host {}", std::process::id());
         vec![
             (
                 "systemd-inhibit".into(),
                 vec![
                     "--no-ask-password".into(),
                     "--what=idle".into(),
-                    "--who=adroit-next".into(),
+                    "--who=adroit".into(),
                     format!("--why={reason}"),
                     "--mode=block".into(),
                     "cat".into(),
@@ -97,7 +97,7 @@ fn inhibitors() -> Vec<(String, Vec<String>)> {
                 "gnome-session-inhibit".into(),
                 vec![
                     "--app-id".into(),
-                    "adroit-next".into(),
+                    "adroit".into(),
                     "--reason".into(),
                     reason,
                     "--inhibit".into(),

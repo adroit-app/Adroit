@@ -1,7 +1,7 @@
 // A name on a prompt's first line is saved independently of delivering the
 // prompt, so a slow name save cannot let cancel overtake prompt.
 
-import type { SessionChat } from "@next-adroit/chat";
+import type { SessionChat } from "@adroit/chat";
 import { firstLineName } from "./sessions.ts";
 
 export function namePrompts(

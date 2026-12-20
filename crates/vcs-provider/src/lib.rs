@@ -27,7 +27,7 @@ runs = "machine"
 adroit = "^0.1"
 
 [entry]
-command = ["adroit-next", "extension", "git"]
+command = ["adroit", "extension", "git"]
 
 [[contributes.providers]]
 kind = "vcs"
@@ -46,7 +46,7 @@ runs = "machine"
 adroit = "^0.1"
 
 [entry]
-command = ["adroit-next", "extension", "jj"]
+command = ["adroit", "extension", "jj"]
 
 [[contributes.providers]]
 kind = "vcs"

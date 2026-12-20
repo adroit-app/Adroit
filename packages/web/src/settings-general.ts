@@ -27,7 +27,7 @@ export function folderLines(text: string): string[] {
 /** Where scratch sessions run while the settings name no folder, in the environment `id`. */
 export function scratchByDefault(id = DEFAULT): string {
   const own = id === DEFAULT ? "" : `environments/${id}/`;
-  return `~/.local/share/adroit-next/${own}scratch`;
+  return `~/.local/share/adroit/${own}scratch`;
 }
 
 /** Whether the settings of the environment `id` say if the page is served and the machine announced: the machine reads them from the default one's alone. */

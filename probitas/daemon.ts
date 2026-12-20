@@ -18,7 +18,7 @@ export class DaemonCase {
   readonly marker = `ADROIT_TERMINAL_E2E_RUN=${crypto.randomUUID()}`;
   readonly binary =
     process.env.ADROIT_E2E_BINARY ??
-    fileURLToPath(new URL("../target/debug/adroit-next", import.meta.url));
+    fileURLToPath(new URL("../target/debug/adroit", import.meta.url));
   readonly pageFolder =
     process.env.ADROIT_E2E_PAGE ?? fileURLToPath(new URL("../packages/web/dist/", import.meta.url));
   readonly env = {

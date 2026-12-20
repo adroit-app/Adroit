@@ -9,11 +9,9 @@ import {
 } from "./server.ts";
 
 it("names the program a server runs, and says when it runs in a terminal", () => {
-  expect(serverStanding({ op: "about", version: "0.4.0", service: true })).toBe(
-    "adroit-next 0.4.0",
-  );
+  expect(serverStanding({ op: "about", version: "0.4.0", service: true })).toBe("Adroit 0.4.0");
   expect(serverStanding({ op: "about", version: "0.4.0", service: false })).toBe(
-    "adroit-next 0.4.0 (in a terminal)",
+    "Adroit 0.4.0 (in a terminal)",
   );
 });
 

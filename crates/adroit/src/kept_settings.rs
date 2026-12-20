@@ -706,7 +706,7 @@ mod tests {
     #[test]
     fn a_missing_file_is_made_and_a_value_no_setting_takes_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("adroit-next").join("settings.toml");
+        let path = dir.path().join("adroit").join("settings.toml");
         let file = SettingsFile::new(&path);
 
         file.keep("me.load", "ratio", &json!(0.5)).unwrap();

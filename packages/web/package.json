@@ -1,5 +1,5 @@
 {
-  "name": "@next-adroit/web",
+  "name": "@adroit/web",
   "private": true,
   "type": "module",
   "dependencies": {
@@ -8,9 +8,9 @@
     "@arto-app/markdown": "0.50.1",
     "monaco-editor": "0.58.0",
     "smol-toml": "1.9.1",
-    "@next-adroit/chat": "workspace:*",
-    "@next-adroit/link": "workspace:*",
-    "@next-adroit/term": "workspace:*",
+    "@adroit/chat": "workspace:*",
+    "@adroit/link": "workspace:*",
+    "@adroit/term": "workspace:*",
     "@tabler/icons": "3.55.0",
     "@tauri-apps/api": "2.13.0"
   }

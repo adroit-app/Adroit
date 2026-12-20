@@ -21,7 +21,7 @@ runs = "window"
 adroit = "^0.1"
 
 [entry]
-command = ["adroit-next", "extension", "neovim"]
+command = ["adroit", "extension", "neovim"]
 
 [[contributes.providers]]
 kind = "editor"
@@ -39,7 +39,7 @@ runs = "window"
 adroit = "^0.1"
 
 [entry]
-command = ["adroit-next", "extension", "helix"]
+command = ["adroit", "extension", "helix"]
 
 [[contributes.providers]]
 kind = "editor"
@@ -57,7 +57,7 @@ runs = "window"
 adroit = "^0.1"
 
 [entry]
-command = ["adroit-next", "extension", "emacs"]
+command = ["adroit", "extension", "emacs"]
 
 [[contributes.providers]]
 kind = "editor"
@@ -76,7 +76,7 @@ runs = "window"
 adroit = "^0.1"
 
 [entry]
-command = ["adroit-next", "extension", "other-editor"]
+command = ["adroit", "extension", "other-editor"]
 
 [[contributes.providers]]
 kind = "editor"

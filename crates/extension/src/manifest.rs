@@ -446,10 +446,10 @@ permissions = ["machine.resources"]
 adroit = "^0.1"
 
 [entry]
-command = ["adroit-next", "extension", "resources"]
+command = ["adroit", "extension", "resources"]
 
 [entry.macos]
-command = ["adroit-next", "extension", "resources", "--mac"]
+command = ["adroit", "extension", "resources", "--mac"]
 
 [[contributes.status]]
 id = "memory"
@@ -541,7 +541,7 @@ default = 5
     fn an_extension_needs_a_command_to_run_with() {
         let text = with(
             RESOURCES,
-            "command = [\"adroit-next\", \"extension\", \"resources\"]\n",
+            "command = [\"adroit\", \"extension\", \"resources\"]\n",
             "command = []\n",
         );
 
@@ -555,7 +555,7 @@ default = 5
     fn a_command_names_a_program() {
         let text = with(
             RESOURCES,
-            "command = [\"adroit-next\", \"extension\", \"resources\", \"--mac\"]",
+            "command = [\"adroit\", \"extension\", \"resources\", \"--mac\"]",
             "command = [\"\"]",
         );
 

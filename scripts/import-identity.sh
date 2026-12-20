@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Import the identity "lambdalisue Release", which a release signs the desktop
+# Import the identity "Adroit Release", which a release signs the desktop
 # app with, into a new keychain of its own, and put that keychain on the
 # search list, so codesign finds the identity by name. Tauri's own import
 # takes only certificates Apple issued, and this one is self-signed.
 #
 #   MACOS_SIGNING_P12 (identity.p12 in base64) and MACOS_SIGNING_PASSWORD in
-#   the environment, as the organization's secrets hold them;
+#   the environment, as the secrets of the environment "release" hold them;
 #   import-identity.sh <keychain to create>
 set -euo pipefail
 

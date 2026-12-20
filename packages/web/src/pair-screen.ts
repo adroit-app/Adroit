@@ -34,7 +34,7 @@ export function pairingInstructions(code: string | undefined, state: PairingStat
           "p",
           { role: "status" },
           state === "closed"
-            ? "Allow pairing in an already connected Adroit: open Settings → Accept connections → Allow pairing. Or run adroit-next pair on the machine. This page will continue automatically."
+            ? "Allow pairing in an already connected Adroit: open Settings → Accept connections → Allow pairing. Or run adroit pair on the machine. This page will continue automatically."
             : state === "busy"
               ? "Other devices are waiting. Finish or refuse those requests in a connected Adroit. This page will try again."
               : "Checking whether the machine accepts pairing requests…",
@@ -50,7 +50,7 @@ export function pairingInstructions(code: string | undefined, state: PairingStat
           ),
           element("p", { className: "code" }, code),
           element("p", {}, "Or enter it with this command on the machine:"),
-          element("pre", {}, "adroit-next pair"),
+          element("pre", {}, "adroit pair"),
         ];
 }
 

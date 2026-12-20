@@ -18,7 +18,7 @@ export type Restarted = "server" | "terminal_host";
 
 /** The program the server runs, as the window names it. */
 export function serverStanding(about: Extract<ServerReply, { op: "about" }>): string {
-  const label = `adroit-next ${about.version}`;
+  const label = `Adroit ${about.version}`;
   return about.service ? label : `${label} (in a terminal)`;
 }
 

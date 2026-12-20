@@ -141,11 +141,8 @@ export function versionLines(
   server: string | undefined,
 ): string[] {
   if (app === undefined)
-    return [server === undefined ? "adroit-next" : `adroit-next ${server} on ${machine}`];
-  return [
-    `adroit-next ${app}`,
-    ...(server === undefined ? [] : [`Server ${server} on ${machine}`]),
-  ];
+    return [server === undefined ? "Adroit" : `Adroit ${server} on ${machine}`];
+  return [`Adroit ${app}`, ...(server === undefined ? [] : [`Server ${server} on ${machine}`])];
 }
 
 export function aboutPage(

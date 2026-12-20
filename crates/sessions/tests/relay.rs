@@ -197,7 +197,7 @@ async fn a_linked_client_subscribes_and_prompts_a_session_through_the_relay() {
 
 #[test]
 fn a_session_stream_names_the_socket_of_its_session() {
-    let dir = Path::new("/run/adroit-next/sessions");
+    let dir = Path::new("/run/adroit/sessions");
 
     assert_eq!(
         socket_for(dir, "session/01abc"),
@@ -207,7 +207,7 @@ fn a_session_stream_names_the_socket_of_its_session() {
 
 #[test]
 fn a_stream_that_names_no_session_or_climbs_out_names_no_socket() {
-    let dir = Path::new("/run/adroit-next/sessions");
+    let dir = Path::new("/run/adroit/sessions");
 
     for name in [
         "terminal/1",

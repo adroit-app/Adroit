@@ -313,7 +313,7 @@ class Session {
       const initialized = await Promise.race([
         this.#ask(INITIALIZE, "initialize", {
           protocolVersion: 2,
-          clientInfo: { name: "adroit-next", version: "0.0.0" },
+          clientInfo: { name: "adroit", version: "0.0.0" },
           capabilities: {},
         }),
         failed,

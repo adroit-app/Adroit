@@ -43,7 +43,7 @@ it("pairing again with a machine kept moves it to its new address", () => {
 
 it("reads a list that does not parse as none", () => {
   const storage = memory();
-  storage.setItem("adroit-next.machines", "{");
+  storage.setItem("adroit.machines", "{");
   expect(loadMachines(storage)).toEqual([]);
 });
 

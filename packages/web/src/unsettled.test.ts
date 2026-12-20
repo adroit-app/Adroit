@@ -1,4 +1,4 @@
-import type { PromptFate, SessionChat } from "@next-adroit/chat";
+import type { PromptFate, SessionChat } from "@adroit/chat";
 import { describe, expect, it } from "vitest";
 import { PromptDrafts } from "./prompt-drafts.ts";
 import { showsAgain, UnsettledPrompts } from "./unsettled.ts";

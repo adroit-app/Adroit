@@ -44,7 +44,7 @@ fn jj(cwd: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
-/// The `adroit-next mcp` an agent runs, spoken to as the agent would.
+/// The `adroit mcp` an agent runs, spoken to as the agent would.
 struct Mcp {
     _child: tokio::process::Child,
     to: ChildStdin,
@@ -54,7 +54,7 @@ struct Mcp {
 
 impl Mcp {
     fn run(state: &Path, session: &str) -> Self {
-        let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args(["mcp", "--state", state.to_str().unwrap()])
             .env("ADROIT_SESSION_SECRET", session)
             .stdin(Stdio::piped())
@@ -147,7 +147,7 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     )
     .unwrap();
     let mut _server = Running(
-        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args([
                 "serve",
                 "--no-listen",
@@ -364,7 +364,7 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
         Value::Null
     );
     _server = Running(
-        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args([
                 "serve",
                 "--no-listen",
@@ -397,7 +397,7 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
 #[test]
 fn a_session_id_without_its_private_credential_cannot_run_the_mcp_server() {
     let dir = tempfile::tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+    let output = Command::new(env!("CARGO_BIN_EXE_adroit"))
         .args(["mcp", "--state", dir.path().to_str().unwrap()])
         .env("ADROIT_SESSION", "someone-else")
         .env_remove("ADROIT_SESSION_SECRET")
@@ -418,7 +418,7 @@ async fn explicit_models_are_native_choices_and_fallbacks_receive_no_first_promp
     let settings = dir.path().join("settings.toml");
     std::fs::write(&settings,format!("[[agents]]\nid = \"choose\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"accept\"]\n[[agents]]\nid = \"fallback\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"fallback\"]\n[[agents]]\nid = \"context\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"context\"]\n",agent.display().to_string(),accepted_log.display().to_string(),agent.display().to_string(),fallback_log.display().to_string(),agent.display().to_string(),context_log.display().to_string())).unwrap();
     let _server = Running(
-        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args([
                 "serve",
                 "--no-listen",
@@ -661,7 +661,7 @@ async fn peer_profiles_use_the_machine_default_and_refuse_mismatches_before_laun
     let settings = dir.path().join("settings.toml");
     std::fs::write(&settings,format!("default_profile = \"work\"\n[[agents]]\nid = \"private\"\nkind = \"acp\"\ncommand = [\"must-not-launch-the-callers-account\"]\n[[agents]]\nid = \"work\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, \"idle-query\"]\n",agent.display().to_string())).unwrap();
     let _server = Running(
-        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args([
                 "serve",
                 "--no-listen",
@@ -989,7 +989,7 @@ async fn an_agent_reads_a_conversation_larger_than_one_link_message() {
     )
     .unwrap();
     let _server = Running(
-        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args([
                 "serve",
                 "--no-listen",

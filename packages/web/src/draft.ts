@@ -5,7 +5,7 @@
 
 import type { ContentBlock, SessionConfigOption } from "@adroit-app/chat-core";
 import type { AdroitChat } from "@adroit-app/chat-ui";
-import { startupOptions } from "@next-adroit/chat";
+import { startupOptions } from "@adroit/chat";
 import { element } from "./dom.ts";
 import { draftConnection, type StartRefused } from "./draft-connection.ts";
 import { icon } from "./icons.ts";

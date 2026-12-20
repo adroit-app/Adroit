@@ -42,7 +42,7 @@ wasm:
     wasm-bindgen --target web --out-dir packages/term/wasm \
         target/wasm32-unknown-unknown/release/adroit_term_view.wasm
 
-# Build the browser page `adroit-next serve --page packages/web/dist` serves.
+# Build the browser page `adroit serve --page packages/web/dist` serves.
 page: wasm
     ADROIT_BUILT={{ built }} bunx --bun vite build --config packages/web/vite.config.ts --logLevel warn
 
@@ -106,14 +106,14 @@ details-check: playwright-pin storybook-build
 
 # The bundling settings are kept out of `tauri.conf.json`, as building the
 # app checks every program it bundles is there.
-# Bundle the desktop app, with the `adroit-next` it starts, into target/release/bundle.
+# Bundle the desktop app, with the `adroit` it starts, into target/release/bundle.
 app *args: page (bundle args)
 
 # `args` go to `tauri build`, such as `--bundles deb`.
 # Bundle the desktop app from the page already built.
 bundle *args:
-    ADROIT_BUILT={{ built }} cargo build --release --locked -p adroit-next
-    perl scripts/sidecar.pl target/release/adroit-next crates/desktop-app/binaries
+    ADROIT_BUILT={{ built }} cargo build --release --locked -p adroit
+    perl scripts/sidecar.pl target/release/adroit crates/desktop-app/binaries
     cd crates/desktop-app && bun x tauri build --config tauri.bundle.json {{ args }}
 
 # Xcode builds it, not the development shell's SDK, and rustup is answered

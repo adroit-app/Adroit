@@ -31,7 +31,7 @@ permissions = ["agents"]
 adroit = "^0.1"
 
 [entry]
-command = ["adroit-next", "extension", "usage-limits"]
+command = ["adroit", "extension", "usage-limits"]
 
 [[contributes.details]]
 id = "limits"

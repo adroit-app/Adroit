@@ -1,4 +1,4 @@
-import { type Channel, type ConversationReplay, sessionChat } from "@next-adroit/chat";
+import { type Channel, type ConversationReplay, sessionChat } from "@adroit/chat";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { PromptDrafts } from "../src/prompt-drafts.ts";
 import { shell } from "../src/shell.ts";

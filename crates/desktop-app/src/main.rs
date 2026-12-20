@@ -1,4 +1,4 @@
-//! The adroit-next desktop app: the browser page in a window of its own,
+//! The adroit desktop app: the browser page in a window of its own,
 //! reaching Adroit Link through the commands below, which the shell answers
 //! with the links it holds.
 
@@ -59,7 +59,7 @@ impl Heard {
         match self.listen() {
             Ok(nearby) => nearby.found(),
             Err(e) => {
-                eprintln!("adroit-next-desktop: no machine is heard on the network: {e}");
+                eprintln!("adroit-desktop: no machine is heard on the network: {e}");
                 Vec::new()
             }
         }
@@ -188,7 +188,7 @@ async fn chat_host(window: Window, command: String, args: Value) -> Result<Value
 /// Tells what failed in the page, which shows it nowhere else.
 #[tauri::command]
 fn page_error(message: String) {
-    eprintln!("adroit-next-desktop: the page: {message}");
+    eprintln!("adroit-desktop: the page: {message}");
 }
 
 #[tauri::command]
@@ -273,8 +273,15 @@ fn conversation_window(
 }
 
 fn main() {
+    // Before the webview opens what the page stored, and any window the state.
+    if let Some(places) = adroit_takeover::Places::find()
+        && let Err(e) = adroit_takeover::take_over(&places)
+    {
+        eprintln!("adroit-desktop: {e}");
+        std::process::exit(1);
+    }
     let Some(home) = Home::find() else {
-        eprintln!("adroit-next-desktop: no state folder: set HOME");
+        eprintln!("adroit-desktop: no state folder: set HOME");
         std::process::exit(1);
     };
     tauri::Builder::default()
@@ -293,7 +300,7 @@ fn main() {
         .on_menu_event(|app, event| {
             let id = event.id().as_ref();
             if let Err(e) = menu_bar::chosen(app, id) {
-                eprintln!("adroit-next-desktop: menu item {id} failed: {e}");
+                eprintln!("adroit-desktop: menu item {id} failed: {e}");
             }
         })
         .on_window_event(|window, event| {
@@ -306,7 +313,7 @@ fn main() {
                     settings_window::close_when_alone(window.app_handle(), window.label());
                 } else if let Err(e) = menu_bar::set_recording(window.app_handle(), false) {
                     // Closed while recording, the settings window cannot give the keys back itself.
-                    eprintln!("adroit-next-desktop: the menu kept no keys: {e}");
+                    eprintln!("adroit-desktop: the menu kept no keys: {e}");
                 }
             }
         })
@@ -339,7 +346,7 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {
-            eprintln!("adroit-next-desktop: {e}");
+            eprintln!("adroit-desktop: {e}");
             std::process::exit(1);
         });
 }

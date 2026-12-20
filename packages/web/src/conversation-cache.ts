@@ -1,4 +1,4 @@
-import type { ConversationReplay } from "@next-adroit/chat";
+import type { ConversationReplay } from "@adroit/chat";
 
 interface Limits {
   sessions: number;
@@ -14,7 +14,7 @@ const DEFAULT: Limits = {
   deletions: 4096,
   totalBytes: 64 << 20,
   sessionBytes: 512 << 10,
-  database: "adroit-next.conversations",
+  database: "adroit.conversations",
 };
 interface Meta {
   key: string;

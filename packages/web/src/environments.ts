@@ -7,9 +7,9 @@ import type { DeviceStorage } from "./device.ts";
 export const DEFAULT = "default";
 const LONGEST_ID = 16;
 
-const TOLD = "adroit-next.environments.told";
-export const NAMES = "adroit-next.environments.names";
-export const HIDDEN = "adroit-next.environments.hidden";
+const TOLD = "adroit.environments.told";
+export const NAMES = "adroit.environments.names";
+export const HIDDEN = "adroit.environments.hidden";
 
 /** An environment as its machine tells it. */
 export interface Environment {

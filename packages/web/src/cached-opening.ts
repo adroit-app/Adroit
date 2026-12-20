@@ -1,4 +1,4 @@
-import { type ConversationReplay, resumeRefused, type SessionChat } from "@next-adroit/chat";
+import { type ConversationReplay, resumeRefused, type SessionChat } from "@adroit/chat";
 import { cachedConversation } from "./cached-conversation.ts";
 import type { ConversationCache } from "./conversation-cache.ts";
 

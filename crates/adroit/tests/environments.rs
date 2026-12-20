@@ -1,4 +1,4 @@
-//! Environments as the adroit-next program holds them: with a real server,
+//! Environments as the adroit program holds them: with a real server,
 //! terminal host and session hosts, from the command line.
 
 mod common;
@@ -61,7 +61,7 @@ impl Machine {
         let own = dir.path().join("environments/work");
         std::fs::create_dir_all(&own).unwrap();
         std::fs::write(own.join("settings.toml"), settings("work")).unwrap();
-        let server = Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        let server = Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args(["serve", "--no-listen", "--no-listen-web", "--state"])
             .arg(&state)
             .arg("--settings")
@@ -82,7 +82,7 @@ impl Machine {
             .position(|arg| matches!(*arg, "session" | "terminal" | "environment"))
             .unwrap()
             + 2;
-        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args(&args[..verb])
             .arg("--state")
             .arg(&self.state)
@@ -129,7 +129,7 @@ fn a_terminal_is_its_environment_s_and_so_is_what_is_typed_in_it() {
     let told_in = machine.dir.path().join("told");
     let script = format!(
         "(echo \"$ACCOUNT\"; '{}' terminal list --state '{}'; echo done) > '{}' 2>&1; sleep 60",
-        env!("CARGO_BIN_EXE_adroit-next"),
+        env!("CARGO_BIN_EXE_adroit"),
         machine.state.display(),
         told_in.display()
     );

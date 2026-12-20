@@ -106,9 +106,7 @@ async fn session_rules_reach_supported_agents_on_new_resume_and_checkpoint_resto
                 });
                 let mut lines = Lines::new(BufReader::new(read), 1 << 16);
                 let mcp = if !tools.is_empty() {
-                    vec![
-                        json!({"type":"stdio","name":tools,"command":"adroit-next","args":["mcp"]}),
-                    ]
+                    vec![json!({"type":"stdio","name":tools,"command":"adroit","args":["mcp"]})]
                 } else {
                     vec![]
                 };

@@ -21,7 +21,7 @@ runs = "machine"
 adroit = "^0.1"
 
 [entry]
-command = ["adroit-next", "extension", "resources"]
+command = ["adroit", "extension", "resources"]
 
 [[contributes.status]]
 id = "cpu"

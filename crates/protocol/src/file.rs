@@ -265,7 +265,7 @@ mod tests {
             let parsed: FileRequest = serde_json::from_value(wire.clone()).unwrap();
             assert_eq!(serde_json::to_value(parsed).unwrap(), wire);
         }
-        let wire = json!({"op":"scratch", "path":"/data/adroit-next/scratch"});
+        let wire = json!({"op":"scratch", "path":"/data/adroit/scratch"});
         let parsed: FileReply = serde_json::from_value(wire.clone()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), wire);
     }

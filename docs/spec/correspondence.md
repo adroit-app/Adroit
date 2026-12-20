@@ -56,7 +56,7 @@ Importing never delivers a message, opens an agent, restores a current task plan
 or grants permission to request work. A past relay approval does not establish
 which recipients received it.
 
-Use `adroit-next import-correspondence --state <state> --from <old database>
+Use `adroit import-correspondence --state <state> --from <old database>
 --map <mapping.json>`. The source must be a closed, checkpointed database or
 a consistent SQLite backup. A source with a write-ahead log or rollback
 journal is refused; stop old Adroit or export a backup before importing.

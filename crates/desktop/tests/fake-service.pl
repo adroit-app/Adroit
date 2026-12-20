@@ -1,5 +1,5 @@
 #!/usr/bin/env perl
-# A stand-in for `adroit-next service enable`: it writes the arguments it was
+# A stand-in for `adroit service enable`: it writes the arguments it was
 # run with to the file named by FAKE_SERVICE_RECORD, and fails, saying why,
 # when FAKE_SERVICE_FAILS is set.
 use strict;

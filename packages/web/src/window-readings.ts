@@ -3,7 +3,7 @@
 import type { Session } from "./sessions.ts";
 
 type Keep = Pick<Storage, "getItem" | "setItem">;
-const KEY = "adroit-next.read-completions";
+const KEY = "adroit.read-completions";
 
 export class WindowReadings {
   readonly viewer = [...crypto.getRandomValues(new Uint8Array(16))]

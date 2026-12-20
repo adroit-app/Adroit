@@ -1,6 +1,6 @@
 [package]
 name = "adroit-ios-app"
-description = "The adroit-next iOS app: the page in a Tauri webview, reaching Adroit Link as a browser does"
+description = "The adroit iOS app: the page in a Tauri webview, reaching Adroit Link as a browser does"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

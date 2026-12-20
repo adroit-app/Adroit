@@ -55,8 +55,14 @@ pub fn install(program: &Path, hosts: &Path) -> io::Result<PathBuf> {
     Ok(copy)
 }
 
-/// Removes every copy in `hosts` but those in `keep`.
+/// Removes every copy in `hosts` but those in `keep`, whose paths may lead
+/// there through a link.
 pub fn sweep(hosts: &Path, keep: &BTreeSet<PathBuf>) -> io::Result<()> {
+    // One that is gone needs no keeping.
+    let keep: BTreeSet<PathBuf> = keep
+        .iter()
+        .filter_map(|copy| copy.parent()?.canonicalize().ok())
+        .collect();
     let entries = match std::fs::read_dir(hosts) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -64,10 +70,7 @@ pub fn sweep(hosts: &Path, keep: &BTreeSet<PathBuf>) -> io::Result<()> {
     };
     for entry in entries {
         let folder = entry?.path();
-        if !keep
-            .iter()
-            .any(|copy| copy.parent() == Some(folder.as_path()))
-        {
+        if !keep.contains(&folder.canonicalize()?) {
             std::fs::remove_dir_all(&folder)?;
         }
     }
@@ -82,7 +85,7 @@ mod tests {
     use super::*;
 
     fn program(dir: &Path, content: &str) -> PathBuf {
-        let path = dir.join("adroit-next");
+        let path = dir.join("adroit");
         std::fs::write(&path, content).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         path
@@ -147,6 +150,22 @@ mod tests {
         assert!(!old.parent().unwrap().exists());
         assert!(running.exists());
         assert!(new.exists());
+    }
+
+    #[test]
+    fn a_sweep_keeps_a_copy_named_through_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let hosts = dir.path().join("now/hosts");
+        std::os::unix::fs::symlink("now", dir.path().join("before")).unwrap();
+        let running = install(&program(dir.path(), "one"), &hosts).unwrap();
+        let named = dir
+            .path()
+            .join("before")
+            .join(running.strip_prefix(dir.path().join("now")).unwrap());
+
+        sweep(&hosts, &BTreeSet::from([named])).unwrap();
+
+        assert!(running.exists());
     }
 
     #[test]

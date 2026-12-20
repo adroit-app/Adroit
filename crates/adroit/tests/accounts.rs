@@ -5,7 +5,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-const EXE: &str = env!("CARGO_BIN_EXE_adroit-next");
+const EXE: &str = env!("CARGO_BIN_EXE_adroit");
 
 /// The agent of `provider` set up under the id `work` with its own program,
 /// account folder and arguments.

@@ -79,7 +79,7 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v5.0.1
 
-  # The package `nix profile install github:adroit-app/next-Adroit` installs,
+  # The package `nix profile install github:adroit-app/Adroit` installs,
   # built on each system the flake lists from the archive GitHub serves — the
   # source such an install fetches, and the only one with VERSION filled in.
   nix:

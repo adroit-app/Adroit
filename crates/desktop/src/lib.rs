@@ -136,28 +136,28 @@ pub fn state_folder(
         .map(std::path::PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| home.map(|home| std::path::PathBuf::from(home).join(".local/state")))?;
-    Some(base.join("adroit-next"))
+    Some(base.join("adroit"))
 }
 
-/// The `adroit-next` program beside the app's own, as a bundle puts it, or
+/// The `adroit` program beside the app's own, as a bundle puts it, or
 /// else the one on the search path.
 pub fn program() -> PathBuf {
     std::env::current_exe()
         .ok()
-        .map(|app| app.with_file_name("adroit-next"))
+        .map(|app| app.with_file_name("adroit"))
         .filter(|beside| beside.is_file())
-        .unwrap_or_else(|| PathBuf::from("adroit-next"))
+        .unwrap_or_else(|| PathBuf::from("adroit"))
 }
 
 /// Starts this machine's server as the user's service with `program`, the
-/// `adroit-next` program, and says why when it did not start.
+/// `adroit` program, and says why when it did not start.
 pub async fn start_server(mut program: tokio::process::Command) -> Result<(), String> {
     let ran = program
         .args(["service", "enable"])
         .stdin(std::process::Stdio::null())
         .output()
         .await
-        .map_err(|e| format!("adroit-next could not be run: {e}"))?;
+        .map_err(|e| format!("adroit could not be run: {e}"))?;
     if ran.status.success() {
         return Ok(());
     }
@@ -297,15 +297,15 @@ mod tests {
     fn the_state_folder_is_found_where_the_server_keeps_it() {
         assert_eq!(
             state_folder(Some("/x/state".into()), Some("/home/me".into())),
-            Some("/x/state/adroit-next".into())
+            Some("/x/state/adroit".into())
         );
         assert_eq!(
             state_folder(Some("relative".into()), Some("/home/me".into())),
-            Some("/home/me/.local/state/adroit-next".into())
+            Some("/home/me/.local/state/adroit".into())
         );
         assert_eq!(
             state_folder(None, Some("/home/me".into())),
-            Some("/home/me/.local/state/adroit-next".into())
+            Some("/home/me/.local/state/adroit".into())
         );
         assert_eq!(state_folder(None, None), None);
     }

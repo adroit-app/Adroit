@@ -1,4 +1,4 @@
-import type { ConversationReplay } from "@next-adroit/chat";
+import type { ConversationReplay } from "@adroit/chat";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect } from "storybook/test";
 import { cachedConversation } from "../src/cached-conversation.ts";
@@ -29,7 +29,7 @@ export const Storage: StoryObj = {
   render: () => element("p", { className: "cache-test-result" }, "Checking saved history…"),
   play: async ({ canvasElement }) => {
     const limits = {
-      database: "adroit-next.cache-fixture",
+      database: "adroit.cache-fixture",
       sessions: 2,
       totalBytes: 4096,
       sessionBytes: 512,
@@ -120,10 +120,10 @@ function delayedReconnect(lateCache = false) {
     close();
   };
   void (async () => {
-    const { sessionChat } = await import("@next-adroit/chat");
+    const { sessionChat } = await import("@adroit/chat");
     const { openCachedConversation } = await import("../src/cached-opening.ts");
     const cache = new ConversationCache(indexedDB, {
-      database: "adroit-next.delayed-cache-fixture",
+      database: "adroit.delayed-cache-fixture",
     });
     await cache.put("fixture", "session", saved("Saved history before the network replies."));
     if (!active) return;

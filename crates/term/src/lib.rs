@@ -27,7 +27,7 @@ use std::path::Path;
 /// writes its log to `daemon.log` beside the socket, and to standard error.
 pub fn serve(socket: &Path) -> std::result::Result<(), String> {
     let argv: [OsString; 4] = [
-        "adroit-next terminal-host".into(),
+        "adroit terminal-host".into(),
         "serve".into(),
         "--socket".into(),
         socket.into(),

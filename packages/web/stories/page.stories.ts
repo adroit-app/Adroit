@@ -907,7 +907,7 @@ const ASK_SETTINGS: AskSettings = async (request) =>
         : request.op === "themes"
           ? {
               op: "themes",
-              folder: "~/.config/adroit-next/themes",
+              folder: "~/.config/adroit/themes",
               themes: [
                 { name: "Midnight Mine", text: OWN_THEME },
                 { name: "Half done", text: "background = #101010\n" },

@@ -37,7 +37,7 @@ async fn terminal_fixture_stops_its_daemon_even_when_assertions_unwind() {
     }
     let socket = dir.path().join("terminal.sock");
     let mut daemon = Running(
-        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args(["terminal-host", "--socket"])
             .arg(&socket)
             .spawn()
@@ -94,7 +94,7 @@ async fn terminal_tools_use_felis_capture_keys_and_native_command_completion() {
     )
     .unwrap();
     let _server = Running(
-        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args([
                 "serve",
                 "--no-listen",

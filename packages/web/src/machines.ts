@@ -3,8 +3,8 @@
 
 import type { DeviceStorage } from "./device.ts";
 
-export const MACHINES = "adroit-next.machines";
-const REMOVED = "adroit-next.machines.removed";
+export const MACHINES = "adroit.machines";
+const REMOVED = "adroit.machines.removed";
 
 /** A machine besides the one that served the page. */
 export interface Machine {

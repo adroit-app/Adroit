@@ -30,7 +30,7 @@ pub struct Neovim {
 pub fn start(app: &AppHandle) {
     let defaults = Options::default();
     let options = Options {
-        app_name: "adroit-next-prompt".into(),
+        app_name: "adroit-prompt".into(),
         program: nvim().map_or(defaults.program.clone(), Into::into),
         ..defaults
     };
@@ -122,7 +122,7 @@ async fn relay(app: AppHandle, mut notices: UnboundedReceiver<Notice>) {
             forget(&mut opened, &label, &editor);
         }
         if let Err(error) = app.emit_to(label.as_str(), EVENT, value) {
-            eprintln!("adroit-next-desktop: a window was gone before its editor's notice: {error}");
+            eprintln!("adroit-desktop: a window was gone before its editor's notice: {error}");
         }
     }
 }

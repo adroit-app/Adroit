@@ -1,7 +1,7 @@
 // The browser's key and the machine it paired with, kept in localStorage so
 // the page links again without pairing.
 
-const KEY = "adroit-next.device";
+const KEY = "adroit.device";
 
 /** A device paired with a machine. */
 export interface Device {
@@ -61,7 +61,7 @@ function fromHex(hex: string): Uint8Array {
   return new Uint8Array(pairs.map((pair) => Number.parseInt(pair, 16)));
 }
 
-/** The code `hash`, a page address's fragment, gives to pair with, as `adroit-next open` writes it. */
+/** The code `hash`, a page address's fragment, gives to pair with, as `adroit open` writes it. */
 export function pairingCode(hash: string): string | undefined {
   return /^#pair=(\d{6})$/.exec(hash)?.[1];
 }

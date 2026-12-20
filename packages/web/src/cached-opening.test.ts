@@ -1,4 +1,4 @@
-import type { SessionChat } from "@next-adroit/chat";
+import type { SessionChat } from "@adroit/chat";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   openCachedConversation,
@@ -138,8 +138,8 @@ it("lets the renderer attach while a late cache read remains pending", async () 
 
 for (const retired of ["closed", "live"] as const) {
   it(`does not mount a late saved preview after it is ${retired}`, async () => {
-    let release!: (value: import("@next-adroit/chat").ConversationReplay) => void;
-    const stored = new Promise<import("@next-adroit/chat").ConversationReplay>((resolve) => {
+    let release!: (value: import("@adroit/chat").ConversationReplay) => void;
+    const stored = new Promise<import("@adroit/chat").ConversationReplay>((resolve) => {
       release = resolve;
     });
     const preview = prepareConversationPreview({

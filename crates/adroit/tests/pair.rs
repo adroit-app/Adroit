@@ -18,7 +18,7 @@ impl Drop for Running {
 }
 
 fn command(args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_adroit-next"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_adroit"));
     command.args(args);
     command
 }

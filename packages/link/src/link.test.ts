@@ -1,4 +1,4 @@
-// The browser build of Adroit Link against a real `adroit-next serve`: a page
+// The browser build of Adroit Link against a real `adroit serve`: a page
 // pairs while the machine's user types its code, then links over WebSocket.
 // Node's own WebSocket stands in for the browser's.
 
@@ -20,7 +20,7 @@ import {
 } from "./index.ts";
 
 const root = join(import.meta.dirname, "..", "..", "..");
-const program = join(root, "target", "debug", "adroit-next");
+const program = join(root, "target", "debug", "adroit");
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -61,7 +61,7 @@ describe("a page linked to a machine", () => {
   let url = "";
 
   beforeAll(async () => {
-    execFileSync("cargo", ["build", "-p", "adroit-next"], { cwd: root, stdio: "ignore" });
+    execFileSync("cargo", ["build", "-p", "adroit"], { cwd: root, stdio: "ignore" });
     initSync({
       module: readFileSync(join(import.meta.dirname, "..", "wasm", "adroit_link_web_bg.wasm")),
     });

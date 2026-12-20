@@ -1,5 +1,5 @@
-import type { Link } from "@next-adroit/link";
-import { TerminalView } from "@next-adroit/term";
+import type { Link } from "@adroit/link";
+import { TerminalView } from "@adroit/term";
 import { element } from "./dom.ts";
 import { noteTerminalInput } from "./relays.ts";
 import { agentLabel, type Session, type SessionsReply } from "./sessions.ts";

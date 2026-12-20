@@ -69,10 +69,10 @@ describe("recentFolders", () => {
       recentFolders(
         [
           session("/s/2026-12-17-x", 2, { scratch: true }),
-          session("/home/me/.local/share/adroit-next/scratch", 3),
+          session("/home/me/.local/share/adroit/scratch", 3),
           session("/w/a", 1),
         ],
-        "/home/me/.local/share/adroit-next/scratch",
+        "/home/me/.local/share/adroit/scratch",
       ),
     ).toEqual([{ path: "/w/a", agent: "claude" }]);
   });

@@ -2,28 +2,28 @@
 
 A program that runs as the machine's user, such as an assistant or a
 script, reads the machine's sessions and asks them to go on with
-`adroit-next session`, through the machine's running server, and works
-in its terminals with `adroit-next terminal`. What it does
+`adroit session`, through the machine's running server, and works
+in its terminals with `adroit terminal`. What it does
 is shown in every window as if it were done there.
 
 ```console
-$ adroit-next session start [--dir <path>] [--worktree [<name>] [--base <rev>]] [--name <name>]
+$ adroit session start [--dir <path>] [--worktree [<name>] [--base <rev>]] [--name <name>]
       [--profile <id>] [--agent <agent>] [--model <model>]
       [--permissions default|read_only | --permissions-file <path>] [--json] [-- <prompt>]
-$ adroit-next session list [--dir <path>] [--ended] [--json]
-$ adroit-next session show <session> [--turns <n>] [--json]
-$ adroit-next session send <session> [--from <name>] [--json] [-- <prompt>]
-$ adroit-next session wait <session> [--timeout <secs>] [--json]
-$ adroit-next session watch [--since <seq>] [--once]
-$ adroit-next session events <session> [--from <seq>] [--follow]
-$ adroit-next session answer <session> [--question <id>] (--allow | --deny | --option <id> | --reply <text>...) [--json]
-$ adroit-next session interrupt <session> [--json]
-$ adroit-next session end <session> [--json]
-$ adroit-next session rename <session> <name> [--json]
-$ adroit-next session resume <session> [--json]
-$ adroit-next session forget <session> [--json]
-$ adroit-next session tui <session> [--cols <n>] [--rows <n>] [--json]
-$ adroit-next session changes <session> [--json]
+$ adroit session list [--dir <path>] [--ended] [--json]
+$ adroit session show <session> [--turns <n>] [--json]
+$ adroit session send <session> [--from <name>] [--json] [-- <prompt>]
+$ adroit session wait <session> [--timeout <secs>] [--json]
+$ adroit session watch [--since <seq>] [--once]
+$ adroit session events <session> [--from <seq>] [--follow]
+$ adroit session answer <session> [--question <id>] (--allow | --deny | --option <id> | --reply <text>...) [--json]
+$ adroit session interrupt <session> [--json]
+$ adroit session end <session> [--json]
+$ adroit session rename <session> <name> [--json]
+$ adroit session resume <session> [--json]
+$ adroit session forget <session> [--json]
+$ adroit session tui <session> [--cols <n>] [--rows <n>] [--json]
+$ adroit session changes <session> [--json]
 ```
 
 A session is named by its id or its code, or while it runs by a name no
@@ -122,12 +122,12 @@ offers them.
 ## Terminals
 
 ```console
-$ adroit-next terminal list
-$ adroit-next terminal start [--cwd <path>] [--name <name>] [-- <program> <args>...]
-$ adroit-next terminal stop <id>
-$ adroit-next terminal input <id> [--text <text>] [--paste <text>] [--keys <key>...] [--json]
-$ adroit-next terminal screen <id> [--json]
-$ adroit-next terminal wait <id> (--text <text> | --regex <regex>) [--new] [--timeout <secs>] [--json]
+$ adroit terminal list
+$ adroit terminal start [--cwd <path>] [--name <name>] [-- <program> <args>...]
+$ adroit terminal stop <id>
+$ adroit terminal input <id> [--text <text>] [--paste <text>] [--keys <key>...] [--json]
+$ adroit terminal screen <id> [--json]
+$ adroit terminal wait <id> (--text <text> | --regex <regex>) [--new] [--timeout <secs>] [--json]
 ```
 
 A terminal is named by its id, as `list` and `start` print it. `--name` says
@@ -159,16 +159,16 @@ with 1.
 ## Other machines
 
 ```console
-$ adroit-next machine add <address> [--name <name>]
-$ adroit-next machine list [--json]
-$ adroit-next machine rename <name> <to>
-$ adroit-next machine remove <name>
-$ adroit-next --machine <name> session …
-$ adroit-next --machine <name> terminal …
+$ adroit machine add <address> [--name <name>]
+$ adroit machine list [--json]
+$ adroit machine rename <name> <to>
+$ adroit machine remove <name>
+$ adroit --machine <name> session …
+$ adroit --machine <name> terminal …
 ```
 
 `machine add` pairs this computer with the server of another machine, as a
-device of its own: it prints a code, to be typed into `adroit-next pair` run
+device of its own: it prints a code, to be typed into `adroit pair` run
 on that machine. The machine is kept under a name, its host's unless
 `--name` gives one, and the names stay distinct. Adding a machine paired
 before keeps its name and takes the new address.
@@ -185,12 +185,12 @@ and the command exits with 1.
 ## Environments
 
 ```console
-$ adroit-next environment list [--json]
-$ adroit-next environment add <id> [--name <name>]
-$ adroit-next environment rename <id> <name>
-$ adroit-next environment delete <id>
-$ adroit-next --environment <id> session …
-$ adroit-next --environment <id> terminal …
+$ adroit environment list [--json]
+$ adroit environment add <id> [--name <name>]
+$ adroit environment rename <id> <name>
+$ adroit environment delete <id>
+$ adroit --environment <id> session …
+$ adroit --environment <id> terminal …
 ```
 
 `--environment` runs a `session` or `terminal` command in that
@@ -208,13 +208,13 @@ while a session or terminal runs there. `--json` prints each environment as an o
 ## The service
 
 ```console
-$ adroit-next service enable [--state <path>] [-- <serve options>...]
-$ adroit-next service disable [--state <path>]
-$ adroit-next service restart
-$ adroit-next service status [--state <path>]
+$ adroit service enable [--state <path>] [-- <serve options>...]
+$ adroit service disable [--state <path>]
+$ adroit service restart
+$ adroit service status [--state <path>]
 ```
 
-`enable` runs `adroit-next serve` as the user's service, with the options
+`enable` runs `adroit serve` as the user's service, with the options
 given, from login and without a terminal, and starts it again when it
 stops: a launchd agent on macOS, a systemd user unit elsewhere. Run again,
 it restarts the service with what it now names. What the server reports is
@@ -224,6 +224,9 @@ the `PATH` and `XDG_CONFIG_HOME` `enable` was run with, where agents and
 the programs they run are found and its settings are read. It runs the
 program as it was called, so a link a package manager moves on an update
 runs the updated one.
+
+`enable` also removes the services an Adroit before 0.12 left, whose program
+the update took away.
 
 What sessions and terminals run under the service is not held back as
 background work: a build there gets the share of the machine it would get
@@ -240,6 +243,6 @@ a terminal. A server started in a terminal goes on in the same process and
 terminal, running the program installed now.
 
 A window built together with its machine's server, as the desktop app and
-its `adroit-next` are, also knows when the server was built. When the server
+its `adroit` are, also knows when the server was built. When the server
 answering it was built before the window, the window says so and offers the
 restart, as happens when the app is updated while its server runs on.

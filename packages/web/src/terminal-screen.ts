@@ -1,5 +1,5 @@
-import type { TerminalChannel } from "@next-adroit/term";
-import { TerminalView } from "@next-adroit/term";
+import type { TerminalChannel } from "@adroit/term";
+import { TerminalView } from "@adroit/term";
 import { element } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { keysIn } from "./keys.ts";

@@ -1,7 +1,11 @@
 # The desktop app
 
-`adroit-next-desktop` shows the same window a browser does, in a window of
+`adroit-desktop` shows the same window a browser does, in a window of
 its own, for the machine it runs on.
+
+Where an Adroit before 0.12 was used, the first start keeps its settings,
+state and scratch folders whole, under another name beside Adroit's own, and
+imports nothing from them. The command line does the same when it comes first.
 
 The app links to that machine's server as its own user, with no pairing, as
 soon as the server runs, and links again whenever the link is lost. It needs
@@ -57,15 +61,15 @@ conversation shows can be opened, shown in Finder, shared and copied with
 the system, as [the Chat's requests of its host](chat-host.md) say.
 
 While this machine's server is not running, the app says so and offers to
-start it as the user's service, as `adroit-next service enable` does, with
+start it as the user's service, as `adroit service enable` does, with
 the PATH the user's login shell sets up, so the server finds the agents a
 terminal finds; it links as soon as the server runs. The app as it is installed carries the
-`adroit-next` it starts, so nothing else need be installed first.
+`adroit` it starts, so nothing else need be installed first.
 
 Prompts are written in Neovim: the app runs Neovim beside it, through
 adroit-chat, and the conversation's prompt is drawn from it, holding the
 conversation's draft. The user's own Neovim configuration applies, under its
-own application name, `adroit-next-prompt`. The conversation's own keys, such
+own application name, `adroit-prompt`. The conversation's own keys, such
 as the one that sends, act before Neovim sees them. Text an input method
 composes is shown at the cursor and typed as it is committed. When Neovim
 cannot be started, or ends, the conversation's own prompt is used instead.

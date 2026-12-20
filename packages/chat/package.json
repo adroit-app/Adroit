@@ -1,5 +1,5 @@
 {
-  "name": "@next-adroit/chat",
+  "name": "@adroit/chat",
   "private": true,
   "type": "module",
   "dependencies": {

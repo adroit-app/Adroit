@@ -14,7 +14,7 @@ A machine's server carries the page of its own version. It serves the page
 while the top-level boolean `serve_page` in the machine's settings is on,
 which the General settings switch; it is off by default. A change takes effect
 at once, with no restart. Turning it off stops new pages from opening; windows
-already open and paired devices stay linked. `adroit-next serve --page` serves
+already open and paired devices stay linked. `adroit serve --page` serves
 a page from a folder instead, whatever the setting says.
 
 The page is served to browsers on the machine itself and to what proxies
@@ -28,7 +28,7 @@ may be given as a `localhost` address. The [desktop app](desktop.md)
 asks for the machine's host name or IP address instead, and offers the
 machines it hears on the local network, whose address need not be typed.
 Until the machine accepts pairing requests, the window asks the user to allow
-pairing in an already connected Adroit or with `adroit-next pair` on the
+pairing in an already connected Adroit or with `adroit pair` on the
 machine. Once its request is waiting,
 it shows the code to type in that connected Adroit or on the machine, and
 lists the machine once it has paired. Pairing

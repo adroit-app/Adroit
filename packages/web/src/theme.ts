@@ -1,7 +1,7 @@
 // Which theme this browser draws the page in: the system's, or light or dark
 // as the user chose, kept in the browser.
 
-import type { Palette } from "@next-adroit/term";
+import type { Palette } from "@adroit/term";
 import {
   DEFAULT_THEMES,
   namedTheme,

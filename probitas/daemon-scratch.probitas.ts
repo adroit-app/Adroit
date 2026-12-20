@@ -14,7 +14,7 @@ const scratch = `${picker} [role="option"][data-key="scratch"]`;
 const area = ".content-pane .draft-input";
 const where = '.content-pane input[aria-label="Starts in"]';
 const terminal = ".content-pane .terminal-screen";
-const defaultPath = (d: DaemonCase) => join(d.folder, "data", "adroit-next", "scratch");
+const defaultPath = (d: DaemonCase) => join(d.folder, "data", "adroit", "scratch");
 const exists = (path: string) =>
   access(path).then(
     () => true,

@@ -1,7 +1,7 @@
 // The desktop app's menu bar, as the page sees it: an item chosen runs its
 // action here as its key would, and the menu shows the keys the page binds.
 
-import type { Invoke } from "@next-adroit/link/shell";
+import type { Invoke } from "@adroit/link/shell";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { type Action, isAction } from "./keys.ts";
 import { menuKeys } from "./menu-keys.ts";

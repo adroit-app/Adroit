@@ -1,7 +1,7 @@
 // The startup settings each agent last offered, kept in this browser: reading
 // them starts the agent, which takes seconds.
 import type { SessionConfigOption } from "@adroit-app/chat-core";
-import { startupOptions } from "@next-adroit/chat";
+import { startupOptions } from "@adroit/chat";
 import type { DraftStorage } from "./prompt-drafts.ts";
 
 interface Known {

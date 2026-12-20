@@ -8,10 +8,10 @@ project implicitly.
 
 The settings file's top-level `scratch_dir` is an absolute directory, or a
 path under `~/` on the machine. Empty, the default, uses
-`$XDG_DATA_HOME/adroit-next/scratch`, or `~/.local/share/adroit-next/scratch`
+`$XDG_DATA_HOME/adroit/scratch`, or `~/.local/share/adroit/scratch`
 when that variable names no absolute directory. For an
 [environment](environments.md) other than the default one, the default is
-`adroit-next/environments/<id>/scratch` in the same place. New uses read the setting
+`adroit/environments/<id>/scratch` in the same place. New uses read the setting
 again. The machine's General settings change it, writing it into the
 settings file. Adroit creates a missing folder privately and preserves the contents
 and permissions of an existing one.

@@ -58,8 +58,8 @@ mod tests {
     #[test]
     fn the_folder_is_beside_the_settings_file() {
         assert_eq!(
-            folder(Path::new("/home/me/.config/adroit-next/settings.toml")),
-            PathBuf::from("/home/me/.config/adroit-next/themes"),
+            folder(Path::new("/home/me/.config/adroit/settings.toml")),
+            PathBuf::from("/home/me/.config/adroit/themes"),
         );
     }
 
@@ -108,8 +108,8 @@ mod tests {
     fn a_folder_in_the_home_folder_is_shown_under_the_tilde() {
         let home = Path::new("/home/me");
         assert_eq!(
-            shown(Path::new("/home/me/.config/adroit-next/themes"), Some(home)),
-            "~/.config/adroit-next/themes",
+            shown(Path::new("/home/me/.config/adroit/themes"), Some(home)),
+            "~/.config/adroit/themes",
         );
         assert_eq!(shown(Path::new("/etc/themes"), Some(home)), "/etc/themes");
     }

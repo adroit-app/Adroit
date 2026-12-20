@@ -63,7 +63,7 @@ pub struct Sessions {
     /// The folder each session's files live in.
     pub dir: PathBuf,
     /// The program that runs one session host, and the arguments before its
-    /// own: `adroit-next session-host`.
+    /// own: `adroit session-host`.
     pub host: Vec<String>,
     /// The agents sessions can be started with, by name.
     pub agents: BTreeMap<String, Agent>,
@@ -2316,7 +2316,7 @@ mod tests {
     #[tokio::test]
     async fn an_account_status_is_read_from_the_agents_own_program_in_its_account_folder() {
         use std::os::unix::fs::PermissionsExt;
-        let (mut sessions, dir) = sessions(vec!["adroit-next".into(), "session-host".into()]);
+        let (mut sessions, dir) = sessions(vec!["adroit".into(), "session-host".into()]);
         let program = dir.path().join("claude");
         std::fs::write(
             &program,
@@ -2344,7 +2344,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_account_whose_program_cannot_run_is_unknown_and_one_unread_is_refused() {
-        let (mut sessions, dir) = sessions(vec!["adroit-next".into(), "session-host".into()]);
+        let (mut sessions, dir) = sessions(vec!["adroit".into(), "session-host".into()]);
         sessions.agents.insert(
             "work".into(),
             agent(serde_json::json!({

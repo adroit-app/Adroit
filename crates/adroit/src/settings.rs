@@ -1,5 +1,5 @@
-//! The settings file: `$XDG_CONFIG_HOME/adroit-next/settings.toml`, else
-//! `~/.config/adroit-next/settings.toml`.
+//! The settings file: `$XDG_CONFIG_HOME/adroit/settings.toml`, else
+//! `~/.config/adroit/settings.toml`.
 //!
 //! ```toml
 //! # The agents sessions start with, as adroit-chat describes them; without
@@ -402,7 +402,7 @@ pub(crate) fn parse(text: &str, path: &Path) -> Result<Settings, String> {
 pub fn default_path(xdg_config_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
     Some(
         base(xdg_config_home, home, ".config")?
-            .join("adroit-next")
+            .join("adroit")
             .join("settings.toml"),
     )
 }
@@ -696,11 +696,11 @@ mod tests {
     fn the_settings_file_is_under_xdg_config_home_when_it_is_absolute() {
         assert_eq!(
             default_path(Some("/x/config".into()), Some("/home/me".into())),
-            Some(PathBuf::from("/x/config/adroit-next/settings.toml"))
+            Some(PathBuf::from("/x/config/adroit/settings.toml"))
         );
         assert_eq!(
             default_path(Some("relative".into()), Some("/home/me".into())),
-            Some(PathBuf::from("/home/me/.config/adroit-next/settings.toml"))
+            Some(PathBuf::from("/home/me/.config/adroit/settings.toml"))
         );
         assert_eq!(default_path(None, None), None);
     }

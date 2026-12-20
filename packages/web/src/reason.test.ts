@@ -5,9 +5,7 @@ describe("reasonOf", () => {
   it("says why without the error's type or the program that passed it on", () => {
     expect(
       reasonOf(
-        new Error(
-          "adroit-next: the agent refused session/options: could not read Claude Code options",
-        ),
+        new Error("adroit: the agent refused session/options: could not read Claude Code options"),
       ),
     ).toBe("The agent refused session/options: could not read Claude Code options");
   });

@@ -19,7 +19,7 @@ impl Drop for Running {
 }
 
 fn session(state: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+    Command::new(env!("CARGO_BIN_EXE_adroit"))
         .arg("session")
         .args(&args[..1])
         .args(["--state", state.to_str().unwrap()])
@@ -59,7 +59,7 @@ fn serve(dir: &Path) -> (PathBuf, Running) {
     )
     .unwrap();
     let server = Running(
-        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args([
                 "serve",
                 "--no-listen",

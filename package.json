@@ -1,9 +1,9 @@
 {
-  "name": "next-adroit",
+  "name": "adroit",
   "private": true,
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/adroit-app/next-Adroit.git"
+    "url": "git+https://github.com/adroit-app/Adroit.git"
   },
   "type": "module",
   "workspaces": [

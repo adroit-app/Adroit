@@ -160,7 +160,7 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
     };
     vec![
         MenuSpec {
-            title: "adroit-next",
+            title: "Adroit",
             role: Role::Plain,
             items: app,
         },
@@ -537,14 +537,7 @@ mod tests {
         assert_eq!(
             titles,
             [
-                "adroit-next",
-                "Session",
-                "Edit",
-                "View",
-                "Go",
-                "Layout",
-                "Window",
-                "Help"
+                "Adroit", "Session", "Edit", "View", "Go", "Layout", "Window", "Help"
             ]
         );
     }

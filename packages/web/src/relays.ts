@@ -1,6 +1,6 @@
 // User-reviewed words are distinct from peer messages and native permissions.
 
-import type { Link } from "@next-adroit/link";
+import type { Link } from "@adroit/link";
 import type { Party } from "./correspondence.ts";
 import { type RecordChannel, recordReply } from "./json-reply.ts";
 

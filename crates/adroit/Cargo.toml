@@ -1,6 +1,6 @@
 [package]
-name = "adroit-next"
-description = "The adroit-next program: the server, and the session hosts and the terminal host it runs"
+name = "adroit"
+description = "The adroit program: the server, and the session hosts and the terminal host it runs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,6 +13,7 @@ adroit-chat.workspace = true
 adroit-files.workspace = true
 acp-adapter.workspace = true
 adroit-link = { workspace = true, features = ["native"] }
+adroit-takeover.workspace = true
 adroit-mcp.workspace = true
 adroit-extension.workspace = true
 adroit-extension-host.workspace = true

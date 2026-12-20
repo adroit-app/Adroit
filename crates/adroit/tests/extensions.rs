@@ -32,7 +32,7 @@ impl Drop for Running {
 
 fn serve(state: &Path, settings: &Path) -> Running {
     Running(
-        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args(["serve", "--no-listen", "--no-listen-web", "--state"])
             .arg(state)
             .arg("--settings")
@@ -360,7 +360,7 @@ fn a_setting_an_extension_does_not_declare_keeps_the_server_from_starting() {
     )
     .unwrap();
 
-    let output = Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+    let output = Command::new(env!("CARGO_BIN_EXE_adroit"))
         .args(["serve", "--no-listen", "--no-listen-web", "--state"])
         .arg(&state)
         .arg("--settings")
@@ -621,7 +621,7 @@ fn serve_with_gh(dir: &Path, state: &Path, bin: &Path) -> (Running, Subject) {
         std::env::var("PATH").unwrap_or_default()
     );
     let server = Running(
-        Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
             .args(["serve", "--no-listen", "--no-listen-web", "--state"])
             .arg(state)
             .arg("--settings")

@@ -937,13 +937,13 @@ mod tests {
         round_trip(SettingsRequest::Themes, json!({"op": "themes"}));
         round_trip(
             SettingsReply::Themes {
-                folder: "~/.config/adroit-next/themes".into(),
+                folder: "~/.config/adroit/themes".into(),
                 themes: vec![ThemeFile {
                     name: "Mine".into(),
                     text: "background = #000000\n".into(),
                 }],
             },
-            json!({"op": "themes", "folder": "~/.config/adroit-next/themes", "themes": [
+            json!({"op": "themes", "folder": "~/.config/adroit/themes", "themes": [
                 {"name": "Mine", "text": "background = #000000\n"}
             ]}),
         );

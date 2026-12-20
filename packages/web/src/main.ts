@@ -14,9 +14,9 @@ import {
 import "./page.css";
 import "./focus.css";
 import "./mobile.css";
-import { linkBlobs, sessionChat } from "@next-adroit/chat";
-import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
-import { type Invoke, linkHome, linkMachine } from "@next-adroit/link/shell";
+import { linkBlobs, sessionChat } from "@adroit/chat";
+import { connect, generateCode, generateSecret, init, type Link, pair } from "@adroit/link";
+import { type Invoke, linkHome, linkMachine } from "@adroit/link/shell";
 import { getVersion } from "@tauri-apps/api/app";
 import { addPluginListener, Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -186,6 +186,7 @@ import { profileSignIn, type SignIn, SignInRequired } from "./sign-in.ts";
 import { answerSignIn } from "./sign-in-card.ts";
 import { completing, completions, recentFolders } from "./start-folders.ts";
 import { status } from "./status-line.ts";
+import { takeKept } from "./taken-name.ts";
 import {
   keepTerminals,
   ledTo,
@@ -261,6 +262,7 @@ let homeName = machineName(location.hostname);
 let neovim: Promise<NeovimLink> | undefined;
 // Runs one of the page's actions as its key would, once the keys are bound.
 let runAction: (action: Action) => void = () => {};
+takeKept(localStorage);
 const promptDrafts = new PromptDrafts(localStorage);
 const knownOptions = new KnownOptions(localStorage);
 // Per window: another window's prompt on its way is not this one's to give back.

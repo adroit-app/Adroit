@@ -1,4 +1,4 @@
-import type { ConversationReplay } from "@next-adroit/chat";
+import type { ConversationReplay } from "@adroit/chat";
 import { afterEach, expect, it, vi } from "vitest";
 import { ConversationCache } from "./conversation-cache.ts";
 

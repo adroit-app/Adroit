@@ -1,8 +1,4 @@
-//! The adroit-next program.
-//!
-//! Named apart from the current Adroit's `adroit`, with its state under
-//! `adroit-next` and its own port, so the two run side by side on one
-//! machine.
+//! The adroit program.
 
 use std::ffi::OsString;
 use std::net::SocketAddr;
@@ -36,7 +32,7 @@ mod themes;
 const PAGE: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/page.rs"));
 
 #[derive(Parser)]
-#[command(name = "adroit-next", version, about)]
+#[command(name = "adroit", version, about)]
 struct Cli {
     /// Run a `session`, `terminal` or `environment` command on the machine
     /// of this name, as `machine list` lists them, rather than on this one.
@@ -53,8 +49,8 @@ struct Cli {
 
 #[derive(Args, Clone)]
 struct State {
-    /// The server's state folder [default: $XDG_STATE_HOME/adroit-next,
-    /// else ~/.local/state/adroit-next].
+    /// The server's state folder [default: $XDG_STATE_HOME/adroit,
+    /// else ~/.local/state/adroit].
     #[arg(long)]
     state: Option<PathBuf>,
 }
@@ -63,10 +59,16 @@ impl State {
     /// The state folder, absolute: the server names paths in it to session
     /// hosts and to clients, and keeps the host copies it names there.
     fn resolve(self) -> Result<PathBuf, String> {
-        let state = self
-            .state
-            .or_else(|| default_state(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME")))
-            .ok_or("no state folder: set HOME or pass --state")?;
+        let state = match self.state {
+            Some(state) => state,
+            None => {
+                if let Some(places) = adroit_takeover::Places::find() {
+                    adroit_takeover::take_over(&places)?;
+                }
+                default_state(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME"))
+                    .ok_or("no state folder: set HOME or pass --state")?
+            }
+        };
         std::path::absolute(&state).map_err(|e| format!("{}: {e}", state.display()))
     }
 }
@@ -134,8 +136,8 @@ enum Command {
     Serve {
         #[command(flatten)]
         state: State,
-        /// The settings file [default: $XDG_CONFIG_HOME/adroit-next/settings.toml,
-        /// else ~/.config/adroit-next/settings.toml].
+        /// The settings file [default: $XDG_CONFIG_HOME/adroit/settings.toml,
+        /// else ~/.config/adroit/settings.toml].
         #[arg(long)]
         settings: Option<PathBuf>,
         /// Where paired devices link.
@@ -354,7 +356,7 @@ enum EnvironmentCommand {
 #[derive(Subcommand)]
 enum MachineCommand {
     /// Pair with the machine at an address, and keep it under a name. Run
-    /// `adroit-next pair` there and type the code this prints.
+    /// `adroit pair` there and type the code this prints.
     Add {
         #[command(flatten)]
         state: State,
@@ -987,7 +989,7 @@ fn set_up_agent(id: &str) -> Option<adroit_chat::Agent> {
     match sign_in_agent(state.as_deref(), id) {
         Ok(agent) => agent,
         Err(error) => {
-            eprintln!("adroit-next: the sign-in cannot start: {error}");
+            eprintln!("adroit: the sign-in cannot start: {error}");
             std::process::exit(1);
         }
     }
@@ -1046,7 +1048,7 @@ fn main() -> ExitCode {
         Ok(false) => {}
         Ok(true) => return ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("adroit-next: {e}");
+            eprintln!("adroit: {e}");
             return ExitCode::FAILURE;
         }
     }
@@ -1054,7 +1056,7 @@ fn main() -> ExitCode {
         Ok(None) => {}
         Ok(Some(code)) => return ExitCode::from(u8::try_from(code).unwrap_or(1)),
         Err(e) => {
-            eprintln!("adroit-next: {e}");
+            eprintln!("adroit: {e}");
             return ExitCode::FAILURE;
         }
     }
@@ -1066,18 +1068,18 @@ fn main() -> ExitCode {
     if let Some(name) = machine
         && let Err(e) = reach(&name, &command)
     {
-        eprintln!("adroit-next: {e}");
+        eprintln!("adroit: {e}");
         return ExitCode::FAILURE;
     }
     if let Err(e) = work_in(environment, &command) {
-        eprintln!("adroit-next: {e}");
+        eprintln!("adroit: {e}");
         return ExitCode::FAILURE;
     }
     if let Command::Session { command } = command {
         return match session(command) {
             Ok(()) => ExitCode::SUCCESS,
             Err(failure) => {
-                eprintln!("adroit-next: {}", failure.message);
+                eprintln!("adroit: {}", failure.message);
                 ExitCode::from(failure.code)
             }
         };
@@ -1085,7 +1087,7 @@ fn main() -> ExitCode {
     match run(command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("adroit-next: {e}");
+            eprintln!("adroit: {e}");
             ExitCode::FAILURE
         }
     }
@@ -1160,9 +1162,7 @@ fn machine(command: MachineCommand, runtime: &tokio::runtime::Runtime) -> Result
             let state = state.resolve()?;
             let added =
                 runtime.block_on(machines::add(&state, &address, name.as_deref(), |code| {
-                    println!(
-                        "Run `adroit-next pair` on {address} and type this code there: {code}"
-                    );
+                    println!("Run `adroit pair` on {address} and type this code there: {code}");
                 }))?;
             println!("Paired with {} at {}.", added.name, added.address);
             Ok(())
@@ -1192,6 +1192,8 @@ fn service(command: ServiceCommand) -> Result<(), String> {
     let platform = service::Platform::current();
     match command {
         ServiceCommand::Enable { state, serve } => {
+            let home = std::env::home_dir().ok_or("no home folder")?;
+            service::retire(&home, platform, &service::System)?;
             let folder = state.clone().resolve()?;
             // Where it writes what it reports, before it first runs.
             use std::os::unix::fs::DirBuilderExt;
@@ -1512,7 +1514,7 @@ fn run(command: Command) -> Result<(), String> {
                 ))
                 .map_err(|e| {
                     if adroit_session_host::handshake::needs_sign_in(&e) {
-                        eprintln!("adroit-next: {e}");
+                        eprintln!("adroit: {e}");
                         std::process::exit(adroit_protocol::session::host::SIGN_IN_REQUIRED.into());
                     }
                     e.to_string()
@@ -1628,12 +1630,12 @@ fn run(command: Command) -> Result<(), String> {
 /// it is an absolute path, as the XDG base directory rules ask, else under
 /// `~/.local/state`.
 fn default_state(xdg_state_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
-    Some(settings::base(xdg_state_home, home, ".local/state")?.join("adroit-next"))
+    Some(settings::base(xdg_state_home, home, ".local/state")?.join("adroit"))
 }
 
 /// The folder the scratch folders of the machine's environments are in.
 fn data_folder(xdg_data_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
-    Some(settings::base(xdg_data_home, home, ".local/share")?.join("adroit-next"))
+    Some(settings::base(xdg_data_home, home, ".local/share")?.join("adroit"))
 }
 
 #[derive(Subcommand)]
@@ -1697,7 +1699,7 @@ mod tests {
     #[test]
     fn a_session_host_is_told_its_agent_on_standard_input_alone() {
         assert!(
-            Cli::try_parse_from(["adroit-next", "session-host", "--list"]).is_err(),
+            Cli::try_parse_from(["adroit", "session-host", "--list"]).is_err(),
             "a host without its startup on standard input"
         );
         for flag in [
@@ -1708,20 +1710,13 @@ mod tests {
             "--account-status",
         ] {
             assert!(
-                Cli::try_parse_from([
-                    "adroit-next",
-                    "session-host",
-                    "--list",
-                    "--startup-stdin",
-                    flag,
-                ])
-                .is_err(),
+                Cli::try_parse_from(["adroit", "session-host", "--list", "--startup-stdin", flag,])
+                    .is_err(),
                 "a host took {flag} on its command line"
             );
         }
         assert!(
-            Cli::try_parse_from(["adroit-next", "session-host", "--list", "--startup-stdin"])
-                .is_ok()
+            Cli::try_parse_from(["adroit", "session-host", "--list", "--startup-stdin"]).is_ok()
         );
     }
 
@@ -1767,14 +1762,14 @@ mod tests {
     }
 
     #[test]
-    fn scratch_work_lives_in_data_home_without_colliding_with_classic_adroit() {
+    fn scratch_work_lives_in_data_home() {
         assert_eq!(
             data_folder(Some("/x/data".into()), Some("/home/me".into())),
-            Some(PathBuf::from("/x/data/adroit-next"))
+            Some(PathBuf::from("/x/data/adroit"))
         );
         assert_eq!(
             data_folder(Some("relative".into()), Some("/home/me".into())),
-            Some(PathBuf::from("/home/me/.local/share/adroit-next"))
+            Some(PathBuf::from("/home/me/.local/share/adroit"))
         );
         assert_eq!(data_folder(None, None), None);
     }
@@ -1783,7 +1778,7 @@ mod tests {
     fn the_state_folder_is_under_xdg_state_home_when_it_is_absolute() {
         assert_eq!(
             default_state(Some("/x/state".into()), Some("/home/me".into())),
-            Some(PathBuf::from("/x/state/adroit-next"))
+            Some(PathBuf::from("/x/state/adroit"))
         );
     }
 
@@ -1792,7 +1787,7 @@ mod tests {
         for xdg in [None, Some("relative".into()), Some("".into())] {
             assert_eq!(
                 default_state(xdg, Some("/home/me".into())),
-                Some(PathBuf::from("/home/me/.local/state/adroit-next"))
+                Some(PathBuf::from("/home/me/.local/state/adroit"))
             );
         }
     }

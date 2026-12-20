@@ -1,5 +1,5 @@
 import type { ContentBlock, PromptResponse } from "@adroit-app/chat-core";
-import { type SessionChat, unanswered } from "@next-adroit/chat";
+import { type SessionChat, unanswered } from "@adroit/chat";
 
 /** A first prompt on its way to its session, as the session's conversation shows it. */
 export interface FirstPrompt {

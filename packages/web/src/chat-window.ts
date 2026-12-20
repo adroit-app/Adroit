@@ -10,7 +10,7 @@ import {
   systemOpener,
 } from "@adroit-app/chat-core/host";
 import type { ImageActions, OpenLocation } from "@adroit-app/chat-ui";
-import type { Invoke } from "@next-adroit/link/shell";
+import type { Invoke } from "@adroit/link/shell";
 
 /** What of `<adroit-chat>` the window's requests are answered through. */
 export interface WindowShown {
