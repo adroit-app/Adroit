@@ -518,7 +518,63 @@ export function neighbour(
 ): string | undefined {
   const tab = layout.tabs.find((one) => panes(one.root).some((pane) => pane.id === id));
   if (!tab) return;
-  const rects: Array<{ id: string; left: number; top: number; right: number; bottom: number }> = [];
+  const rects = paneRects(tab.root);
+  const from = rects.find((rect) => rect.id === id);
+  if (!from) return;
+  const choices = rects.flatMap((rect) => {
+    if (rect.id === id) return [];
+    const horizontal = direction === "left" || direction === "right";
+    const touches =
+      direction === "left"
+        ? near(rect.right, from.left)
+        : direction === "right"
+          ? near(rect.left, from.right)
+          : direction === "up"
+            ? near(rect.bottom, from.top)
+            : near(rect.top, from.bottom);
+    const shared = horizontal
+      ? Math.min(rect.bottom, from.bottom) - Math.max(rect.top, from.top)
+      : Math.min(rect.right, from.right) - Math.max(rect.left, from.left);
+    return touches && shared > 1e-9 ? [{ id: rect.id, shared }] : [];
+  });
+  return (
+    choices.find((choice) => choice.id === previous)?.id ??
+    choices.sort((a, b) => b.shared - a.shared)[0]?.id
+  );
+}
+
+/**
+ * The pane of the tab shown that lies along its `side` edge: the focused one
+ * if it does, else `previous`, else the one with the most of the edge.
+ */
+export function edgePane(
+  layout: Layout,
+  side: "left" | "right",
+  previous?: string,
+): string | undefined {
+  const tab = activeTab(layout);
+  if (!tab) return;
+  const along = paneRects(tab.root)
+    .filter((rect) => (side === "left" ? near(rect.left, 0) : near(rect.right, 1)))
+    .sort((a, b) => b.bottom - b.top - (a.bottom - a.top));
+  return (
+    along.find((rect) => rect.id === tab.focused) ??
+    along.find((rect) => rect.id === previous) ??
+    along[0]
+  )?.id;
+}
+
+interface PaneRect {
+  id: string;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Where each pane under `root` lies, in shares of the whole. */
+function paneRects(root: LayoutNode): PaneRect[] {
+  const rects: PaneRect[] = [];
   function visit(node: LayoutNode, left: number, top: number, right: number, bottom: number): void {
     if (node.kind === "pane") {
       rects.push({ id: node.id, left, top, right, bottom });
@@ -541,30 +597,12 @@ export function neighbour(
       bottom,
     );
   }
-  visit(tab.root, 0, 0, 1, 1);
-  const from = rects.find((rect) => rect.id === id);
-  if (!from) return;
-  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
-  const choices = rects.flatMap((rect) => {
-    if (rect.id === id) return [];
-    const horizontal = direction === "left" || direction === "right";
-    const touches =
-      direction === "left"
-        ? near(rect.right, from.left)
-        : direction === "right"
-          ? near(rect.left, from.right)
-          : direction === "up"
-            ? near(rect.bottom, from.top)
-            : near(rect.top, from.bottom);
-    const shared = horizontal
-      ? Math.min(rect.bottom, from.bottom) - Math.max(rect.top, from.top)
-      : Math.min(rect.right, from.right) - Math.max(rect.left, from.left);
-    return touches && shared > 1e-9 ? [{ id: rect.id, shared }] : [];
-  });
-  return (
-    choices.find((choice) => choice.id === previous)?.id ??
-    choices.sort((a, b) => b.shared - a.shared)[0]?.id
-  );
+  visit(root, 0, 0, 1, 1);
+  return rects;
+}
+
+function near(a: number, b: number): boolean {
+  return Math.abs(a - b) < 1e-9;
 }
 
 export function pruneLayout(layout: Layout, keep: (resource: Resource) => boolean): Layout {

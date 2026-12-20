@@ -53,6 +53,64 @@ try {
     await resetting.waitFor({ state: "detached" });
   }
 
+  await page.goto(`${base}?id=content--ended-by-keys&viewMode=story&globals=theme:light`);
+  const mac = await page.evaluate(() => /Mac/.test(navigator.userAgent));
+  const held = mac ? ["Meta"] : ["Control", "Shift"];
+  const stop = async (presses = 1) => {
+    for (const key of held) await page.keyboard.down(key);
+    for (let at = 0; at < presses; at++) await page.keyboard.down("Backspace");
+    await page.keyboard.up("Backspace");
+    for (const key of held) await page.keyboard.up(key);
+  };
+  const ended = page.locator("output");
+  await page.getByLabel("filter").focus();
+  await stop();
+  assert.equal(await asked.count(), 0, "deleting in a field beside it stops nothing");
+  await page.getByLabel("terminal").focus();
+  await stop(3);
+  await asked.waitFor();
+  assert.equal(await ended.textContent(), "", "keys held down do not say yes");
+  await page.keyboard.press("Escape");
+  await asked.waitFor({ state: "detached" });
+  assert.equal(await ended.textContent(), "");
+  await stop();
+  await asked.waitFor();
+  await stop();
+  await asked.waitFor({ state: "detached" });
+  assert.equal(await ended.textContent(), "ended", "the second press ends it");
+
+  await page.goto(`${base}?id=content--ended-by-own-keys&viewMode=story&globals=theme:light`);
+  for (const keys of [["Control+x"], ["Control+q", "e", "z"]]) {
+    await ended.evaluate((one) => {
+      one.textContent = "";
+    });
+    await page.getByLabel("terminal").focus();
+    for (const key of keys) await page.keyboard.press(key);
+    await asked.waitFor();
+    for (const key of keys) {
+      assert.equal(await ended.textContent(), "", "a key on the way to the last says nothing");
+      await page.keyboard.press(key);
+    }
+    await asked.waitFor({ state: "detached" });
+    assert.equal(await ended.textContent(), "ended", `${keys.join(" ")} pressed again ends it`);
+  }
+
+  await page.getByLabel("terminal").focus();
+  await page.keyboard.press("Control+x");
+  await asked.waitFor();
+  await page.keyboard.press("Control+q");
+  await page.keyboard.press("Escape");
+  await asked.waitFor({ state: "detached" });
+
+  await page.goto(`${base}?id=content--ended-together&viewMode=story&globals=theme:light`);
+  await asked.waitFor();
+  await stop();
+  await page.getByRole("dialog", { name: "End the second" }).waitFor();
+  assert.equal(await ended.textContent(), "first ", "the keys answer only the question read");
+  await stop();
+  await asked.waitFor({ state: "detached" });
+  assert.equal(await ended.textContent(), "first second ");
+
   console.log("Answering by key checks passed");
 } finally {
   await browser.close();

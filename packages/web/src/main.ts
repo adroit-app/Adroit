@@ -31,6 +31,7 @@ import {
 import { type CarryBack, carryBack } from "./carry-back.ts";
 import { machineHost, offerSessionPaths } from "./chat-host.ts";
 import { offerImagePicker, offerWindowRequests, shellHost } from "./chat-window.ts";
+import { choosingByTouch } from "./choosing-view.ts";
 import { closeAsked } from "./close-all.ts";
 import { type ContentView, content } from "./content.ts";
 import { ConversationCache } from "./conversation-cache.ts";
@@ -51,6 +52,7 @@ import {
   keptEditor,
   OWN,
 } from "./editors.ts";
+import { Endings } from "./ending.ts";
 import {
   DEFAULT,
   type Environment,
@@ -81,7 +83,7 @@ import { forgetAsked, forgetSession } from "./forget.ts";
 import { InitialPrompts, joinFirst } from "./initial-prompts.ts";
 import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
-import type { Action } from "./keys.ts";
+import type { Action, Area } from "./keys.ts";
 import { KnownOptions } from "./known-options.ts";
 import { describedBy, panes, type Resource, resourceKey } from "./layout.ts";
 import { keepLinked } from "./linked.ts";
@@ -117,7 +119,7 @@ import { followMenu } from "./menu.ts";
 import { nativeSession } from "./native-session.ts";
 import { NEOVIM_EVENT, neovimLink } from "./neovim-link.ts";
 import { Notifier } from "./notifier.ts";
-import { bindKeys } from "./page-keys.ts";
+import { bindKeys, type Row } from "./page-keys.ts";
 import { addressScreen, pairScreen } from "./pair-screen.ts";
 import { pairWhenAccepted } from "./pairing-attempt.ts";
 import { pairingNotices } from "./pairing-notices.ts";
@@ -501,32 +503,7 @@ async function main(): Promise<void> {
   let keysChanged: (() => void) | undefined;
   followKept(() => keysChanged?.());
   const frame = shell(localStorage, narrow);
-  // Navigation by touch chooses what to read without opening the keyboard.
-  // A direct prompt tap or a key can still enter the input.
-  let choosingAView = false;
-  document.addEventListener(
-    "pointerdown",
-    (event) => {
-      choosingAView =
-        (event.target instanceof Node && frame.sidebar.contains(event.target)) ||
-        (narrow.matches &&
-          event.pointerType === "touch" &&
-          !event
-            .composedPath()
-            .some(
-              (node) =>
-                node instanceof HTMLElement && node.matches("adroit-chat, .terminal-screen"),
-            ));
-    },
-    true,
-  );
-  document.addEventListener(
-    "keydown",
-    () => {
-      choosingAView = false;
-    },
-    true,
-  );
+  const choosingAView = choosingByTouch(frame.sidebar, narrow);
   if (desktop && settingsWindow) beSettingsWindow(desktop, frame.element);
   else if (desktop) {
     followKeptZoom();
@@ -748,7 +725,7 @@ async function main(): Promise<void> {
       markShownRead();
     },
     async mount(resource, pane, alive, shownFocused, signal) {
-      const focused = () => shownFocused() && !choosingAView;
+      const focused = () => shownFocused() && !choosingAView();
       const place = places.get(resource.machine);
       if (!place) {
         failed(pane, "This machine is no longer in this window");
@@ -1094,6 +1071,70 @@ async function main(): Promise<void> {
     const { terminal } = reply;
     host.terminals = [...host.terminals.filter((one) => one.id !== terminal.id), terminal];
     show({ kind: "terminal", machine: host.key, id: terminal.id });
+  };
+  /** The terminal or editor of the tree row `row` of `place`, or else the one shown, while it runs. */
+  const programAt = (place: Place, row: Row | undefined): Program | undefined => {
+    if (row !== undefined)
+      return programs.get(place.key)?.find((one) => one.id === row.terminal && one.running);
+    const shown = contents.current;
+    if (shown === undefined) return undefined;
+    return [...programs.values()]
+      .flat()
+      .find((one) => one.running && resourceKey(one.resource) === resourceKey(shown));
+  };
+  const endings = new Endings(
+    ({ title, lost, go }, yes, area) =>
+      askDialog({ title, body: lost, go, risk: "danger" }, yes, { action: "session.stop", area }),
+    (error) => status.failed("It was not ended", error),
+  );
+  const endProgram = (program: Program, area: Area) => {
+    const { resource, host, id, editor } = program;
+    if (resource.kind === "edit") {
+      const close = () => contents.prune((one) => resourceKey(one) !== resourceKey(resource));
+      return endings.press({
+        key: resourceKey(resource),
+        area,
+        async end() {
+          if (edited.get(resourceKey(resource))?.unsaved)
+            return {
+              title: `Close ${baseName(resource.path)}`,
+              lost: "What you typed since the last save is lost.",
+              go: "Close without saving",
+            };
+          close();
+          return undefined;
+        },
+        async force() {
+          close();
+        },
+      });
+    }
+    const ask = async (op: "stop_idle" | "stop") => {
+      const link = places.get(host)?.link;
+      if (!link) throw new Error("its machine is not linked");
+      const reply = await link.ask<TerminalsReply>("terminals", { op, id });
+      if (reply.op === "refused") throw new Error(reply.reason);
+      return reply;
+    };
+    return endings.press({
+      key: resourceKey(resource),
+      area,
+      async end() {
+        const reply = await ask("stop_idle");
+        if (reply.op !== "busy") return undefined;
+        const running = editor ?? reply.program ?? "A program";
+        return {
+          title: `End ${editor === undefined ? terminalName(program) : program.title}`,
+          lost: editor
+            ? `${running} is still open in it, and changes not saved are lost.`
+            : `${running} is still running in it, and ends with it.`,
+          go: "End anyway",
+        };
+      },
+      async force() {
+        await ask("stop");
+      },
+    });
   };
   /** Closes what `closes` names of `place`; resolves with why what was not. */
   const closeOn = async (place: Place, closes: Closable): Promise<string[]> => {
@@ -1638,7 +1679,10 @@ async function main(): Promise<void> {
     const tree = sidebar(Date.now, { name: listed.name }, () => scratchDraft(place), {
       at: (hash) => at(key, home, hash),
       open(hash, where) {
-        if (location.hash === hash) return;
+        if (location.hash === hash) {
+          if (!choosingAView()) contents.focus();
+          return;
+        }
         opening = { hash, where };
         location.hash = hash;
       },
@@ -1892,10 +1936,10 @@ async function main(): Promise<void> {
             id: terminal ?? id ?? "",
           },
           where,
-          !choosingAView,
+          !choosingAView(),
         );
       } else if (edit !== undefined) {
-        contents.open({ kind: "edit", machine: place.key, path: edit }, where, !choosingAView);
+        contents.open({ kind: "edit", machine: place.key, path: edit }, where, !choosingAView());
       } else if (settings !== undefined) {
         contents.hide();
         // The machines are the window's own, and one that does not link is looked into there.
@@ -2022,9 +2066,8 @@ async function main(): Promise<void> {
       else if (action === "pane.equalize") contents.equalize();
       else if (action.startsWith("pane.")) contents.rearrange(action.slice("pane.".length));
     },
-    move(action, area) {
-      return ["content", "prompt", "terminal"].includes(area) && contents.navigate(action);
-    },
+    move: (action) => contents.navigate(action),
+    enter: (action) => contents.enter(action),
     waiting(step) {
       // Every machine's, in the order the tree lists the machines.
       const waiting = everyPlace().flatMap((place) =>
@@ -2105,8 +2148,15 @@ async function main(): Promise<void> {
         status.failed("The terminal could not be opened", error),
       );
     },
-    stop(row) {
+    stops(row) {
       const place = (row?.machine && places.get(row.machine)) || current();
+      const id = row === undefined ? shownId(place) : row.session;
+      return id !== undefined || programAt(place, row) !== undefined;
+    },
+    stop(row, area) {
+      const place = (row?.machine && places.get(row.machine)) || current();
+      const program = programAt(place, row);
+      if (program) return void endProgram(program, area);
       const id = row === undefined ? shownId(place) : row.session;
       const session = place.sessions.find((one) => one.id === id);
       if (session && hasEnded(session)) return forgetOn(place, session);

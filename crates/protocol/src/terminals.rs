@@ -42,6 +42,9 @@ pub enum TerminalsRequest {
     },
     /// Ends a terminal, hanging up its program.
     Stop { id: String },
+    /// Ends a terminal as `Stop` does, but only while its shell waits for a
+    /// command; one that runs anything is answered `Busy` and goes on.
+    StopIdle { id: String },
     /// The terminal's rows as text without colours: those its screen shows,
     /// or with `history` every row it keeps, the scrolled-off ones first.
     Capture {
@@ -73,6 +76,13 @@ pub enum TerminalsReply {
     },
     Stopped {
         id: String,
+    },
+    /// The terminal was left running, for what runs in it.
+    Busy {
+        id: String,
+        /// The program in front in it, when the machine tells.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        program: Option<String>,
     },
     Captured {
         id: String,
@@ -348,6 +358,10 @@ mod tests {
             TerminalsRequest::Stop { id: "t1".into() },
             json!({"op": "stop", "id": "t1"}),
         );
+        round_trip_request(
+            TerminalsRequest::StopIdle { id: "t1".into() },
+            json!({"op": "stop_idle", "id": "t1"}),
+        );
     }
 
     #[test]
@@ -451,6 +465,13 @@ mod tests {
         round_trip_reply(
             TerminalsReply::Stopped { id: "t1".into() },
             json!({"op": "stopped", "id": "t1"}),
+        );
+        round_trip_reply(
+            TerminalsReply::Busy {
+                id: "t1".into(),
+                program: Some("make".into()),
+            },
+            json!({"op": "busy", "id": "t1", "program": "make"}),
         );
     }
 

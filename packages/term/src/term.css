@@ -151,6 +151,10 @@
   opacity: 1;
   overflow: hidden;
 }
+/* The cursor says where typing goes, so only the view typed in has one. */
+.term-view:not(:focus-within) .term-cursor {
+  display: none;
+}
 .term-cursor-glyph {
   user-select: none;
   -webkit-user-select: none;

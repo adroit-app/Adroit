@@ -14,6 +14,7 @@ import {
   cycleTab,
   describedBy,
   type Direction,
+  edgePane,
   equalize,
   exchangeFocused,
   focusPane,
@@ -283,6 +284,10 @@ export function content(frame: Shell, parts: ContentParts) {
       if (touchNavigation && narrow.matches) mounted?.center.focus({ preventScroll: true });
       else if (mounted?.view?.focus) mounted.view.focus();
       else mounted?.center.focus();
+      // A view with nothing to write in, as a stopped session's, takes no
+      // focus; left where it was, the keys would go on from the pane before.
+      if (mounted && !mounted.element.contains(document.activeElement))
+        mounted.center.focus({ preventScroll: true });
     }
   };
   /** Closes what `change` takes out of the layout, unless `parts.closing` asks first. */
@@ -786,6 +791,10 @@ export function content(frame: Shell, parts: ContentParts) {
   narrow.addEventListener("change", resized);
 
   return {
+    /** What the pane selected shows, while the content is in sight. */
+    get current(): Resource | undefined {
+      return shown ? activePane(layout)?.resource : undefined;
+    },
     get layout() {
       return layout;
     },
@@ -796,6 +805,10 @@ export function content(frame: Shell, parts: ContentParts) {
       const replaces = where === "here" && !(pane && mounts.get(pane.id)?.view?.unsent?.());
       const next = { tab: crypto.randomUUID(), pane: crypto.randomUUID() };
       update((replaces ? openInPlace : openResource)(layout, resource, next), focus);
+    },
+    /** Puts the focus in the pane selected, while the content is in sight. */
+    focus() {
+      if (shown) update(layout, true);
     },
     show() {
       shown = true;
@@ -938,10 +951,23 @@ export function content(frame: Shell, parts: ContentParts) {
       update(focusPane(layout, next.pane.id), true);
       return true;
     },
-    focus() {
-      const pane = activePane(layout);
-      const one = pane && mounts.get(pane.id);
-      one?.view?.focus?.();
+    /** Selects the pane `action` comes to first from the tree or the details. */
+    enter(action: string) {
+      const tab = shown ? activeTab(layout) : undefined;
+      if (!tab) return;
+      const all = panes(tab.root);
+      const previous = previousPanes.get(tab.id);
+      const id =
+        action === "window.right"
+          ? edgePane(layout, "left", previous)
+          : action === "window.left"
+            ? edgePane(layout, "right", previous)
+            : action === "window.next"
+              ? all[0]?.id
+              : action === "window.prev"
+                ? all.at(-1)?.id
+                : undefined;
+      if (id !== undefined) focus(id);
     },
     close() {
       this.disconnect();

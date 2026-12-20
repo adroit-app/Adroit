@@ -25,7 +25,10 @@ export interface Row {
 export interface KeyParts {
   picker?(): void;
   layout?(action: Action): void;
-  move?(action: Action, area: Area): boolean;
+  /** Moves between the panes of the content, which has the focus; false when none lies that way. */
+  move?(action: Action): boolean;
+  /** Tells that `action` moves into the content from the tree or the details. */
+  enter?(action: Action): void;
   /** Shows the waiting session `step` after the one shown. */
   waiting(step: 1 | -1): void;
   /** Starts drafting a new session. */
@@ -41,8 +44,13 @@ export interface KeyParts {
   terminal?(command: string[], row: Row | undefined): void;
   /** Restarts, after asking, `what` on the machine `machine`, or else on the window's. */
   restart?(what: Restarted, machine: string | undefined): void;
-  /** Stops the session of the tree row selected, or the one shown; forgets one already stopped. */
-  stop?(row: Row | undefined): void;
+  /** Whether the tree row selected, or else what is shown, is something to stop. */
+  stops?(row: Row | undefined): boolean;
+  /**
+   * Stops the session, terminal or editor of the tree row selected, or the one
+   * shown; forgets a session already stopped. `area` is where it was asked for.
+   */
+  stop?(row: Row | undefined, area: Area): void;
   forget?(row: Row | undefined): void;
   /** Zooms the window a level in or out, or back to the zoom the settings keep. */
   zoom?(step: 1 | -1 | 0): void;
@@ -115,7 +123,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       case "session.resume":
         return parts.resume?.(selectedRow(frame)?.machine);
       case "session.stop":
-        return parts.stop?.(selectedRow(frame));
+        return parts.stop?.(selectedRow(frame), area);
       case "session.forget":
         return parts.forget?.(selectedRow(frame));
       case "server.restart":
@@ -137,8 +145,9 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       case "window.top":
       case "window.bottom":
         if (moveInChat(deepActive(), action)) return;
-        if (!parts.move?.(action, area) && action !== "window.up" && action !== "window.down")
-          movePane(frame, action, area);
+        if (inContent(frame) && parts.move?.(action)) return;
+        if (action !== "window.up" && action !== "window.down")
+          movePane(frame, action, area, parts.enter);
         return;
       case "waiting.next":
         return parts.waiting(1);
@@ -198,6 +207,10 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       event.stopPropagation();
       took.add(event);
       announce(pressed.pending);
+      return;
+    }
+    if (pressed.run === "session.stop" && !takesStop(parts)) {
+      announce();
       return;
     }
     if (pressed.run !== undefined) {
@@ -327,7 +340,8 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
   );
   // WebKit, which draws the desktop app, focuses no link it is clicked on,
   // and nothing at all for a click between the rows: the tree takes the
-  // focus itself, on the row clicked or else the one shown.
+  // focus itself, on the row clicked or else the one shown. It does so ahead
+  // of the row, which may move the focus on to what it opens.
   frame.sidebar.addEventListener(
     "click",
     (event) => {
@@ -339,7 +353,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       else if (paneOf(frame, deepActive() ?? document.body) !== frame.sidebar)
         focusPane(frame, frame.sidebar);
     },
-    { signal: parts.signal },
+    { capture: true, signal: parts.signal },
   );
   // Disabling the focused input can leave focus on body without a focusin.
   document.addEventListener("focusout", () => queueMicrotask(focusChanged), {
@@ -406,6 +420,20 @@ function writes(element: HTMLElement): boolean {
   );
 }
 
+/**
+ * Whether stopping is for the page, rather than deleting in the text being
+ * written: a field beside the conversation, as a filter or a name, is not of
+ * what would be stopped, and a draft has nothing to stop.
+ */
+function takesStop(parts: KeyParts): boolean {
+  const active = deepActive();
+  if (!active || !writes(active)) return true;
+  const own =
+    active.closest(".term-view, .text-editor-text") !== null ||
+    (insideChat(active) && !active.closest(".transcript-search"));
+  return own && parts.stops?.(undefined) !== false;
+}
+
 function panes(frame: Shell): HTMLElement[] {
   return [frame.sidebar, frame.center, frame.details.parentElement]
     .filter((pane): pane is HTMLElement => pane instanceof HTMLElement)
@@ -424,7 +452,18 @@ function paneOf(frame: Shell, active: HTMLElement): HTMLElement | undefined {
   return undefined;
 }
 
-function movePane(frame: Shell, action: Action, area: Area): void {
+/** Whether the content has the focus, as it does while nothing has. */
+function inContent(frame: Shell): boolean {
+  const active = deepActive();
+  return ((active && paneOf(frame, active)) ?? frame.center) === frame.center;
+}
+
+function movePane(
+  frame: Shell,
+  action: Action,
+  area: Area,
+  enter?: (action: Action) => void,
+): void {
   const shown = panes(frame);
   const active = deepActive();
   const at = active === undefined ? -1 : shown.indexOf(paneOf(frame, active) ?? frame.center);
@@ -446,8 +485,10 @@ function movePane(frame: Shell, action: Action, area: Area): void {
   if (
     pane !== undefined &&
     (to !== from || area === "prompt" || area === "editor" || area === "terminal")
-  )
+  ) {
+    if (to !== from && pane === frame.center) enter?.(action);
     focusPane(frame, pane);
+  }
 }
 
 function focusPane(frame: Shell, pane: HTMLElement): void {

@@ -28,7 +28,7 @@ describe("menuKeys", () => {
     expect(keys["tab.next"]).toBeUndefined();
   });
 
-  it("leaves out a chord the prompt keeps for its text, so the menu does not take it there", () => {
+  it("leaves out the keys that stop, which a field beside the conversation and a dialog take", () => {
     expect(menuKeys()["session.stop"]).toBeUndefined();
   });
 

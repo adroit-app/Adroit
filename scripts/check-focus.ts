@@ -106,6 +106,59 @@ try {
   await page.keyboard.type("map");
   assert.equal(await pressed("Backspace"), true, "Backspace must stay the text's own");
   assert.equal(await filter.inputValue(), "ma");
+
+  await page.goto(`${base}?id=content--panes-by-keys&viewMode=story&globals=theme:light`);
+  await page.getByLabel("prompt", { exact: true }).waitFor();
+  const step = async (key: string) => {
+    await page.keyboard.press("Control+q");
+    await page.keyboard.press(key);
+  };
+  /** The pane lit as the one with the keys, and the part of the window that has the focus. */
+  const standing = () =>
+    page.evaluate(() => {
+      const active = document.activeElement;
+      const pane = active?.closest<HTMLElement>(".content-pane")?.dataset.paneId;
+      return {
+        lit: document.querySelector<HTMLElement>(".content-pane.focused")?.dataset.paneId,
+        focus:
+          pane ??
+          (active?.closest(".sidebar")
+            ? "tree"
+            : active?.closest(".center-panel")
+              ? "center"
+              : active?.closest(".details-panel")
+                ? "details"
+                : "none"),
+      };
+    });
+  const walk = async (from: string, ...steps: [key: string, lit: string, focus: string][]) => {
+    for (const [at, [key, lit, focus]] of steps.entries()) {
+      await step(key);
+      assert.deepEqual(await standing(), { lit, focus }, `from ${from}, step ${at + 1}, ${key}`);
+    }
+  };
+  await page.getByLabel("editor", { exact: true }).focus();
+  await walk(
+    "the editor",
+    ["l", "stopped", "stopped"],
+    ["l", "prompt", "prompt"],
+    ["h", "stopped", "stopped"],
+    ["h", "editor", "editor"],
+    ["h", "editor", "tree"],
+  );
+  await page.getByLabel("prompt", { exact: true }).focus();
+  await page.getByLabel("Fixture tree").focus();
+  await walk("the tree", ["l", "editor", "center"], ["l", "stopped", "stopped"]);
+  await page.getByLabel("editor", { exact: true }).focus();
+  await page.getByLabel("Fixture details").focus();
+  await walk("the details", ["h", "prompt", "center"], ["h", "stopped", "stopped"]);
+
+  await page.goto(`${base}?id=terminal--live-input&viewMode=story&globals=theme:light`);
+  await page.waitForSelector('[data-live-ready="true"]');
+  const cursor = page.locator(".term-cursor");
+  assert.equal(await cursor.isVisible(), true, "the terminal typed in shows its cursor");
+  await page.locator(".live-clear").focus();
+  assert.equal(await cursor.isVisible(), false, "a terminal without the focus shows no cursor");
   console.log("Focused area and published Neovim mode checks passed");
 } finally {
   await browser.close();

@@ -453,10 +453,11 @@ export class Keys {
 function held(bindings: Changes): Changes {
   return Object.fromEntries(
     Object.entries(bindings).filter(
-      ([keys]) =>
+      ([keys, action]) =>
         /^((Mod|Cmd|Ctrl)\+|F1( |$))/.test(keys) &&
-        // Deleting with a modifier is the text's own.
-        !/^(Mod|Cmd|Ctrl|Alt)(\+\w+)*\+(Backspace|Delete)$/.test(keys),
+        // Deleting with a modifier is the text's own, but for ending what it is written in.
+        (action === "session.stop" ||
+          !/^(Mod|Cmd|Ctrl|Alt)(\+\w+)*\+(Backspace|Delete)$/.test(keys)),
     ),
   );
 }
@@ -533,7 +534,7 @@ const DOES: Readonly<Record<Action, string>> = {
   "shell.open": "Open a terminal in the folder selected or shown",
   "editor.save": "Save the file written in Monaco",
   "session.stop":
-    "Stop the session, keeping its conversation; forget one already stopped, after asking",
+    "Stop the session, keeping its conversation, or forget one already stopped, after asking; end the terminal or editor, asking first when something runs or is not saved in it, where pressing it again says yes",
   "session.forget":
     "Forget the stopped session selected in the tree, or else the one shown, after asking; its agent keeps the conversation, for a new session to resume",
   "session.resume": "Choose a kept conversation to continue in a new session",

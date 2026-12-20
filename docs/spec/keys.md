@@ -5,6 +5,11 @@ it follows that editor's actual mode, including changes that leave focus
 in place. Moving to the tree, details or conversation replaces the editor's
 mode with the area that now receives the keys.
 
+The keys that move between panes go to the pane lying that way in the
+content, whatever the one left shows, and to the tree or the details only
+from the content's edge. Coming back from them, the pane along that edge is
+the one selected. Only what is being typed in shows a cursor.
+
 The key list can be opened while working, including while writing a prompt
 or using a terminal. It shows the current bindings, their actions and where
 they apply, with the current area first. Closing it returns to the work
@@ -52,6 +57,16 @@ still be written by hand there.
 
 The keys that stop a session, pressed on one already stopped, offer to forget
 it, which the user confirms. Holding them down only stops it.
+They work while its prompt is being written too; in any other field, and in a
+draft, they delete as the field does.
+
+The same keys end a terminal or an editor, shown or selected in the tree. A
+terminal whose shell waits for a command, and an editor of Adroit's own with
+nothing unsaved, end at once. Otherwise the window says what is running or
+would be lost and asks, and pressing the keys again ends it all the same. An
+editor that runs in a terminal is always asked about, as is any terminal not
+opened for a shell or whose program the machine does not tell. What a shell
+runs in the background, or in a script of the same shell, is not noticed.
 
 A confirmation is answered from the keyboard alone: the first letter of what
 it offers to do, such as `f` for Forget, does it, and Escape cancels. Its

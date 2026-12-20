@@ -7,6 +7,7 @@ import { answerByKeys } from "./answer-keys.ts";
 import { element } from "./dom.ts";
 import { addable, idFor } from "./environments.ts";
 import { icon } from "./icons.ts";
+import { type Action, type Area, Keys, keyName } from "./keys.ts";
 import type { Machine } from "./machines.ts";
 import {
   followMachines,
@@ -404,8 +405,24 @@ export interface Asked {
   risk?: "caution" | "danger";
 }
 
-/** Asks, in the words `asked` gives, whether to do what `done` does; Cancel is chosen first. */
-export function askDialog(asked: Asked, done: () => void): void {
+let asking: HTMLDialogElement | undefined;
+const waiting: (() => void)[] = [];
+
+/**
+ * Asks, in the words `asked` gives, whether to do what `done` does; Cancel is
+ * chosen first. The keys that run the action of `again` in its area, as those
+ * that asked did, say yes as well. One question is asked at a time, so that a
+ * key answers only the one read: another waits until it is answered.
+ */
+export function askDialog(
+  asked: Asked,
+  done: () => void,
+  again?: { action: Action; area: Area },
+): void {
+  if (asking?.open && asking.isConnected) {
+    waiting.push(() => askDialog(asked, done, again));
+    return;
+  }
   const go = element(
     "button",
     { type: "button", className: asked.risk ? `view-action ${asked.risk}` : "view-action" },
@@ -423,9 +440,33 @@ export function askDialog(asked: Asked, done: () => void): void {
   );
   // A press on the dialog's words takes the focus out of it, so its keys are
   // heard on the document.
-  const asking = new AbortController();
-  shown.addEventListener("close", () => asking.abort());
-  answerByKeys(document, go, cancel, asking.signal);
+  const answered = new AbortController();
+  asking = shown;
+  shown.addEventListener("close", () => {
+    answered.abort();
+    waiting.shift()?.();
+  });
+  if (again !== undefined) {
+    const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+    const keys = new Keys();
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        const name = keyName(event, mac, keys.prefixed);
+        if (event.repeat || name === undefined) return;
+        const begun = keys.pending !== undefined && event.key !== "Escape";
+        const pressed = keys.press(name, again.area);
+        const agreed = pressed.run === again.action;
+        if (!agreed && !begun && pressed.pending === undefined) return;
+        event.preventDefault();
+        // A letter within a sequence is not the answer the button names.
+        event.stopImmediatePropagation();
+        if (agreed) go.click();
+      },
+      { capture: true, signal: answered.signal },
+    );
+  }
+  answerByKeys(document, go, cancel, answered.signal);
   cancel.addEventListener("click", () => shown.close());
   go.addEventListener("click", () => {
     shown.close();

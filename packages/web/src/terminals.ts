@@ -30,6 +30,7 @@ export type TerminalsReply =
   | { op: "terminals"; terminals: Terminal[] }
   | { op: "started"; terminal: Terminal }
   | { op: "stopped"; id: string }
+  | { op: "busy"; id: string; program?: string }
   | { op: "refused"; reason: string };
 export interface TerminalsWatch {
   close(): void;

@@ -33,6 +33,9 @@ export function menuKeys(): Partial<Record<Action, string>> {
   ];
   const keys: Partial<Record<Action, string>> = {};
   for (const { keys: chord, action } of ordered) {
+    // Whether stopping or the text being written has its keys depends on the
+    // field, and a dialog takes them as its answer; the menu knows neither.
+    if (action === "session.stop") continue;
     if (keys[action] !== undefined) continue;
     const shown = accelerator(chord);
     if (shown === undefined) continue;

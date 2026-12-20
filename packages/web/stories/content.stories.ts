@@ -2,14 +2,19 @@ import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, waitFor } from "storybook/test";
 import { content } from "../src/content.ts";
 import { element } from "../src/dom.ts";
+import { Endings } from "../src/ending.ts";
 import {
   createLayout,
   openResource,
   parseLayout,
   type Resource,
   serializeLayout,
+  splitPane,
 } from "../src/layout.ts";
+import { type KeyFile, useKeyFile } from "../src/keys.ts";
+import { askDialog } from "../src/machine-add.ts";
 import { machineView } from "../src/machine-view.ts";
+import { bindKeys } from "../src/page-keys.ts";
 import { shell } from "../src/shell.ts";
 import { ADDED } from "./machine.ts";
 
@@ -113,6 +118,124 @@ export const TabsAndSplits: StoryObj = {
     frame.element.append(state);
     frame.element.dataset.layoutReady = "true";
     return frame.element;
+  },
+};
+let releaseKeys = () => {};
+/** An editor, a view with nothing to write in, and a prompt, side by side between the tree and the details. */
+export const PanesByKeys: StoryObj = {
+  beforeEach: () => () => releaseKeys(),
+  render: () => {
+    releaseKeys();
+    const lifetime = new AbortController();
+    releaseKeys = () => lifetime.abort();
+    const frame = shell();
+    const row = element("button", { type: "button", ariaLabel: "Fixture tree" }, "Sessions");
+    row.dataset.key = "session:fixture";
+    frame.sidebar.append(row);
+    const view = (name: string): Resource => ({ kind: "file", machine: "fixture", path: name });
+    const fixture = content(frame, {
+      key: "fixture.panes-by-keys",
+      label: (resource) => ("path" in resource ? resource.path : resource.id),
+      selected() {},
+      async mount(resource, pane) {
+        const name = "path" in resource ? resource.path : resource.id;
+        pane.describes(true);
+        pane.details.append(
+          element("button", { type: "button", ariaLabel: "Fixture details" }, "Details"),
+        );
+        if (name === "stopped") {
+          pane.center.append(element("p", {}, "Stopped"));
+          return { close() {}, focus() {} };
+        }
+        const area = element("textarea", { ariaLabel: name });
+        if (name === "editor") area.className = "text-editor-text";
+        pane.center.append(area);
+        return { close: () => area.remove(), focus: () => area.focus() };
+      },
+    });
+    let layout = openResource(createLayout(), view("editor"), { tab: "t1", pane: "editor" });
+    layout = splitPane(
+      layout,
+      "editor",
+      "columns",
+      { split: "s1", pane: "stopped" },
+      view("stopped"),
+    );
+    layout = splitPane(
+      layout,
+      "stopped",
+      "columns",
+      { split: "s2", pane: "prompt" },
+      view("prompt"),
+    );
+    fixture.replace(layout);
+    bindKeys(frame, {
+      waiting() {},
+      draft() {},
+      move: (action) => fixture.navigate(action),
+      enter: (action) => fixture.enter(action),
+      signal: lifetime.signal,
+    });
+    return frame.element;
+  },
+};
+/** A terminal running a program, and fields the same keys delete in. */
+const endedByKeys = (bound?: KeyFile): StoryObj => ({
+  beforeEach: () => () => releaseKeys(),
+  render: () => {
+    releaseKeys();
+    const lifetime = new AbortController();
+    useKeyFile(bound);
+    releaseKeys = () => {
+      lifetime.abort();
+      useKeyFile(undefined);
+    };
+    const frame = shell();
+    const field = element("input", { type: "text", ariaLabel: "filter", value: "some words" });
+    frame.sidebar.append(field);
+    const terminal = element("textarea", { ariaLabel: "terminal" });
+    const told = element("output");
+    frame.center.append(element("div", { className: "term-view" }, terminal), told);
+    const endings = new Endings(
+      ({ title, lost, go }, yes, area) =>
+        askDialog({ title, body: lost, go }, yes, { action: "session.stop", area }),
+      () => {},
+    );
+    bindKeys(frame, {
+      waiting() {},
+      draft() {},
+      stops: () => true,
+      stop: (_row, area) =>
+        void endings.press({
+          key: "terminal",
+          area,
+          end: async () => ({ title: "End zsh", lost: "make is still running.", go: "End anyway" }),
+          force: async () => {
+            told.textContent = "ended";
+          },
+        }),
+      signal: lifetime.signal,
+    });
+    return frame.element;
+  },
+});
+export const EndedByKeys = endedByKeys();
+/** A terminal ended by keys the user bound: one in its own area, and a sequence. */
+export const EndedByOwnKeys = endedByKeys({
+  global: { "Ctrl+q e z": "session.stop" },
+  areas: { terminal: { "Ctrl+x": "session.stop" } },
+});
+/** Two terminals asked about at once, as when both answered late. */
+export const EndedTogether: StoryObj = {
+  render: () => {
+    const told = element("output");
+    for (const name of ["first", "second"])
+      askDialog(
+        { title: `End the ${name}`, body: "make is still running.", go: "End anyway" },
+        () => told.append(`${name} `),
+        { action: "session.stop", area: "terminal" },
+      );
+    return told;
   },
 };
 export const TerminalInWindow: StoryObj = {

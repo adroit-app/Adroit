@@ -16,6 +16,14 @@ try {
   const shows = async (expected: string, why: string) =>
     assert.equal(await page.locator(".layout-shown").textContent(), expected, why);
   const draft = page.locator("adroit-chat");
+  const focused = () =>
+    page.evaluate(() =>
+      document.activeElement?.closest(".content-pane.focused")
+        ? "opened"
+        : document.activeElement?.closest("[data-key]")
+          ? "row"
+          : document.activeElement?.tagName,
+    );
   const open = async () => {
     await page.goto(`${base}?id=tree-open--from-the-tree&viewMode=story&globals=theme:light`);
     await draft.waitFor();
@@ -28,8 +36,10 @@ try {
 
   await row(a).click();
   await shows(`*${a}`, "a click replaces the draft left empty");
+  assert.equal(await focused(), "opened", "a click moves the focus to what it opens");
   await row(b).click({ modifiers: ["Shift"] });
   await shows(`${a} *${b}`, "a click with Shift opens a tab");
+  assert.equal(await focused(), "opened", "a click with Shift moves the focus to the tab");
   assert.equal(page.context().pages().length, 1, "the browser opens no window of its own");
   assert.equal(
     await page.evaluate(() => getSelection()?.toString()),
@@ -40,6 +50,8 @@ try {
   await shows(`${a} *${c}`, "a click replaces the tab shown alone");
   await row(a).click();
   await shows(`*${a} ${c}`, "what is shown already is selected");
+  await row(a).click();
+  assert.equal(await focused(), "opened", "a click on what is shown moves the focus to it");
 
   await row(b).focus();
   await page.keyboard.press("Enter");
@@ -168,6 +180,28 @@ try {
   await page.mouse.move(1000, 600);
   await page.mouse.up();
 
+  await page.goto(`${base}?id=tree-open--from-the-tree&viewMode=story&globals=theme:light`);
+  await rows.nth(2).waitFor();
+  const folder = page.locator('.list-rows:not(.sidebar-inbox) > [aria-expanded="true"]').first();
+  await folder.click();
+  assert.equal(await focused(), "row", "a click that only folds a row keeps the focus on it");
+
+  const tablet = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+    hasTouch: true,
+  });
+  await tablet.goto(`${base}?id=tree-open--from-the-tree&viewMode=story&globals=theme:light`);
+  await tablet.locator(`.list-rows:not(.sidebar-inbox) > [data-key="session:${a}"]`).tap();
+  assert.equal(await tablet.locator(".layout-shown").textContent(), `*${a}`);
+  assert.notEqual(
+    await tablet.evaluate(() => document.activeElement?.tagName),
+    "TEXTAREA",
+    "a touch opens no keyboard",
+  );
+  await tablet.close();
+
+  await page.goto(`${base}?id=tree--starting-width&viewMode=story&globals=theme:light`);
+  await workspace.waitFor();
   const filter = page.getByPlaceholder("Filter");
   const opened = (one: typeof workspace) => one.getAttribute("aria-expanded");
   await filter.fill("weather");

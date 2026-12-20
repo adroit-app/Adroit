@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  AREA_NAMES,
   boundKeys,
   hints,
   isAction,
@@ -277,6 +278,14 @@ describe("keys.toml", () => {
     useKeyFile(file);
   };
 
+  it("leaves deleting with a modifier to the text being written, but for stopping", () => {
+    used('[global]\n"Mod+Delete" = "tab.close"\n"Ctrl+Backspace" = "session.stop"\n');
+    for (const area of ["prompt", "editor"] as const) {
+      expect(new Keys().press("Mod+Delete", area)).toEqual({});
+      expect(new Keys().press("Ctrl+Backspace", area)).toEqual({ run: "session.stop" });
+    }
+  });
+
   it("replaces, adds and takes away bindings area by area, the rest staying Adroit's", () => {
     used(`
 # mine
@@ -373,9 +382,9 @@ describe("sessions, terminals, editors and stopping", () => {
     for (const area of ["tree", "content", "details", "files", "prompt", "terminal"] as const) {
       expect(new Keys().press("Mod+l", area)).toEqual({ run: "session.here" });
       expect(new Keys().press("Mod+t", area)).toEqual({ run: "shell.open" });
-      if (area !== "prompt")
-        expect(new Keys().press("Mod+Backspace", area)).toEqual({ run: "session.stop" });
     }
+    for (const area of AREA_NAMES)
+      expect(new Keys().press("Mod+Backspace", area)).toEqual({ run: "session.stop" });
     for (const key of ["$", "e", "R", "X"]) expect(new Keys().press(key, "tree")).toEqual({});
   });
 
@@ -395,13 +404,8 @@ describe("sessions, terminals, editors and stopping", () => {
     for (const area of ["tree", "content", "prompt"] as const)
       expect(new Keys().press("Mod+s", area)).toEqual({});
     expect(new Keys().press("Mod+t", "editor")).toEqual({ run: "shell.open" });
-    for (const left of ["Mod+Backspace", "Mod+f"])
-      expect(new Keys().press(left, "editor")).toEqual({});
+    expect(new Keys().press("Mod+f", "editor")).toEqual({});
     expect(new Keys().press("j", "editor")).toEqual({});
-  });
-
-  it("leaves deleting with Mod to the text being written", () => {
-    expect(new Keys().press("Mod+Backspace", "prompt")).toEqual({});
   });
 });
 

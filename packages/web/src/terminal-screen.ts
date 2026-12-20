@@ -2,6 +2,7 @@ import type { TerminalChannel } from "@next-adroit/term";
 import { TerminalView } from "@next-adroit/term";
 import { element } from "./dom.ts";
 import { icon } from "./icons.ts";
+import { keysIn } from "./keys.ts";
 import type { Shell } from "./shell.ts";
 import { type Terminal, terminalName } from "./terminals.ts";
 import { followTheme, keptFont } from "./theme.ts";
@@ -85,7 +86,14 @@ export function terminalScreen(
         },
         ...(stopButton.disabled
           ? []
-          : [{ label: "Stop terminal", run: () => void stopTerminal(), last: true }]),
+          : [
+              {
+                label: "Stop terminal",
+                keys: keysIn("session.stop", "terminal"),
+                run: () => void stopTerminal(),
+                last: true,
+              },
+            ]),
       ],
     });
     frame.crumbs([

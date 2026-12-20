@@ -49,6 +49,7 @@ impl State {
     fn serve(&self) -> Server {
         Server(
             Command::new(env!("CARGO_BIN_EXE_adroit-next"))
+                .env("SHELL", "/bin/sh")
                 .args(["serve", "--no-listen", "--no-listen-web", "--state"])
                 .arg(self.path())
                 .arg("--settings")
@@ -344,6 +345,98 @@ async fn a_terminal_keeps_its_starting_place_across_cwd_changes_and_server_resta
     assert_eq!(after.workspace, started.workspace);
     assert_eq!(after.worktree, started.worktree);
     assert_eq!(after.cwd.as_deref(), Some("file:///elsewhere"));
+}
+
+/// The user's shell, once it is in front in its terminal.
+async fn shell(connection: &adroit_link::Connection, cwd: &Path) -> Terminal {
+    let reply = ask(
+        connection,
+        TerminalsRequest::Start {
+            cwd: cwd.display().to_string(),
+            command: vec![],
+            cols: 80,
+            rows: 24,
+            session: None,
+            name: None,
+        },
+    )
+    .await;
+    let TerminalsReply::Started { terminal } = reply else {
+        panic!("expected started, got {reply:?}");
+    };
+    in_front(connection, &terminal.id, "sh").await;
+    *terminal
+}
+
+async fn in_front(connection: &adroit_link::Connection, id: &str, program: &str) {
+    for _ in 0..500 {
+        let listed = list(connection).await;
+        if listed
+            .iter()
+            .any(|one| one.id == id && one.program.as_deref() == Some(program))
+        {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!(
+        "{program} never came in front: {:?}",
+        list(connection).await
+    );
+}
+
+#[tokio::test]
+async fn only_a_terminal_whose_shell_waits_is_stopped_as_idle() {
+    let state = State::new();
+    let _server = state.serve();
+    let connection = link(&state.path()).await;
+    let waiting = shell(&connection, state.dir.path()).await;
+    let running = shell(&connection, state.dir.path()).await;
+    let sent = ask(
+        &connection,
+        TerminalsRequest::Input {
+            id: running.id.clone(),
+            text: "sleep 60".into(),
+            pasted: false,
+            keys: vec!["Enter".into()],
+        },
+    )
+    .await;
+    assert_eq!(
+        sent,
+        TerminalsReply::Sent {
+            id: running.id.clone()
+        }
+    );
+    in_front(&connection, &running.id, "sleep").await;
+
+    let idle = |id: &str| TerminalsRequest::StopIdle { id: id.into() };
+    assert_eq!(
+        ask(&connection, idle(&running.id)).await,
+        TerminalsReply::Busy {
+            id: running.id.clone(),
+            program: Some("sleep".into()),
+        }
+    );
+    assert_eq!(
+        ask(&connection, idle(&waiting.id)).await,
+        TerminalsReply::Stopped {
+            id: waiting.id.clone()
+        }
+    );
+    let mut left = list(&connection).await;
+    for _ in 0..250 {
+        if left.iter().all(|one| one.id != waiting.id) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        left = list(&connection).await;
+    }
+    assert_eq!(
+        left.iter().map(|one| &one.id).collect::<Vec<_>>(),
+        [&running.id]
+    );
+    assert!(left[0].running);
 }
 
 #[tokio::test]

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { choosingByTouch } from "../src/choosing-view.ts";
 import { content } from "../src/content.ts";
 import { element } from "../src/dom.ts";
 import { draftScreen } from "../src/draft.ts";
@@ -51,12 +52,14 @@ export const FromTheTree: StoryObj = {
           });
         const input = element("textarea", { ariaLabel: "Fixture input" });
         pane.center.append(input);
-        return { close: () => input.remove() };
+        return { close: () => input.remove(), focus: () => input.focus() };
       },
     });
+    const choosing = choosingByTouch(frame.sidebar, { matches: false }, bound.signal);
     const tree = sidebar(() => NOW, { name: "fixture" }, undefined, {
       at: (hash) => hash,
-      open: (hash, where) => fixture.open(session(hash.slice("#/session/".length)), where, false),
+      open: (hash, where) =>
+        fixture.open(session(hash.slice("#/session/".length)), where, !choosing()),
     });
     const all = sidebarFrame({});
     all.list([tree]);

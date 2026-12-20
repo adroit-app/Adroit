@@ -7,6 +7,7 @@ import {
   createLayout,
   cycleTab,
   describedBy,
+  edgePane,
   equalize,
   exchangeFocused,
   exchangePanes,
@@ -322,6 +323,18 @@ describe("rearranging panes without replacing their views", () => {
       second: { id: "p2" },
     });
     expect(() => movePaneToEdge(original, "p2", "left", "p1")).toThrow();
+  });
+  it("enters a tab by a pane along the edge come from, the focused one first", () => {
+    const first = openResource(createLayout(), session, { tab: "t1", pane: "a" });
+    const beside = splitPane(first, "a", "columns", { split: "s1", pane: "b" }, terminal);
+    const layout = splitPane(beside, "b", "rows", { split: "s2", pane: "c" });
+    expect(edgePane(focusPane(layout, "c"), "right")).toBe("c");
+    const left = focusPane(layout, "a");
+    expect(edgePane(left, "right", "c")).toBe("c");
+    expect(edgePane(resizeSplit(left, "s2", 0.3), "right")).toBe("c");
+    expect(edgePane(resizeSplit(left, "s2", 0.7), "right")).toBe("b");
+    expect(edgePane(focusPane(layout, "b"), "left")).toBe("a");
+    expect(edgePane(createLayout(), "left")).toBeUndefined();
   });
   it("finds a touching pane in the requested direction and prefers the previous neighbor", () => {
     const layout = splitPane(three(), "p1", "rows", { split: "s3", pane: "p4" });

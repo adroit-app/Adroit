@@ -45,7 +45,8 @@ pane's view, whose session or terminal keeps running. A click or Enter opens
 it so; with Shift, or from the row's menu, it opens in a tab of its own. A
 new-session draft holding text or images not yet sent, or starting its session, and
 an [editor](editors.md) holding changes not saved are not replaced: the row then opens in a tab of its own too. What is already
-shown is selected either way. What is started from the tree, and what the
+shown is selected either way. The focus moves to what was opened or selected,
+except after a touch, which would open the keyboard. What is started from the tree, and what the
 command picker finds, opens in a tab of its own.
 
 Tabs, focused panes and split sizes are restored in the same browser for

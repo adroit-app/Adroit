@@ -349,6 +349,11 @@ impl Terminals {
                 Ok(()) => TerminalsReply::Stopped { id },
                 Err(reason) => TerminalsReply::Refused { reason },
             },
+            TerminalsRequest::StopIdle { id } => match self.stop_idle(&id).await {
+                Ok(None) => TerminalsReply::Stopped { id },
+                Ok(Some(Busy { program })) => TerminalsReply::Busy { id, program },
+                Err(reason) => TerminalsReply::Refused { reason },
+            },
             TerminalsRequest::Capture { id, history } => match self.capture(&id, history).await {
                 Ok(rows) => TerminalsReply::Captured { id, rows },
                 Err(reason) => TerminalsReply::Refused { reason },
@@ -457,6 +462,7 @@ impl Terminals {
         if !path.is_dir() {
             return Err(format!("{cwd} is not a directory on this machine"));
         }
+        let shell = command.is_empty();
         // Read at each start, so a change to the settings takes at once.
         let (command, env) = launched(
             command,
@@ -465,6 +471,15 @@ impl Terminals {
                 .and_then(|settings| settings.machine().ok())
                 .as_ref(),
         );
+        if shell {
+            tags.push(shell_tag(
+                &command
+                    .first()
+                    .cloned()
+                    .or_else(|| std::env::var("SHELL").ok())
+                    .unwrap_or_else(|| "/bin/sh".into()),
+            ));
+        }
         let mut variables = match &self.variables {
             Some(variables) => variables.read()?,
             None => Vec::new(),
@@ -541,6 +556,25 @@ impl Terminals {
             Ok(false) => Err(missing()),
             Err(e) => Err(format!("the terminal could not be stopped: {e}")),
         }
+    }
+
+    /// Ends the terminal `id` if nothing but its shell runs in it; what does
+    /// otherwise.
+    async fn stop_idle(&self, id: &str) -> Result<Option<Busy>, String> {
+        let (host, found) = self.kept(id, false).await?;
+        let listed = self
+            .held(&host)
+            .await
+            .map_err(|e| format!("the terminals could not be read: {e}"))?;
+        if let Some(one) = listed.into_iter().find(|one| one.id == found)
+            && !one.exited
+            && !waits(&one.tags, one.foreground.as_deref())
+        {
+            return Ok(Some(Busy {
+                program: one.foreground,
+            }));
+        }
+        self.stop(id).await.map(|()| None)
     }
 
     /// Every row a terminal keeps, or those its screen shows.
@@ -788,6 +822,35 @@ pub(crate) fn name_tag(name: &str) -> Option<String> {
     Some(format!("{NAME_TAG}{}…", name[..cut].trim_end()))
 }
 
+/// What keeps a terminal from being ended as an idle one.
+struct Busy {
+    program: Option<String>,
+}
+
+/// The label that keeps the name of the shell a terminal was opened for, which
+/// one started to run a command has none of.
+const SHELL_TAG: &str = "adroit.shell:";
+
+fn shell_tag(program: &str) -> String {
+    let name = program.rsplit('/').next().unwrap_or(program);
+    format!("{SHELL_TAG}{name}")
+}
+
+/// The most of a program's name Linux tells.
+const TOLD_NAME: usize = 15;
+
+/// Whether a terminal labelled `tags` is a shell with nothing in front of it.
+/// Another shell in front counts as running, as a script looks the same.
+fn waits(tags: &[String], foreground: Option<&str>) -> bool {
+    let shell = tags.iter().find_map(|tag| tag.strip_prefix(SHELL_TAG));
+    match (shell, foreground) {
+        (Some(shell), Some(front)) => {
+            shell == front || (front.len() == TOLD_NAME && shell.starts_with(front))
+        }
+        _ => false,
+    }
+}
+
 fn purpose_of(tags: &[String]) -> Option<String> {
     tags.iter()
         .find_map(|tag| tag.strip_prefix(NAME_TAG))
@@ -985,6 +1048,18 @@ mod tests {
         let read = purpose_of(&[tag]).unwrap();
         assert!(read.starts_with("試験を見張る試験を見張る"), "{read}");
         assert!(read.ends_with('…'), "{read}");
+    }
+
+    #[test]
+    fn a_terminal_waits_only_while_the_shell_it_was_opened_for_is_in_front() {
+        let opened = [shell_tag("/opt/homebrew/bin/fish")];
+        assert!(waits(&opened, Some("fish")));
+        for running in [Some("make"), Some("bash"), Some("fis"), None] {
+            assert!(!waits(&opened, running), "{running:?}");
+        }
+        assert!(!waits(&[], Some("fish")));
+        let long = [shell_tag("a-shell-with-a-long-name")];
+        assert!(waits(&long, Some("a-shell-with-a-")));
     }
 
     #[tokio::test]
