@@ -75,6 +75,8 @@ export interface DraftParts {
   from?: Fetched;
   /** The first prompt, written in already for the user to edit. */
   prompt?: string;
+  /** The images attached to it already. */
+  images?: readonly File[];
   /** The sessions `agent` kept in `cwd`, to continue one. */
   kept(agent: string, cwd: string): Promise<DraftKept[]>;
   /** The agent's ACP snapshot; null when the capability is unavailable. */
@@ -267,6 +269,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   const connection = draftConnection((prompt) => started(prompt), signIn?.auth);
   chat.connection = connection;
   if (parts.prompt) chat.draft = parts.prompt;
+  if (parts.images?.length) void chat.attach(parts.images);
   frame.center.replaceChildren(element("div", { className: "console draft" }, chat));
   frame.describes(false);
   const crumbs = () =>

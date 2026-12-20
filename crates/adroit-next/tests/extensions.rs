@@ -261,7 +261,7 @@ async fn a_repository_looked_into_is_read_by_git_and_follows_what_is_being_worke
             WorkChange::Repository {
                 repository: Some(repository),
             },
-        ] => repository.clone(),
+        ] => (**repository).clone(),
         other => panic!("not the repository: {other:?}"),
     };
 

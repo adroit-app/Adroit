@@ -1,0 +1,80 @@
+/* What sessions said to each other, a talk for each other session. */
+.messages .detail-head h4 {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.talk-waiting {
+  flex: none;
+  color: var(--wait);
+}
+.talk {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 8px 10px;
+}
+.talk-said {
+  max-width: 88%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--raised);
+  font-size: 12.5px;
+}
+.talk-said.ours {
+  align-self: flex-end;
+  background: var(--run-tint);
+}
+.talk-said small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+.talk-said small.yours {
+  color: var(--coord);
+}
+.talk-said small.fail {
+  color: var(--fail);
+}
+.talk-body {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.talk-body.clipped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+.talk-more {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.talk > .talk-more {
+  align-self: center;
+}
+.talk-more[hidden] {
+  display: none;
+}
+.talk-more:hover {
+  color: var(--text);
+}
+.talk-decisions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.talk-decision {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}

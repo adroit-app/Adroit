@@ -9,8 +9,8 @@ authority on to another conversation.
 
 The machine remembers which authenticated conversation opened a session.
 That opener may request work from the conversation it opened by default.
-The user can override or restore this default in the recipient's Requests
-details, where the sender's name, code and folder identify the choice.
+The user can override or restore this default in the recipient's Messages,
+at the session it is about, once the two have spoken.
 
 A request without a work grant arrives as information. The grant and live
 machine settings are checked when the receiving host hands it to the agent;
@@ -28,6 +28,8 @@ The machine's settings file accepts these booleans, both defaulting to true:
 enabled = true
 requests = true
 ```
+
+The machine's General settings page sets both.
 
 `enabled` permits starting sessions through MCP. It does not disable starting
 a session from a window or receiving peer messages. `requests` permits work

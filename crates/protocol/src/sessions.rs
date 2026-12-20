@@ -108,9 +108,21 @@ pub enum SessionsRequest {
     Rename { id: String, title: String },
     /// The processes the running session's agent started.
     Processes { id: String },
+    /// What one of them, `pid` started at `started`, works in and listens on.
+    ProcessDetails { id: String, pid: u32, started: u64 },
     /// Asks one of them to end: `pid`, started at `started`, so a reused pid
     /// names no other process.
-    StopProcess { id: String, pid: u32, started: u64 },
+    StopProcess {
+        id: String,
+        pid: u32,
+        started: u64,
+        /// End it at once, whether or not it would end when asked.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        force: bool,
+        /// Stop what it started as well.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        with_children: bool,
+    },
 }
 
 /// A change of how a session stands: its state, whether it waits on the
@@ -244,6 +256,15 @@ pub enum SessionsReply {
         id: String,
         processes: Vec<SessionProcess>,
     },
+    ProcessDetails {
+        id: String,
+        pid: u32,
+        /// The folder it works in, when the machine tells it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        folder: Option<String>,
+        /// The TCP ports it listens on, in order.
+        ports: Vec<u16>,
+    },
     ProcessStopped {
         id: String,
         pid: u32,
@@ -284,6 +305,13 @@ pub struct SessionProcess {
     pub command: String,
     /// Resident memory, in bytes.
     pub memory: u64,
+    /// The process that started it. One the list does not hold is the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<u32>,
+    /// The processor time it has used since it started, in milliseconds, over
+    /// every core: two readings say how busy it was between them.
+    #[serde(default)]
+    pub cpu_time: u64,
 }
 
 /// A session an agent kept, as it names it.
@@ -767,10 +795,12 @@ mod tests {
                     name: "node".into(),
                     command: "node server.js".into(),
                     memory: 52_428_800,
+                    parent: Some(102),
+                    cpu_time: 1500,
                 }],
             },
             json!({"op":"processes", "id":"s1", "processes":[
-                {"pid":104, "started":1_796_781_600, "name":"node", "command":"node server.js", "memory":52_428_800}
+                {"pid":104, "started":1_796_781_600, "name":"node", "command":"node server.js", "memory":52_428_800, "parent":102, "cpu_time":1500}
             ]}),
         );
         round_trip_request(
@@ -778,8 +808,38 @@ mod tests {
                 id: "s1".into(),
                 pid: 104,
                 started: 1_796_781_600,
+                force: false,
+                with_children: false,
             },
             json!({"op":"stop_process", "id":"s1", "pid":104, "started":1_796_781_600}),
+        );
+        round_trip_request(
+            SessionsRequest::StopProcess {
+                id: "s1".into(),
+                pid: 104,
+                started: 1_796_781_600,
+                force: true,
+                with_children: true,
+            },
+            json!({"op":"stop_process", "id":"s1", "pid":104, "started":1_796_781_600,
+                "force":true, "with_children":true}),
+        );
+        round_trip_request(
+            SessionsRequest::ProcessDetails {
+                id: "s1".into(),
+                pid: 104,
+                started: 1_796_781_600,
+            },
+            json!({"op":"process_details", "id":"s1", "pid":104, "started":1_796_781_600}),
+        );
+        round_trip_reply(
+            SessionsReply::ProcessDetails {
+                id: "s1".into(),
+                pid: 104,
+                folder: Some("/w".into()),
+                ports: vec![5173],
+            },
+            json!({"op":"process_details", "id":"s1", "pid":104, "folder":"/w", "ports":[5173]}),
         );
         round_trip_reply(
             SessionsReply::ProcessStopped {

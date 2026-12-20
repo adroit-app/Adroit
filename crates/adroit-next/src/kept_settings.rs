@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use adroit_protocol::delegation::Key;
 use adroit_protocol::extension::{MachineChange, MachineSettings, PickerSettings, ThemeFile};
 use adroit_server::settings::KeepSettings;
 use serde_json::Value;
@@ -137,6 +138,7 @@ impl KeepSettings for SettingsFile {
             neovim: settings.neovim,
             serve_page: settings.serve_page,
             announce: settings.link.announce,
+            delegation: settings.delegation,
         })
     }
 
@@ -155,6 +157,8 @@ impl KeepSettings for SettingsFile {
             MachineChange::KeepAwake(_)
             | MachineChange::ServePage(_)
             | MachineChange::Announce(_)
+            | MachineChange::DelegationEnabled(_)
+            | MachineChange::DelegationRequests(_)
             | MachineChange::PickerGhq(_)
             | MachineChange::Shell(_)
             | MachineChange::Neovim(_) => {}
@@ -165,6 +169,12 @@ impl KeepSettings for SettingsFile {
                 MachineChange::ServePage(on) => document["serve_page"] = toml_edit::value(*on),
                 MachineChange::Announce(on) => {
                     table_of(document, "link")?["announce"] = toml_edit::value(*on);
+                }
+                MachineChange::DelegationEnabled(on) => {
+                    set_delegation(document, Key::Enabled, *on)?;
+                }
+                MachineChange::DelegationRequests(on) => {
+                    set_delegation(document, Key::Requests, *on)?;
                 }
                 MachineChange::ScratchDir(dir) => {
                     document["scratch_dir"] = toml_edit::value(dir.trim());
@@ -249,18 +259,8 @@ impl adroit_server::requests::Preferences for SettingsFile {
             .map_err(|_| "the delegation settings cannot be read".into())
     }
     fn set(&self, key: adroit_server::requests::Key, value: bool) -> Result<(), String> {
-        self.edit_existing(|document| {
-            let delegation = &mut document["delegation"];
-            if delegation.is_none() {
-                *delegation = Item::Table(Table::new());
-            }
-            if !delegation.is_table_like() {
-                return Err("delegation settings must be a table".into());
-            }
-            delegation[key.as_str()] = toml_edit::value(value);
-            Ok(())
-        })
-        .map_err(|_| "the delegation settings could not be saved".into())
+        self.edit_existing(|document| set_delegation(document, key, value))
+            .map_err(|_| "the delegation settings could not be saved".into())
     }
 }
 
@@ -337,6 +337,11 @@ fn program_table(program: &adroit_protocol::extension::Program) -> Item {
     }
     table["env"] = toml_edit::value(env);
     Item::Table(table)
+}
+
+fn set_delegation(document: &mut DocumentMut, key: Key, on: bool) -> Result<(), String> {
+    table_of(document, "delegation")?[key.as_str()] = toml_edit::value(on);
+    Ok(())
 }
 
 fn table_of<'a>(document: &'a mut DocumentMut, name: &str) -> Result<&'a mut Item, String> {
@@ -607,6 +612,8 @@ mod tests {
         file.keep_machine(&MachineChange::PickerGhq(false)).unwrap();
         file.keep_machine(&MachineChange::ServePage(true)).unwrap();
         file.keep_machine(&MachineChange::Announce(false)).unwrap();
+        file.keep_machine(&MachineChange::DelegationEnabled(false))
+            .unwrap();
         file.keep_machine(&MachineChange::PickerRoots(vec![
             "~/src".into(),
             "/work".into(),
@@ -619,6 +626,7 @@ mod tests {
         assert!(!read.keep_awake && !read.picker.ghq && read.serve_page && !read.announce);
         assert_eq!(read.scratch_dir, "~/scratch");
         assert_eq!(read.picker.roots, ["~/src", "/work"]);
+        assert!(!read.delegation.enabled && read.delegation.requests);
     }
 
     #[test]

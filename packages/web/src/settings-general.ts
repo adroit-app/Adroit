@@ -116,6 +116,20 @@ function rows(
     },
   });
 
+  const opensSaid = saidLine();
+  const opens = toggle(now.delegation?.enabled ?? true, (on) => {
+    void keep({ key: "delegation_enabled", value: on }, opens, opensSaid, () => {
+      opens.checked = !on;
+    });
+  });
+
+  const worksSaid = saidLine();
+  const works = toggle(now.delegation?.requests ?? true, (on) => {
+    void keep({ key: "delegation_requests", value: on }, works, worksSaid, () => {
+      works.checked = !on;
+    });
+  });
+
   const ghqSaid = saidLine();
   const ghq = toggle(now.picker.ghq, (on) => {
     void keep({ key: "picker_ghq", value: on }, ghq, ghqSaid, () => {
@@ -202,6 +216,29 @@ function rows(
         roots,
       ),
     ),
+    ...(now.delegation
+      ? [
+          settingGroup(
+            "Between sessions",
+            settingRow(
+              {
+                label: "Let sessions start others",
+                hint: "An agent can open a session and give it its first prompt.",
+                said: opensSaid,
+              },
+              opens,
+            ),
+            settingRow(
+              {
+                label: "Let sessions ask each other for work",
+                hint: "A session takes up work asked by the one that opened it, and by those you accept it from in its Messages. Off, what they ask arrives as information only.",
+                said: worksSaid,
+              },
+              works,
+            ),
+          ),
+        ]
+      : []),
   ];
 }
 

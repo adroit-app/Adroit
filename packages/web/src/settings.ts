@@ -18,6 +18,8 @@ export type SettingShown = { key: string; title: string; value: unknown } & Sett
 export interface Configured {
   id: string;
   settings: SettingShown[];
+  /** The sections it adds to the details of a worktree; left out by a server older than them. */
+  sections?: { id: string; title: string }[];
 }
 
 /** How a terminal's program is started: its command, empty for Adroit's own choice, and its variables. */
@@ -37,6 +39,8 @@ export interface MachineSettings {
   serve_page?: boolean;
   /** Left out by a server older than the setting. */
   announce?: boolean;
+  /** Left out by a server that offers them on a session instead. */
+  delegation?: { enabled: boolean; requests: boolean };
 }
 
 /** One change to the machine's own settings. */
@@ -48,7 +52,9 @@ export type MachineChange =
   | { key: "shell"; value: Program }
   | { key: "neovim"; value: Program }
   | { key: "serve_page"; value: boolean }
-  | { key: "announce"; value: boolean };
+  | { key: "announce"; value: boolean }
+  | { key: "delegation_enabled"; value: boolean }
+  | { key: "delegation_requests"; value: boolean };
 
 export type SettingsRequest =
   | { op: "list" }

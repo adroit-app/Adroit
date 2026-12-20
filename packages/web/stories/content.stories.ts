@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, waitFor } from "storybook/test";
 import { content } from "../src/content.ts";
 import { element } from "../src/dom.ts";
 import {
@@ -291,5 +292,44 @@ export const KeptChat: StoryObj = {
     fixture.select(0);
     closeKeptChat = () => fixture.disconnect();
     return frame.element;
+  },
+};
+
+export const FileOpenedFromAnotherSession: StoryObj = {
+  render: () => {
+    const frame = shell();
+    const fixture = content(frame, {
+      key: "fixture.file",
+      label: () => "a.ts",
+      selected() {},
+      async mount(resource, pane) {
+        const told = element("output");
+        const opened = (shown: Resource) => {
+          told.textContent = (shown.kind === "file" && shown.from) || "none";
+        };
+        opened(resource);
+        pane.center.append(told);
+        return { close() {}, opened };
+      },
+    });
+    const file = { kind: "file", machine: "fixture", path: "a.ts" } as const;
+    for (const from of [undefined, "session-a", "session-b"]) {
+      const button = element("button", { type: "button" }, `From ${from}`);
+      button.addEventListener("click", () => fixture.open(from ? { ...file, from } : file));
+      frame.sidebar.append(button);
+    }
+    return frame.element;
+  },
+  play: async ({ canvas, canvasElement }) => {
+    const told = () => [...canvasElement.querySelectorAll("output")].map((one) => one.textContent);
+    for (const [from, shown] of [
+      ["undefined", "none"],
+      ["session-a", "session-a"],
+      ["session-b", "session-b"],
+      ["session-a", "session-a"],
+    ]) {
+      canvas.getByRole("button", { name: `From ${from}` }).click();
+      await waitFor(() => expect(told()).toEqual([shown]));
+    }
   },
 };

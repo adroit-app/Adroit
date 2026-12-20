@@ -4,7 +4,10 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::{Backend, Change, Commit, DIFF_BYTES, Error, git, jj, run, run_head};
+use crate::{Backend, Change, Commit, DIFF_BYTES, DiffLine, Error, Repo, git, jj, run, run_head};
+
+/// What a jj workspace is compared with: where it left the trunk.
+const FORK: &str = "fork_point(trunk() | @)";
 
 /// The most of a diff read to count its lines.
 const COUNTED_LINES: usize = 500_000;
@@ -132,10 +135,48 @@ pub async fn changed(dir: impl AsRef<Path>, commits: usize) -> Result<Option<Cha
     }
 }
 
+impl Repo {
+    /// What the worktree changed over the branch it goes back to, as
+    /// [`changed`] tells it, read through this version control.
+    pub async fn changed(&self, commits: usize) -> Result<Changed, Error> {
+        match self {
+            Repo::Jj(root) => in_jj(root, commits).await,
+            Repo::Git(root) => in_git(root, commits).await,
+        }
+    }
+
+    /// What all that did to the file of `change`, up to `lines` lines; none
+    /// once the worktree holds it as that branch does.
+    pub async fn changed_file(
+        &self,
+        change: &Change,
+        lines: usize,
+    ) -> Result<Vec<DiffLine>, Error> {
+        match self {
+            Repo::Jj(root) => jj::diff_since(root, FORK, change, lines).await,
+            Repo::Git(root) => {
+                // A file committed since the window saw it is untracked no more.
+                let now = git::changes(root).await?;
+                let base = git::base(root).await?;
+                match now
+                    .iter()
+                    .find(|one| one.path == change.path && one.status == "??")
+                {
+                    Some(one) if git::holds_file(root, &base, &one.path).await => {
+                        git::untracked_since(root, &base, &one.path, lines).await
+                    }
+                    Some(untracked) => git::file_diff(root, None, untracked, lines).await,
+                    None => git::diff_since(root, &base, change, lines).await,
+                }
+            }
+        }
+    }
+}
+
 async fn in_jj(dir: &Path, commits: usize) -> Result<Changed, Error> {
     let root = run("jj", &["--no-pager", "root"], Some(dir)).await?;
     let root = Path::new(root.trim_end_matches('\n'));
-    let from = "fork_point(trunk() | @)";
+    let from = FORK;
     let plain = ["--color", "never", "--no-pager"];
     let ask = |args: &[&'static str]| [&plain[..], args].concat();
     let base = run(
@@ -172,7 +213,7 @@ async fn in_jj(dir: &Path, commits: usize) -> Result<Changed, Error> {
         backend: Backend::Jj,
         cut,
         base,
-        commits: jj::history(root, commits).await?,
+        commits: jj::stack(root, commits).await?,
         files: jj::parse_files(&files)
             .into_iter()
             .map(|change| {
@@ -183,23 +224,10 @@ async fn in_jj(dir: &Path, commits: usize) -> Result<Changed, Error> {
     })
 }
 
-/// The commit the branch of the worktree at `root` left the branch it goes
-/// back to at: the remote's default, else `main` or `master`, else its own.
-async fn git_base(root: &Path) -> Result<String, Error> {
-    for branch in ["origin/HEAD", "main", "master"] {
-        let asked = ["merge-base", "--end-of-options", branch, "HEAD"];
-        if let Ok(base) = run("git", &asked, Some(root)).await {
-            return Ok(base.trim().to_string());
-        }
-    }
-    let head = run("git", &["rev-parse", "HEAD"], Some(root)).await?;
-    Ok(head.trim().to_string())
-}
-
 async fn in_git(dir: &Path, commits: usize) -> Result<Changed, Error> {
     let root = run("git", &["rev-parse", "--show-toplevel"], Some(dir)).await?;
     let root = Path::new(root.trim_end_matches('\n'));
-    let base = git_base(root).await?;
+    let base = git::base(root).await?;
     let diff = |how: &'static str| {
         let base = base.clone();
         async move {
@@ -224,9 +252,26 @@ async fn in_git(dir: &Path, commits: usize) -> Result<Changed, Error> {
         })
         .collect();
     for change in git::changes(root).await? {
-        if change.status == "??" {
+        if change.status != "??" {
+            continue;
+        }
+        let gone = files.iter().position(|(one, _)| one.path == change.path);
+        let Some(gone) = gone else {
             let counted = added_lines(&root.join(&change.path));
             files.push((change, counted));
+            continue;
+        };
+        let args = git::over_blob(&["--numstat", "-z"], &base, &change.path);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let counts = parse_numstat(&run("git", &args, Some(root)).await?);
+        match counts.get(&change.path) {
+            Some(counted) => {
+                files[gone].0.status = "M".into();
+                files[gone].1 = *counted;
+            }
+            None => {
+                files.remove(gone);
+            }
         }
     }
     Ok(Changed {
@@ -349,6 +394,20 @@ mod tests {
         files
     }
 
+    async fn edits(repo: &Repo, status: &str, path: &str) -> Vec<String> {
+        let change = Change {
+            status: status.into(),
+            path: path.into(),
+            from: None,
+        };
+        let lines = repo.changed_file(&change, 100).await.unwrap();
+        lines
+            .into_iter()
+            .filter(|line| matches!(line.kind, crate::DiffKind::Added | crate::DiffKind::Removed))
+            .map(|line| line.text)
+            .collect()
+    }
+
     #[tokio::test]
     async fn a_git_worktree_tells_what_its_branch_and_its_files_changed_since_main() {
         let dir = tempfile::tempdir().unwrap();
@@ -378,6 +437,58 @@ mod tests {
         );
         let subjects: Vec<_> = got.commits.iter().map(|c| c.subject.as_str()).collect();
         assert_eq!(subjects, ["second"]);
+
+        let repo = Repo::open(root);
+        for (status, path, lines) in [
+            ("A", "b", &["+one", "+two"][..]),
+            ("M", "a", &["-one", "+two"]),
+            ("??", "sub/new", &["+x"]),
+            ("A", "sub/new", &["+x"]),
+            ("??", "b", &["+one", "+two"]),
+        ] {
+            assert_eq!(edits(&repo, status, path).await, lines, "{status} {path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_git_no_longer_tracks_is_told_over_the_one_main_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        git(root, &["init", "-q", "-b", "main"]);
+        std::fs::write(root.join("again"), "one\ntwo\n").unwrap();
+        std::fs::write(root.join("same"), "one\n").unwrap();
+        git(root, &["add", "."]);
+        git(root, &["commit", "-q", "-m", "first"]);
+        git(root, &["checkout", "-q", "-b", "work"]);
+        git(root, &["rm", "-q", "again", "same"]);
+        git(root, &["commit", "-q", "-m", "second"]);
+        std::fs::write(root.join("again"), "one\nthree\n").unwrap();
+        std::fs::write(root.join("same"), "one\n").unwrap();
+
+        let got = changed(root, 10).await.unwrap().unwrap();
+
+        assert_eq!(told(&got), [("M", "again", Some((1, 1)))]);
+        let repo = Repo::open(root);
+        assert_eq!(edits(&repo, "M", "again").await, ["-two", "+three"]);
+    }
+
+    #[tokio::test]
+    async fn a_git_worktree_before_its_first_commit_tells_every_file_as_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        git(root, &["init", "-q", "-b", "main"]);
+        std::fs::write(root.join("staged"), "one\n").unwrap();
+        git(root, &["add", "."]);
+        std::fs::write(root.join("new"), "one\ntwo\n").unwrap();
+
+        let got = changed(root, 10).await.unwrap().unwrap();
+
+        assert_eq!(
+            told(&got),
+            [("??", "new", Some((2, 0))), ("A", "staged", Some((1, 0)))]
+        );
+        assert!(got.commits.is_empty());
+        assert_eq!(edits(&Repo::open(root), "A", "staged").await, ["+one"]);
     }
 
     #[tokio::test]
@@ -403,6 +514,11 @@ mod tests {
         assert_eq!(told(&got), [("A", "a", Some((2, 0)))]);
         let subjects: Vec<_> = got.commits.iter().map(|c| c.subject.as_str()).collect();
         assert_eq!(subjects, ["second", "first"]);
+        assert_eq!(
+            edits(&Repo::open(root), "A", "a").await,
+            ["+one", "+two"],
+            "every change since the trunk is in it"
+        );
     }
 
     #[tokio::test]

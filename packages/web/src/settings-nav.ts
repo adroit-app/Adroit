@@ -190,7 +190,12 @@ const NAMED: Readonly<Record<string, string>> = { "adroit.github": "GitHub" };
 export function extensionTitle(id: string): string {
   const named = NAMED[id];
   if (named !== undefined) return named;
-  const words = (id.split(".").pop() ?? id).replace(/[-_]+/g, " ").trim();
+  return inWords(id.split(".").pop() ?? id);
+}
+
+/** An id said in words. */
+export function inWords(id: string): string {
+  const words = id.replace(/[-_]+/g, " ").trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 

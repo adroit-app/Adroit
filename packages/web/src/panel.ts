@@ -3,47 +3,59 @@
 // under every tab.
 
 import { type IconName, isIconName } from "./icons.ts";
+import { extensionTitle, inWords } from "./settings-nav.ts";
 
 export const PANEL_COMPONENTS = [
-  "facts",
-  "processes",
-  "subagents",
-  "background",
+  "status",
+  "tasks",
+  "changed",
+  "activity",
+  "running",
   "prompts",
   "links",
   "images",
   "files",
   "changes",
-  "requests",
-  "relays",
   "timeline",
-  "correspondence",
+  "messages",
   "added",
   "usage",
   "machine",
 ] as const;
 
-export type PanelComponent = (typeof PANEL_COMPONENTS)[number];
+export type CoreComponent = (typeof PANEL_COMPONENTS)[number];
+
+/** A section an extension adds about a session's worktree, by the extension's id and its own. */
+export type SectionComponent = `extension:${string}/${string}`;
+
+export type PanelComponent = CoreComponent | SectionComponent;
+
+const SECTION = /^extension:([^/]+)\/(.+)$/;
+
+/** The extension and the section `component` names; none for one of Adroit's own. */
+export function sectionOf(component: string): { extension: string; id: string } | undefined {
+  const [, extension, id] = SECTION.exec(component) ?? [];
+  return extension === undefined || id === undefined ? undefined : { extension, id };
+}
+
+export function sectionComponent(extension: string, id: string): SectionComponent {
+  return `extension:${extension}/${id}`;
+}
 
 /** The groups the editor lists components under, in its order. */
-export const COMPONENT_KINDS = [
-  "Session",
-  "Conversation",
-  "Code",
-  "Between sessions",
-  "Extensions",
-] as const;
+export const COMPONENT_KINDS = ["Session", "Conversation", "Code", "Between sessions"] as const;
 
 export interface ComponentInfo {
   title: string;
   icon: IconName;
   about: string;
-  kind: (typeof COMPONENT_KINDS)[number];
+  /** The group the editor lists it in: one of Adroit's own, or an extension's name. */
+  kind: string;
   /** Takes the room its tab has left, rather than as much as it holds. */
   fills: boolean;
 }
 
-export const COMPONENTS: Readonly<Record<PanelComponent, ComponentInfo>> = {
+const COMPONENTS: Readonly<Record<CoreComponent, ComponentInfo>> = {
   usage: {
     title: "Usage",
     icon: "chart-bar",
@@ -58,45 +70,52 @@ export const COMPONENTS: Readonly<Record<PanelComponent, ComponentInfo>> = {
     kind: "Session",
     fills: false,
   },
-  facts: {
-    title: "Facts",
+  status: {
+    title: "Status",
     icon: "notes",
-    about: "How the session stands: its state, agent, folder, model and context.",
+    about: "What the session does now or waits on you for, its agent, branch and folder.",
     kind: "Session",
     fills: false,
   },
-  processes: {
-    title: "Processes",
-    icon: "cpu",
-    about: "The processes the agent started, each to stop, while the session runs.",
+  tasks: {
+    title: "Tasks",
+    icon: "circle-check",
+    about: "How far the session's plan is, in short: what is under way and what comes next.",
     kind: "Session",
     fills: false,
   },
-  subagents: {
-    title: "Subagents",
-    icon: "users",
-    about: "The subagents the agent handed work to, those working marked.",
-    kind: "Conversation",
+  changed: {
+    title: "Changed files",
+    icon: "file-diff",
+    about: "The files changed over the branch this one goes back to, each opening to its diff.",
+    kind: "Code",
     fills: false,
   },
-  background: {
-    title: "Background",
-    icon: "clock",
-    about: "The work the agent left running in the background.",
-    kind: "Conversation",
+  activity: {
+    title: "Activity",
+    icon: "bolt",
+    about: "The session's subagents, shells and processes: what each does, and stopping it.",
+    kind: "Session",
+    fills: false,
+  },
+  running: {
+    title: "Running",
+    icon: "loader",
+    about: "The subagents and shells at work now, in short.",
+    kind: "Session",
     fills: false,
   },
   prompts: {
     title: "Prompts",
     icon: "message",
-    about: "The prompts sent in the conversation, first line each.",
+    about: "What you asked and what came of it, leading to each in the conversation.",
     kind: "Conversation",
     fills: false,
   },
   links: {
     title: "Links",
     icon: "link",
-    about: "The links the conversation mentions.",
+    about: "Where the conversation leads: pull requests, issues, pages and what is served.",
     kind: "Conversation",
     fills: false,
   },
@@ -121,46 +140,107 @@ export const COMPONENTS: Readonly<Record<PanelComponent, ComponentInfo>> = {
     kind: "Code",
     fills: true,
   },
-  requests: {
-    title: "Requests",
-    icon: "inbox",
-    about: "Whether the session takes work other sessions ask of it.",
-    kind: "Between sessions",
-    fills: false,
-  },
-  relays: {
-    title: "Relays",
-    icon: "arrow-forward-up",
-    about: "What one session proposed to say to another, and what you decided.",
-    kind: "Between sessions",
-    fills: false,
-  },
   timeline: {
     title: "Timeline",
     icon: "list-check",
     about: "The session's task plan and how it was revised.",
-    kind: "Between sessions",
+    kind: "Session",
     fills: false,
   },
-  correspondence: {
-    title: "Correspondence",
-    icon: "message",
-    about: "The messages the session exchanged with other sessions.",
+  messages: {
+    title: "Messages",
+    icon: "arrows-exchange",
+    about: "What this session and others said to each other, and what waits for you to pass on.",
     kind: "Between sessions",
     fills: false,
   },
   added: {
-    title: "Extensions",
+    title: "Other extensions",
     icon: "puzzle",
-    about: "What the extensions add about the session's worktree.",
-    kind: "Extensions",
+    about: "What extensions with no section placed in this panel add about the worktree.",
+    kind: "Code",
     fills: false,
   },
 };
 
-/** Whether `component` can fold to a heading; the facts are what a glance needs, so they never do. */
+/** The sections of Adroit's own extensions, which stand in its layout before a machine is asked. */
+const SECTIONS: Readonly<Record<SectionComponent, Omit<ComponentInfo, "kind" | "fills">>> = {
+  "extension:adroit.github/branch": {
+    title: "This branch",
+    icon: "git-pull-request",
+    about: "The pull request of the session's branch, and how its checks stand.",
+  },
+  "extension:adroit.github/pulls": {
+    title: "Pull requests",
+    icon: "git-pull-request",
+    about: "The pull requests open on GitHub.",
+  },
+  "extension:adroit.github/issues": {
+    title: "Issues",
+    icon: "circle-dot",
+    about: "The issues open on GitHub.",
+  },
+};
+
+/** What `component` is; `title` is what its extension calls a section Adroit does not know. */
+export function componentInfo(component: PanelComponent, title?: string): ComponentInfo {
+  if (isCore(component)) return COMPONENTS[component];
+  const section = sectionOf(component);
+  const extension = extensionTitle(section?.extension ?? component);
+  const known = SECTIONS[component];
+  return {
+    title: known?.title ?? title ?? inWords(section?.id ?? component),
+    icon: known?.icon ?? "puzzle",
+    about: known?.about ?? `What ${extension} adds about the session's worktree.`,
+    kind: extension,
+    fills: false,
+  };
+}
+
+/** A meter a component draws, which a placing may leave out. */
+export interface Meter {
+  id: string;
+  title: string;
+  /** Drawn until the user picks otherwise. */
+  first: boolean;
+}
+
+/** The account's limits with no name of their own here, such as a single model's. */
+export const OTHER_LIMITS = "other";
+
+const METERS: Partial<Record<PanelComponent, readonly Meter[]>> = {
+  usage: [
+    { id: "context", title: "Context", first: true },
+    { id: "session", title: "Session limit", first: true },
+    { id: "week", title: "Week limit", first: true },
+    { id: OTHER_LIMITS, title: "Other limits", first: false },
+  ],
+  machine: [
+    { id: "cpu", title: "CPU", first: true },
+    { id: "memory", title: "Memory", first: true },
+    { id: "storage", title: "Storage", first: true },
+    { id: "gpu", title: "GPU", first: true },
+  ],
+};
+
+/** The meters `component` may draw; none for one that draws no meters. */
+export function metersOf(component: PanelComponent): readonly Meter[] {
+  return METERS[component] ?? [];
+}
+
+/** The ids of the meters `placed` draws. */
+export function shownMeters(placed: Placed): readonly string[] {
+  return (
+    placed.shows ??
+    metersOf(placed.component)
+      .filter((one) => one.first)
+      .map((one) => one.id)
+  );
+}
+
+/** Whether `component` can fold to a heading; the status is what a glance needs, so they never do. */
 export function folds(component: PanelComponent): boolean {
-  return component !== "facts";
+  return component !== "status";
 }
 
 export interface Placed {
@@ -169,6 +249,8 @@ export interface Placed {
   beside: boolean;
   /** Starts folded to its heading. */
   folded: boolean;
+  /** The meters picked, by id; Adroit's own pick while the user made none. */
+  shows?: readonly string[];
 }
 
 export interface PanelTab {
@@ -188,29 +270,41 @@ export function place(component: PanelComponent): Placed {
   return { component, beside: false, folded: false };
 }
 
-function isComponent(name: unknown): name is PanelComponent {
-  return typeof name === "string" && (PANEL_COMPONENTS as readonly string[]).includes(name);
+function isCore(name: string): name is CoreComponent {
+  return (PANEL_COMPONENTS as readonly string[]).includes(name);
 }
 
+function isComponent(name: unknown): name is PanelComponent {
+  return typeof name === "string" && (isCore(name) || sectionOf(name) !== undefined);
+}
+
+const section = (id: string) => sectionComponent("adroit.github", id);
+
 const OVERVIEW: readonly PanelComponent[] = [
-  "facts",
-  "processes",
-  "subagents",
-  "background",
-  "prompts",
-  "links",
-  "images",
+  "status",
+  "tasks",
+  "changed",
+  section("branch"),
+  "running",
 ];
 
-/** The tabs Adroit comes with: the overview's parts, then each view alone. */
+/** The tabs Adroit comes with that hold several components; every other holds the one it is named for. */
+const SEVERAL: Readonly<Record<string, readonly PanelComponent[]>> = {
+  overview: OVERVIEW,
+  chat: ["prompts", "links", "images"],
+  github: ["branch", "pulls", "issues"].map(section),
+};
+
+/** The tabs Adroit comes with. */
 const TABS: readonly { name: string; title: string; icon: IconName }[] = [
   { name: "overview", title: "Overview", icon: "layout-dashboard" },
+  { name: "activity", title: "Activity", icon: "bolt" },
+  { name: "chat", title: "Chat", icon: "message" },
   { name: "files", title: "Files", icon: "files" },
   { name: "changes", title: "Changes", icon: "git-commit" },
-  { name: "requests", title: "Requests", icon: "inbox" },
-  { name: "relays", title: "Relays", icon: "arrow-forward-up" },
   { name: "timeline", title: "Timeline", icon: "list-check" },
-  { name: "correspondence", title: "Correspondence", icon: "message" },
+  { name: "github", title: "GitHub", icon: "brand-github" },
+  { name: "messages", title: "Messages", icon: "arrows-exchange" },
   { name: "added", title: "Extensions", icon: "puzzle" },
 ];
 
@@ -220,8 +314,9 @@ function shippedTab(
   overview: readonly PanelComponent[] = OVERVIEW,
 ): PanelTab {
   const tab = TABS.find((one) => one.name === name) ?? TABS[0];
-  const components =
-    name === "overview" ? overview.map(place) : isComponent(name) ? [place(name)] : [];
+  const components = (
+    name === "overview" ? overview : (SEVERAL[name] ?? (isComponent(name) ? [name] : []))
+  ).map(place);
   return { id, title: tab?.title ?? name, icon: tab?.icon ?? null, components };
 }
 
@@ -246,7 +341,6 @@ export function panelLayout(stored: string | null): PanelLayout {
   if (!Array.isArray(tabs) || tabs.length === 0) return defaultLayout();
   if (tabs.every((one) => typeof one === "object" && one !== null && "name" in one))
     return arrangedBefore(tabs, "overview" in kept ? kept.overview : undefined);
-  const seen = new Set<PanelComponent>();
   const ids = new Set<number>();
   const read: (Omit<PanelTab, "id"> & { id: number | undefined })[] = [];
   for (const tab of tabs) {
@@ -254,17 +348,35 @@ export function panelLayout(stored: string | null): PanelLayout {
     const title = "title" in tab ? tab.title : undefined;
     if (typeof title !== "string") continue;
     const icon = "icon" in tab ? tab.icon : undefined;
+    const held = "components" in tab ? tab.components : undefined;
+    const components = placedList(held);
+    // Adroit had a tab for each of what is one component now.
+    const alone = components.length === 1 ? components[0]?.component : undefined;
+    const took = TABS.find((one) => one.name === alone && one.name !== namedIn(held));
+    if (
+      took &&
+      read.some((one) => one.components.length === 1 && one.components[0]?.component === alone)
+    )
+      continue;
     const id = "id" in tab && Number.isSafeInteger(tab.id) ? Number(tab.id) : undefined;
     read.push({
       id: id === undefined || ids.has(id) ? undefined : id,
-      title,
-      icon: typeof icon === "string" && isIconName(icon) ? icon : null,
-      components: placedList("components" in tab ? tab.components : undefined, seen),
+      title: took && title.toLowerCase() === namedIn(held) ? took.title : title,
+      icon:
+        took && title.toLowerCase() === namedIn(held)
+          ? took.icon
+          : typeof icon === "string" && isIconName(icon)
+            ? icon
+            : null,
+      components,
     });
     if (id !== undefined) ids.add(id);
   }
   if (read.length === 0) return defaultLayout();
-  const foot = placedList("foot" in kept ? kept.foot : undefined, seen);
+  const foot = placedList("foot" in kept ? kept.foot : undefined);
+  const seen = new Set(
+    [...read.flatMap((tab) => tab.components), ...foot].map((one) => one.component),
+  );
   // These were fixed outside the saved layout before version 2.
   if (!("version" in kept) || kept.version !== 2)
     foot.push(...meterFoot().filter((one) => !seen.has(one.component)));
@@ -287,19 +399,45 @@ function identified(
   });
 }
 
-function placedList(kept: unknown, seen: Set<PanelComponent>): Placed[] {
+/** What took the place of components a layout may have been kept with. */
+const RENAMED: Readonly<Record<string, CoreComponent>> = {
+  facts: "status",
+  processes: "activity",
+  subagents: "activity",
+  background: "activity",
+  requests: "messages",
+  relays: "messages",
+  correspondence: "messages",
+};
+
+function renamed(name: unknown): unknown {
+  return (typeof name === "string" && RENAMED[name]) || name;
+}
+
+/** What the first of a kept list of components was called when it was kept. */
+function namedIn(kept: unknown): unknown {
+  const first: unknown = Array.isArray(kept) ? kept[0] : undefined;
+  return typeof first === "object" && first !== null && "component" in first
+    ? first.component
+    : first;
+}
+
+function placedList(kept: unknown): Placed[] {
   const read: Placed[] = [];
   if (!Array.isArray(kept)) return read;
   for (const one of kept) {
-    const fields: { component?: unknown; beside?: unknown; folded?: unknown } =
+    const fields: { component?: unknown; beside?: unknown; folded?: unknown; shows?: unknown } =
       typeof one === "string" ? { component: one } : typeof one === "object" && one ? one : {};
-    const component = fields.component;
-    if (!isComponent(component) || seen.has(component)) continue;
-    seen.add(component);
+    const component = renamed(fields.component);
+    if (!isComponent(component) || read.some((each) => each.component === component)) continue;
+    const meters = metersOf(component).filter(
+      ({ id }) => Array.isArray(fields.shows) && fields.shows.includes(id),
+    );
     read.push({
       component,
       beside: fields.beside === true && read.length > 0,
       folded: fields.folded === true,
+      ...(meters.length === 0 ? {} : { shows: meters.map((one) => one.id) }),
     });
   }
   return read;
@@ -311,10 +449,12 @@ function shownNames(kept: unknown, known: readonly string[]): string[] {
   if (Array.isArray(kept))
     for (const one of kept) {
       if (typeof one !== "object" || one === null) continue;
-      const name = "name" in one ? one.name : undefined;
+      const name = renamed("name" in one ? one.name : undefined);
       if (typeof name !== "string" || !known.includes(name)) continue;
-      if (listed.some((each) => each.name === name)) continue;
-      listed.push({ name, shown: !("shown" in one) || one.shown !== false });
+      const shown = !("shown" in one) || one.shown !== false;
+      const had = listed.find((each) => each.name === name);
+      if (had) had.shown ||= shown;
+      else listed.push({ name, shown });
     }
   for (const name of known)
     if (!listed.some((each) => each.name === name)) listed.push({ name, shown: true });
@@ -329,7 +469,8 @@ function arrangedBefore(tabs: unknown, overview: unknown): PanelLayout {
   return {
     tabs: shownNames(
       tabs,
-      TABS.map((tab) => tab.name),
+      // The arrangement is older than the sections: everything extensions add is in "added".
+      TABS.map((tab) => tab.name).filter((name) => name !== "github"),
     ).map((name, at) => shippedTab(name, at, parts)),
     foot: meterFoot(),
   };
@@ -340,6 +481,7 @@ export function panelText(layout: PanelLayout): string {
     component: one.component,
     ...(one.beside ? { beside: true } : {}),
     ...(one.folded ? { folded: true } : {}),
+    ...(one.shows === undefined ? {} : { shows: one.shows }),
   });
   return JSON.stringify({
     version: 2,

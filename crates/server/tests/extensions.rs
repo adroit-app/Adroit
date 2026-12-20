@@ -50,6 +50,16 @@ id = "refresh"
 title = "Read again"
 subjects = ["machine"]
 
+[[contributes.details]]
+id = "folders"
+title = "Largest folders"
+subjects = ["worktree"]
+
+[[contributes.details]]
+id = "disks"
+title = "Disks"
+subjects = ["machine"]
+
 [[contributes.settings]]
 key = "unit"
 title = "Unit"
@@ -89,6 +99,7 @@ impl KeepSettings for Kept {
             neovim: Default::default(),
             serve_page: false,
             announce: false,
+            delegation: Default::default(),
         })
     }
 
@@ -296,7 +307,7 @@ fn unit(value: Value) -> SettingShown {
 }
 
 #[tokio::test]
-async fn a_window_sees_an_extension_s_settings_and_changes_one_which_is_kept() {
+async fn a_window_sees_an_extension_s_sections_and_settings_and_changes_one_which_is_kept() {
     let dir = tempfile::tempdir().unwrap();
     let kept = Arc::new(Kept::default());
     let connection = start_keeping(dir.path(), Some(kept.clone())).await;
@@ -315,6 +326,10 @@ async fn a_window_sees_an_extension_s_settings_and_changes_one_which_is_kept() {
         extensions: vec![adroit_protocol::extension::Configured {
             id: "me.fake".into(),
             settings: vec![unit(value)],
+            sections: vec![adroit_protocol::extension::DeclaredSection {
+                id: "folders".into(),
+                title: "Largest folders".into(),
+            }],
         }],
     };
     assert_eq!(before, listed(json!("GB")));

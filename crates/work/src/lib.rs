@@ -246,7 +246,7 @@ fn changes(before: &Shown, after: &Shown) -> Vec<WorkChange> {
             worktrees: Some(worktrees.clone()),
         });
     let repository = (before.repository != after.repository).then(|| WorkChange::Repository {
-        repository: after.repository.clone(),
+        repository: after.repository.clone().map(Box::new),
     });
     gone.chain(changed)
         .chain(unlisted)
@@ -447,7 +447,7 @@ mod tests {
         assert_eq!(
             changes(&before, &after),
             [WorkChange::Repository {
-                repository: after.repository.clone()
+                repository: after.repository.clone().map(Box::new)
             }]
         );
 

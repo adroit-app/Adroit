@@ -9,13 +9,19 @@ While the timeline is empty, agents that accept prompt context receive a
 reminder to record multi-step work there. This reminder is separate from the
 user's message and stops once a plan exists.
 
-In a session's Timeline details, each goal shows its weighted progress,
-completed leaf tasks and elapsed time, and, while unfolded, its purpose and
-result where the agent recorded them. A completed goal folds by default;
-the user's explicit choice to unfold it survives updates. Opening a step
-shows its purpose, result, weight and changes, newest first, including the
-completed share before and after each change. A finished goal's elapsed time
-stops at completion.
+A session's Timeline details are there once it has a plan. Each goal, the last
+one set first, shows its weighted progress, completed leaf tasks and elapsed
+time, and, while unfolded, its purpose and result where the agent recorded
+them. A completed goal folds by default; the user's explicit choice to unfold
+it survives updates. Each step says the last the agent recorded of it and how
+long it took, with its own steps under it. Opening one shows its purpose,
+result, weight and changes, newest first, including the completed share before
+and after each change. The time of a finished goal or step stops at its
+completion.
+
+Tasks, in the session's overview, is the plan in short: for each goal not
+finished, its progress, the steps under way or blocked, those that come next,
+and how many are done. A step there leads to the timeline.
 
 Steps split their parent's share by their relative weights. A completed task
 counts whole even when its steps are unfinished. The goal is completed when

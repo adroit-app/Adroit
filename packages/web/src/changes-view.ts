@@ -2,14 +2,26 @@
 // the files being changed, a file's diff, and the history with each
 // revision's files.
 
-import { answers, back, changeName, commitMarks, inHistory, markClass } from "./changes.ts";
+import {
+  answers,
+  back,
+  changeName,
+  commitMarks,
+  inHistory,
+  landedAt,
+  markClass,
+  type ViewLook,
+} from "./changes.ts";
+import { diffLines } from "./diff-lines.ts";
 import { icon } from "./icons.ts";
-import type { Look, Repository, WorkWatch } from "./work.ts";
+import type { FileChange, Repository, WorkWatch } from "./work.ts";
 
 export interface ChangesView {
   readonly element: HTMLElement;
   /** Shows the view and looks into the repository again. */
   show(): void;
+  /** Shows the diff of `change`, one of what is being worked on. */
+  open(change: FileChange): void;
   /** Hides the view and looks into nothing while it is hidden. */
   hide(): void;
 }
@@ -18,14 +30,14 @@ export interface ChangesView {
 export function changesView(watch: WorkWatch, path: string): ChangesView {
   const element = document.createElement("aside");
   element.className = "changes";
-  let look: Look = { at: "files" };
+  let look: ViewLook = { at: "files" };
   let read: Repository | undefined;
   watch.watch((work) => {
     if (work.repository === read) return;
     read = work.repository;
     draw();
   });
-  const go = (next: Look) => {
+  const go = (next: ViewLook) => {
     look = next;
     watch.look({ repository: { path, look } });
     draw();
@@ -45,6 +57,9 @@ export function changesView(watch: WorkWatch, path: string): ChangesView {
     if (!answers(read, path, look) || read === undefined) return [note("Loading…")];
     const shown = read.shown;
     switch (shown.state) {
+      // Not looked at from here.
+      case "branch":
+        return [];
       case "none":
         return [note("Not in a repository")];
       case "unreadable":
@@ -80,19 +95,11 @@ export function changesView(watch: WorkWatch, path: string): ChangesView {
       }
       case "diff": {
         if (shown.lines.length === 0) return [note("No changes")];
-        const pre = document.createElement("pre");
-        pre.className = "diff";
-        for (const line of shown.lines)
-          pre.append(
-            Object.assign(document.createElement("span"), {
-              className: line.kind,
-              textContent: `${line.text}\n`,
-            }),
-          );
-        return [pre];
+        return [diffLines(shown.lines)];
       }
-      case "log":
-        return shown.commits.map((commit) => {
+      case "log": {
+        const border = landedAt(shown.commits);
+        return shown.commits.flatMap((commit, at) => {
           const row = button("", commit.current ? "row commit current" : "row commit", () =>
             go({ at: "files", rev: commit.id }),
           );
@@ -106,8 +113,9 @@ export function changesView(watch: WorkWatch, path: string): ChangesView {
             ...commitMarks(commit).map((mark) => span(`commit-mark ${markClass(mark)}`, mark)),
           );
           row.append(span("commit-hash", commit.short), subject, span("commit-when", commit.when));
-          return row;
+          return at === border ? [span("commit-border", "Already merged"), row] : [row];
         });
+      }
     }
   };
   const draw = () => {
@@ -144,6 +152,10 @@ export function changesView(watch: WorkWatch, path: string): ChangesView {
     show() {
       element.hidden = false;
       go(look);
+    },
+    open(change) {
+      look = { at: "diff", change };
+      if (!element.hidden) go(look);
     },
     hide() {
       element.hidden = true;

@@ -1,12 +1,6 @@
-import {
-  type ChatClient,
-  type ChatConnection,
-  type ChatState,
-  initialState,
-  type ToolEntry,
-} from "@adroit-app/chat-core";
+import { type ChatState, initialState, type ToolEntry } from "@adroit-app/chat-core";
 import { describe, expect, it } from "vitest";
-import { ConversationWatch, conversationDigest, type Digest } from "./digest.ts";
+import { ConversationWatch, conversationDigest, type Digest, type WatchedChat } from "./digest.ts";
 
 const text = (text: string) => ({ type: "text" as const, text });
 function tool(id: string, title: string): ToolEntry {
@@ -56,47 +50,23 @@ describe("a conversation's digest for the details", () => {
     expect(digest.context).toBeNull();
     expect(digest.waiting).toBeNull();
   });
-  it("lists the prompts sent, in order, by their text", () => {
-    const digest = conversationDigest(
-      state({
-        entries: [
-          { kind: "user", id: "u1", content: [text("最初の依頼\n詳しく")] },
-          { kind: "agent", id: "a1", content: [text("done")] },
-          { kind: "user", id: "u2", content: [text("second")] },
-        ],
-      }),
-    );
-    expect(digest.prompts).toEqual([
-      { id: "u1", text: "最初の依頼\n詳しく" },
-      { id: "u2", text: "second" },
-    ]);
-  });
-  it("gathers each link once, from both sides, without trailing punctuation", () => {
-    const digest = conversationDigest(
-      state({
-        entries: [
-          {
-            kind: "user",
-            id: "u1",
-            content: [text("see https://example.com/a, and (https://example.com/b).")],
-          },
-          {
-            kind: "agent",
-            id: "a1",
-            content: [
-              text("again https://example.com/a"),
-              { type: "resource_link", name: "spec", uri: "https://example.com/spec" },
-            ],
-          },
-          { kind: "thought", id: "t1", content: [text("https://example.com/private-thought")] },
-        ],
-      }),
-    );
-    expect(digest.links).toEqual([
-      "https://example.com/a",
-      "https://example.com/b",
-      "https://example.com/spec",
-    ]);
+  it("leaves a prompt unfinished, not at work, once the session has ended", () => {
+    const running = state({
+      entries: [
+        { kind: "user", id: "u1", content: [text("first")] },
+        {
+          kind: "turn",
+          id: "t1",
+          outcome: "running",
+          stopReason: null,
+          usage: null,
+          error: null,
+          thinkingTokens: null,
+        },
+      ],
+    });
+    expect(conversationDigest(running).prompts[0]?.outcome).toBe("running");
+    expect(conversationDigest(running, 0, true).prompts[0]?.outcome).toBeNull();
   });
   it("gathers the images shown in the conversation", () => {
     const digest = conversationDigest(
@@ -112,66 +82,6 @@ describe("a conversation's digest for the details", () => {
       }),
     );
     expect(digest.images).toEqual([{ id: "u1", mimeType: "image/png", data: "AAA" }]);
-  });
-  it("names the subagents and what they are doing", () => {
-    const digest = conversationDigest(
-      state({
-        subagents: {
-          sub1: {
-            sessionId: "sub1",
-            title: "Explore the tests",
-            description: null,
-            entries: [],
-            terminals: {},
-            activity: "running",
-          },
-          sub2: {
-            sessionId: "sub2",
-            title: null,
-            description: "Review",
-            entries: [],
-            terminals: {},
-            activity: "idle",
-          },
-        },
-      }),
-    );
-    expect(digest.subagents).toEqual([
-      { id: "sub1", title: "Explore the tests", working: true },
-      { id: "sub2", title: "Review", working: false },
-    ]);
-  });
-  it("names the background work by what it refers to", () => {
-    const digest = conversationDigest(
-      state({
-        entries: [tool("call1", "npm run dev")],
-        terminals: {
-          term1: { id: "term1", command: "cargo watch", output: "", exitStatus: null },
-        },
-        subagents: {
-          sub1: {
-            sessionId: "sub1",
-            title: "Explore",
-            description: null,
-            entries: [],
-            terminals: {},
-            activity: "running",
-          },
-        },
-        background: [
-          { type: "tool_call", toolCallId: "call1" },
-          { type: "terminal", terminalId: "term1" },
-          { type: "subagent", sessionId: "sub1" },
-          { type: "terminal", terminalId: "unknown" },
-        ],
-      }),
-    );
-    expect(digest.background).toEqual([
-      { kind: "tool_call", title: "npm run dev" },
-      { kind: "terminal", title: "cargo watch" },
-      { kind: "subagent", title: "Explore" },
-      { kind: "terminal", title: "unknown" },
-    ]);
   });
   it("says what the agent waits on while a question is unanswered", () => {
     const waiting = conversationDigest(
@@ -193,7 +103,12 @@ describe("a conversation's digest for the details", () => {
         ],
       }),
     );
-    expect(waiting.waiting).toBe("Permission for rm -rf build");
+    expect(waiting.waiting).toEqual({
+      permission: true,
+      about: "rm -rf build",
+      entry: "ask1",
+      at: null,
+    });
     const answered = conversationDigest(
       state({
         entries: [
@@ -229,7 +144,27 @@ describe("a conversation's digest for the details", () => {
     const digest = conversationDigest(
       state({ entries: [ask("a", "first", false), ask("b", "second", true)] }),
     );
-    expect(digest.waiting).toBe("Permission for first");
+    expect(digest.waiting?.about).toBe("first");
+  });
+  it("says what the agent is at by the last call under way, and nothing once closed", () => {
+    const call = (id: string, status: ToolEntry["status"]): ToolEntry => ({
+      kind: "tool",
+      id,
+      title: `call ${id}`,
+      name: null,
+      toolKind: "other",
+      status,
+      content: [],
+      locations: [],
+      rawInput: null,
+      rawOutput: null,
+    });
+    const at = state({
+      entries: [call("a", "in_progress"), call("b", "pending"), call("c", "completed")],
+    });
+    expect(conversationDigest(at).doing).toBe("call b");
+    expect(conversationDigest(at, 0, true).doing).toBeNull();
+    expect(conversationDigest(state({ entries: [call("c", "completed")] })).doing).toBeNull();
   });
   it("gathers the images a tool returned", () => {
     const shot: ToolEntry = {
@@ -244,105 +179,95 @@ describe("a conversation's digest for the details", () => {
   });
 });
 
-describe("watching a conversation through the Chat's connection", () => {
-  function fakeConnection() {
-    let client: ChatClient | undefined;
-    const connection: ChatConnection = {
-      sessionId: "main",
-      prompt: async () => ({ stopReason: "end_turn", messageId: "m" }),
-      cancel: async () => {},
-      connect(given) {
-        client = given;
-        return () => {
-          client = undefined;
+describe("watching the conversation a Chat shows", () => {
+  function fakeChat() {
+    const listeners = new Set<() => void>();
+    const events = new EventTarget();
+    const ended = new AbortController();
+    const chat = {
+      controller: null as WatchedChat["controller"],
+      addEventListener: (type: string, listener: () => void) =>
+        events.addEventListener(type, listener),
+    };
+    return {
+      chat,
+      listening: () => listeners.size,
+      connect(first: ChatState) {
+        listeners.clear();
+        let now = first;
+        chat.controller = {
+          get state() {
+            return now;
+          },
+          closed: ended.signal,
+          subscribe(listener) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          },
+        };
+        events.dispatchEvent(new Event("controller-change"));
+        return (next: ChatState) => {
+          now = next;
+          for (const listener of listeners) listener();
         };
       },
+      close: () => ended.abort(),
     };
-    return { connection, client: () => client as ChatClient };
   }
-  const chatClient = (seen: string[]): ChatClient => ({
-    sessionUpdate: (notification) => seen.push(notification.update.sessionUpdate),
-    requestPermission: async () => ({ outcome: { outcome: "cancelled" } }),
-    createElicitation: async () => ({ action: "cancel" }),
-  });
-  it("passes everything to the Chat and digests what it saw once things settle", async () => {
-    const { connection, client } = fakeConnection();
+  const said = (id: string, words: string): ChatState["entries"] => [
+    { kind: "user", id, content: [text(words)] },
+  ];
+
+  it("digests what the Chat holds once a burst of changes settles", () => {
+    const { chat, connect } = fakeChat();
     const pending: (() => void)[] = [];
     const watch = new ConversationWatch((run) => pending.push(run));
     const digests: Digest[] = [];
     watch.subscribe((digest) => digests.push(digest));
-    const seen: string[] = [];
-    watch.tee(connection).connect(chatClient(seen));
-    client().sessionUpdate({
-      sessionId: "main",
-      update: {
-        sessionUpdate: "user_message_chunk",
-        messageId: "u1",
-        content: text("hello https://example.com"),
-      },
-    });
-    client().sessionUpdate({
-      sessionId: "main",
-      update: { sessionUpdate: "user_message_chunk", messageId: "u1", content: text(" again") },
-    });
-    expect(seen).toEqual(["user_message_chunk", "user_message_chunk"]);
+    watch.follow(chat);
+    expect(pending).toHaveLength(0);
+    const change = connect(state({}));
+    change(state({ entries: said("u1", "hello") }));
+    change(state({ entries: said("u1", "hello again") }));
     expect(pending).toHaveLength(1);
     pending.shift()?.();
-    expect(digests.at(-1)?.links).toEqual(["https://example.com"]);
-    const answer = client().requestPermission({ sessionId: "main", title: "rm", options: [] });
-    pending.shift()?.();
-    expect(digests.at(-1)?.waiting).toBe("Permission for rm");
-    await answer;
-    pending.shift()?.();
-    expect(digests.at(-1)?.waiting).toBeNull();
+    expect(digests).toHaveLength(1);
+    expect(digests[0]?.prompts).toMatchObject([{ id: "u1", text: "hello again" }]);
   });
-  it("starts again from nothing for a new connection, and gives a late subscriber the last digest", () => {
-    const first = fakeConnection();
-    const watch = new ConversationWatch((run) => run());
-    watch.tee(first.connection).connect(chatClient([]));
-    first.client().sessionUpdate({
-      sessionId: "main",
-      update: { sessionUpdate: "user_message_chunk", messageId: "u1", content: text("old") },
-    });
-    const second = fakeConnection();
-    watch.tee(second.connection).connect(chatClient([]));
-    const digests: Digest[] = [];
-    watch.subscribe((digest) => digests.push(digest));
-    expect(digests.at(-1)?.prompts).toEqual([]);
-  });
-});
 
-describe("a watched conversation whose connection closed", () => {
-  it("says nothing is working any more", () => {
-    let client: ChatClient | undefined;
-    const connection: ChatConnection = {
-      sessionId: "main",
-      prompt: async () => ({ stopReason: "end_turn", messageId: "m" }),
-      cancel: async () => {},
-      connect(given) {
-        client = given;
-        return () => {};
-      },
-    };
+  it("goes on to the session the Chat is connected to next, and gives a late subscriber the last digest", () => {
+    const { chat, connect } = fakeChat();
+    const watch = new ConversationWatch((run) => run());
+    watch.follow(chat);
+    connect(state({ entries: said("u1", "old") }));
+    connect(state({}));
+    const digests: Digest[] = [];
+    watch.subscribe((digest) => digests.push(digest));
+    expect(digests.map((one) => one.prompts)).toEqual([[]]);
+  });
+
+  it("says nothing is working any more once the connection closed", () => {
+    const { chat, connect, close } = fakeChat();
     const watch = new ConversationWatch((run) => run());
     const digests: Digest[] = [];
     watch.subscribe((digest) => digests.push(digest));
-    watch.tee(connection).connect({
-      sessionUpdate: () => {},
-      requestPermission: async () => ({ outcome: { outcome: "cancelled" } }),
-      createElicitation: async () => ({ action: "cancel" }),
-    });
-    client?.sessionUpdate({
-      sessionId: "main",
-      update: {
-        sessionUpdate: "subagent_update",
-        sessionId: "sub1",
-        title: "Explore",
-        state: { state: "running" },
-      },
-    });
-    expect(digests.at(-1)?.subagents).toEqual([{ id: "sub1", title: "Explore", working: true }]);
-    client?.closed?.("the host ended");
-    expect(digests.at(-1)?.subagents).toEqual([{ id: "sub1", title: "Explore", working: false }]);
+    watch.follow(chat);
+    connect(
+      state({
+        subagents: {
+          sub1: {
+            sessionId: "sub1",
+            title: "Explore",
+            description: null,
+            entries: [],
+            terminals: {},
+            activity: "running",
+          },
+        },
+      }),
+    );
+    expect(digests.at(-1)?.work[0]?.state).toBe("running");
+    close();
+    expect(digests.at(-1)?.work[0]?.state).toBe("ended");
   });
 });

@@ -12,6 +12,7 @@ import {
   closeTab,
   createLayout,
   cycleTab,
+  describedBy,
   type Direction,
   equalize,
   exchangeFocused,
@@ -55,13 +56,16 @@ import type { MenuEntry } from "./window-menu.ts";
 export interface ContentView {
   close(): void;
   focus?(): void;
-  active?(on: boolean): void;
+  /** Whether it is in sight; and whether its details are, which may stand beside another view. */
+  active?(on: boolean, described?: boolean): void;
   session?: SessionScreen;
   terminal?: TerminalScreen;
   draft?: DraftScreen;
   /** Whether it holds what the user wrote and closing it would lose. */
   unsent?(): boolean;
   displayed?(through: number): Promise<void>;
+  /** Told the resource of its pane when another session opened the same one. */
+  opened?(resource: Resource): void;
   waiting?: boolean;
 }
 
@@ -231,18 +235,26 @@ export function content(frame: Shell, parts: ContentParts) {
         );
     }
     if (mounted) owners.set(resourceKey(mounted.pane.resource), mounted);
+    const by = pane && describedBy(pane.resource);
+    const describing =
+      (by &&
+        (owners.get(resourceKey(by)) ??
+          [...mounts.values()].find(
+            (one) => resourceKey(one.pane.resource) === resourceKey(by),
+          ))) ??
+      mounted;
     for (const one of mounts.values()) {
       const focused = shown && one === mounted;
       one.element.classList.toggle("focused", focused);
-      one.view?.active?.(
-        shown && visibleIds.has(one.pane.id) && owners.get(resourceKey(one.pane.resource)) === one,
-      );
+      const active =
+        shown && visibleIds.has(one.pane.id) && owners.get(resourceKey(one.pane.resource)) === one;
+      one.view?.active?.(active, active || (shown && one === describing));
     }
-    if (mounted && shown) {
-      if (mounted.details.parentElement !== frame.details)
-        frame.details.replaceChildren(mounted.details);
+    if (mounted && describing && shown) {
+      if (describing.details.parentElement !== frame.details)
+        frame.details.replaceChildren(describing.details);
       frame.crumbs(mounted.crumbs);
-      frame.describes(mounted.describes);
+      frame.describes(describing.describes);
     } else if (shown) {
       frame.describes(false);
     }
@@ -379,7 +391,7 @@ export function content(frame: Shell, parts: ContentParts) {
         },
         describes(on) {
           one.describes = on;
-          if (activePane(layout)?.id === pane.id && shown) frame.describes(on);
+          if (shown && details.parentElement === frame.details) frame.describes(on);
         },
         contentVisible() {
           return shown && frame.contentVisible() && el.getClientRects().length > 0;
@@ -561,6 +573,15 @@ export function content(frame: Shell, parts: ContentParts) {
         one.view?.close();
         one.element.remove();
       }
+    for (const pane of all) {
+      const one = mounts.get(pane.id);
+      if (!one || one.pane === pane) continue;
+      const before = describedBy(one.pane.resource);
+      const now = describedBy(pane.resource);
+      one.pane = pane;
+      if ((before && resourceKey(before)) !== (now && resourceKey(now)))
+        one.view?.opened?.(pane.resource);
+    }
     for (const one of mounts.values()) {
       const on = visible.has(one.pane.id);
       // Read before removing the sizing class, which can already clamp a scroll.

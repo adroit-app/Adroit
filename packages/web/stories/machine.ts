@@ -7,6 +7,7 @@ import type { Session } from "../src/sessions.ts";
 import type {
   Added,
   Commit,
+  BranchFile,
   DiffLine,
   Folder,
   GaugesView,
@@ -301,7 +302,7 @@ const COMMITS: Commit[] = [
   ],
   ["vlzzswnv", "web: draw a Markdown file in the file view", "yesterday", false, false, []],
   ["xzxuolxl", "", "2 days ago", false, true, []],
-].map(([short, subject, when, current, empty, bookmarks]) => ({
+].map(([short, subject, when, current, empty, bookmarks], at) => ({
   id: `${short}0000`,
   short: short as string,
   subject: subject as string,
@@ -311,6 +312,7 @@ const COMMITS: Commit[] = [
   current: current as boolean,
   empty: empty as boolean,
   conflict: false,
+  landed: at >= 2,
   bookmarks: bookmarks as string[],
 }));
 
@@ -325,6 +327,14 @@ const DIFF: DiffLine[] = [
   { kind: "context", text: " main {" },
 ];
 
+const BRANCH_FILES: BranchFile[] = [
+  { status: "M", path: "packages/web/src/page.css", lines: { added: 34, removed: 12 } },
+  { status: "M", path: "packages/web/src/main.ts", lines: { added: 8, removed: 3 } },
+  { status: "A", path: "packages/web/src/shell.ts", lines: { added: 61, removed: 0 } },
+  { status: "D", path: "packages/web/src/frame.ts", lines: { added: 0, removed: 40 } },
+  { status: "M", path: "docs/shot.png" },
+];
+
 function repository(sight: Sight): Repository | undefined {
   const asked = sight.repository;
   if (asked === undefined) return undefined;
@@ -333,7 +343,10 @@ function repository(sight: Sight): Repository | undefined {
     case "log":
       return { ...base, shown: { state: "log", commits: COMMITS } };
     case "diff":
+    case "branch_diff":
       return { ...base, shown: { state: "diff", lines: DIFF } };
+    case "branch":
+      return { ...base, shown: { state: "branch", names: ["fix-login"], files: BRANCH_FILES } };
     case "files":
       return {
         ...base,
@@ -562,7 +575,7 @@ export const REPORTED: Update[] = [
 ];
 
 /** A conversation already under way, as the agent replays it. */
-export function fakeConversation(more: Update[] = []): Connection {
+export function fakeConversation(more: Update[] = [], asks = false): Connection {
   const user = (text: string): Update => ({
     sessionId: "s",
     update: {
@@ -596,6 +609,18 @@ export function fakeConversation(more: Update[] = []): Connection {
           ),
         );
         for (const update of more) client.sessionUpdate(update);
+        if (asks)
+          void client
+            .requestPermission({
+              sessionId: "s",
+              title: "Push the branch",
+              subject: { type: "command", command: "git push origin fix-login", cwd: ROOT },
+              options: [
+                { optionId: "yes", name: "Allow once", kind: "allow_once" },
+                { optionId: "no", name: "Reject", kind: "reject_once" },
+              ],
+            })
+            .catch(() => {});
       });
       return () => {};
     },

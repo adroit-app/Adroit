@@ -15,7 +15,8 @@ instead.
 Any other proposal sends nothing. Adroit shows a banner in each window and a
 review containing the entire proposed body and the named recipients. The user
 can exclude recipients, approve those exact words once, decline them, or leave
-them for later. Neither an agent's tools nor the command line can approve a
+them for later. The Messages of each session concerned show the same words,
+whole, and take the same decision. Neither an agent's tools nor the command line can approve a
 proposal.
 
 Approved words reach the selected conversations through their normal durable

@@ -84,6 +84,22 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
+.details-part-tally {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.details-part-tally[hidden] {
+  display: none;
+}
+.details-part-tally > .added {
+  color: var(--done);
+}
+.details-part-tally > .removed {
+  color: var(--fail);
+}
 /* The heading says what the list's own title would. */
 .details-part.headed .details-list-title {
   display: none;
@@ -95,19 +111,52 @@
 .details-part.headed > .details-part-body > .details-overview {
   padding-top: 2px;
 }
-.details-part.headed > .details-part-body > .timeline-panel {
-  padding-top: 4px;
+.details-part.headed .detail-section:first-child {
+  padding-top: 2px;
 }
 .details-part-body .details-list {
   margin-top: 0;
 }
-/* A list with nothing in it, or the processes of a session not running,
-   takes no room. */
-.details-part:has(> .details-part-body > .details-overview > [hidden]:only-child) {
+/* A list with nothing in it takes no room. */
+.details-part:has(> .details-part-body > .detail-panel.nothing) {
   display: none;
 }
 .details-part:has(> .details-part-body > .details-overview > .details-lists:empty:only-child) {
   display: none;
+}
+/* What extensions add, as a component among the others. */
+.details-part-body > .contributed.in-details {
+  max-height: none;
+  overflow: visible;
+  padding: 8px 16px;
+  border-top: 0;
+}
+.details-part.headed > .details-part-body > .contributed.in-details {
+  padding-top: 2px;
+}
+/* A section alone is named by the heading of its component, which its
+   commands go to the end of. */
+.details-part.headed {
+  position: relative;
+}
+.details-part.headed .one-section .contributed-title-name {
+  display: none;
+}
+.details-part.headed .one-section .contributed-section > .contributed-title {
+  position: absolute;
+  top: 6px;
+  right: 14px;
+  margin: 0;
+  opacity: 0;
+}
+.details-part.headed:hover .one-section .contributed-section > .contributed-title,
+.details-part.headed .one-section .contributed-section > .contributed-title:focus-within {
+  opacity: 1;
+}
+@media (hover: none) {
+  .details-part.headed .one-section .contributed-section > .contributed-title {
+    opacity: 1;
+  }
 }
 .details-line.beside {
   flex: none;

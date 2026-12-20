@@ -1,11 +1,11 @@
 //! The `settings` stream: the settings of the extensions a machine runs, as a
 //! window sees and changes them.
 
-use adroit_extension::SettingValue;
+use adroit_extension::{SettingValue, SubjectKind};
 use adroit_extension_host::Host;
 use adroit_protocol::extension::{
-    Configured, MachineChange, MachineSettings, SettingKind, SettingShown, SettingsReply,
-    SettingsRequest, ThemeFile,
+    Configured, DeclaredSection, MachineChange, MachineSettings, SettingKind, SettingShown,
+    SettingsReply, SettingsRequest, ThemeFile,
 };
 use serde_json::Value;
 
@@ -81,9 +81,18 @@ fn listed(extensions: &Host) -> Vec<Configured> {
     extensions
         .configured()
         .into_iter()
-        .filter(|(manifest, _)| !manifest.contributes.settings.is_empty())
         .map(|(manifest, values)| Configured {
             id: manifest.id.clone(),
+            sections: manifest
+                .contributes
+                .details
+                .iter()
+                .filter(|declared| declared.subjects.contains(&SubjectKind::Worktree))
+                .map(|declared| DeclaredSection {
+                    id: declared.id.clone(),
+                    title: declared.title.clone(),
+                })
+                .collect(),
             settings: manifest
                 .contributes
                 .settings
@@ -104,5 +113,6 @@ fn listed(extensions: &Host) -> Vec<Configured> {
                 })
                 .collect(),
         })
+        .filter(|one| !one.settings.is_empty() || !one.sections.is_empty())
         .collect()
 }

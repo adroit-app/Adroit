@@ -1,3 +1,14 @@
+# Menus of a file tree
+
+The button beside the search opens the tree's own menu: it makes files and
+directories, pastes, and reads the tree again. Each row has a menu of its own,
+opened with the button at its end or a right click. A file is opened there,
+and one version control sees changed has its changes shown; in a directory,
+files and directories are made, what was copied or cut is pasted, and a
+session or a terminal is started. A row's menu acts on that row, or on every
+one marked when it is one of them, and says how many. Each choice with a key
+names it.
+
 # Creating files
 
 Files and directories can be created in the folder selected in a file tree,

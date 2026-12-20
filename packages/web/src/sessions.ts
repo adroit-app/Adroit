@@ -92,6 +92,7 @@ export type SessionsReply =
   | { op: "agents"; agents: string[]; labels?: Record<string, string> }
   | { op: "kept"; sessions: KeptSession[] }
   | { op: "processes"; id: string; processes: SessionProcess[] }
+  | { op: "process_details"; id: string; pid: number; folder?: string; ports: number[] }
   | { op: "process_stopped"; id: string; pid: number }
   | { op: "sign_in_required"; reason: string }
   | { op: "refused"; reason: string };

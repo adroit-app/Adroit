@@ -6,11 +6,13 @@ import {
   dropped,
   lines,
   moveTab,
-  placedAt,
+  placeAfter,
+  placesOf,
   removeComponent,
   removeTab,
   setBeside,
   setFolded,
+  setShown,
   shiftComponent,
   zoneAt,
 } from "./panel-layout.ts";
@@ -24,7 +26,7 @@ const beside = (component: Placed["component"]): Placed => ({
 const start = (): PanelLayout => ({
   tabs: [
     { id: 4, title: "One", icon: "files", components: [place("files"), place("changes")] },
-    { id: 2, title: "Two", icon: null, components: [place("facts")] },
+    { id: 2, title: "Two", icon: null, components: [place("status")] },
   ],
   foot: [place("links")],
 });
@@ -79,14 +81,14 @@ describe("components", () => {
           id: 0,
           title: "A",
           icon: null,
-          components: [place("files"), beside("changes"), beside("facts")],
+          components: [place("files"), beside("changes"), beside("status")],
         },
       ],
       foot: [],
     };
     expect(removeComponent(layout, 0, 1).tabs[0]?.components).toEqual([
       place("files"),
-      beside("facts"),
+      beside("status"),
     ]);
   });
 
@@ -107,10 +109,38 @@ describe("components", () => {
     expect(setFolded(start(), "foot", 0, true).foot[0]?.folded).toBe(true);
   });
 
-  it("finds where a component is placed", () => {
-    expect(placedAt(start(), "links")).toEqual({ slot: "foot", at: 0 });
-    expect(placedAt(start(), "changes")).toEqual({ slot: 0, at: 1 });
-    expect(placedAt(start(), "images")).toBeUndefined();
+  it("finds everywhere a component is placed", () => {
+    const layout = start();
+    layout.tabs[1]?.components.push(place("links"));
+    expect(placesOf(layout, "links")).toEqual([
+      { slot: 1, at: 1 },
+      { slot: "foot", at: 0 },
+    ]);
+    expect(placesOf(layout, "changes")).toEqual([{ slot: 0, at: 1 }]);
+    expect(placesOf(layout, "images")).toEqual([]);
+  });
+
+  it("goes to the place on the tab shown, then to the next each time", () => {
+    const places = [
+      { slot: 0, at: 1 },
+      { slot: 2, at: 0 },
+      { slot: "foot" as const, at: 0 },
+    ];
+    expect(placeAfter(places, undefined, 2)).toEqual({ slot: 2, at: 0 });
+    expect(placeAfter(places, undefined, 1)).toEqual({ slot: 0, at: 1 });
+    expect(placeAfter(places, { slot: 2, at: 0 }, 2)).toEqual({ slot: "foot", at: 0 });
+    expect(placeAfter(places, { slot: "foot", at: 0 }, 2)).toEqual({ slot: 0, at: 1 });
+    expect(placeAfter([], undefined, 0)).toBeUndefined();
+  });
+
+  it("picks the meters drawn, but never takes the last one off", () => {
+    const layout: PanelLayout = { tabs: [], foot: [place("machine")] };
+    const pick = (from: PanelLayout, id: string, on: boolean) => setShown(from, "foot", 0, id, on);
+    const fewer = pick(pick(layout, "storage", false), "gpu", false);
+    expect(fewer.foot[0]?.shows).toEqual(["cpu", "memory"]);
+    expect(pick(fewer, "storage", true).foot[0]?.shows).toEqual(["cpu", "memory", "storage"]);
+    const last = pick(fewer, "cpu", false);
+    expect(pick(last, "memory", false)).toEqual(last);
   });
 });
 
@@ -121,7 +151,7 @@ describe("dropped", () => {
       { component: "images" },
       { slot: 1, at: 0, beside: false },
     );
-    expect(names(layout.tabs[1]?.components)).toEqual(["images", "facts"]);
+    expect(names(layout.tabs[1]?.components)).toEqual(["images", "status"]);
     expect(chosen).toEqual({ slot: 1, at: 0 });
   });
 
@@ -159,10 +189,29 @@ describe("dropped", () => {
     ]);
   });
 
-  it("moves a component already placed when it is dragged from the list again", () => {
-    const { layout } = dropped(start(), { component: "links" }, { slot: 1, at: 1, beside: false });
-    expect(layout.foot).toEqual([]);
-    expect(names(layout.tabs[1]?.components)).toEqual(["facts", "links"]);
+  it("places one from the list besides where it already is", () => {
+    const { layout, chosen } = dropped(
+      start(),
+      { component: "links" },
+      { slot: 1, at: 1, beside: false },
+    );
+    expect(names(layout.foot)).toEqual(["links"]);
+    expect(names(layout.tabs[1]?.components)).toEqual(["status", "links"]);
+    expect(chosen).toEqual({ slot: 1, at: 1 });
+  });
+
+  it("moves one from the list within a tab that has it", () => {
+    const { layout } = dropped(start(), { component: "files" }, { slot: 0, at: 2, beside: false });
+    expect(names(layout.tabs[0]?.components)).toEqual(["changes", "files"]);
+  });
+
+  it("gives way where one is moved to a tab that has it", () => {
+    const layout = start();
+    layout.tabs[1]?.components.unshift(place("links"));
+    const moved = dropped(layout, { slot: "foot", at: 0 }, { slot: 1, at: 2, beside: false });
+    expect(moved.layout.foot).toEqual([]);
+    expect(names(moved.layout.tabs[1]?.components)).toEqual(["status", "links"]);
+    expect(moved.chosen).toEqual({ slot: 1, at: 1 });
   });
 
   it("leaves the layout as it was when one is dropped beside itself", () => {
@@ -178,13 +227,13 @@ describe("dropped", () => {
 
 describe("lines", () => {
   it("groups each component with those beside it, keeping their places", () => {
-    const grouped = lines([place("files"), beside("changes"), place("facts")]);
+    const grouped = lines([place("files"), beside("changes"), place("status")]);
     expect(grouped.map((line) => line.map((one) => [one.at, one.placed.component]))).toEqual([
       [
         [0, "files"],
         [1, "changes"],
       ],
-      [[2, "facts"]],
+      [[2, "status"]],
     ]);
   });
 });

@@ -136,7 +136,11 @@ describe("sessionGauges", () => {
   };
 
   it("shows the context on a line of its own over the session's and the week's limits", () => {
-    const shown = sessionGauges({ used: 1_000, size: 10_000 }, limits, 0);
+    const shown = sessionGauges({ used: 1_000, size: 10_000 }, limits, 0, [
+      "context",
+      "session",
+      "week",
+    ]);
 
     expect(shown.lines.map((line) => line.map((gauge) => gauge.label))).toEqual([
       ["Context"],
@@ -146,9 +150,19 @@ describe("sessionGauges", () => {
   });
 
   it("offers the usage page only while the account's limits are shown", () => {
-    const shown = sessionGauges({ used: 1_000, size: 10_000 }, undefined, 0);
+    const shown = sessionGauges({ used: 1_000, size: 10_000 }, undefined, 0, ["context", "week"]);
 
     expect(shown.lines.map((line) => line.length)).toEqual([1, 0]);
     expect(shown.link).toBeUndefined();
+  });
+
+  it("shows what is picked alone, the other limits under the named ones", () => {
+    const labels = (...shows: string[]) =>
+      sessionGauges({ used: 1, size: 10 }, limits, 0, shows).lines.map((line) =>
+        line.map((gauge) => gauge.label),
+      );
+    expect(labels("week")).toEqual([[], ["Week"]]);
+    expect(labels("context", "other")).toEqual([["Context"], [], ["Week · Opus"]]);
+    expect(sessionGauges(null, limits, 0, ["context"]).link).toBeUndefined();
   });
 });

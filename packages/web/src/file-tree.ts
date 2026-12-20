@@ -2,6 +2,7 @@
 // folder the user opens is added to the sight, and closing it takes it out.
 
 import { answerByKeys } from "./answer-keys.ts";
+import { type Choice, showContextMenu } from "./context-menu.ts";
 import { element as dom } from "./dom.ts";
 import {
   type CreateEntry,
@@ -10,7 +11,8 @@ import {
   revealParents,
   type SelectedEntry,
 } from "./file-creation.ts";
-import { changeMarks, HOLDS_CHANGE } from "./file-marks.ts";
+import { changeAt, changeMarks, HOLDS_CHANGE } from "./file-marks.ts";
+import { type FileAct, type FileChoice, rowChoices, treeChoices } from "./file-menu.ts";
 import {
   chosenPaths,
   countedName,
@@ -22,8 +24,17 @@ import {
 } from "./file-operations.ts";
 import { findFiles } from "./find.ts";
 import type { FileReply } from "./folders.ts";
-import { icon } from "./icons.ts";
-import { type Folders, mayOpen, plainFolder, treeRows, type WorkWatch } from "./work.ts";
+import { type IconName, icon } from "./icons.ts";
+import { keysIn } from "./keys.ts";
+import {
+  type FileChange,
+  type Folders,
+  mayOpen,
+  plainFolder,
+  type Repository,
+  treeRows,
+  type WorkWatch,
+} from "./work.ts";
 
 export interface FileTree {
   readonly element: HTMLElement;
@@ -31,6 +42,14 @@ export interface FileTree {
   show(): void;
   /** Hides the tree and watches nothing while it is hidden. */
   hide(): void;
+}
+
+/** What a tree reaches outside itself. */
+export interface TreeReach {
+  /** How the diff of a changed file is shown, if it can be now. */
+  changes?(): ((change: FileChange) => void) | undefined;
+  /** Starts a session or a terminal in a folder. */
+  starts?: { session(folder: string): void; terminal(folder: string): void };
 }
 
 /**
@@ -45,6 +64,7 @@ export function fileTree(
   find: () => Promise<FileReply>,
   create?: CreateEntry,
   operate?: EntryOperations,
+  reach: TreeReach = {},
 ): FileTree {
   const root = plainFolder(folder);
   let selected: SelectedEntry | undefined;
@@ -65,39 +85,33 @@ export function fileTree(
   field.append(icon("search", 13), search);
   const list = document.createElement("div");
   list.className = "list-rows";
-  const pick = (button: HTMLButtonElement, entry: SelectedEntry) => {
+  const pick = (entry: SelectedEntry | undefined) => {
     selected = entry;
-    if (pending !== entry.path) pending = undefined;
-    for (const row of list.querySelectorAll("button[data-path]")) {
-      row.classList.toggle("active", row === button);
+    if (pending !== entry?.path) pending = undefined;
+    for (const row of list.querySelectorAll<HTMLElement>("button[data-path]")) {
+      row.classList.toggle("active", row.dataset.path === entry?.path);
     }
   };
   list.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || selected === undefined) return;
     event.preventDefault();
-    selected = undefined;
-    pending = undefined;
-    for (const row of list.querySelectorAll("button.active")) row.classList.remove("active");
+    pick(undefined);
   });
-  element.append(field, list);
+  const more = iconButton("dots", "New file, paste and more", () => under(more, treeMenu()));
+  element.append(dom("div", { className: "file-find" }, field, more), list);
+  let does: Partial<Record<FileAct, () => void>> = {};
   const creating = dom("div", { className: "file-create", hidden: true });
   if (create !== undefined) {
-    const addFile = dom("button", { type: "button", className: "settings-button" }, "New file");
-    const addDirectory = dom(
-      "button",
-      { type: "button", className: "settings-button" },
-      "New directory",
-    );
-    element.insertBefore(
-      dom("div", { className: "file-create-actions" }, addFile, addDirectory),
-      field,
-    );
     element.insertBefore(creating, list);
+    let leave: (() => string | undefined) | undefined;
     const begin = (directory: boolean) => {
-      if (!creating.hidden) return;
+      const written = creating.hidden ? "" : leave?.();
+      if (written === undefined) return;
       pending = undefined;
+      const back = document.activeElement;
       const destination = creationFolder(root, selected);
       const name = dom("input", { type: "text", spellcheck: false, autocomplete: "off" });
+      name.value = written;
       const problem = dom("p", { role: "alert", className: "file-create-problem", hidden: true });
       const save = dom("button", { type: "button", className: "settings-button" }, "Create");
       const cancel = dom("button", { type: "button", className: "settings-button" }, "Cancel");
@@ -106,8 +120,11 @@ export function fileTree(
         if (busy) return;
         creating.hidden = true;
         creating.replaceChildren();
-        (directory ? addDirectory : addFile).focus();
+        if (back instanceof HTMLElement && back.isConnected) back.focus();
+        else more.focus();
       };
+      // Asked for again elsewhere, the name written goes along.
+      leave = () => (busy ? undefined : name.value);
       const submit = async () => {
         if (busy) return;
         if (name.value === "") {
@@ -174,13 +191,21 @@ export function fileTree(
       creating.hidden = false;
       name.focus();
     };
-    addFile.addEventListener("click", () => begin(false));
-    addDirectory.addEventListener("click", () => begin(true));
+    does.file = () => begin(false);
+    does.directory = () => begin(true);
     element.addEventListener("adroit-create-entry", (event) => {
       if (event instanceof CustomEvent && typeof event.detail === "boolean") begin(event.detail);
     });
   }
-  if (operate !== undefined) operations(operate);
+  list.addEventListener("contextmenu", (event) => {
+    const path =
+      event.target instanceof Element
+        ? event.target.closest(".file-row")?.querySelector<HTMLElement>("[data-path]")?.dataset.path
+        : undefined;
+    const entry = path === undefined ? undefined : entries.get(path);
+    event.preventDefault();
+    showContextMenu(event.clientX, event.clientY, entry ? rowMenu(entry) : treeMenu());
+  });
   // Listed once each time the tree is shown, when first searched.
   let listed: Promise<FileReply> | undefined;
   let found: FileReply | undefined;
@@ -209,9 +234,11 @@ export function fileTree(
   let open = new Set<string>();
   let folders: Folders = new Map();
   let changed = new Map<string, string>();
+  let repository: Repository | undefined;
   watch.watch((shown) => {
     folders = shown.folders;
-    changed = changeMarks(root, shown.repository);
+    repository = shown.repository;
+    changed = changeMarks(root, repository);
     const still = keepCreatedParents(root, revealing, open, folders);
     if (still.size !== open.size) {
       open = still;
@@ -241,7 +268,7 @@ export function fileTree(
     if (found.op !== "found")
       return [note(found.op === "refused" ? found.reason : "The files cannot be listed")];
     const root = found.root;
-    const { found: files, more } = findFiles(found.files, search.value);
+    const { found: files, more: unlisted } = findFiles(found.files, search.value);
     if (files.length === 0)
       return [
         note(
@@ -251,28 +278,23 @@ export function fileTree(
         ),
       ];
     const rows: Node[] = files.map((file) => {
+      const path = `${root}/${file}`;
       const button = document.createElement("button");
       button.className = "list-row row file";
-      button.title = `${root}/${file}`;
-      button.dataset.path = `${root}/${file}`;
-      if (marked.has(`${root}/${file}`)) button.classList.add("marked");
-      button.append(icon("file", 14), named(file));
-      button.addEventListener("focus", () => {
-        pick(button, { path: `${root}/${file}`, directory: false });
-      });
-      button.addEventListener("click", () => {
-        pick(button, { path: `${root}/${file}`, directory: false });
-        opened(`${root}/${file}`);
-      });
-      return button;
+      button.title = path;
+      button.dataset.path = path;
+      if (marked.has(path)) button.classList.add("marked");
+      button.append(icon("file", 14), named(file), ...changeMark(path));
+      return rowOf(button, { path, directory: false });
     });
-    if (more > 0) rows.push(note(`…and ${more} more; type more to narrow them`));
+    if (unlisted > 0) rows.push(note(`…and ${unlisted} more; type more to narrow them`));
     else if (found.truncated) rows.push(note("Only part of the files is listed"));
     return rows;
   };
   const draw = () => {
     // Drawn again when shown: the work stream keeps telling while it is hidden.
     if (element.hidden) return;
+    entries.clear();
     const active = document.activeElement;
     const restoreFocus =
       active instanceof HTMLElement && list.contains(active)
@@ -307,15 +329,7 @@ export function fileTree(
       if (row.name.startsWith(".")) classes.push("hidden");
       if (marked.has(row.path)) classes.push("marked");
       button.className = classes.join(" ");
-      button.addEventListener("focus", () => {
-        if (!restoring) pick(button, { path: row.path, directory: row.directory });
-      });
-      button.addEventListener("click", () => {
-        pick(button, { path: row.path, directory: row.directory });
-        if (row.directory) toggle(row.path);
-        else opened(row.path);
-      });
-      return button;
+      return rowOf(button, { path: row.path, directory: row.directory });
     });
     // Appended one by one: a tree may hold more rows than a call takes
     // arguments.
@@ -340,6 +354,86 @@ export function fileTree(
       restoring = false;
       if (target === pending) pending = undefined;
     }
+  };
+  /** The entries drawn, by path. */
+  const entries = new Map<string, SelectedEntry>();
+  /** A row: the entry's button, and those of what is done to it. */
+  const rowOf = (button: HTMLButtonElement, entry: SelectedEntry): HTMLElement => {
+    entries.set(entry.path, entry);
+    button.addEventListener("focus", () => {
+      if (!restoring) pick(entry);
+    });
+    button.addEventListener("click", () => {
+      pick(entry);
+      if (entry.directory) toggle(entry.path);
+      else opened(entry.path);
+    });
+    const acts: HTMLElement[] = [];
+    if (entry.directory && does.file !== undefined)
+      acts.push(
+        iconButton("plus", "New file here", () => {
+          pick(entry);
+          does.file?.();
+        }),
+      );
+    const dots = iconButton("dots", "More", () => {
+      pick(entry);
+      under(dots, rowMenu(entry));
+    });
+    return dom("div", { className: "file-row" }, button, ...acts, dots);
+  };
+  const abilities = () => ({
+    creates: does.file !== undefined,
+    operates: operate !== undefined,
+    held: operate?.held.clip !== undefined,
+    starts: reach.starts !== undefined,
+  });
+  const choices = (offered: FileChoice[], run: (act: FileAct) => void): Choice[] =>
+    offered.map(({ act, action, ...choice }) => {
+      const keys = action && keysIn(action, "files");
+      return { ...choice, ...(keys ? { keys } : {}), run: () => run(act) };
+    });
+  const treeMenu = () => {
+    // Closing the menu returns the focus to the row it was on, which selects
+    // the row again after Escape cleared it.
+    const chosen = selected;
+    return choices(treeChoices(abilities()), (act) => {
+      pick(chosen);
+      does[act]?.();
+    });
+  };
+  const rowMenu = (entry: SelectedEntry) => {
+    const { path, directory } = entry;
+    const change = directory ? undefined : changeAt(path, repository);
+    const showChange = change && reach.changes?.();
+    const row = {
+      directory,
+      changed: showChange !== undefined,
+      marked: marked.has(path),
+      marks: marked.size,
+    };
+    return choices(rowChoices(row, abilities()), (act) => {
+      pick(entry);
+      if (act === "open") opened(path);
+      else if (act === "changes") change && showChange?.(change);
+      else if (act === "session") reach.starts?.session(path);
+      else if (act === "terminal") reach.starts?.terminal(path);
+      else if (act === "path")
+        void navigator.clipboard.writeText(path).then(
+          () => tell(`Copied ${path}`),
+          (error: unknown) => tell(`Nothing was copied: ${String(error)}`),
+        );
+      else {
+        // What is pressed is what is acted on, whatever else is marked.
+        if ((act === "copy" || act === "move" || act === "trash") && !marked.has(path))
+          marked = new Set();
+        does[act]?.();
+      }
+    });
+  };
+  const tell = (text: string) => {
+    notice = text;
+    draw();
   };
   const note = (text: string) =>
     Object.assign(document.createElement("p"), {
@@ -368,10 +462,6 @@ export function fileTree(
   function operations(operate: EntryOperations) {
     const asking = dom("div", { className: "file-create file-ask", hidden: true });
     element.insertBefore(asking, list);
-    const tell = (text: string) => {
-      notice = text;
-      draw();
-    };
     // Asked in the tree rather than in a browser dialog, which would stop
     // the whole page until answered.
     const ask = (question: string, yes: string, then: () => Promise<void>) => {
@@ -438,24 +528,23 @@ export function fileTree(
       marked = toggledMark(marked, selected.path);
       draw();
     };
-    const does = { mark, copy: () => hold(false), move: () => hold(true), paste, trash };
-    const labels = { mark: "Mark", copy: "Copy", move: "Cut", paste: "Paste", trash: "Trash" };
-    const buttons = (Object.keys(does) as (keyof typeof does)[]).map((name) => {
-      const button = dom("button", { type: "button", className: "settings-button" }, labels[name]);
-      button.dataset.operation = name;
-      // Pressed without taking the focus, which keeps the row selected.
-      button.addEventListener("mousedown", (event) => event.preventDefault());
-      button.addEventListener("click", () => does[name]());
-      return button;
-    });
-    element.insertBefore(dom("div", { className: "file-create-actions" }, ...buttons), field);
+    does = { ...does, mark, copy: () => hold(false), move: () => hold(true), paste, trash };
     element.addEventListener("adroit-file-operation", (event) => {
       if (!(event instanceof CustomEvent)) return;
       const name: unknown = event.detail;
-      if (name === "mark" || name === "copy" || name === "move") does[name]();
-      else if (name === "paste" || name === "trash") does[name]();
+      if (name === "mark" || name === "copy" || name === "move") does[name]?.();
+      else if (name === "paste" || name === "trash") does[name]?.();
     });
   }
+  if (operate !== undefined) operations(operate);
+  does.again = () => {
+    listed = found = undefined;
+    notice = null;
+    if (search.value.trim() !== "") search.dispatchEvent(new Event("input"));
+    // Looked away from first: the machine reads nothing anew for a sight it already has.
+    watch.look({ folders: [], repository: undefined });
+    look();
+  };
   look();
   draw();
   return {
@@ -474,4 +563,20 @@ export function fileTree(
       watch.look({ folders: [], repository: undefined });
     },
   };
+}
+
+function iconButton(name: IconName, title: string, clicked: () => void): HTMLButtonElement {
+  const button = dom(
+    "button",
+    { type: "button", className: "icon-button", title, ariaLabel: title },
+    icon(name, 14),
+  );
+  button.addEventListener("click", clicked);
+  return button;
+}
+
+/** Shows `choices` under `button`. */
+function under(button: HTMLElement, choices: readonly Choice[]): void {
+  const at = button.getBoundingClientRect();
+  showContextMenu(at.right, at.bottom + 2, choices);
 }

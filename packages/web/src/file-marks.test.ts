@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeMarks } from "./file-marks.ts";
+import { changeAt, changeMarks } from "./file-marks.ts";
 import type { Repository } from "./work.ts";
 
 const read = (changes: { status: string; path: string }[], root = "/w"): Repository => ({
@@ -58,5 +58,21 @@ describe("changeMarks", () => {
     expect(
       changeMarks("/w", { path: "/w", look: { at: "files" }, shown: { state: "none" } }).size,
     ).toBe(0);
+  });
+});
+
+describe("changeAt", () => {
+  it("is the change of the file named, as its repository names it", () => {
+    const change = { status: " M", path: "docs/日本語.md" };
+    expect(changeAt("/w/docs/日本語.md", read([change]))).toEqual(change);
+    expect(changeAt("/a", read([{ status: "M", path: "a" }], "/"))?.path).toBe("a");
+  });
+
+  it("is nothing for a file unchanged, a directory holding a change, or another repository", () => {
+    const changes = [{ status: " M", path: "docs/a.md" }];
+    expect(changeAt("/w/b.md", read(changes))).toBeUndefined();
+    expect(changeAt("/w/docs", read(changes))).toBeUndefined();
+    expect(changeAt("/w/docs/a.md", read(changes, "/other"))).toBeUndefined();
+    expect(changeAt("/w/docs/a.md", undefined)).toBeUndefined();
   });
 });

@@ -64,6 +64,11 @@ pub enum Look {
     },
     /// The history, newest first.
     Log,
+    /// What the worktree holds over the branch it goes back to: the files
+    /// changed, committed or not, and the branches it is on.
+    Branch,
+    /// What all that did to the file of `change`.
+    BranchDiff { change: FileChange },
 }
 
 /// The most folders one sight lists.
@@ -97,7 +102,7 @@ pub enum WorkChange {
     /// The repository as it is now, or none once the sight looks into none.
     Repository {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        repository: Option<Repository>,
+        repository: Option<Box<Repository>>,
     },
     /// Everything `extension` adds about `subject` now; none takes it all
     /// away.
@@ -158,6 +163,15 @@ pub enum Shown {
     Log {
         commits: Vec<Commit>,
     },
+    Branch {
+        /// The branches, or jj's bookmarks, the worktree is on; none when it
+        /// is on none that can be told.
+        names: Vec<String>,
+        files: Vec<BranchFile>,
+        /// More changed than were listed.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        truncated: bool,
+    },
     /// The path lies in no repository.
     None,
     Unreadable {
@@ -176,6 +190,23 @@ pub struct FileChange {
     /// The file a rename or copy came from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+}
+
+/// A file changed over the branch a worktree goes back to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchFile {
+    #[serde(flatten)]
+    pub change: FileChange,
+    /// How many lines were added and removed; none where they cannot be
+    /// counted, as those of a binary file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<LineCounts>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineCounts {
+    pub added: u64,
+    pub removed: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -218,6 +249,9 @@ pub struct Commit {
     pub empty: bool,
     #[serde(default)]
     pub conflict: bool,
+    /// The trunk it goes back to already holds it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub landed: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bookmarks: Vec<String>,
 }
@@ -385,11 +419,51 @@ mod tests {
     }
 
     #[test]
+    fn a_branch_tells_its_names_and_each_file_with_the_lines_counted() {
+        let change = |path: &str| FileChange {
+            status: "M".into(),
+            path: path.into(),
+            from: None,
+        };
+        let shown = Shown::Branch {
+            names: vec!["fix-login".into()],
+            files: vec![
+                BranchFile {
+                    change: change("a.rs"),
+                    lines: Some(LineCounts {
+                        added: 3,
+                        removed: 1,
+                    }),
+                },
+                BranchFile {
+                    change: change("i.png"),
+                    lines: None,
+                },
+            ],
+            truncated: false,
+        };
+        let wire = json!({"state": "branch", "names": ["fix-login"], "files": [
+            {"status": "M", "path": "a.rs", "lines": {"added": 3, "removed": 1}},
+            {"status": "M", "path": "i.png"}
+        ]});
+
+        assert_eq!(serde_json::to_value(&shown).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<Shown>(wire).unwrap(), shown);
+        assert_eq!(
+            serde_json::to_value(Look::BranchDiff {
+                change: change("a.rs")
+            })
+            .unwrap(),
+            json!({"at": "branch_diff", "change": {"status": "M", "path": "a.rs"}})
+        );
+    }
+
+    #[test]
     fn a_patch_carries_the_repository_as_read_and_none_once_it_is_not_looked_into() {
         let message = WorkMessage::Patch {
             changes: vec![
                 WorkChange::Repository {
-                    repository: Some(Repository {
+                    repository: Some(Box::new(Repository {
                         path: "/src/api/web".into(),
                         look: Look::Log,
                         root: Some("/src/api".into()),
@@ -401,7 +475,7 @@ mod tests {
                                 text: "+x".into(),
                             }],
                         },
-                    }),
+                    })),
                 },
                 WorkChange::Repository { repository: None },
             ],

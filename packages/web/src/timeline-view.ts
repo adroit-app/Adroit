@@ -1,9 +1,29 @@
-// The task plan and its revisions, followed while its details tab is chosen.
+// The task plan an agent keeps, in the details: whole, with its revisions,
+// and in short, with what is under way and what comes next.
 
+import "./timeline.css";
+import { formatElapsed } from "@adroit-app/chat-core";
+import {
+  DetailRows,
+  type KeyedRow,
+  openFacts,
+  openHeading,
+  type RowShown,
+  type Tone,
+} from "./detail-rows.ts";
 import type { DetailView } from "./details.ts";
 import { element } from "./dom.ts";
-import { icon } from "./icons.ts";
-import { elapsed, type Progress, type Status, type Tree } from "./timeline.ts";
+import { type IconName, icon } from "./icons.ts";
+import {
+  ahead,
+  type PlanWatch,
+  type Progress,
+  type Revision,
+  type Status,
+  type Tree,
+  unfinished,
+} from "./timeline.ts";
+import { formatWhen } from "./when.ts";
 
 const WORDS: Readonly<Record<Status, string>> = {
   pending: "Not started",
@@ -11,6 +31,15 @@ const WORDS: Readonly<Record<Status, string>> = {
   completed: "Completed",
   blocked: "Blocked",
 };
+const MARKS: Readonly<Record<Status, { mark: IconName; tone?: Tone }>> = {
+  pending: { mark: "circle" },
+  in_progress: { mark: "loader", tone: "run" },
+  completed: { mark: "circle-check", tone: "done" },
+  blocked: { mark: "alert-triangle", tone: "fail" },
+};
+/** The steps ahead named in short. */
+const AHEAD = 4;
+
 const percent = (share: number) => Math.round(share * 100);
 
 function progress(value: Progress, title: string): HTMLElement {
@@ -34,173 +63,270 @@ function progress(value: Progress, title: string): HTMLElement {
   return bar;
 }
 
-const said = ({ task }: Tree): HTMLElement[] =>
-  [task.description, task.note].flatMap((text) => (text ? [element("p", {}, text)] : []));
+const took = (tree: Tree, now: number) => formatElapsed((tree.ended_ms ?? now) - tree.started_ms);
 
-export function timelineView(read: () => Promise<Tree[]>): DetailView & { close(): void } {
-  const list = element("div", { className: "timeline-list" });
-  const problem = element("p", { className: "problem", role: "status" });
-  const panel = element("div", { className: "timeline-panel" }, list, problem);
-  const expanded = new Map<string, boolean>();
-  const taskDetails = new Map<string, boolean>();
-  let clocks: { element: HTMLElement; tree: Tree }[] = [];
-  let current: Tree[] = [];
-  let signature = "";
-  let active = false;
-  let generation = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+const words = (text: string) => element("p", { className: "detail-clipped" }, text);
 
-  const task = (tree: Tree, depth: number): HTMLElement => {
-    const row = element("div", { className: "timeline-task" });
-    row.dataset.id = tree.task.id;
-    row.style.marginLeft = `${Math.min(depth, 6) * 10}px`;
-    const summary = element(
-      "summary",
-      {},
-      element("span", { className: "timeline-chevron" }, icon("chevron-down", 12)),
-      element("span", { className: "timeline-task-title" }, tree.task.title),
-      element("span", { className: `timeline-state ${tree.status}` }, WORDS[tree.status]),
-    );
-    summary.dataset.timelineFocus = `task:${tree.task.id}`;
-    const details = element("details", { open: taskDetails.get(tree.task.id) ?? false }, summary);
-    details.addEventListener("toggle", () => {
-      if (details.isConnected) taskDetails.set(tree.task.id, details.open);
-    });
-    const facts = element("div", { className: "timeline-task-facts" });
-    facts.append(
-      ...said(tree),
+/** What the agent wrote of a task, its last word first. */
+const said = ({ task }: Tree): string[] =>
+  [task.note, task.description].flatMap((text) => (text?.trim() ? [text.trim()] : []));
+
+function revision(one: Revision, now: number): HTMLElement {
+  return element(
+    "li",
+    { className: "timeline-revision" },
+    element(
+      "div",
+      { className: "timeline-revision-line" },
       element(
-        "p",
-        { className: "note" },
-        `Weight ${tree.task.weight} · ${tree.leaves_done} / ${tree.leaves} steps complete`,
+        "span",
+        {},
+        one.from === null
+          ? `Added · ${WORDS[one.to]}`
+          : one.from === one.to
+            ? "Revised"
+            : `${WORDS[one.from]} → ${WORDS[one.to]}`,
       ),
-    );
-    const history = element("ol", { className: "timeline-history" });
-    for (const revision of [...tree.history].reverse()) {
-      const item = element(
-        "li",
-        { className: "timeline-revision" },
-        element(
-          "time",
-          { dateTime: new Date(revision.at_ms).toISOString() },
-          new Date(revision.at_ms).toLocaleString(),
-        ),
-        element(
-          "div",
-          {},
-          `${revision.from === null ? "Added" : WORDS[revision.from]} → ${WORDS[revision.to]}`,
-        ),
-        element("div", {}, `${percent(revision.before)}% → ${percent(revision.after)}%`),
-      );
-      if (revision.description)
-        item.append(element("p", {}, `Description: ${revision.description}`));
-      if (revision.note) item.append(element("p", {}, `Note: ${revision.note}`));
-      history.append(item);
-    }
-    facts.append(history);
-    details.append(facts);
-    row.append(details);
-    row.append(progress(tree.progress, tree.task.title));
-    return row;
-  };
+      ...(percent(one.before) === percent(one.after)
+        ? []
+        : [element("span", {}, `${percent(one.before)}% → ${percent(one.after)}%`)]),
+      element(
+        "time",
+        {
+          dateTime: new Date(one.at_ms).toISOString(),
+          title: new Date(one.at_ms).toLocaleString(),
+        },
+        formatWhen(one.at_ms, now),
+      ),
+    ),
+    ...(one.description ? [element("p", {}, one.description)] : []),
+    ...(one.note ? [element("p", {}, one.note)] : []),
+  );
+}
 
-  const rows = (tree: Tree, depth: number): HTMLElement[] => [
-    task(tree, depth),
-    ...tree.children.flatMap((child) => rows(child, depth + 1)),
-  ];
-  const render = () => {
-    const focused =
-      document.activeElement instanceof HTMLElement && panel.contains(document.activeElement)
-        ? document.activeElement.dataset.timelineFocus
-        : undefined;
-    clocks = [];
-    const cards = [...current].reverse().map((tree) => {
-      const open = expanded.get(tree.task.id) ?? tree.status !== "completed";
-      const heading = element(
-        "button",
-        { type: "button", className: "timeline-heading", ariaExpanded: String(open) },
-        element("span", { className: "timeline-title" }, tree.task.title),
-        element("span", { className: `timeline-state ${tree.status}` }, WORDS[tree.status]),
-      );
-      heading.dataset.timelineFocus = `tree:${tree.task.id}`;
-      heading.addEventListener("click", () => {
-        expanded.set(tree.task.id, !open);
-        render();
-      });
-      const clock = element("span", { className: "timeline-elapsed" }, elapsed(tree, Date.now()));
-      clocks.push({ element: clock, tree });
-      const facts = said(tree);
-      const body = element(
-        "div",
-        { className: "timeline-tasks", hidden: !open },
-        ...(facts.length ? [element("div", { className: "timeline-goal-facts" }, ...facts)] : []),
-        ...tree.children.flatMap((child) => rows(child, 0)),
-      );
-      const card = element(
-        "article",
-        { className: "timeline-tree" },
-        heading,
-        progress(tree.progress, tree.task.title),
-        element(
-          "div",
-          { className: "timeline-counts" },
+function opened(tree: Tree): Node[] {
+  const { note, description } = tree.task;
+  return [
+    ...(note?.trim() ? [openHeading("Result"), words(note.trim())] : []),
+    ...(description?.trim() ? [openHeading("Purpose"), words(description.trim())] : []),
+    openFacts(
+      ["Weight", String(tree.task.weight)],
+      ...(tree.children.length === 0
+        ? []
+        : [["Steps", `${tree.leaves_done} of ${tree.leaves} done`] as [string, string]]),
+    ),
+    ...(tree.history.length === 0
+      ? []
+      : [
+          openHeading("Changes"),
           element(
-            "span",
-            {},
-            `${percent(tree.progress.completed)}% · ${tree.leaves_done} / ${tree.leaves} steps complete`,
+            "ol",
+            { className: "timeline-history" },
+            ...[...tree.history].reverse().map((one) => revision(one, Date.now())),
           ),
-          clock,
-        ),
-        body,
-      );
-      card.dataset.id = tree.task.id;
-      card.dataset.state = tree.status;
-      return card;
-    });
-    list.replaceChildren(
-      ...(cards.length ? cards : [element("p", { className: "note" }, "No task timeline yet.")]),
-    );
-    if (focused)
-      Array.from(list.querySelectorAll<HTMLElement>("[data-timeline-focus]"))
-        .find((one) => one.dataset.timelineFocus === focused)
-        ?.focus({ preventScroll: true });
-  };
+        ]),
+  ];
+}
 
-  const load = async (epoch: number) => {
-    try {
-      const trees = await read();
-      if (!active || generation !== epoch) return;
-      problem.textContent = "";
-      const next = JSON.stringify(trees);
-      if (signature !== next) {
-        signature = next;
-        current = trees;
-        render();
-      }
-    } catch (error) {
-      if (active && generation === epoch) problem.textContent = String(error);
-    } finally {
-      if (active && generation === epoch) {
-        for (const clock of clocks) clock.element.textContent = elapsed(clock.tree, Date.now());
-        timer = setTimeout(() => void load(epoch), 750);
-      }
-    }
+/** `extra` says how the row answers a press. */
+function taskRow(tree: Tree, now: number, extra: Partial<RowShown>): RowShown {
+  return {
+    ...MARKS[tree.status],
+    title: tree.task.title,
+    two: true,
+    says: said(tree)[0]?.replace(/\s+/g, " ") ?? null,
+    end: tree.status === "pending" ? [] : [took(tree, now)],
+    ...extra,
   };
-  const hide = () => {
-    active = false;
-    generation++;
-    clearTimeout(timer);
-    panel.hidden = true;
+}
+
+const planRow =
+  (now: number) =>
+  (tree: Tree): KeyedRow => ({
+    key: tree.task.id,
+    shown: taskRow(tree, now, {
+      opens: {
+        content: JSON.stringify([tree.task, tree.status, tree.leaves_done, tree.history.length]),
+        draw: () => opened(tree),
+      },
+      under: tree.children.map(planRow(now)),
+      folded: tree.status === "completed",
+    }),
+  });
+
+const counted = (tree: Tree) => `${tree.leaves_done} of ${tree.leaves}`;
+
+/** One goal, kept from one drawing to the next. */
+class Goal {
+  readonly element = element("section", { className: "detail-section timeline-tree" });
+  readonly #title = element("h4", {});
+  readonly #facts = element("span", { className: "detail-count" });
+  readonly #chevron = element("span", { className: "timeline-chevron" }, icon("chevron-down", 12));
+  readonly #head = element(
+    "button",
+    { type: "button", className: "detail-head timeline-heading" },
+    this.#chevron,
+    this.#title,
+    element("span", { className: "detail-spacer" }),
+    this.#facts,
+  );
+  readonly #bar = element("div", {});
+  readonly #said = element("div", { className: "timeline-goal-facts" });
+  readonly #rows = new DetailRows();
+  #tree: Tree;
+  #open: boolean | undefined;
+
+  constructor(tree: Tree) {
+    this.#tree = tree;
+    this.element.dataset.id = tree.task.id;
+    this.element.append(this.#head, this.#bar, this.#said, this.#rows.element);
+    this.#head.addEventListener("click", () => {
+      this.#open = !this.#opened();
+      this.draw(this.#tree, Date.now());
+    });
+  }
+
+  #opened(): boolean {
+    return this.#open ?? this.#tree.status !== "completed";
+  }
+
+  draw(tree: Tree, now: number): void {
+    this.#tree = tree;
+    const open = this.#opened();
+    this.element.dataset.state = tree.status;
+    this.#title.textContent = tree.task.title;
+    this.#facts.textContent = `${counted(tree)} · ${took(tree, now)}`;
+    this.#head.ariaExpanded = String(open);
+    this.#bar.replaceChildren(progress(tree.progress, tree.task.title));
+    this.#said.replaceChildren(...(open ? said(tree).reverse().map(words) : []));
+    this.#rows.element.hidden = !open;
+    if (open) this.#rows.draw(tree.children.map(planRow(now)));
+  }
+}
+
+/** Follows `watch` while the view made of `panel` is shown, drawn each second for its clocks. */
+function followed(
+  watch: PlanWatch,
+  panel: HTMLElement,
+  draw: () => void,
+): DetailView & { close(): void } {
+  let release: (() => void) | undefined;
+  let clock: ReturnType<typeof setInterval> | undefined;
+  const unsubscribe = watch.subscribe(() => {
+    if (release) draw();
+  });
+  const stop = () => {
+    release?.();
+    release = undefined;
+    clearInterval(clock);
+    clock = undefined;
   };
+  draw();
   return {
     element: panel,
     show() {
       panel.hidden = false;
-      if (active) return;
-      active = true;
-      void load(++generation);
+      release ??= watch.closely();
+      clock ??= setInterval(draw, 1000);
+      draw();
     },
-    hide,
-    close: hide,
+    hide() {
+      panel.hidden = true;
+      stop();
+    },
+    close() {
+      unsubscribe();
+      stop();
+    },
   };
+}
+
+/** The whole plan, the goal set last first. */
+export function timelineView(watch: PlanWatch): DetailView & { close(): void } {
+  const list = element("div", { className: "timeline-list" });
+  const problem = element("p", { className: "problem", role: "status", hidden: true });
+  const panel = element("div", { className: "detail-panel timeline-panel" }, list, problem);
+  const goals = new Map<string, Goal>();
+  return followed(watch, panel, () => {
+    const now = Date.now();
+    const trees = [...watch.told.trees].reverse();
+    const ids = new Set(trees.map((tree) => tree.task.id));
+    for (const [id, goal] of goals) {
+      if (ids.has(id)) continue;
+      goal.element.remove();
+      goals.delete(id);
+    }
+    trees.forEach((tree, at) => {
+      const goal = goals.get(tree.task.id) ?? new Goal(tree);
+      goals.set(tree.task.id, goal);
+      goal.draw(tree, now);
+      if (list.children[at] !== goal.element)
+        list.insertBefore(goal.element, list.children[at] ?? null);
+    });
+    problem.hidden = watch.told.problem === null;
+    problem.textContent = watch.told.problem;
+  });
+}
+
+/** The goals not finished, in short; `more` shows the whole plan, where there is a place for it. */
+export function tasksView(
+  watch: PlanWatch,
+  more: () => (() => void) | undefined,
+): DetailView & { close(): void } {
+  const panel = element("div", { className: "detail-panel tasks nothing" });
+  const goals = new Map<string, { element: HTMLElement; bar: HTMLElement; rows: DetailRows }>();
+  return followed(watch, panel, () => {
+    const now = Date.now();
+    const trees = unfinished(watch.told.trees);
+    panel.classList.toggle("nothing", trees.length === 0);
+    const [only] = trees;
+    panel.dataset.count = trees.length === 1 && only ? counted(only) : String(trees.length);
+    const ids = new Set(trees.map((tree) => tree.task.id));
+    for (const id of goals.keys()) if (!ids.has(id)) goals.delete(id);
+    const go = more();
+    const press = go ? { press: go } : {};
+    const drawn = trees.map((tree) => {
+      let goal = goals.get(tree.task.id);
+      if (!goal) {
+        const bar = element("div", {});
+        const rows = new DetailRows();
+        const made = element("div", { className: "tasks-goal" }, bar, rows.element);
+        goal = { element: made, bar, rows };
+        goals.set(tree.task.id, goal);
+      }
+      const left = ahead(tree, AHEAD);
+      goal.bar.replaceChildren(
+        element("p", { className: "tasks-title", title: tree.task.title }, tree.task.title),
+        progress(tree.progress, tree.task.title),
+      );
+      goal.rows.draw([
+        ...left.next.map((one) => ({ key: one.task.id, shown: taskRow(one, now, press) })),
+        ...rest("more", "circle", left.more, "to come", press),
+        ...rest("done", "circle-check", left.done, "done", press, "done"),
+      ]);
+      return goal.element;
+    });
+    if (
+      drawn.some((one, at) => panel.children[at] !== one) ||
+      panel.children.length !== drawn.length
+    )
+      panel.replaceChildren(...drawn);
+  });
+}
+
+/** A row for the steps not named: `count` of them, or no row for none. */
+function rest(
+  key: string,
+  mark: IconName,
+  count: number,
+  how: string,
+  press: Partial<RowShown>,
+  tone?: Tone,
+): KeyedRow[] {
+  if (count === 0) return [];
+  const title = `${count} ${key === "more" ? "more " : ""}${count === 1 ? "step" : "steps"} ${how}`;
+  // No task has this key: an agent's own ids come without a space.
+  return [
+    { key: ` ${key}`, shown: { mark, title, quiet: true, ...(tone ? { tone } : {}), ...press } },
+  ];
 }

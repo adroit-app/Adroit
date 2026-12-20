@@ -10,8 +10,7 @@ export interface Policy {
 }
 export type PolicyAction =
   | { op: "read" }
-  | { op: "grant"; sender: string; allowed: boolean | null }
-  | { op: "configure"; key: "enabled" | "requests"; value: boolean };
+  | { op: "grant"; sender: string; allowed: boolean | null };
 export type PolicyRequest = PolicyAction & { session: string };
 export type PolicyReply = ({ op: "policy" } & Policy) | { op: "refused"; reason: string };
 

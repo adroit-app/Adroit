@@ -311,6 +311,9 @@ pub struct MachineSettings {
     /// Whether the server announces itself on the local network.
     #[serde(default)]
     pub announce: bool,
+    /// What sessions may ask of the machine and of each other.
+    #[serde(default)]
+    pub delegation: crate::delegation::Settings,
 }
 
 /// How a terminal's program is started: its command, empty for Adroit's own
@@ -344,6 +347,10 @@ pub enum MachineChange {
     Neovim(Program),
     ServePage(bool),
     Announce(bool),
+    /// Whether sessions may start others.
+    DelegationEnabled(bool),
+    /// Whether sessions take work other sessions ask of them.
+    DelegationRequests(bool),
 }
 
 /// An extension the machine runs, and its settings.
@@ -351,6 +358,16 @@ pub enum MachineChange {
 pub struct Configured {
     pub id: String,
     pub settings: Vec<SettingShown>,
+    /// The sections it adds to the details of a worktree.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<DeclaredSection>,
+}
+
+/// A section an extension declares it adds to a subject's details.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaredSection {
+    pub id: String,
+    pub title: String,
 }
 
 /// One setting as its manifest declares it, and its value now.
@@ -722,11 +739,15 @@ mod tests {
                         },
                         value: json!("GB"),
                     }],
+                    sections: vec![DeclaredSection {
+                        id: "top".into(),
+                        title: "Busiest".into(),
+                    }],
                 }],
             },
             json!({"op": "listed", "extensions": [{"id": "me.load", "settings": [
                 {"key": "unit", "title": "Unit", "type": "choice", "of": ["GB", "GiB"], "value": "GB"}
-            ]}]}),
+            ], "sections": [{"id": "top", "title": "Busiest"}]}]}),
         );
     }
 
@@ -749,6 +770,10 @@ mod tests {
                     neovim: Program::default(),
                     serve_page: true,
                     announce: true,
+                    delegation: crate::delegation::Settings {
+                        enabled: true,
+                        requests: false,
+                    },
                 },
             },
             json!({"op": "machine", "settings": {
@@ -759,6 +784,7 @@ mod tests {
                 "neovim": {"command": [], "env": {}},
                 "serve_page": true,
                 "announce": true,
+                "delegation": {"enabled": true, "requests": false},
             }}),
         );
         round_trip(
@@ -768,6 +794,14 @@ mod tests {
         round_trip(
             MachineChange::Announce(false),
             json!({"key": "announce", "value": false}),
+        );
+        round_trip(
+            MachineChange::DelegationEnabled(false),
+            json!({"key": "delegation_enabled", "value": false}),
+        );
+        round_trip(
+            MachineChange::DelegationRequests(false),
+            json!({"key": "delegation_requests", "value": false}),
         );
         round_trip(
             SettingsRequest::SetMachine {

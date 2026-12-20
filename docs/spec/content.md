@@ -34,7 +34,9 @@ instead. A stopped session offers none of it.
 
 Each tab has its own close button. Closing a pane or tab gives up its view,
 without stopping the session or terminal. Stopping a program is a separate action. The header and details
-follow the focused pane. While the tree's cursor is on a machine, the details
+follow the focused pane. A file opened from a session keeps that session's
+details beside it, as they were, and leads back to it, while the session is
+open. While the tree's cursor is on a machine, the details
 describe that machine instead. A terminal shown more than once uses the focused
 pane's size.
 
@@ -55,6 +57,9 @@ without closing the current views. It can narrow sessions by their state and
 brings those waiting on the user first. A chosen folder can start a session
 or a terminal on its machine.
 
+The log of a worktree goes back through the trunk it left, and shows where its own
+changes end and what the trunk already held begins.
+
 The details panel of a session is laid out on a page of the browser's
 settings, on a picture of the panel: its tabs, each named and with an icon
 or none, the components each tab shows, and a foot shown under every tab.
@@ -64,12 +69,64 @@ Machine shows processor, graphics, memory and storage readings; readings
 that cannot be obtained are shown as unavailable.
 Components are placed by tapping their entry, dragging them onto the picture or with the keys,
 one beside another or under it, and each can start folded to its heading.
+One component can stand on several tabs and in the foot, once on each, and
+shows there on its own terms. Tapping the entry of one placed goes to where
+it is, and to its next place when tapped again; it never moves it. Usage and
+Machine draw the meters picked for that place, at least one.
 The layout is kept in that browser and can be restored to Adroit's own. A
 change applies at once to the sessions open in every window of that browser,
 and each panel keeps its chosen tab while the layout still has it. An arrangement kept by an
 earlier version is read as the same tabs. A component a session does not
 have is skipped, as is a tab left with nothing it has, and the panel keeps
-its first tab when it would keep none. Previously fixed meters move into
+its first tab when it would keep none.
+
+As Adroit ships it, the panel opens on an overview of the session, followed by
+a tab each for its activity, its conversation, its files, its changes, its
+timeline, what GitHub holds for it and its messages with other sessions. The
+overview says first how the session stands: what it does and for how long, or
+what it waits on the user for, which leads to where that is answered in the
+conversation; once it rests, since when and what it answered. Its agent and
+model, branch and folder stand with it. Under that are the steps its plan has
+under way and next, the files it changed, the pull request of its branch and
+what runs. A part with nothing in it is not drawn, and the tabs of the timeline, of GitHub
+and of messages are there only once they hold something.
+
+Changed files are those that differ from the branch the worktree goes back to,
+committed or not, each with the lines added and removed, and opening in place to
+its diff. The Changes tab instead shows what is not committed yet, and the
+history.
+
+Activity gathers what a session has running and has run: the agents it handed
+work to, the shells it left in the background, and the other processes its
+agent started, what runs first. Each opens in place to tell more: an agent's
+task, what it does now and what it answered; a shell's command and the end of
+its output; a process's command, folder, ports, and the processor and memory
+it uses. From there an agent or a shell is shown in the conversation. The
+processes one started stand under it and can be folded away. A shell or a
+process can be stopped, a shell with all it started; one that does not end
+when asked can then be forced to. Running is the same list in short, with only
+what runs.
+
+Prompts lists what the user asked, the last first: when, how the work it led
+to went and how long it took, and how many files it changed. It marks the one
+whose part of the conversation is being read. Each opens to what was answered
+and to the changes made for it, and from each the conversation can be taken
+to it, or the prompt put back in the composer to change and send again, or
+used in a new session. What is listed is the history this window holds, so
+earlier prompts join as it is read further back.
+
+Links lists where the conversation leads, whoever brought it up: pull
+requests and issues, pages, and what the session's machine serves. Each is
+called what the conversation calls it, and says whether the user gave it or
+the agent made it. Adroit never asks a page what it is called. An address
+served on the session's machine opens only in a window that machine serves.
+
+Each section an extension adds about a worktree is a component of its own,
+listed under the extension's name with the sections the machine's extensions
+declare; one placed that the machine does not have is said to be missing
+there and kept. A section appears while the extension adds it. What an
+extension with none of its sections placed adds is shown by the component
+Other extensions, so that nothing added goes unseen. Previously fixed meters move into
 the foot when reading an older layout, without changing its tabs; removing
 them afterwards keeps them removed.
 

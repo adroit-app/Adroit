@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  COMPONENTS,
+  componentInfo,
   defaultLayout,
   PANEL_COMPONENTS,
   type PanelLayout,
@@ -18,27 +18,27 @@ describe("defaultLayout", () => {
   it("places Usage and Machine in the configurable foot", () => {
     expect(defaultLayout().foot.map((one) => one.component)).toEqual(["usage", "machine"]);
   });
-  it("gives the overview its parts and every other view a tab of its own", () => {
+  it("gives the overview and the chat their parts and every other view a tab of its own", () => {
     const layout = defaultLayout();
     expect(titles(layout)).toEqual([
       "Overview",
+      "Activity",
+      "Chat",
       "Files",
       "Changes",
-      "Requests",
-      "Relays",
       "Timeline",
-      "Correspondence",
+      "GitHub",
+      "Messages",
       "Extensions",
     ]);
     expect(names(layout.tabs[0]?.components ?? [])).toEqual([
-      "facts",
-      "processes",
-      "subagents",
-      "background",
-      "prompts",
-      "links",
-      "images",
+      "status",
+      "tasks",
+      "changed",
+      "extension:adroit.github/branch",
+      "running",
     ]);
+    expect(names(layout.tabs[2]?.components ?? [])).toEqual(["prompts", "links", "images"]);
     expect(layout.tabs.every((tab) => tab.icon !== null)).toBe(true);
     expect(layout.foot).toEqual([place("usage"), place("machine")]);
   });
@@ -46,24 +46,43 @@ describe("defaultLayout", () => {
   it("places every component Adroit has exactly once", () => {
     const layout = defaultLayout();
     const all = [...layout.tabs.flatMap((tab) => names(tab.components)), ...names(layout.foot)];
-    expect([...all].sort()).toEqual([...PANEL_COMPONENTS].sort());
+    expect(all.filter((name) => !name.startsWith("extension:")).sort()).toEqual(
+      [...PANEL_COMPONENTS].sort(),
+    );
   });
 
   it("describes each component with a title, an icon and what it shows", () => {
     for (const name of PANEL_COMPONENTS) {
-      expect(COMPONENTS[name].title).not.toBe("");
-      expect(COMPONENTS[name].about).not.toBe("");
+      expect(componentInfo(name).title).not.toBe("");
+      expect(componentInfo(name).about).not.toBe("");
     }
+  });
+
+  it("names a section by its extension: as Adroit knows it, as it is told, or by its id", () => {
+    expect(componentInfo("extension:adroit.github/pulls", "Pulls")).toMatchObject({
+      title: "Pull requests",
+      kind: "GitHub",
+    });
+    expect(componentInfo("extension:me.disk-use/by-folder", "Folders")).toMatchObject({
+      title: "Folders",
+      kind: "Disk use",
+    });
+    expect(componentInfo("extension:me.disk-use/by-folder").title).toBe("By folder");
   });
 });
 
 describe("panelLayout", () => {
   it("moves previously fixed meters into an older layout's foot without changing its tabs", () => {
-    const old = { tabs: [{ title: "Mine", icon: null, components: [place("facts")] }], foot: [] };
+    const old = { tabs: [{ title: "Mine", icon: null, components: [place("status")] }], foot: [] };
     const read = panelLayout(JSON.stringify(old));
     expect(read.tabs).toEqual(old.tabs.map((tab) => ({ id: 0, ...tab })));
     expect(read.foot.map((one) => one.component)).toEqual(["usage", "machine"]);
     expect(panelLayout(panelText({ ...read, foot: [] })).foot).toEqual([]);
+  });
+
+  it("reads what was called facts as the status", () => {
+    const old = { version: 2, tabs: [{ title: "A", icon: null, components: ["facts"] }], foot: [] };
+    expect(panelLayout(JSON.stringify(old)).tabs[0]?.components).toEqual([place("status")]);
   });
 
   it("is Adroit's own when nothing is kept, or what is kept does not read", () => {
@@ -83,7 +102,7 @@ describe("panelLayout", () => {
         },
         { id: 1, title: "Talk", icon: null, components: [] },
       ],
-      foot: [place("facts"), { component: "processes", beside: true, folded: false }],
+      foot: [place("status"), { component: "activity", beside: true, folded: false }],
     };
     expect(panelLayout(panelText(layout))).toEqual(layout);
   });
@@ -108,7 +127,7 @@ describe("panelLayout", () => {
     expect(read.tabs.map((one) => one.id)).toEqual([2, 1, 3, 4, 0]);
   });
 
-  it("drops components and icons Adroit does not have, a second placing, and beside on a first", () => {
+  it("drops components and icons Adroit does not have, a second placing in one tab, and beside on a first", () => {
     const layout = panelLayout(
       JSON.stringify({
         tabs: [
@@ -123,16 +142,65 @@ describe("panelLayout", () => {
             ],
           },
         ],
-        foot: [{ component: "changes" }, { component: "facts", folded: true }],
+        foot: [{ component: "status", folded: true }, "status"],
       }),
     );
     expect(layout.tabs[0]?.icon).toBeNull();
     expect(layout.tabs[0]?.components).toEqual([place("files"), place("changes")]);
     expect(layout.foot).toEqual([
-      { component: "facts", beside: false, folded: true },
+      { component: "status", beside: false, folded: true },
       place("usage"),
       place("machine"),
     ]);
+  });
+
+  it("keeps one component on several tabs and in the foot", () => {
+    const tab = (id: number, ...components: string[]) => ({
+      id,
+      title: "T",
+      icon: null,
+      components,
+    });
+    const read = panelLayout(
+      JSON.stringify({
+        version: 2,
+        tabs: [tab(0, "timeline", "files"), tab(1, "timeline")],
+        foot: ["timeline"],
+      }),
+    );
+    expect(read.tabs.map((one) => names(one.components))).toEqual([
+      ["timeline", "files"],
+      ["timeline"],
+    ]);
+    expect(names(read.foot)).toEqual(["timeline"]);
+  });
+
+  it("keeps the meters picked, leaving out those it does not know", () => {
+    const usage = (shows: unknown) =>
+      panelLayout(
+        JSON.stringify({
+          version: 2,
+          tabs: [{ title: "T", icon: null, components: [] }],
+          foot: [{ component: "usage", shows }],
+        }),
+      ).foot[0];
+    expect(usage(["week", "gone", "context"])?.shows).toEqual(["context", "week"]);
+    for (const kept of [undefined, "week", [], ["gone"]])
+      expect(usage(kept)).toEqual(place("usage"));
+    const layout = { tabs: [], foot: [{ ...place("usage"), shows: ["week"] }] };
+    expect(JSON.parse(panelText(layout)).foot).toEqual([{ component: "usage", shows: ["week"] }]);
+  });
+
+  it("keeps a section of an extension, whether or not it is known here", () => {
+    const kept = (component: string) =>
+      names(
+        panelLayout(
+          JSON.stringify({ version: 2, tabs: [{ title: "T", components: [component] }], foot: [] }),
+        ).tabs[0]?.components ?? [],
+      );
+    expect(kept("extension:me.disk/folders")).toEqual(["extension:me.disk/folders"]);
+    for (const wrong of ["extension:me.disk", "extension:/folders", "me.disk/folders"])
+      expect(kept(wrong)).toEqual([]);
   });
 
   it("turns the arrangement kept before into tabs, the overview's parts in its own", () => {
@@ -145,6 +213,7 @@ describe("panelLayout", () => {
         ],
         overview: [
           { name: "links", shown: true },
+          { name: "running", shown: true },
           { name: "facts", shown: false },
         ],
       }),
@@ -152,10 +221,10 @@ describe("panelLayout", () => {
     expect(titles(layout)).toEqual([
       "Changes",
       "Overview",
-      "Requests",
-      "Relays",
+      "Activity",
+      "Chat",
       "Timeline",
-      "Correspondence",
+      "Messages",
       "Extensions",
     ]);
     expect(layout.tabs[0]).toEqual({
@@ -165,12 +234,10 @@ describe("panelLayout", () => {
       components: [place("changes")],
     });
     expect(names(layout.tabs[1]?.components ?? [])).toEqual([
-      "links",
-      "processes",
-      "subagents",
-      "background",
-      "prompts",
-      "images",
+      "running",
+      "tasks",
+      "changed",
+      "extension:adroit.github/branch",
     ]);
     expect(layout.foot).toEqual([place("usage"), place("machine")]);
   });
@@ -178,7 +245,7 @@ describe("panelLayout", () => {
   it("keeps the first tab of the arrangement kept before when it left them all out", () => {
     const layout = panelLayout(
       JSON.stringify({
-        tabs: PANEL_COMPONENTS.map((name) => ({ name, shown: false })),
+        tabs: ["overview", "chat", ...PANEL_COMPONENTS].map((name) => ({ name, shown: false })),
         overview: [],
       }),
     );
@@ -206,6 +273,48 @@ describe("tabAfter", () => {
   });
 });
 
+describe("a layout kept with a tab for each of requests, relays and correspondence", () => {
+  const kept = (...tabs: object[]) => panelLayout(JSON.stringify({ version: 2, tabs, foot: [] }));
+  const tab = (id: number, title: string, ...components: string[]) => ({
+    id,
+    title,
+    icon: "inbox",
+    components: components.map((component) => ({ component })),
+  });
+
+  it("has one tab of messages in place of the first", () => {
+    const layout = kept(
+      tab(0, "Files", "files"),
+      tab(1, "Requests", "requests"),
+      tab(2, "Relays", "relays"),
+      tab(3, "Correspondence", "correspondence"),
+    );
+    expect(layout.tabs.map((one) => [one.id, one.title, one.icon])).toEqual([
+      [0, "Files", "inbox"],
+      [1, "Messages", "arrows-exchange"],
+    ]);
+  });
+  it("keeps the name the user gave, and a tab that holds more", () => {
+    const layout = kept(tab(1, "Others", "relays"), tab(2, "Mine", "requests", "files"));
+    expect(layout.tabs.map((one) => [one.title, names(one.components)])).toEqual([
+      ["Others", ["messages"]],
+      ["Mine", ["messages", "files"]],
+    ]);
+  });
+  it("shows messages if the arrangement before tabs could be made showed any of them", () => {
+    const layout = panelLayout(
+      JSON.stringify({
+        tabs: [
+          { name: "overview" },
+          { name: "requests", shown: false },
+          { name: "correspondence", shown: true },
+        ],
+      }),
+    );
+    expect(titles(layout).filter((one) => one === "Messages")).toEqual(["Messages"]);
+  });
+});
+
 describe("shownLayout", () => {
   const has =
     (...missing: string[]) =>
@@ -213,16 +322,18 @@ describe("shownLayout", () => {
       !missing.includes(name);
 
   it("leaves out what a session does not have, and a tab left with nothing it has", () => {
-    const shown = shownLayout(defaultLayout(), has("requests", "relays", "processes"));
+    const shown = shownLayout(defaultLayout(), has("messages", "running"));
     expect(titles(shown)).toEqual([
       "Overview",
+      "Activity",
+      "Chat",
       "Files",
       "Changes",
       "Timeline",
-      "Correspondence",
+      "GitHub",
       "Extensions",
     ]);
-    expect(names(shown.tabs[0]?.components ?? [])).not.toContain("processes");
+    expect(names(shown.tabs[0]?.components ?? [])).not.toContain("running");
   });
 
   it("keeps a tab that was made empty, as it was made", () => {
@@ -243,14 +354,14 @@ describe("shownLayout", () => {
           id: 0,
           title: "Work",
           icon: null,
-          components: [place("requests"), { component: "files", beside: true, folded: false }],
+          components: [place("messages"), { component: "files", beside: true, folded: false }],
         },
       ],
-      foot: [place("relays"), { component: "facts", beside: true, folded: false }],
+      foot: [place("messages"), { component: "status", beside: true, folded: false }],
     };
-    const shown = shownLayout(layout, has("requests", "relays"));
+    const shown = shownLayout(layout, has("messages"));
     expect(shown.tabs[0]?.components).toEqual([place("files")]);
-    expect(shown.foot).toEqual([place("facts")]);
+    expect(shown.foot).toEqual([place("status")]);
   });
 
   it("keeps the first tab, emptied, when the session has nothing any tab holds", () => {

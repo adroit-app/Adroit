@@ -5,14 +5,7 @@
 import "./details-parts.css";
 import { element } from "./dom.ts";
 import { icon } from "./icons.ts";
-import {
-  COMPONENTS,
-  folds,
-  type PanelComponent,
-  type PanelLayout,
-  type PanelTab,
-  type Placed,
-} from "./panel.ts";
+import { componentInfo, folds, type PanelLayout, type PanelTab, type Placed } from "./panel.ts";
 import { lines } from "./panel-layout.ts";
 
 export interface DetailView {
@@ -77,7 +70,7 @@ export function detailPart(
   headed: boolean,
   view?: DetailView,
 ): { element: HTMLElement; body: HTMLElement; sight(on: boolean): void } {
-  const info = COMPONENTS[placed.component];
+  const info = componentInfo(placed.component);
   const body = element("div", { className: "details-part-body" });
   if (view) body.append(view.element);
   const section = element("section", {
@@ -94,6 +87,7 @@ export function detailPart(
   };
   if (headed) {
     const count = element("span", { className: "details-part-count" });
+    const tally = element("span", { className: "details-part-tally", hidden: true });
     const chevron = element(
       "span",
       { className: "details-part-chevron" },
@@ -105,6 +99,7 @@ export function detailPart(
       chevron,
       element("span", { className: "details-part-title" }, info.title),
       count,
+      tally,
     );
     head.addEventListener("click", () => {
       folded = !folded;
@@ -115,8 +110,18 @@ export function detailPart(
     // A list says how many it holds in its own title, which the heading
     // stands in for.
     const counted = () => {
+      const held = body.querySelector<HTMLElement>("[data-count]")?.dataset;
+      const told = held?.count;
       const said = body.querySelector(".details-list-title")?.textContent ?? "";
-      count.textContent = /\((\d+)\)$/.exec(said)?.[1] ?? "";
+      count.textContent = told ?? /\((\d+)\)$/.exec(said)?.[1] ?? "";
+      const lines = [
+        ["added", "+", held?.added],
+        ["removed", "−", held?.removed],
+      ].filter(([, , many]) => many !== undefined && many !== "0");
+      tally.hidden = lines.length === 0;
+      tally.replaceChildren(
+        ...lines.map(([how, sign, many]) => element("span", { className: how }, `${sign}${many}`)),
+      );
     };
     counted();
     if (typeof MutationObserver !== "undefined")
@@ -124,6 +129,7 @@ export function detailPart(
         childList: true,
         subtree: true,
         characterData: true,
+        attributeFilter: ["data-count", "data-added", "data-removed"],
       });
     section.append(head);
   }
@@ -143,16 +149,12 @@ export function detailPart(
 function area(
   className: string,
   placed: readonly Placed[],
-  make: (component: PanelComponent) => DetailView,
+  make: (placed: Placed) => DetailView,
 ): { element: HTMLElement; parts: Part[] } {
   const parts: Part[] = [];
   const several = placed.length > 1;
   const drawn = areaLines(placed, (one) => {
-    const part = detailPart(
-      one,
-      folds(one.component) && (several || one.folded),
-      make(one.component),
-    );
+    const part = detailPart(one, folds(one.component) && (several || one.folded), make(one));
     parts.push(part);
     return part.element;
   });
@@ -162,9 +164,10 @@ function area(
   return { element: body, parts };
 }
 
+/** Draws `layout`; `make` gives the view of what is placed in the tab of an id, or in the foot. */
 export function details(
   layout: PanelLayout,
-  make: (component: PanelComponent) => DetailView,
+  make: (placed: Placed, slot: number | "foot") => DetailView,
   chosen = 0,
 ): Details {
   const made = new Map<number, ReturnType<typeof area>>();
@@ -177,7 +180,10 @@ export function details(
     buttons.push(button);
     bar.append(button);
   }
-  const foot = layout.foot.length === 0 ? undefined : area("details-panel-foot", layout.foot, make);
+  const foot =
+    layout.foot.length === 0
+      ? undefined
+      : area("details-panel-foot", layout.foot, (one) => make(one, "foot"));
   let shownAt = 0;
   const choose = (at: number) => {
     shownAt = at;
@@ -187,7 +193,7 @@ export function details(
       buttons[index]?.setAttribute("aria-selected", String(on));
       let shown = made.get(index);
       if (on && shown === undefined) {
-        shown = area("details-scroll", tab.components, make);
+        shown = area("details-scroll", tab.components, (one) => make(one, tab.id));
         made.set(index, shown);
         content.append(shown.element);
       }

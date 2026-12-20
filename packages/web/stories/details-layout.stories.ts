@@ -16,6 +16,7 @@ export default meta;
 const digest: Digest = {
   model: "Codex",
   context: { used: 249000, size: 475000, share: 249000 / 475000, cost: null },
+  doing: null,
   waiting: null,
   prompts: [],
   links: [],
@@ -26,8 +27,7 @@ const digest: Digest = {
       data: "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAYAAAChS3wfAAAAeklEQVR4nO3QMREAIBDAsDeJJvxhCGRkoEP2Xmftc382OkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAO0BcI4d4Rvv3uAAAAAASUVORK5CYII=",
     },
   ],
-  subagents: [],
-  background: [],
+  work: [],
 };
 
 function goal(id: string): Tree {
@@ -63,7 +63,7 @@ function goal(id: string): Tree {
 
 function fixture(
   hiddenMeters = false,
-  components: PanelComponent[] = ["facts", "timeline", "images"],
+  components: PanelComponent[] = ["status", "timeline", "images"],
   held: Digest = digest,
 ): HTMLElement {
   const frame = shell();
@@ -98,13 +98,6 @@ function fixture(
           return () => {};
         },
         timeline: async () => Array.from({ length: 8 }, (_, at) => goal(String(at))),
-        requests: async () => ({
-          settings: { enabled: true, requests: true },
-          opened_by: null,
-          requesters: [],
-        }),
-        relays: async () => ({ proposals: [], next: null, pending: 0 }),
-        correspondence: async () => ({ messages: [], next: null }),
         work: fakeWork,
         find: fakeFind,
         openFile: () => {
@@ -134,7 +127,7 @@ function fixture(
 export const MixedInPane: StoryObj = { render: () => fixture() };
 export const HiddenMeters: StoryObj = { render: () => fixture(true) };
 export const ShortLists: StoryObj = {
-  render: () => fixture(true, ["requests", "relays", "correspondence", "added", "images"]),
+  render: () => fixture(true, ["prompts", "links", "running", "added", "images"]),
 };
 
 const square = (color: string) => {

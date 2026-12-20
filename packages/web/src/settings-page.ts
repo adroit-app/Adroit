@@ -9,7 +9,7 @@ import type { Editor } from "./editors.ts";
 import { icon } from "./icons.ts";
 import { keysEditor } from "./keys-editor.ts";
 import type { MachinesHere } from "./machines-here.ts";
-import { forgetPanel, keepPanel, keptPanel } from "./panel.ts";
+import { forgetPanel, keepPanel, keptPanel, sectionComponent } from "./panel.ts";
 import type { AskProfiles } from "./profiles.ts";
 import { profilesView } from "./profiles-view.ts";
 import type { AskServer } from "./server.ts";
@@ -178,7 +178,8 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
       .catch((error: unknown): SettingsReply => refused(error));
     void listed.then((reply) => {
       if (!current()) return;
-      extensions = reply.op === "listed" ? reply.extensions : [];
+      extensions =
+        reply.op === "listed" ? reply.extensions.filter((one) => one.settings.length > 0) : [];
       unread =
         reply.op === "listed"
           ? undefined
@@ -275,7 +276,22 @@ function page(
   if (place === "console") return consolePage();
   if (place === "editor") return [editorPage(localStorage, parts.editors)];
   if (place === "details")
-    return [detailsPanelPage({ read: keptPanel, keep: keepPanel, forget: forgetPanel })];
+    return [
+      detailsPanelPage(
+        { read: keptPanel, keep: keepPanel, forget: forgetPanel },
+        listed.then((reply) =>
+          // A machine that cannot say is not taken for one without extensions.
+          reply.op === "listed" && reply.extensions.some((one) => one.sections !== undefined)
+            ? reply.extensions.flatMap((one) =>
+                (one.sections ?? []).map(({ id, title }) => ({
+                  component: sectionComponent(one.id, id),
+                  title,
+                })),
+              )
+            : Promise.reject(new Error("the machine does not list them")),
+        ),
+      ),
+    ];
   if (place === "keys") return [keysEditor()];
   if (place === "about") return aboutPage(parts.machine, parts.askServer);
   const id = place.slice("extension:".length);

@@ -320,6 +320,12 @@ name their `call`:
 - Paths are absolute; the paths of `files` are relative to the root.
 - The core asks every provider of version control for a folder's root and
   takes the nearest; of two that keep the same folder, the higher rank.
+- A `look` at `branch` reads what the worktree holds over the branch it goes
+  back to, committed or not: `{"state": "branch", "names": ["…"], "files":
+  [{"status": "M", "path": "…", "lines": {"added": 3, "removed": 1}}]}`,
+  `names` as `branches` tells them and `lines` left out where they cannot be
+  counted. `branch_diff` with a `change` reads what all that did to its file.
+  Both are read again and again while they are shown.
 - `identify` gives a machine-local identity shared by the worktrees of one
   repository. Git-backed providers, including jj, use `git:` followed by the
   canonical absolute path of the shared Git directory. Other backends use

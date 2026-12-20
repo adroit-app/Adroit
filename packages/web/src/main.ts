@@ -83,7 +83,7 @@ import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
 import type { Action } from "./keys.ts";
 import { KnownOptions } from "./known-options.ts";
-import { panes, type Resource, resourceKey } from "./layout.ts";
+import { describedBy, panes, type Resource, resourceKey } from "./layout.ts";
 import { keepLinked } from "./linked.ts";
 import {
   addPrompts,
@@ -191,7 +191,14 @@ import { textEditor } from "./text-editor.ts";
 import { applyFont, applyTheme, chatTheme, keptTheme, themeKind } from "./theme.ts";
 import { readTimeline } from "./timeline.ts";
 import { listedPrograms, type Listed as Program } from "./tree-programs.ts";
-import { baseName, type Closable, machineName, standing, windowName } from "./tree-rows.ts";
+import {
+  baseName,
+  type Closable,
+  machineName,
+  sessionName,
+  standing,
+  windowName,
+} from "./tree-rows.ts";
 import { UnsettledPrompts } from "./unsettled.ts";
 import { showView } from "./view-dialog.ts";
 import { fitViewport } from "./viewport.ts";
@@ -257,9 +264,12 @@ let moves = 0;
 let shownSession: SessionScreen | undefined;
 
 let pendingRename: string | undefined;
-/** A session an extension offered, for the start screen to fill its form with once. */
-let offered: StartOffer | undefined;
-const draftOffers = new Map<string, StartOffer>();
+/** A session to start, with the images its first prompt holds already. */
+type DraftOffer = StartOffer & { images?: File[] };
+
+/** A session an extension or an earlier prompt offered, for the start screen to fill its form with once. */
+let offered: DraftOffer | undefined;
+const draftOffers = new Map<string, DraftOffer>();
 
 /** First prompts await host readiness independently of the visible tabs. */
 const firstPrompts = new InitialPrompts();
@@ -445,6 +455,14 @@ function tellWaiting(place: Place): void {
   }
 }
 
+/** Opens `place`'s start screen with its form filled as `offer` has it. */
+function startOffered(place: Place, offer: DraftOffer): void {
+  offered = offer;
+  const fresh = on(place, NEW);
+  if (location.hash === fresh) dispatchEvent(new HashChangeEvent("hashchange"));
+  else location.hash = fresh;
+}
+
 /** Shows what a command answered, the session it offered starting on `place`'s start screen. */
 function showOn(place: Place): ShowView {
   return (title, drawn, start) =>
@@ -454,10 +472,7 @@ function showOn(place: Place): ShowView {
       start && {
         label: "Start a session on it",
         act() {
-          offered = start;
-          const fresh = on(place, NEW);
-          if (location.hash === fresh) dispatchEvent(new HashChangeEvent("hashchange"));
-          else location.hash = fresh;
+          startOffered(place, start);
         },
       },
     );
@@ -782,7 +797,8 @@ async function main(): Promise<void> {
           current,
           markShownRead,
           focused,
-          (path) => contents.open({ kind: "file", machine: place.key, path }),
+          (path, from) => contents.open({ kind: "file", machine: place.key, path, from }),
+          (id) => contents.open({ kind: "session", machine: place.key, id }),
           (session) =>
             contents.retarget(pane.center, {
               kind: "session",
@@ -800,6 +816,15 @@ async function main(): Promise<void> {
           (id) => place.relayNotices?.review(id),
           (session) => forgetOn(place, session),
           signInOn,
+          {
+            session: (folder) => {
+              location.hash = on(place, newSessionHref(folder));
+            },
+            terminal: (folder) =>
+              void openTerminal(place, folder, []).catch((error: unknown) =>
+                status.failed("The terminal could not be opened", error),
+              ),
+          },
           signal,
           preview,
         );
@@ -843,9 +868,20 @@ async function main(): Promise<void> {
           resource.path,
           () => contents.closePane(),
         );
+        const opened = (shown: Resource) => {
+          const from = describedBy(shown);
+          const back = element(
+            "button",
+            { type: "button", className: "winbar-back" },
+            "Back to the session",
+          );
+          back.addEventListener("click", () => from && contents.open(from));
+          pane.winbar?.({ name: baseName(resource.path), extra: from ? [back] : [] });
+        };
+        opened(resource);
         pane.center.replaceChildren(file.element);
         pane.describes(false);
-        return { close: () => file.close() };
+        return { close: () => file.close(), opened };
       }
       if (resource.kind === "edit") {
         const key = resourceKey(resource);
@@ -2423,7 +2459,7 @@ async function showDraft(
   current: () => boolean,
   hash: string,
   focused: () => boolean,
-  offer: StartOffer | undefined,
+  offer: DraftOffer | undefined,
   sendInitial: (place: Place, listed: Session[]) => void,
   became: (session: Session) => void,
   signInOn: SignInOn,
@@ -2438,6 +2474,7 @@ async function showDraft(
     worktree: offer?.worktree ?? "",
     from: offer?.from,
     prompt: offer?.prompt,
+    images: offer?.images,
     signIn: (agent) => signInOn(place, link, agent),
     prepare: (chat) => {
       offerImagePicker(chat, desktop ? shellHost(desktop) : undefined);
@@ -2622,15 +2659,18 @@ async function showSession(
   current: () => boolean,
   shown: () => void,
   focused: () => boolean,
-  showFile: (path: string) => void,
+  showFileFrom: (path: string, session: string) => void,
+  bringForward: (session: string) => void,
   retarget: (session: Session) => void,
   become: (session: Session) => void,
   reviewRelay: (id: string) => void,
   forget: (session: Session) => void,
   signInOn: SignInOn,
+  startIn: { session(folder: string): void; terminal(folder: string): void },
   signal: AbortSignal,
   savedPreview?: Preview,
 ): Promise<ContentView | undefined> {
+  const showFile = (path: string) => showFileFrom(path, id);
   const waiting = conversationOpening(frame.center);
   signal.addEventListener("abort", waiting.close, { once: true });
   const firstPrompt = firstPrompts.prompt(id);
@@ -2737,8 +2777,9 @@ async function showSession(
     () => session?.profile_revision,
   );
   chat.terminalSignIn = () => signIn.open();
+  watched.follow(chat);
   chat.connection = {
-    ...watched.tee(connection),
+    ...connection,
     auth: signIn.auth,
     prompt: first ? joinFirst(first, send) : send,
   };
@@ -2806,7 +2847,7 @@ async function showSession(
       images?.close();
       images = offerChatImages(chat, link, next.cwd);
       chat.connection = {
-        ...watched.tee(connection),
+        ...connection,
         auth: signIn.auth,
         prompt: unsettled.keep(
           place.drafts,
@@ -2829,17 +2870,33 @@ async function showSession(
   );
   screen = sessionScreen(frame, place.name, {
     session,
-    correspondence: (after) => readCorrespondence(link.open("correspondence"), id, after),
-    importedHistory: (after) => readImportedHistory(link.open("correspondence"), id, after),
-    timeline: () => readTimeline(link.open("timeline"), id),
-    requests: (action) => requestPolicy(link.open("requests"), { ...action, session: id }),
-    relays: async (after) => {
-      const reply = await relayReply(link.open("relays"), { op: "list", session: id, after });
-      if (reply.op !== "proposals")
-        throw new Error("The machine did not return the relay history.");
-      return reply;
+    messages: {
+      messages: (after) => readCorrespondence(link.open("correspondence"), id, after),
+      proposals: async (after) => {
+        const reply = await relayReply(link.open("relays"), { op: "list", session: id, after });
+        if (reply.op !== "proposals")
+          throw new Error("The machine did not return the relay history.");
+        return reply;
+      },
+      decide: async (proposal, to) => {
+        const reply = await relayReply(
+          link.open("relays"),
+          to === null
+            ? { op: "decline", id: proposal }
+            : { op: "approve", id: proposal, to: [...to] },
+        );
+        if (reply.op !== "proposal")
+          throw new Error("The machine did not confirm the review decision.");
+      },
+      review: reviewRelay,
+      policy: (action) => requestPolicy(link.open("requests"), { ...action, session: id }),
+      imported: (after) => readImportedHistory(link.open("correspondence"), id, after),
     },
-    reviewRelay,
+    peer: (code) => {
+      const found = place.sessions.find((one) => one.code === code);
+      return found && { name: sessionName(found), go: () => bringForward(found.id) };
+    },
+    timeline: () => readTimeline(link.open("timeline"), id),
     chat,
     conversation: (seen) => watched.subscribe(seen),
     processes: {
@@ -2849,15 +2906,33 @@ async function showSession(
         if (reply.op !== "processes") throw new Error("The machine did not list the processes.");
         return reply.processes;
       },
-      stop: async (one) => {
+      stop: async (one, how) => {
         const reply = await link.ask<SessionsReply>("sessions", {
           op: "stop_process",
           id,
           pid: one.pid,
           started: one.started,
+          force: how?.force ?? false,
+          with_children: how?.withChildren ?? false,
         });
         if (reply.op === "refused") throw new Error(reply.reason);
       },
+      details: async (one) => {
+        const reply = await link.ask<SessionsReply>("sessions", {
+          op: "process_details",
+          id,
+          pid: one.pid,
+          started: one.started,
+        });
+        if (reply.op === "refused") throw new Error(reply.reason);
+        if (reply.op !== "process_details")
+          throw new Error("The machine did not tell of the process.");
+        return reply;
+      },
+      address: (port) =>
+        place.machine.home
+          ? `http://${desktop ? "localhost" : location.hostname}:${port}`
+          : undefined,
     },
     native,
     work: () => watchWork(link.open("work")),
@@ -2871,6 +2946,10 @@ async function showSession(
       held: heldFiles(link),
     },
     showFile,
+    bringForward: () => bringForward(id),
+    startIn,
+    startWith: (prompt, images) =>
+      startOffered(place, { cwd: session?.cwd ?? cwd, worktree: "", prompt, images }),
     openFile: (path, closed) =>
       fileView(
         (name) => link.open(name),
@@ -2927,9 +3006,9 @@ async function showSession(
       if (native.active()) native.focus();
       else if (!connection.readOnly) chat.focusInput();
     },
-    active(on) {
+    active(on, described = on) {
       native.resize(on);
-      screen?.active?.(on);
+      screen?.active?.(described);
     },
     displayed: async (through) => {
       await connection.displayed(through);

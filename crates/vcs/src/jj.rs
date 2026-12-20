@@ -11,15 +11,17 @@ const RECORD: char = '\u{1e}';
 
 /// A change of the stack as [`parse_log`] reads it: the separators are
 /// control characters no description or bookmark name holds.
-pub(crate) const LOG_TEMPLATE: &str = r#"change_id ++ "\x1f" ++ change_id.shortest(8) ++ "\x1f" ++ description.first_line() ++ "\x1f" ++ committer.timestamp().ago() ++ "\x1f" ++ if(current_working_copy, "@") ++ "\x1f" ++ if(empty, "empty") ++ "\x1f" ++ if(conflict, "conflict") ++ "\x1f" ++ local_bookmarks.map(|b| b.name()).join(" ") ++ "\x1f" ++ commit_id ++ "\x1f" ++ parents.map(|c| c.commit_id()).join(" ") ++ "\x1e""#;
+pub(crate) const LOG_TEMPLATE: &str = r#"change_id ++ "\x1f" ++ change_id.shortest(8) ++ "\x1f" ++ description.first_line() ++ "\x1f" ++ committer.timestamp().ago() ++ "\x1f" ++ if(current_working_copy, "@") ++ "\x1f" ++ if(empty, "empty") ++ "\x1f" ++ if(conflict, "conflict") ++ "\x1f" ++ local_bookmarks.map(|b| b.name()).join(" ") ++ "\x1f" ++ commit_id ++ "\x1f" ++ parents.map(|c| c.commit_id()).join(" ") ++ "\x1f" ++ if(self.contained_in("::trunk()"), "landed") ++ "\x1e""#;
 
 /// A file a change touches as [`parse_files`] reads it.
 pub(crate) const FILES_TEMPLATE: &str =
     r#"status ++ "\x1f" ++ source.path() ++ "\x1f" ++ target.path() ++ "\x1e""#;
 
-/// The changes the log shows: those on top of trunk, and the working copy
-/// even when it is in trunk.
+/// The changes on top of trunk, and the working copy even when it is in trunk.
 const STACK: &str = "trunk()..@ | @";
+
+/// Everything the working copy goes back to, but the root every repository has.
+const HISTORY: &str = "::@ ~ root()";
 
 fn records(out: &str) -> impl Iterator<Item = std::str::Split<'_, char>> {
     out.split(RECORD)
@@ -43,6 +45,7 @@ pub(crate) fn parse_log(out: &str) -> Vec<Commit> {
                 bookmarks: f.next()?.split_whitespace().map(str::to_string).collect(),
                 node: f.next()?.to_string(),
                 parents: f.next()?.split_whitespace().map(str::to_string).collect(),
+                landed: f.next()? == "landed",
             })
         })
         .collect()
@@ -103,9 +106,23 @@ async fn jj(path: &Path, args: &[&str]) -> Result<String, Error> {
     run("jj", &plain(args), Some(path)).await
 }
 
+/// The changes the working copy goes back to, at most `n`, it first and each
+/// before its parents, those the trunk holds after the others.
+pub(crate) async fn history(path: &Path, n: usize) -> Result<Vec<Commit>, Error> {
+    let mut commits = log(path, HISTORY, n).await?;
+    // What the trunk holds has only what it holds before it, so this keeps
+    // each change before its parents.
+    commits.sort_by_key(|commit| commit.landed);
+    Ok(commits)
+}
+
 /// The changes on top of trunk, the working copy first and each before its
 /// parents, at most `n`.
-pub(crate) async fn history(path: &Path, n: usize) -> Result<Vec<Commit>, Error> {
+pub(crate) async fn stack(path: &Path, n: usize) -> Result<Vec<Commit>, Error> {
+    log(path, STACK, n).await
+}
+
+async fn log(path: &Path, revset: &str, n: usize) -> Result<Vec<Commit>, Error> {
     let count = n.to_string();
     let out = jj(
         path,
@@ -113,7 +130,7 @@ pub(crate) async fn history(path: &Path, n: usize) -> Result<Vec<Commit>, Error>
             "log",
             "--no-graph",
             "-r",
-            STACK,
+            revset,
             "-n",
             &count,
             "-T",
@@ -159,6 +176,19 @@ pub(crate) async fn file_diff(
     let files = fileset(&change.paths());
     let revisions = revisions(rev);
     let args = plain(&["diff", &revisions, "--git", "--", &files]);
+    let out = run_head("jj", &args, Some(path), lines, DIFF_BYTES).await?;
+    Ok(parse_diff(&out, lines))
+}
+
+/// What the file of `change` holds over revision `from`, up to `lines` lines.
+pub(crate) async fn diff_since(
+    path: &Path,
+    from: &str,
+    change: &Change,
+    lines: usize,
+) -> Result<Vec<DiffLine>, Error> {
+    let files = fileset(&change.paths());
+    let args = plain(&["diff", "--from", from, "--to", "@", "--git", "--", &files]);
     let out = run_head("jj", &args, Some(path), lines, DIFF_BYTES).await?;
     Ok(parse_diff(&out, lines))
 }
@@ -231,9 +261,9 @@ mod tests {
     #[test]
     fn each_change_of_the_stack_carries_its_ids_description_age_marks_and_parents() {
         // Recorded from `jj log --no-graph -T LOG_TEMPLATE`.
-        let out = "splomqtnxsqppnkotsuyxozn\u{1f}splomqtn\u{1f}adroit: drill into changes\u{1f}2 minutes ago\u{1f}@\u{1f}empty\u{1f}\u{1f}\u{1f}c1\u{1f}c2\u{1e}\
-                   vrssmupvuyssmvmxvsqmkqwn\u{1f}vrssmupv\u{1f}\u{1f}8 minutes ago\u{1f}\u{1f}empty\u{1f}\u{1f}\u{1f}c2\u{1f}c3\u{1e}\
-                   wmmoymmlprsuyzmqzzywxvxq\u{1f}wmmoymml\u{1f}nvim: keep the reader\u{1f}11 minutes ago\u{1f}\u{1f}\u{1f}conflict\u{1f}main reader-fix\u{1f}c3\u{1f}c4 c5\u{1e}";
+        let out = "splomqtnxsqppnkotsuyxozn\u{1f}splomqtn\u{1f}adroit: drill into changes\u{1f}2 minutes ago\u{1f}@\u{1f}empty\u{1f}\u{1f}\u{1f}c1\u{1f}c2\u{1f}\u{1e}\
+                   vrssmupvuyssmvmxvsqmkqwn\u{1f}vrssmupv\u{1f}\u{1f}8 minutes ago\u{1f}\u{1f}empty\u{1f}\u{1f}\u{1f}c2\u{1f}c3\u{1f}\u{1e}\
+                   wmmoymmlprsuyzmqzzywxvxq\u{1f}wmmoymml\u{1f}nvim: keep the reader\u{1f}11 minutes ago\u{1f}\u{1f}\u{1f}conflict\u{1f}main reader-fix\u{1f}c3\u{1f}c4 c5\u{1f}landed\u{1e}";
         assert_eq!(
             parse_log(out),
             vec![
@@ -265,6 +295,7 @@ mod tests {
                     node: "c3".into(),
                     parents: vec!["c4".into(), "c5".into()],
                     conflict: true,
+                    landed: true,
                     bookmarks: vec!["main".into(), "reader-fix".into()],
                     ..Default::default()
                 },
@@ -274,7 +305,7 @@ mod tests {
 
     #[test]
     fn a_description_may_hold_any_character_but_the_separators() {
-        let out = "a\u{1f}a\u{1f}fix: \"quotes\", tabs\tand 日本語\u{1f}now\u{1f}\u{1f}\u{1f}\u{1f}\u{1f}c\u{1f}\u{1e}\n";
+        let out = "a\u{1f}a\u{1f}fix: \"quotes\", tabs\tand 日本語\u{1f}now\u{1f}\u{1f}\u{1f}\u{1f}\u{1f}c\u{1f}\u{1f}\u{1e}\n";
         assert_eq!(
             parse_log(out)[0].subject,
             "fix: \"quotes\", tabs\tand 日本語"
@@ -361,6 +392,40 @@ mod tests {
         assert_eq!(got[3], (DiffKind::Added, "+new".into()));
         let first = files(&dir, &stack[1].id).await.unwrap();
         assert_eq!(first, vec![change("A", "a.txt", None)]);
+    }
+
+    #[tokio::test]
+    async fn the_history_goes_back_through_the_trunk_and_tells_what_it_holds() {
+        let dir = scratch("trunk");
+        let origin = dir.join("origin");
+        std::fs::create_dir_all(&origin).unwrap();
+        if !jj(&origin, &["git", "init", "."]) {
+            eprintln!("jj is not installed; skipped");
+            return;
+        }
+        assert!(jj(&origin, &["describe", "-m", "older"]));
+        assert!(jj(&origin, &["new", "-m", "newest in trunk"]));
+        assert!(jj(&origin, &["bookmark", "create", "main", "-r", "@"]));
+        assert!(jj(&origin, &["new"]));
+        assert!(jj(&dir, &["git", "clone", "origin", "work"]));
+        let work = dir.join("work");
+        assert!(jj(&work, &["new", "main@origin", "-m", "mine"]));
+
+        let told = |commits: Vec<Commit>| -> Vec<(String, bool)> {
+            commits.into_iter().map(|c| (c.subject, c.landed)).collect()
+        };
+        assert_eq!(
+            told(history(&work, 10).await.unwrap()),
+            [
+                ("mine".to_string(), false),
+                ("newest in trunk".to_string(), true),
+                ("older".to_string(), true),
+            ]
+        );
+        assert_eq!(
+            told(stack(&work, 10).await.unwrap()),
+            [("mine".to_string(), false)]
+        );
     }
 
     #[tokio::test]

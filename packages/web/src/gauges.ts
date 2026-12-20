@@ -1,6 +1,7 @@
 // How much of an allowance is used, as Adroit's gauges say it: what is left,
 // what is used and when it starts again, read at the moment it is drawn.
 
+import { OTHER_LIMITS } from "./panel.ts";
 import type { Added, Gauge, GaugesView } from "./work.ts";
 
 /** How a gauge's bar is coloured: by how it stands, or as the context is. */
@@ -94,21 +95,30 @@ export function accountGauges(added: readonly Added[]): GaugesView | undefined {
 }
 
 /**
- * What a session's details show at their foot, at `now`: how full its
+ * The gauges named by `shows` as they are at `now`: how full the session's
  * context is on a line of its own, over its account's limits of the session
- * and of the week; with the page of the account's usage while they are shown.
+ * and of the week, over the others; with the page of the account's usage while they are shown.
  */
 export function sessionGauges(
   context: { used: number; size: number } | null,
   account: GaugesView | undefined,
   now: number,
+  shows: readonly string[],
 ): { lines: GaugeShown[][]; link?: string } {
-  const full = contextGauge(context);
-  const limits = picked(account?.gauges ?? [], ["session", "week"]).map((one) =>
-    shownGauge(one, now),
+  const full = shows.includes("context") ? contextGauge(context) : undefined;
+  const named = ["session", "week"];
+  const all = account?.gauges ?? [];
+  const main = picked(
+    all,
+    named.filter((id) => shows.includes(id)),
   );
-  const lines = [full === undefined ? [] : [full], limits];
-  return limits.length > 0 && account?.link !== undefined
+  const others = shows.includes(OTHER_LIMITS)
+    ? all.filter((one) => one.id === undefined || !named.includes(one.id))
+    : [];
+  const lines = [full === undefined ? [] : [full], main.map((one) => shownGauge(one, now))];
+  for (let at = 0; at < others.length; at += 2)
+    lines.push(others.slice(at, at + 2).map((one) => shownGauge(one, now)));
+  return main.length + others.length > 0 && account?.link !== undefined
     ? { lines, link: account.link }
     : { lines };
 }

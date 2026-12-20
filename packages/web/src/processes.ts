@@ -1,4 +1,5 @@
-import { element } from "./dom.ts";
+// The processes a session's agent started: reading and stopping them, and the
+// tree they make.
 
 /** A process a session's agent started. */
 export interface SessionProcess {
@@ -9,16 +10,38 @@ export interface SessionProcess {
   command: string;
   /** Resident memory, in bytes. */
   memory: number;
+  /** The process that started it; one not listed is the agent. Untold by an older machine. */
+  parent?: number;
+  /** The processor time used since it started, in ms, over every core. */
+  cpu_time?: number;
+}
+
+/** What is read of a process only once it is looked at. */
+export interface ProcessDetails {
+  folder?: string;
+  ports: number[];
+}
+
+export interface StopHow {
+  /** End it at once, rather than ask it to. */
+  force?: boolean;
+  /** Stop what it started as well. */
+  withChildren?: boolean;
 }
 
 /** Where a session's processes are read and stopped; each rejects with the reason it failed. */
 export interface ProcessSource {
   list(): Promise<SessionProcess[]>;
-  stop(process: SessionProcess): Promise<void>;
+  stop(process: SessionProcess, how?: StopHow): Promise<void>;
+  details?(process: SessionProcess): Promise<ProcessDetails>;
+  /** Where a port of the machine is reached from here; none when it is not. */
+  address?(port: number): string | undefined;
 }
 
 export interface ProcessReading {
   processes: SessionProcess[];
+  /** The share of one core each used since the reading before, by `processKey`; none at first. */
+  shares: ReadonlyMap<string, number>;
   /** Why the last read or stop failed, while it still holds. */
   error: string | null;
 }
@@ -42,9 +65,12 @@ export function pollProcesses(
     return () => clearInterval(timer);
   },
   wanted: () => boolean = () => true,
-): { stop(): void; stopProcess(process: SessionProcess): Promise<void> } {
+  clock: () => number = () => performance.now(),
+): { stop(): void; stopProcess(process: SessionProcess, how?: StopHow): Promise<void> } {
   let stopped = false;
   let processes: SessionProcess[] = [];
+  let shares: ReadonlyMap<string, number> = new Map();
+  let readAt = 0;
   let started = 0;
   let pending = 0;
   const read = async () => {
@@ -53,11 +79,14 @@ export function pollProcesses(
     try {
       const listed = await source.list();
       if (stopped || mine !== started) return;
+      const at = clock();
+      shares = cpuShares(processes, listed, at - readAt);
       processes = listed;
-      seen({ processes, error: null });
+      readAt = at;
+      seen({ processes, shares, error: null });
     } catch (error) {
       if (stopped || mine !== started) return;
-      seen({ processes, error: reason(error) });
+      seen({ processes, shares, error: reason(error) });
     } finally {
       pending -= 1;
     }
@@ -72,11 +101,11 @@ export function pollProcesses(
       stopped = true;
       cancel();
     },
-    async stopProcess(process) {
+    async stopProcess(process, how) {
       try {
-        await source.stop(process);
+        await source.stop(process, how);
       } catch (error) {
-        if (!stopped) seen({ processes, error: reason(error) });
+        if (!stopped) seen({ processes, shares, error: reason(error) });
         return;
       }
       await read();
@@ -96,66 +125,47 @@ export function memory(bytes: number): string {
   return `${value.toFixed(1)} ${units[unit]}`;
 }
 
-/** The Processes section of the details, read while it is shown. */
-export function processesSection(source: ProcessSource): {
-  element: HTMLElement;
-  show(): void;
-  hide(): void;
-} {
-  const title = element("h3", { className: "details-list-title" }, "Processes");
-  const items = element("ul", { className: "details-list-items" });
-  const note = element("p", { className: "details-list-note" });
-  const section = element(
-    "section",
-    { className: "details-list details-processes" },
-    title,
-    items,
-    note,
+/** Names one process for as long as it runs: a pid alone is reused. */
+export function processKey(process: SessionProcess): string {
+  return `${process.pid}:${process.started}`;
+}
+
+/** The share of one core each of `now` used over the `ms` since `before`. */
+export function cpuShares(
+  before: readonly SessionProcess[],
+  now: readonly SessionProcess[],
+  ms: number,
+): Map<string, number> {
+  const used = new Map(before.map((one) => [processKey(one), one.cpu_time]));
+  const shares = new Map<string, number>();
+  for (const one of now) {
+    const was = used.get(processKey(one));
+    if (was === undefined || one.cpu_time === undefined || ms <= 0) continue;
+    shares.set(processKey(one), Math.max(0, one.cpu_time - was) / ms);
+  }
+  return shares;
+}
+
+export interface ProcessNode {
+  process: SessionProcess;
+  children: ProcessNode[];
+}
+
+/** `processes` as the tree they make: each under the one that started it. */
+export function processTree(processes: readonly SessionProcess[]): ProcessNode[] {
+  const nodes = new Map(
+    processes.map((process): [number, ProcessNode] => [process.pid, { process, children: [] }]),
   );
-  let poll: ReturnType<typeof pollProcesses> | undefined;
-  const draw = ({ processes, error }: ProcessReading) => {
-    title.textContent = `Processes (${processes.length})`;
-    items.replaceChildren(
-      ...processes.map((one) => {
-        const stop = element(
-          "button",
-          {
-            className: "button details-process-stop",
-            type: "button",
-            title: `Ask ${one.name} (${one.pid}) to end`,
-          },
-          "Stop",
-        );
-        stop.addEventListener("click", () => {
-          stop.disabled = true;
-          void poll?.stopProcess(one);
-        });
-        return element(
-          "li",
-          { className: "details-process", title: `${one.pid}: ${one.command}` },
-          element("span", { className: "details-process-name" }, one.name),
-          element("span", { className: "details-process-memory" }, memory(one.memory)),
-          stop,
-        );
-      }),
-    );
-    note.textContent = error ?? (processes.length === 0 ? "The agent runs nothing else." : "");
-    note.hidden = note.textContent === "";
-  };
-  draw({ processes: [], error: null });
-  return {
-    element: section,
-    show() {
-      poll ??= pollProcesses(
-        source,
-        draw,
-        undefined,
-        () => !document.hidden && section.closest(".app.no-details") === null,
-      );
-    },
-    hide() {
-      poll?.stop();
-      poll = undefined;
-    },
-  };
+  const roots: ProcessNode[] = [];
+  for (const node of nodes.values()) {
+    const parent = node.process.parent;
+    const above = parent === undefined ? undefined : nodes.get(parent);
+    (above && above !== node ? above.children : roots).push(node);
+  }
+  return roots;
+}
+
+/** How many processes stand under `node`, at any depth. */
+export function under(node: ProcessNode): number {
+  return node.children.reduce((sum, child) => sum + 1 + under(child), 0);
 }

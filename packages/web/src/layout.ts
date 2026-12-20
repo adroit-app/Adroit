@@ -5,7 +5,13 @@ export type Resource =
       readonly machine: string;
       readonly id: string;
     }
-  | { readonly kind: "file"; readonly machine: string; readonly path: string }
+  | {
+      readonly kind: "file";
+      readonly machine: string;
+      readonly path: string;
+      /** The session it was opened from, whose details stay beside it. */
+      readonly from?: string;
+    }
   /** A file in Adroit's own editor. */
   | { readonly kind: "edit"; readonly machine: string; readonly path: string };
 export interface PaneNode {
@@ -53,6 +59,13 @@ export function resourceKey(resource: Resource): string {
     resource.kind,
     "path" in resource ? resource.path : resource.id,
   ]);
+}
+
+/** The session whose details stand beside `resource`, when they are not its own. */
+export function describedBy(resource: Resource): Resource | undefined {
+  return resource.kind === "file" && resource.from !== undefined
+    ? { kind: "session", machine: resource.machine, id: resource.from }
+    : undefined;
 }
 
 /** Rebinds one mounted pane when a conversation gets a new execution. */
@@ -123,7 +136,8 @@ export function openResource(
   force = false,
 ): Layout {
   const shown = force ? undefined : paneShowing(layout, resource);
-  if (shown) return focusPane(layout, shown.id);
+  // The same file may be opened from another session than before.
+  if (shown) return focusPane(replaceResource(layout, shown.id, resource), shown.id);
   fresh(layout, next.tab, next.pane);
   const pane: PaneNode = { kind: "pane", id: next.pane, resource };
   const tab: LayoutTab = { id: next.tab, root: pane, focused: pane.id };
@@ -581,7 +595,7 @@ export function parseLayout(text: string | null): Layout {
       object(one) &&
       nonempty(one.machine) &&
       (one.kind === "file" || one.kind === "edit"
-        ? nonempty(one.path)
+        ? nonempty(one.path) && (one.from === undefined || nonempty(one.from))
         : (one.kind === "session" || one.kind === "terminal" || one.kind === "draft") &&
           nonempty(one.id));
     // Bound recursion before walking untrusted local storage.

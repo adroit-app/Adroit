@@ -543,6 +543,7 @@ async fn open_shared(
                 claims: served.state.join("claims"),
                 environments: Arc::downgrade(&served.environments),
             })),
+            asked: Default::default(),
         },
         terminals: match &opening.keep_settings {
             Some(settings) => terminals.with_settings(settings.clone()),

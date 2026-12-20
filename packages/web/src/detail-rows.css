@@ -1,0 +1,360 @@
+/* The lists of the details panel: sections of rows, what a row opens to, and
+   the filters over them. */
+/* A heading, its count, and what acts on all of the section. */
+.detail-section {
+  padding: 8px 8px 4px;
+}
+.detail-section[hidden] {
+  display: none;
+}
+.detail-section:not([hidden]) ~ .detail-section {
+  border-top: 1px solid var(--line);
+}
+.detail-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 8px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.detail-head h4 {
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+}
+.detail-count {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.detail-spacer {
+  flex: 1;
+}
+.detail-more {
+  margin: 2px 0 2px 24px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.detail-more[hidden] {
+  display: none;
+}
+.detail-more:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.detail-note {
+  margin: 0;
+  padding: 8px 16px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.detail-panel > .detail-rows {
+  padding: 0 8px 4px;
+}
+
+/* A row: a mark, what it is over what it says, and its facts at the end. */
+.detail-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 0 8px;
+  align-items: start;
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12.5px;
+}
+.detail-row.pressed:hover,
+.detail-row:focus-within,
+.detail-row.opened {
+  background: var(--raised);
+}
+.detail-row.reading {
+  background: var(--run-tint-soft);
+  box-shadow: inset 3px 0 0 var(--run);
+  border-radius: 0 6px 6px 0;
+}
+.detail-mark {
+  display: inline-flex;
+  justify-content: flex-start;
+  align-items: center;
+  height: 19px;
+  color: var(--text-3);
+}
+.detail-mark.run,
+.detail-says.run {
+  color: var(--run);
+}
+.detail-mark.done,
+.detail-says.done {
+  color: var(--done);
+}
+.detail-mark.fail,
+.detail-says.fail {
+  color: var(--fail);
+}
+.detail-mark.wait,
+.detail-says.wait {
+  color: var(--wait);
+}
+.detail-mark.coord,
+.detail-says.coord {
+  color: var(--coord);
+}
+.detail-mark.run .icon-loader svg {
+  animation: spin 1.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .detail-mark.run .icon-loader svg {
+    animation: none;
+  }
+}
+.detail-title,
+.detail-says {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detail-title {
+  line-height: 19px;
+}
+.detail-title a {
+  color: inherit;
+  text-decoration: none;
+}
+.detail-title a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.detail-title.two {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.detail-title.quiet {
+  color: var(--text-3);
+}
+.detail-title.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.detail-says {
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.detail-says[hidden] {
+  display: none;
+}
+.detail-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 19px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.detail-end > span {
+  display: inline-flex;
+  align-items: center;
+}
+.detail-end > .done {
+  color: var(--done);
+}
+.detail-end > .fail {
+  color: var(--fail);
+}
+/* The row's buttons stand where its facts were, so nothing moves under the pointer. */
+.detail-acts {
+  z-index: 1;
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  display: inline-flex;
+  gap: 1px;
+  padding-left: 12px;
+  border-radius: 6px;
+  background: var(--raised);
+  opacity: 0;
+  pointer-events: none;
+}
+.detail-acts[hidden] {
+  display: none;
+}
+.detail-row:hover > .detail-acts,
+.detail-row:focus-within > .detail-acts,
+.detail-row.opened > .detail-acts {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  .detail-row:is(:hover, :focus-within, .opened):has(> .detail-acts:not([hidden])) .detail-end {
+    visibility: hidden;
+  }
+}
+/* With no pointer to come near with, they stand after the facts. */
+@media (hover: none) {
+  .detail-row {
+    grid-template-columns: 16px minmax(0, 1fr) auto auto;
+  }
+  .detail-acts {
+    position: relative;
+    inset: auto;
+    margin: -3px 0;
+    padding-left: 0;
+    background: transparent;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.detail-urge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--fail);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fail);
+  font-size: 11.5px;
+}
+.detail-urge:hover {
+  background: var(--fail-tint);
+}
+
+/* What a process started, along a line that starts under its arrow. */
+.detail-fold {
+  width: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.detail-fold:hover {
+  color: var(--text);
+}
+.detail-under {
+  margin-left: 14px;
+  padding-left: 9px;
+  border-left: 1px solid var(--line-strong);
+}
+.detail-under[hidden] {
+  display: none;
+}
+
+/* What a row opens to, in place. */
+.detail-open {
+  margin: 2px 8px 8px 32px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ground);
+  font-size: 12px;
+}
+.detail-open[hidden] {
+  display: none;
+}
+.detail-open h5 {
+  margin: 10px 0 3px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+}
+.detail-open > h5:first-child {
+  margin-top: 0;
+}
+.detail-open p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.detail-open .detail-row {
+  padding: 2px 0;
+  font-size: 12px;
+}
+.detail-row:has(.detail-title a:focus-visible) {
+  outline: 2px solid var(--run);
+  outline-offset: -2px;
+}
+.detail-clipped {
+  max-height: 200px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.detail-clipped .detail-rows {
+  white-space: normal;
+}
+.detail-output {
+  margin: 0;
+  overflow-x: auto;
+  color: var(--text-2);
+  font: 11px / 1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.detail-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+.detail-facts dt {
+  color: var(--text-3);
+}
+.detail-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.detail-open > p + .detail-facts {
+  margin-top: 8px;
+}
+.detail-facts .mono {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.detail-ports {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+/* Filters over a list. */
+.detail-panel .filter-field {
+  margin: 8px 10px 0;
+}
+.detail-open pre.diff {
+  max-height: 320px;
+  overflow: auto;
+}
+.detail-open .detail-open {
+  margin: 2px 0 6px;
+  padding: 0;
+  overflow: hidden;
+}
+.detail-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 10px 6px;
+}
+.detail-chip {
+  height: 21px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.detail-chip[aria-pressed="true"] {
+  background: var(--select);
+  color: var(--text);
+}

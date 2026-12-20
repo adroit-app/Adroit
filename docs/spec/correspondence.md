@@ -7,7 +7,11 @@ receipt means the agent accepted the message, not that it finished the work.
 An interrupted attempt without a receipt stays uncertain and is not sent
 again automatically. Later messages for that conversation wait behind it.
 
-A window reads these records in its session's Correspondence details tab.
+A window shows what a session and others said to each other in the Messages
+of its details, which are there once there is any: for each other session, its
+messages both ways, the work asked for, the [user's words](relays.md) and what
+did not arrive. From there the other session is opened, and whether this one
+[takes work from it](work-requests.md) is chosen.
 Reading them does not start either agent. Stopped conversations retain their
 correspondence and a continued conversation keeps it under its stable code.
 
@@ -74,7 +78,7 @@ when importing that database again. For example:
 The command prints a JSON report containing `inserted`, `existing`, and
 `skipped` record counts. Credentials and launch configuration are not imported.
 
-The Correspondence tab shows imported history separately, with its old
+The Messages show imported history separately, with its old
 identities and past states. It is read-only. Its pagination is independent
 of current correspondence. The `messages` response's `has_imported` indicates
 whether this conversation has imported records; older servers omit it.

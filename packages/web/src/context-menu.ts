@@ -19,6 +19,8 @@ export interface Choice {
   checked?: boolean;
   /** Offered, but nothing to do now. */
   disabled?: boolean;
+  /** Whether it takes something away. */
+  danger?: boolean;
 }
 
 let shown: (() => void) | undefined;
@@ -40,7 +42,7 @@ export function showContextMenu(
     element(
       "button",
       {
-        className: `context-item${choice.apart ? " apart" : ""}${choice.keys ? " keyed" : ""}${choice.icon ? " pictured" : ""}`,
+        className: `context-item${choice.apart ? " apart" : ""}${choice.keys ? " keyed" : ""}${choice.icon ? " pictured" : ""}${choice.danger ? " danger" : ""}`,
         type: "button",
         disabled: choice.disabled === true,
         role: choice.checked === undefined ? "menuitem" : "menuitemradio",

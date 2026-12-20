@@ -1,7 +1,7 @@
 // What a file tree marks of the files version control sees changed in what
 // is being worked on.
 
-import type { Repository } from "./work.ts";
+import type { FileChange, Repository } from "./work.ts";
 
 /** The mark of a folder holding a changed file. */
 export const HOLDS_CHANGE = "•";
@@ -30,6 +30,14 @@ export function changeMarks(root: string, read: Repository | undefined): Map<str
     }
   }
   return marks;
+}
+
+/** What version control sees changed of the file at `path`, read of its worktree. */
+export function changeAt(path: string, read: Repository | undefined): FileChange | undefined {
+  if (read?.root === undefined || read.look.at !== "files" || read.look.rev !== undefined) return;
+  if (read.shown.state !== "files") return;
+  const base = read.root === "/" ? "" : read.root;
+  return read.shown.changes.find((change) => `${base}/${change.path}` === path);
 }
 
 function letter(status: string): string {

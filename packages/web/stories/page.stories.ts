@@ -1,9 +1,10 @@
 import type { SessionConfigOption } from "@adroit-app/chat-core";
 import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vite";
 import { expect, waitFor } from "storybook/test";
-import type { ImportedRecord } from "../src/correspondence.ts";
+import type { ImportedRecord, Message } from "../src/correspondence.ts";
 import { ConversationWatch } from "../src/digest.ts";
 import { draftScreen } from "../src/draft.ts";
+import type { MessageSource } from "../src/exchange-watch.ts";
 import { fileView } from "../src/file-view.ts";
 import { useKeyFile } from "../src/keys.ts";
 import { machineView } from "../src/machine-view.ts";
@@ -13,7 +14,7 @@ import type { ProcessSource, SessionProcess } from "../src/processes.ts";
 import type { AskProfiles, ProfileCatalog } from "../src/profiles.ts";
 import { relayReview } from "../src/relay-review.ts";
 import type { Proposal } from "../src/relays.ts";
-import type { Policy, PolicyAction } from "../src/requests.ts";
+import type { Policy } from "../src/requests.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import type { Session, WorkedFolder } from "../src/sessions.ts";
 import type { AskSettings } from "../src/settings-fields.ts";
@@ -336,13 +337,21 @@ export const SignedOutStart: StoryObj = {
 /** A session's agent that runs a shell and a server, either of which can be stopped. */
 function fakeProcesses(): ProcessSource {
   let running: SessionProcess[] = [
-    { pid: 102, started: 1_796_781_000, name: "zsh", command: "/bin/zsh -l", memory: 6_291_456 },
+    {
+      pid: 102,
+      started: 1_796_781_000,
+      name: "zsh",
+      command: "/bin/zsh -l",
+      memory: 6_291_456,
+      parent: 90,
+    },
     {
       pid: 104,
       started: 1_796_781_600,
       name: "node",
       command: "node node_modules/.bin/vite --port 5173",
       memory: 52_428_800,
+      parent: 90,
     },
   ];
   return {
@@ -350,6 +359,8 @@ function fakeProcesses(): ProcessSource {
     stop: async (one) => {
       running = running.filter((each) => each.pid !== one.pid);
     },
+    details: async () => ({ folder: "/Users/me/src/app", ports: [5173] }),
+    address: (port) => `http://localhost:${port}`,
   };
 }
 
@@ -357,14 +368,13 @@ function fakeProcesses(): ProcessSource {
 function session(
   tab:
     | "overview"
+    | "activity"
     | "files"
     | "changes"
     | "added"
-    | "correspondence"
+    | "messages"
     | "imported"
-    | "timeline"
-    | "requests"
-    | "relays",
+    | "timeline",
   context: StoryContext,
   open?: string,
   narrow = false,
@@ -372,6 +382,7 @@ function session(
   title?: string,
   extra: Partial<Session> = {},
   more: Parameters<typeof fakeConversation>[0] = [],
+  asks = false,
 ) {
   const frame = framed("s-wait", stopped, title, extra);
   FRAMES.set(frame.element, frame);
@@ -382,9 +393,8 @@ function session(
   const chat = document.createElement("adroit-chat");
   chat.theme = theme(context);
   const watched = new ConversationWatch((run) => queueMicrotask(run));
-  chat.connection = watched.tee(
-    fakeConversation([...(tab === "overview" ? REPORTED : []), ...more]),
-  );
+  watched.follow(chat);
+  chat.connection = fakeConversation([...(tab === "overview" ? REPORTED : []), ...more], asks);
   const shown = SESSIONS[0];
   if (shown === undefined) throw new Error("no session to show");
   const displayed = {
@@ -396,70 +406,15 @@ function session(
   const screen = sessionScreen(frame, "mac-studio", {
     session: displayed,
     conversation: (seen) => watched.subscribe(seen),
-    processes: tab === "overview" && !stopped ? fakeProcesses() : undefined,
-    requests: tab === "requests" ? requestExample() : undefined,
-    relays:
-      tab === "relays"
-        ? async () => ({ proposals: [relayExample()], next: null, pending: 1 })
+    processes: stopped ? undefined : fakeProcesses(),
+    messages:
+      tab === "messages" || tab === "imported" ? messagesExample(tab === "imported") : undefined,
+    peer: (code) =>
+      code === "m4h2" ? { name: "Adroit Chat: scroll to a row", go() {} } : undefined,
+    timeline:
+      tab === "timeline" || (tab === "overview" && extra.state === undefined)
+        ? async () => timelineExample()
         : undefined,
-    timeline: tab === "timeline" ? async () => timelineExample() : undefined,
-    correspondence:
-      tab === "correspondence" || tab === "imported"
-        ? async () => ({
-            messages:
-              tab === "imported"
-                ? []
-                : [
-                    {
-                      sequence: 1,
-                      id: "review-letter",
-                      sender: {
-                        code: "abcd",
-                        session: "sender",
-                        name: "Review the login fix",
-                        cwd: ROOT,
-                      },
-                      recipient: {
-                        code: "efgh",
-                        session: "recipient",
-                        name: "Fix the login",
-                        cwd: ROOT,
-                      },
-                      body: "Please check the retry path.\n日本語の入力も確認してください。",
-                      at: 1796781600000,
-                      delivery: {
-                        state: "accepted",
-                        host: "host",
-                        at: 1796781601000,
-                        native_message: "native-letter",
-                      },
-                    },
-                    {
-                      sequence: 2,
-                      id: "uncertain-letter",
-                      sender: {
-                        code: "efgh",
-                        session: "recipient",
-                        name: "Fix the login",
-                        cwd: ROOT,
-                      },
-                      recipient: {
-                        code: "abcd",
-                        session: "sender",
-                        name: "Review the login fix",
-                        cwd: ROOT,
-                      },
-                      body: "The patch is ready to review.",
-                      at: 1796781660000,
-                      delivery: { state: "uncertain", host: "old-host", at: 1796781661000 },
-                    },
-                  ],
-            next: null,
-            has_imported: tab === "imported",
-          })
-        : undefined,
-    importedHistory:
-      tab === "imported" ? async () => ({ records: importedExample(), next: null }) : undefined,
     chat,
     work: fakeWork,
     find: fakeFind,
@@ -481,17 +436,18 @@ function session(
       screen.update({ ...displayed, running: true });
     },
   });
-  if (tab === "relays") frame.details.querySelector<HTMLButtonElement>('[title="Relays"]')?.click();
-  else if (tab === "requests")
-    frame.details.querySelector<HTMLButtonElement>('[title="Requests"]')?.click();
-  else if (tab === "timeline")
-    frame.details.querySelector<HTMLButtonElement>('[title="Timeline"]')?.click();
-  else if (tab === "correspondence" || tab === "imported")
-    frame.details.querySelector<HTMLButtonElement>('[title="Correspondence"]')?.click();
+  // These have a tab only once something of theirs is read.
+  const late = { messages: "Messages", imported: "Messages", timeline: "Timeline" };
+  if (tab === "messages" || tab === "imported" || tab === "timeline")
+    void waitFor(() => {
+      const found = frame.details.querySelector<HTMLButtonElement>(`[title="${late[tab]}"]`);
+      if (!found) throw new Error(`no ${tab} yet`);
+      found.click();
+    });
   else
     frame.details
       .querySelector<HTMLButtonElement>(
-        `.panel-tab[title="${tab === "added" ? "Extensions" : tab[0]?.toUpperCase() + tab.slice(1)}"]`,
+        `.panel-tab[title="${tab[0]?.toUpperCase()}${tab.slice(1)}"]`,
       )
       ?.click();
   if (open !== undefined)
@@ -567,24 +523,155 @@ export const SessionByKeys: StoryObj = {
   },
 };
 
+/** A part of the details' shown tab, once `ready` finds in it what it looks for. */
+function partOf<T>(
+  canvas: HTMLElement,
+  component: string,
+  ready: (part: HTMLElement) => T | undefined | null | false,
+): Promise<T> {
+  return waitFor(() => {
+    const part = canvas.querySelector<HTMLElement>(
+      `.details-scroll:not([hidden]) .details-part[data-component="${component}"]`,
+    );
+    const found = part && ready(part);
+    if (!found) throw new Error(`${component} is not there yet: ${part?.textContent}`);
+    return found;
+  });
+}
+const titlesIn = (part: HTMLElement) =>
+  [...part.querySelectorAll(".detail-title")].map((one) => one.textContent);
+
+/** What a session does now, how far it is, what it changed and what runs, with nothing empty between. */
 export const SessionWithOverview: StoryObj = {
   render: (_, context) => session("overview", context),
+  play: async ({ canvasElement }) => {
+    await partOf(
+      canvasElement,
+      "status",
+      (part) => part.textContent?.includes("Branchfix-login") && part.textContent.includes("Opus"),
+    );
+    const tasks = await partOf(
+      canvasElement,
+      "tasks",
+      (part) => titlesIn(part).length > 0 && titlesIn(part),
+    );
+    expect(tasks).toEqual([
+      "Verify a server restart",
+      "Update the specification",
+      "Open a pull request",
+      "1 step done",
+    ]);
+    const changed = await partOf(
+      canvasElement,
+      "changed",
+      (part) => titlesIn(part).length > 0 && part,
+    );
+    expect(changed.querySelector(".details-part-head")?.textContent).toContain("5 files");
+    expect(changed.querySelector(".details-part-tally")?.textContent).toBe("+103−55");
+    changed.querySelector<HTMLElement>(".detail-row")?.click();
+    await partOf(canvasElement, "changed", (part) => part.querySelector(".detail-open pre.diff"));
+    canvasElement
+      .querySelector<HTMLElement>('.details-part[data-component="tasks"] .detail-row')
+      ?.click();
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".panel-tab.active")?.getAttribute("title")).toBe(
+        "Timeline",
+      ),
+    );
+    canvasElement.querySelector<HTMLElement>('.panel-tab[title="Overview"]')?.click();
+  },
+};
+
+/** What the session waits on the user for comes first, and leads to where it is answered. */
+export const SessionThatAsks: StoryObj = {
+  render: (_, context) =>
+    session(
+      "overview",
+      context,
+      undefined,
+      false,
+      false,
+      "Fix the expired login token",
+      {},
+      [],
+      true,
+    ),
+  play: async ({ canvasElement }) => {
+    const ask = await partOf(canvasElement, "status", (part) =>
+      part.querySelector<HTMLElement>(".session-status-ask"),
+    );
+    expect(ask.textContent).toContain("Asks for your permission");
+    expect(ask.textContent).toContain("git push origin fix-login");
+    if (!ask.querySelector("button")) throw new Error("nothing leads to where it is answered");
+  },
+};
+
+/** With nothing to tell, the overview is the status alone and no tab stands empty. */
+export const SessionWithLittleToTell: StoryObj = {
+  render: (_, context) =>
+    session("files", context, undefined, false, false, "Ready", { state: "idle", waiting: false }),
+  play: async ({ canvasElement }) => {
+    canvasElement.querySelector<HTMLElement>('.panel-tab[title="Overview"]')?.click();
+    await partOf(canvasElement, "status", (part) => part.textContent?.includes("Idle"));
+    const tabs = [...canvasElement.querySelectorAll(".panel-tab")].map((one) =>
+      one.getAttribute("title"),
+    );
+    expect(tabs).not.toContain("Timeline");
+    expect(tabs).not.toContain("Messages");
+    expect(canvasElement.querySelector('.details-part[data-component="tasks"]')).toBeNull();
+  },
+};
+
+/** A session's prompts and links stand in its details, and lead into its conversation. */
+export const SessionWithConversationLists: StoryObj = {
+  render: (_, context) => session("overview", context),
+  play: async ({ canvasElement }) => {
+    canvasElement.querySelector<HTMLElement>('.panel-tab[title="Chat"]')?.click();
+    const listed = (component: string) =>
+      [
+        ...canvasElement.querySelectorAll(
+          `.details-part[data-component="${component}"] .detail-title`,
+        ),
+      ].map((one) => one.textContent);
+    await waitFor(() => {
+      if (listed("links").join() !== "github.com/EdenEast/nightfox.nvim")
+        throw new Error(`the links are ${listed("links").join()}`);
+    });
+    const prompt = listed("prompts")[0] ?? "";
+    if (!prompt.startsWith("The page looks nothing like Adroit"))
+      throw new Error(`the prompt is ${prompt}`);
+    const chat = canvasElement.querySelector("adroit-chat");
+    if (!chat) throw new Error("no conversation");
+    chat.draft = "Also this";
+    canvasElement.querySelector<HTMLElement>('[title="Edit and send again"]')?.click();
+    if (!chat.draft.startsWith("Also this\n\nThe page looks nothing"))
+      throw new Error(`the composer holds ${chat.draft}`);
+  },
+};
+export const SessionWithActivity: StoryObj = {
+  render: (_, context) => session("activity", context),
   play: async (context) => {
     const canvas = context.canvasElement;
     const listed = () =>
-      [...canvas.querySelectorAll(".details-process-name")].map((one) => one.textContent).join();
+      [...canvas.querySelectorAll('[aria-label="Other processes"] .detail-title')]
+        .map((one) => one.textContent)
+        .join();
     const until = async (done: () => boolean) => {
       for (let attempt = 0; attempt < 200 && !done(); attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
     };
     await until(() => listed() !== "");
-    if (listed() !== "zsh,node") throw new Error(`listed ${listed()}`);
-    const stop = canvas.querySelector<HTMLButtonElement>('.details-process[title^="104:"] button');
+    const shell = "/bin/zsh -l";
+    const server = "node node_modules/.bin/vite --port 5173";
+    if (listed() !== `${shell},${server}`) throw new Error(`listed ${listed()}`);
+    const stop = canvas.querySelectorAll<HTMLButtonElement>(
+      '[aria-label="Other processes"] [title="Stop"]',
+    )[1];
     if (!stop) throw new Error("no Stop for node");
     stop.click();
-    await until(() => listed() === "zsh");
-    if (listed() !== "zsh") throw new Error(`still listed ${listed()}`);
+    await until(() => listed() === shell);
+    if (listed() !== shell) throw new Error(`still listed ${listed()}`);
   },
 };
 export const NamedSession: StoryObj = {
@@ -666,8 +753,25 @@ export const SessionInANamedTheme: StoryObj = {
 };
 export const SessionWithFiles: StoryObj = { render: (_, context) => session("files", context) };
 export const SessionWithChanges: StoryObj = { render: (_, context) => session("changes", context) };
-export const SessionWithExtensions: StoryObj = {
+export const SessionWithGitHub: StoryObj = {
   render: (_, context) => session("added", context),
+  play: async ({ canvasElement }) => {
+    const tab = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLButtonElement>('.panel-tab[title="GitHub"]');
+      if (!found) throw new Error("no tab of what GitHub adds");
+      return found;
+    });
+    tab.click();
+    const body = canvasElement.querySelector(".details-scroll:not([hidden])");
+    const heads = [...(body?.querySelectorAll(".details-part-title") ?? [])].map(
+      (one) => one.textContent,
+    );
+    // The fixture's GitHub adds pull requests and nothing of the branch or issues.
+    if (heads.length > 1 || !body?.textContent?.includes("#12 Fix the login"))
+      throw new Error(`the tab shows ${heads.join()}: ${body?.textContent}`);
+    if (canvasElement.querySelector('.panel-tab[title="Extensions"]'))
+      throw new Error("a tab of other extensions with none");
+  },
 };
 export const SessionWithAFileOpen: StoryObj = {
   render: (_, context) => session("files", context, "README.md"),
@@ -700,6 +804,7 @@ const ASK_SETTINGS: AskSettings = async (request) =>
           neovim: { command: [], env: {} },
           serve_page: true,
           announce: true,
+          delegation: { enabled: true, requests: true },
         },
       }
     : request.op === "set_machine" && request.change.key === "scratch_dir"
@@ -719,7 +824,16 @@ const ASK_SETTINGS: AskSettings = async (request) =>
                 ],
               },
               {
+                id: "adroit.github",
+                settings: [],
+                sections: [
+                  { id: "branch", title: "This branch" },
+                  { id: "pulls", title: "Pull requests" },
+                ],
+              },
+              {
                 id: "example.disk",
+                sections: [{ id: "folders", title: "Largest folders" }],
                 settings: [
                   { key: "hidden", title: "Count hidden folders", type: "boolean", value: true },
                 ],
@@ -808,13 +922,31 @@ export const SettingsDetailsPanel: StoryObj = {
       const name = find<HTMLInputElement>("tab-name");
       name.value = "Code";
       name.dispatchEvent(new Event("change"));
+      const before = JSON.stringify(keptPanel());
       const files = find("card-files");
       files.focus();
       files.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      if (JSON.stringify(keptPanel()) !== before)
+        throw new Error("going to Files changed the layout");
+      if (canvasElement.querySelector(".dl-options .dl-box-title")?.textContent !== "Files")
+        throw new Error("the component gone to is not the one chosen");
+      const also = find<HTMLSelectElement>("also-in");
+      also.value = String(keptPanel().tabs.length - 1);
+      also.dispatchEvent(new Event("change"));
+      if (!find("card-files").textContent?.includes("2 tabs"))
+        throw new Error(`the card says ${find("card-files").textContent}`);
       const tabs = keptPanel().tabs;
       const last = tabs[tabs.length - 1];
       if (last?.title !== "Code" || last.components[0]?.component !== "files")
         throw new Error(`the new tab is ${JSON.stringify(last)}`);
+      find("card-usage").click();
+      find("option-show-session").click();
+      if (
+        keptPanel()
+          .foot.find((one) => one.component === "usage")
+          ?.shows?.join() !== "context,week"
+      )
+        throw new Error(`the foot is ${JSON.stringify(keptPanel().foot)}`);
       find<HTMLButtonElement>("restore").click();
       if (localStorage.getItem("adroit.panel") !== null)
         throw new Error("Adroit's layout was not put back");
@@ -871,7 +1003,7 @@ export const SessionWithArrangedDetails: StoryObj = {
           components: [place("prompts"), { component: "links", beside: false, folded: true }],
         },
       ],
-      foot: [place("facts")],
+      foot: [place("status")],
     });
     try {
       return session("files", context);
@@ -886,8 +1018,8 @@ export const SessionWithArrangedDetails: StoryObj = {
     if (tabs !== "Work,Talk") throw new Error(`the tabs are ${tabs}`);
     if (!canvasElement.querySelector(".details-line.beside .files"))
       throw new Error("the files are not beside the changes");
-    if (!canvasElement.querySelector(".details-panel-foot .details-facts"))
-      throw new Error("the foot does not hold the facts");
+    if (!canvasElement.querySelector(".details-panel-foot .session-status"))
+      throw new Error("the foot does not hold the status");
     canvasElement.querySelector<HTMLButtonElement>('.panel-tab[title="Talk"]')?.click();
     const links = canvasElement.querySelector('.details-part[data-component="links"]');
     if (!links?.classList.contains("folded")) throw new Error("the links do not start folded");
@@ -1350,8 +1482,31 @@ export const SettingsProfilesUnsupported: StoryObj = {
   render: () => profileSettings("unsupported"),
 };
 
-export const SessionCorrespondence: StoryObj = {
-  render: (_, context) => session("correspondence", context),
+/** A session's messages have a tab once it has any, and the user decides there what is passed on. */
+export const SessionMessages: StoryObj = {
+  render: (_, context) => session("messages", context),
+  play: async ({ canvasElement }) => {
+    const button = (name: string) =>
+      [...canvasElement.querySelectorAll<HTMLElement>(".messages button")].find(
+        (one) => one.textContent?.trim() === name,
+      );
+    await waitFor(() => {
+      if (!button("Pass on")) throw new Error("nothing waits to be passed on");
+    });
+    button("Pass on")?.click();
+    await waitFor(() => {
+      if (button("Pass on")) throw new Error("it still waits");
+      const said = canvasElement.querySelector(".messages")?.textContent ?? "";
+      if (!said.includes("Your words")) throw new Error(`the talk says ${said}`);
+    });
+  },
+};
+export const SessionWithoutMessages: StoryObj = {
+  render: (_, context) => session("overview", context),
+  play: async ({ canvasElement }) => {
+    if (canvasElement.querySelector('.panel-tab[title="Messages"]'))
+      throw new Error("there is a tab of messages with none");
+  },
 };
 
 export const SessionImportedHistory: StoryObj = {
@@ -1433,7 +1588,7 @@ function timelineExample(): Tree[] {
   const step = (
     id: string,
     title: string,
-    status: "completed" | "in_progress",
+    status: "completed" | "in_progress" | "pending",
     weight: number,
   ): Tree => ({
     task: {
@@ -1444,11 +1599,15 @@ function timelineExample(): Tree[] {
       weight,
       description: null,
       note:
-        status === "completed" ? "Checked with two native hosts." : "Checking the reconnect path.",
+        status === "completed"
+          ? "Checked with two native hosts."
+          : status === "in_progress"
+            ? "Checking the reconnect path."
+            : null,
     },
     status,
     progress: {
-      pending: 0,
+      pending: status === "pending" ? 1 : 0,
       in_progress: status === "in_progress" ? 1 : 0,
       completed: status === "completed" ? 1 : 0,
       blocked: 0,
@@ -1505,15 +1664,17 @@ function timelineExample(): Tree[] {
         note: null,
       },
       status: "in_progress",
-      progress: { pending: 0, in_progress: 0.25, completed: 0.75, blocked: 0 },
-      leaves: 2,
+      progress: { pending: 0.25, in_progress: 0.25, completed: 0.5, blocked: 0 },
+      leaves: 4,
       leaves_done: 1,
       started_ms: NOW - 600000,
       ended_ms: null,
       history: [],
       children: [
         step("implementation", "Persist the native receipt", "completed", 3),
-        step("review", "Verify a server restart", "in_progress", 1),
+        step("review", "Verify a server restart", "in_progress", 1.5),
+        step("spec", "Update the specification", "pending", 0.75),
+        step("request", "Open a pull request", "pending", 0.75),
       ],
     },
   ];
@@ -1521,46 +1682,143 @@ function timelineExample(): Tree[] {
 
 export const SessionTimeline: StoryObj = {
   render: (_, context) => session("timeline", context),
+  play: async ({ canvasElement }) => {
+    const goal = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.timeline-tree[data-id="goal"]');
+      if (!found) throw new Error("the plan is not read yet");
+      return found;
+    });
+    expect(goal.querySelector(".timeline-heading")?.textContent).toContain("1 of 4");
+    const past = canvasElement.querySelector('.timeline-tree[data-id="previous"]');
+    expect(past?.querySelector(".timeline-heading")?.getAttribute("aria-expanded")).toBe("false");
+    goal.querySelector<HTMLElement>(".detail-row")?.click();
+    expect(goal.querySelector(".detail-open")?.textContent).toContain("Not started → Completed");
+  },
 };
 
-export const SessionRequests: StoryObj = {
-  render: (_, context) => session("requests", context),
-};
-
-function requestExample(): (action: PolicyAction) => Promise<Policy> {
-  const parent = {
-    code: "k7f3",
-    session: "parent-runtime",
-    name: "Plan the release",
-    cwd: "/src/adroit/next-Adroit",
-  };
+function messagesExample(imported: boolean): MessageSource {
+  const self = { code: "k7f3", session: "s-wait", name: "Lay the page out", cwd: ROOT };
+  const chat = { code: "m4h2", session: "s-chat", name: "Scroll to a row", cwd: ROOT };
+  const docs = { code: "p9qd", session: "s-docs", name: "Docs: explain the panel", cwd: ROOT };
+  const minute = 60_000;
+  const sent = (at: number): Message["delivery"] => ({
+    state: "accepted",
+    host: "host",
+    at,
+    native_message: null,
+  });
+  const messages: Message[] = imported
+    ? []
+    : [
+        {
+          sequence: 1,
+          id: "asked",
+          kind: "request",
+          handling: "work",
+          sender: self,
+          recipient: chat,
+          body: "Add a way to scroll the conversation to one entry, and release it.",
+          at: NOW - 40 * minute,
+          delivery: sent(NOW),
+        },
+        {
+          sequence: 2,
+          id: "answered",
+          sender: chat,
+          recipient: self,
+          body: "Released as 0.21.0. 項目の id を渡して showEntry を呼んでください。",
+          at: NOW - 24 * minute,
+          delivery: sent(NOW),
+        },
+        {
+          sequence: 3,
+          id: "passed",
+          kind: "relayed",
+          handling: "user_words",
+          relay: { proposal: "earlier", approved_at: NOW - 20 * minute },
+          sender: self,
+          recipient: chat,
+          body: "Keep the old name working for one release.",
+          at: NOW - 20 * minute,
+          delivery: sent(NOW),
+        },
+        {
+          sequence: 4,
+          id: "lost",
+          sender: self,
+          recipient: chat,
+          body: "Is the release out on npm as well?",
+          at: NOW - 17 * minute,
+          delivery: { state: "failed", host: "host", at: NOW, reason: "the session is stopped" },
+        },
+      ];
+  const proposals: Proposal[] = imported
+    ? []
+    : [
+        {
+          sequence: 1,
+          id: "names",
+          proposer: docs,
+          recipients: [self],
+          body: "Use the new names of the tabs everywhere.",
+          at: NOW - 5 * minute,
+          decision: { state: "pending" },
+        },
+      ];
   const policy: Policy = {
     settings: { enabled: true, requests: true },
-    opened_by: parent,
-    requesters: [
-      { sender: parent, allowed: true, choice: null },
-      {
-        sender: {
-          code: "m4h2",
-          session: "peer-runtime",
-          name: "Review the packaging",
-          cwd: "/src/adroit/acp-adapter",
-        },
-        allowed: false,
-        choice: false,
-      },
-    ],
+    opened_by: null,
+    requesters: [{ sender: docs, allowed: false, choice: null }],
   };
-  return async (action) => {
-    if (action.op === "configure") policy.settings[action.key] = action.value;
-    if (action.op === "grant") {
-      const sender = policy.requesters.find((one) => one.sender.code === action.sender);
-      if (sender) {
-        sender.choice = action.allowed;
-        sender.allowed = action.allowed ?? sender.sender.code === parent.code;
+  return {
+    messages: async (after) => ({
+      messages: messages.filter((one) => one.sequence > after),
+      next: null,
+      has_imported: imported,
+    }),
+    proposals: async (after) => ({
+      proposals: proposals.filter((one) => one.sequence > after).map((one) => ({ ...one })),
+      next: null,
+      pending: 1,
+    }),
+    decide: async (id, to) => {
+      const proposal = proposals.find((one) => one.id === id);
+      if (!proposal) throw new Error(`no proposal ${id}`);
+      if (to === null) {
+        proposal.decision = { state: "declined", at: NOW };
+        return;
       }
-    }
-    return structuredClone(policy);
+      proposal.decision = {
+        state: "approved",
+        at: NOW,
+        selected: [...to],
+        sent: ["now-sent"],
+        missed: [],
+      };
+      messages.push({
+        sequence: 5,
+        id: "now-sent",
+        kind: "relayed",
+        handling: "user_words",
+        relay: { proposal: id, approved_at: NOW },
+        sender: docs,
+        recipient: self,
+        body: proposal.body,
+        at: NOW,
+        delivery: sent(NOW),
+      });
+    },
+    policy: async (action) => {
+      if (action.op === "grant") {
+        const one = policy.requesters.find((each) => each.sender.code === action.sender);
+        if (one) {
+          one.choice = action.allowed;
+          one.allowed = action.allowed ?? false;
+        }
+      }
+      return structuredClone(policy);
+    },
+    imported: async () => ({ records: importedExample(), next: null }),
   };
 }
 
@@ -1593,10 +1851,6 @@ function relayExample(): Proposal {
     decision: { state: "pending" },
   };
 }
-
-export const SessionRelays: StoryObj = {
-  render: (_, context) => session("relays", context),
-};
 
 export const RelayReview: StoryObj = {
   render: (_, context) => {

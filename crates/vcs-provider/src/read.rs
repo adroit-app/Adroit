@@ -1,7 +1,9 @@
 //! What a look shows of a worktree, read through its version control.
 
 use adroit_extension::vcs::Read;
-use adroit_protocol::work::{Commit, DiffKind, DiffLine, FileChange, Look, Revision, Shown};
+use adroit_protocol::work::{
+    BranchFile, Commit, DiffKind, DiffLine, FileChange, LineCounts, Look, Revision, Shown,
+};
 use adroit_vcs::{Change, Limits, Listing, Repo, Rev, Spot};
 
 /// The most commits of a history shown.
@@ -20,11 +22,23 @@ pub(crate) async fn read(repo: &Repo, look: &Look) -> Read {
         diff_lines: adroit_vcs::DIFF_LINES,
         log_commits: LOG_COMMITS,
     };
-    let Some(spot) = current(repo, spot(look), limits).await else {
-        return Read {
-            revision: None,
-            shown: Shown::Diff { lines: Vec::new() },
-        };
+    let spot = match look {
+        Look::Branch => return unrevised(branch(repo).await),
+        Look::BranchDiff { change } => {
+            let diff = repo
+                .changed_file(&vcs_change(change), limits.diff_lines)
+                .await;
+            return unrevised(match diff {
+                Ok(lines) => shown(Listing::Diff(lines)),
+                Err(error) => unreadable(error),
+            });
+        }
+        Look::Files { rev } => Spot::Files(revision(rev)),
+        Look::Diff { rev, change } => Spot::Diff(revision(rev), vcs_change(change)),
+        Look::Log => Spot::Log,
+    };
+    let Some(spot) = current(repo, spot, limits).await else {
+        return unrevised(Shown::Diff { lines: Vec::new() });
     };
     let view = repo.load(&spot, limits).await;
     Read {
@@ -35,10 +49,44 @@ pub(crate) async fn read(repo: &Repo, look: &Look) -> Read {
         }),
         shown: match view.listing {
             Ok(listing) => shown(listing),
-            Err(error) => Shown::Unreadable {
-                reason: error.to_string(),
-            },
+            Err(error) => unreadable(error),
         },
+    }
+}
+
+fn unrevised(shown: Shown) -> Read {
+    Read {
+        revision: None,
+        shown,
+    }
+}
+
+fn unreadable(error: adroit_vcs::Error) -> Shown {
+    Shown::Unreadable {
+        reason: error.to_string(),
+    }
+}
+
+/// What the worktree `repo` holds over the branch it goes back to.
+async fn branch(repo: &Repo) -> Shown {
+    let (names, changed) = tokio::join!(repo.branches(), repo.changed(1));
+    let changed = match changed {
+        Ok(changed) => changed,
+        Err(error) => return unreadable(error),
+    };
+    let (changes, counts): (Vec<_>, Vec<_>) = changed.files.into_iter().unzip();
+    let (changes, truncated) = bounded(changes, CHANGES, CHANGE_BYTES);
+    Shown::Branch {
+        names,
+        files: changes
+            .into_iter()
+            .zip(counts)
+            .map(|(change, counts)| BranchFile {
+                change: file_change(change),
+                lines: counts.map(|(added, removed)| LineCounts { added, removed }),
+            })
+            .collect(),
+        truncated,
     }
 }
 
@@ -62,19 +110,23 @@ async fn current(repo: &Repo, spot: Spot, limits: Limits) -> Option<Spot> {
     }
 }
 
-fn spot(look: &Look) -> Spot {
-    let rev = |rev: &Option<String>| rev.clone().map_or(Rev::WorkingCopy, Rev::Commit);
-    match look {
-        Look::Files { rev: at } => Spot::Files(rev(at)),
-        Look::Diff { rev: at, change } => Spot::Diff(
-            rev(at),
-            Change {
-                status: change.status.clone(),
-                path: change.path.clone(),
-                from: change.from.clone(),
-            },
-        ),
-        Look::Log => Spot::Log,
+fn revision(rev: &Option<String>) -> Rev {
+    rev.clone().map_or(Rev::WorkingCopy, Rev::Commit)
+}
+
+fn vcs_change(change: &FileChange) -> Change {
+    Change {
+        status: change.status.clone(),
+        path: change.path.clone(),
+        from: change.from.clone(),
+    }
+}
+
+fn file_change(change: Change) -> FileChange {
+    FileChange {
+        status: change.status,
+        path: change.path,
+        from: change.from,
     }
 }
 
@@ -83,14 +135,7 @@ fn shown(listing: Listing) -> Shown {
         Listing::Files(changes) => {
             let (changes, truncated) = bounded(changes, CHANGES, CHANGE_BYTES);
             Shown::Files {
-                changes: changes
-                    .into_iter()
-                    .map(|change| FileChange {
-                        status: change.status,
-                        path: change.path,
-                        from: change.from,
-                    })
-                    .collect(),
+                changes: changes.into_iter().map(file_change).collect(),
                 truncated,
             }
         }
@@ -122,6 +167,7 @@ fn shown(listing: Listing) -> Shown {
                     current: commit.current,
                     empty: commit.empty,
                     conflict: commit.conflict,
+                    landed: commit.landed,
                     bookmarks: commit.bookmarks,
                 })
                 .collect(),
@@ -196,6 +242,45 @@ mod tests {
                 truncated: false,
             }
         );
+    }
+
+    #[tokio::test]
+    async fn a_branch_tells_its_name_and_what_it_holds_committed_or_not_with_each_file_s_diff() {
+        let dir = tempfile::tempdir().unwrap();
+        repository(dir.path());
+        git(dir.path(), &["checkout", "-q", "-b", "fix"]);
+        std::fs::write(dir.path().join("b.txt"), "new\n").unwrap();
+        git(dir.path(), &["add", "."]);
+        git(dir.path(), &["commit", "-q", "-m", "second"]);
+        std::fs::write(dir.path().join("a.txt"), "two\n").unwrap();
+        let file = |status: &str, path: &str, added, removed| BranchFile {
+            change: FileChange {
+                status: status.into(),
+                path: path.into(),
+                from: None,
+            },
+            lines: Some(LineCounts { added, removed }),
+        };
+        let committed = file("A", "b.txt", 1, 0);
+
+        let read = look(dir.path(), Look::Branch).await;
+        let diff = Look::BranchDiff {
+            change: committed.change.clone(),
+        };
+        let diff = look(dir.path(), diff).await;
+
+        assert_eq!(
+            read.shown,
+            Shown::Branch {
+                names: vec!["fix".into()],
+                files: vec![file("M", "a.txt", 1, 1), committed],
+                truncated: false,
+            }
+        );
+        let Shown::Diff { lines } = diff.shown else {
+            panic!("{diff:?}");
+        };
+        assert!(lines.iter().any(|line| line.text == "+new"));
     }
 
     fn changed(path: &str) -> Change {

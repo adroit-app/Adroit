@@ -20,8 +20,8 @@ sub event {
 }
 
 if ($mode eq 'ui') {
-    event('native-started');
     event('account-preserved') if ($ENV{NATIVE_TEST_ACCOUNT} // '') eq 'work account';
+    event('native-started');
     $SIG{INT} = sub { event('native-interrupted'); };
     until (-e File::Spec->catfile($directory, 'exit-native')) {
         select undef, undef, undef, 0.02;

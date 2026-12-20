@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { answers, back, changeName, commitMarks, inHistory, markClass } from "./changes.ts";
+import {
+  answers,
+  back,
+  changeName,
+  commitMarks,
+  inHistory,
+  landedAt,
+  markClass,
+} from "./changes.ts";
 import type { Commit, Look, Repository } from "./work.ts";
 
 const change = { status: " M", path: "a.rs" };
@@ -90,5 +98,30 @@ describe("markClass", () => {
       "",
       "bookmark",
     ]);
+  });
+});
+
+describe("where a history reaches what the trunk already held", () => {
+  const commit = (id: string, landed?: boolean): Commit => ({
+    id,
+    short: id,
+    subject: "",
+    when: "now",
+    node: id,
+    parents: [],
+    current: false,
+    empty: false,
+    conflict: false,
+    ...(landed === undefined ? {} : { landed }),
+  });
+
+  it("is at the first commit the trunk held, after the worktree's own", () => {
+    expect(landedAt([commit("a"), commit("b"), commit("c", true), commit("d", true)])).toBe(2);
+  });
+
+  it("is nowhere when every commit is of one kind", () => {
+    expect(landedAt([commit("a"), commit("b")])).toBeUndefined();
+    expect(landedAt([commit("a", true), commit("b", true)])).toBeUndefined();
+    expect(landedAt([])).toBeUndefined();
   });
 });

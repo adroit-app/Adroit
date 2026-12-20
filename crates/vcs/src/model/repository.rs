@@ -44,6 +44,8 @@ pub struct Commit {
     pub current: bool,
     pub empty: bool,
     pub conflict: bool,
+    /// Whether the trunk it goes back to already holds it.
+    pub landed: bool,
     pub bookmarks: Vec<String>,
 }
 

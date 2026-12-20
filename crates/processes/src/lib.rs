@@ -15,6 +15,44 @@ pub struct Entry {
     pub command: String,
     /// Resident memory, in bytes.
     pub memory: u64,
+    /// The processor time it has used since it started, in milliseconds, over
+    /// every core.
+    pub cpu_time: u64,
+}
+
+/// What is read of one process only when it is asked for: finding its ports
+/// goes through every socket of the machine.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Details {
+    /// The folder it works in; none when the machine does not tell.
+    pub folder: Option<String>,
+    /// The TCP ports it listens on, in order.
+    pub ports: Vec<u16>,
+}
+
+/// One process, told from a later one of the same pid by when it started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Process {
+    pub pid: u32,
+    pub started: u64,
+}
+
+impl From<&Entry> for Process {
+    fn from(entry: &Entry) -> Self {
+        Self {
+            pid: entry.pid,
+            started: entry.started,
+        }
+    }
+}
+
+/// How a process is stopped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stop {
+    /// End it at once, rather than ask it to end, which it may ignore.
+    pub force: bool,
+    /// Stop what it started as well.
+    pub with_children: bool,
 }
 
 /// What a session host runs beside its agent to keep the machine awake
@@ -30,16 +68,21 @@ fn keeps_awake(entry: &Entry) -> bool {
 }
 
 /// What the agents of the session host `host` started, each followed by
-/// what it started in turn.
-pub fn started_by(table: &[Entry], host: u32) -> Vec<Entry> {
+/// what it started in turn. Of those `asked` to end, one that outlived the
+/// process that started it is no longer under the host, and is told last.
+pub fn started_by(table: &[Entry], host: u32, asked: &[Process]) -> Vec<Entry> {
     let mut found = Vec::new();
     let mut seen = std::collections::HashSet::from([host]);
-    let mut stack: Vec<(u32, bool)> = sorted_children(table, host)
+    let agents = sorted_children(table, host)
         .into_iter()
         .filter(|child| !keeps_awake(child))
-        .rev()
-        .map(|agent| (agent.pid, false))
-        .collect();
+        .map(|agent| (agent.pid, false));
+    let outlived = table
+        .iter()
+        .filter(|one| asked.contains(&Process::from(*one)))
+        .map(|one| (one.pid, true));
+    let mut stack: Vec<(u32, bool)> = agents.chain(outlived).collect();
+    stack.reverse();
     while let Some((pid, listed)) = stack.pop() {
         if !seen.insert(pid) {
             continue;
@@ -63,12 +106,35 @@ fn sorted_children(table: &[Entry], parent: u32) -> Vec<&Entry> {
     children
 }
 
-/// Whether `pid`, started at `started`, is still a process the agents of
-/// `host` started.
-pub fn may_stop(table: &[Entry], host: u32, pid: u32, started: u64) -> bool {
-    started_by(table, host)
+/// The processes stopping `process` stops: itself, then, `with_children`, what
+/// it started. Empty unless it is still one [`started_by`] tells.
+pub fn to_stop(
+    table: &[Entry],
+    host: u32,
+    asked: &[Process],
+    process: Process,
+    with_children: bool,
+) -> Vec<Process> {
+    if !is_started_by(table, host, asked, process) {
+        return Vec::new();
+    }
+    let mut found = vec![process];
+    let mut at = 0;
+    while with_children && at < found.len() {
+        for child in sorted_children(table, found[at].pid) {
+            if !found.iter().any(|one| one.pid == child.pid) {
+                found.push(child.into());
+            }
+        }
+        at += 1;
+    }
+    found
+}
+
+fn is_started_by(table: &[Entry], host: u32, asked: &[Process], process: Process) -> bool {
+    started_by(table, host, asked)
         .iter()
-        .any(|one| one.pid == pid && one.started == started)
+        .any(|one| Process::from(one) == process)
 }
 
 /// The machine's process table now.
@@ -80,7 +146,8 @@ pub fn snapshot() -> std::io::Result<Vec<Entry>> {
         true,
         ProcessRefreshKind::nothing()
             .with_cmd(UpdateKind::Always)
-            .with_memory(),
+            .with_memory()
+            .with_cpu(),
     );
     Ok(system
         .processes()
@@ -99,35 +166,148 @@ pub fn snapshot() -> std::io::Result<Vec<Entry>> {
                 .collect::<Vec<_>>()
                 .join(" "),
             memory: process.memory(),
+            cpu_time: process.accumulated_cpu_time(),
         })
         .collect())
 }
 
-/// Asks `pid` to end, if it is still the process the agents of `host`
-/// started at `started`; false when it is not.
-pub fn stop(host: u32, pid: u32, started: u64) -> std::io::Result<bool> {
-    if !may_stop(&snapshot()?, host, pid, started) {
-        return Ok(false);
+/// Stops `process` as `how` says, and tells every process that was told to
+/// end; none when [`started_by`] does not tell it any more.
+pub fn stop(
+    host: u32,
+    asked: &[Process],
+    process: Process,
+    how: Stop,
+) -> std::io::Result<Vec<Process>> {
+    let told = to_stop(&snapshot()?, host, asked, process, how.with_children);
+    let Some((first, children)) = told.split_first() else {
+        return Ok(told);
+    };
+    signal(first.pid, how.force)?;
+    for child in children {
+        // Many end with the process that started them.
+        match signal(child.pid, how.force) {
+            Err(error) if !gone(&error) => return Err(error),
+            _ => {}
+        }
     }
-    terminate(pid)?;
-    Ok(true)
+    Ok(told)
+}
+
+/// What `process` works in and listens on, while [`started_by`] tells it.
+pub fn details(host: u32, asked: &[Process], process: Process) -> std::io::Result<Option<Details>> {
+    if !is_started_by(&snapshot()?, host, asked, process) {
+        return Ok(None);
+    }
+    Ok(Some(Details {
+        folder: folder(process.pid)?,
+        ports: ports(process.pid),
+    }))
+}
+
+fn folder(pid: u32) -> std::io::Result<Option<String>> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let pid = Pid::from_u32(pid);
+    let mut system = System::new().map_err(std::io::Error::other)?;
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always),
+    );
+    Ok(system
+        .process(pid)
+        .and_then(|process| process.cwd())
+        .map(|cwd| cwd.to_string_lossy().into_owned()))
+}
+
+/// None where the machine does not tell them: what else is known of the
+/// process is still worth telling.
+fn ports(pid: u32) -> Vec<u16> {
+    let mut ports: Vec<u16> = listeners::get_all()
+        .map(|all| {
+            all.into_iter()
+                .filter(|one| {
+                    one.process.pid == pid
+                        && one.protocol == listeners::Protocol::TCP
+                        && one.state == listeners::SocketState::Listen
+                })
+                .map(|one| one.socket.port())
+                .collect()
+        })
+        .unwrap_or_default();
+    ports.sort_unstable();
+    ports.dedup();
+    ports
 }
 
 #[cfg(unix)]
-fn terminate(pid: u32) -> std::io::Result<()> {
+fn gone(error: &std::io::Error) -> bool {
+    error.raw_os_error() == Some(libc::ESRCH)
+}
+
+#[cfg(not(unix))]
+fn gone(_error: &std::io::Error) -> bool {
+    false
+}
+
+#[cfg(unix)]
+fn signal(pid: u32, force: bool) -> std::io::Result<()> {
     let pid = libc::pid_t::try_from(pid).map_err(std::io::Error::other)?;
+    let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
     // SAFETY: kill only sends a signal; the pid was just checked to name the
     // process meant.
-    if unsafe { libc::kill(pid, libc::SIGTERM) } == -1 {
+    if unsafe { libc::kill(pid, signal) } == -1 {
         return Err(std::io::Error::last_os_error());
     }
     Ok(())
 }
 
 #[cfg(not(unix))]
-fn terminate(_pid: u32) -> std::io::Result<()> {
+fn signal(_pid: u32, _force: bool) -> std::io::Result<()> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "stopping a process is not supported here",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tells_each_port_a_process_listens_on() {
+        let bound: Vec<_> = (0..2)
+            .map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap())
+            .collect();
+        let found = ports(std::process::id());
+        assert!(found.is_sorted(), "{found:?}");
+        for one in bound {
+            let port = one.local_addr().unwrap().port();
+            assert!(found.contains(&port), "{port} is not in {found:?}");
+        }
+    }
+
+    #[test]
+    fn tells_no_port_a_process_only_connects_from() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let from = client.local_addr().unwrap().port();
+        let found = ports(std::process::id());
+        assert!(!found.contains(&from), "{from} is in {found:?}");
+    }
+
+    #[test]
+    fn counts_the_processor_time_used_since_the_process_started() {
+        let used = || {
+            let pid = std::process::id();
+            let table = snapshot().unwrap();
+            table.iter().find(|one| one.pid == pid).unwrap().cpu_time
+        };
+        let before = used();
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        while std::time::Instant::now() < until {
+            std::hint::black_box(0);
+        }
+        assert!(used() >= before + 100);
+    }
 }

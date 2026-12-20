@@ -125,11 +125,25 @@ function complete(fixture: Fixture) {
 function row(fixture: Fixture, path: string) {
   return fixture.element.querySelector<HTMLButtonElement>(`.files button[data-path="${path}"]`);
 }
+/** Picks `label` in the tree's own menu, or in that of the row at `path`. */
+async function pickIn(canvasElement: HTMLElement, label: string, path?: string) {
+  const state = mounted(canvasElement);
+  const at =
+    path === undefined
+      ? state.element.querySelector<HTMLElement>(".file-find")
+      : row(state, path)?.closest<HTMLElement>(".file-row");
+  if (!at) throw new Error(`No row of ${path}`);
+  const dots = at.querySelector<HTMLElement>(':scope > .icon-button[title*="ore"]');
+  if (!dots) throw new Error("No button for its menu");
+  dots.click();
+  const menu = within(document.querySelector(".context-menu") as HTMLElement);
+  await userEvent.click(menu.getByRole("menuitem", { name: new RegExp(`^${label}(?! path)`) }));
+}
 async function createForm(context: StoryContext, kind = "New file") {
   const state = mounted(context.canvasElement);
   const canvas = within(context.canvasElement);
   await waitFor(() => expect(row(state, `${ROOT}/seed.txt`)).not.toBeNull());
-  await userEvent.click(canvas.getByRole("button", { name: kind }));
+  await pickIn(context.canvasElement, kind);
   const name = canvas.getByRole("textbox", { name: "Name" });
   return { state, canvas, name };
 }
@@ -144,7 +158,7 @@ export const DirectoryClickChoosesBase: StoryObj = {
     // HTMLElement.click reproduces browsers which do not focus a button on pointer activation.
     expect(document.activeElement?.getAttribute("data-path")).not.toBe(`${ROOT}/clicked`);
     (row(state, `${ROOT}/clicked`) as HTMLButtonElement).click();
-    await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+    await pickIn(context.canvasElement, "New file");
     await userEvent.type(canvas.getByRole("textbox", { name: "Name" }), "child.txt");
     await userEvent.click(canvas.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(state.calls).toHaveLength(1));
@@ -166,7 +180,7 @@ export const EscapeReturnsCreationToRoot: StoryObj = {
     state.work.emit(state.work.folders);
     await waitFor(() => expect(document.activeElement).toBe(row(state, `${ROOT}/clicked`)));
     expect(row(state, `${ROOT}/clicked`)?.classList.contains("active")).toBe(false);
-    await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+    await pickIn(context.canvasElement, "New file");
     expect(canvas.getByText(`Create in ${ROOT}`)).toBeVisible();
     await userEvent.type(canvas.getByRole("textbox", { name: "Name" }), "top.txt");
     await userEvent.click(canvas.getByRole("button", { name: "Create" }));
@@ -219,7 +233,7 @@ export const FullWatchReportsUnrevealedCreation: StoryObj = {
       await waitFor(() => expect(state.work.looks.at(-1)).toHaveLength(index + 2));
     }
     expect(state.work.looks.at(-1)).toHaveLength(MAX_FOLDERS);
-    await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+    await pickIn(context.canvasElement, "New file");
     const name = canvas.getByRole("textbox", { name: "Name" });
     await userEvent.type(name, "one-more-parent/leaf.txt");
     await userEvent.click(canvas.getByRole("button", { name: "Create" }));
@@ -306,17 +320,14 @@ export const MarkCopyPasteAndTrash: StoryObj = {
   render: () => fixture("normal"),
   play: async (context) => {
     const state = mounted(context.canvasElement);
-    const canvas = within(context.canvasElement);
     const seed = `${ROOT}/seed.txt`;
     const clicked = `${ROOT}/clicked`;
     await waitFor(() => expect(row(state, seed)).not.toBeNull());
-    await userEvent.click(row(state, seed) as HTMLButtonElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Mark" }));
+    await pickIn(context.canvasElement, "Mark", seed);
     await waitFor(() => expect(row(state, seed)?.classList.contains("marked")).toBe(true));
-    await userEvent.click(canvas.getByRole("button", { name: "Copy" }));
+    await pickIn(context.canvasElement, "Copy", seed);
     await waitFor(() => expect(row(state, seed)?.classList.contains("marked")).toBe(false));
-    await userEvent.click(row(state, clicked) as HTMLButtonElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Paste" }));
+    await pickIn(context.canvasElement, "Paste here", clicked);
     await waitFor(() =>
       expect(state.operations).toContainEqual(["transfer", [seed], clicked, false]),
     );
@@ -326,18 +337,49 @@ export const MarkCopyPasteAndTrash: StoryObj = {
       ),
     );
 
-    await userEvent.click(row(state, seed) as HTMLButtonElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Trash" }));
+    await pickIn(context.canvasElement, "Move to the trash", seed);
     const asking = state.element.querySelector(".file-ask") as HTMLElement;
     expect(within(asking).getByText("Move seed.txt to the trash?")).toBeVisible();
     expect(state.operations).toHaveLength(1);
     await userEvent.keyboard("{Escape}");
     expect(asking.hidden).toBe(true);
     expect(state.operations).toHaveLength(1);
-    await userEvent.click(canvas.getByRole("button", { name: "Trash" }));
+    await pickIn(context.canvasElement, "Move to the trash", seed);
     await userEvent.keyboard("t");
     await waitFor(() => expect(state.operations).toContainEqual(["trash", [seed]]));
     await waitFor(() => expect(asking.hidden).toBe(true));
+    complete(state);
+  },
+};
+
+export const ARowActsForItself: StoryObj = {
+  name: "A row's menu acts on that row, whatever else is marked",
+  render: () => fixture("normal"),
+  play: async (context) => {
+    const state = mounted(context.canvasElement);
+    const seed = `${ROOT}/seed.txt`;
+    const clicked = `${ROOT}/clicked`;
+    await waitFor(() => expect(row(state, seed)).not.toBeNull());
+    await pickIn(context.canvasElement, "Mark", clicked);
+    await pickIn(context.canvasElement, "Move to the trash", seed);
+    await userEvent.keyboard("t");
+    await waitFor(() => expect(state.operations).toEqual([["trash", [seed]]]));
+    complete(state);
+  },
+};
+
+export const RowMenu: StoryObj = {
+  name: "A directory's menu",
+  render: () => fixture("normal"),
+  play: async (context) => {
+    const state = mounted(context.canvasElement);
+    await waitFor(() => expect(row(state, `${ROOT}/clicked`)).not.toBeNull());
+    const at = row(state, `${ROOT}/clicked`) as HTMLButtonElement;
+    const { left, bottom } = at.getBoundingClientRect();
+    at.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, clientX: left + 60, clientY: bottom }),
+    );
+    expect(document.querySelector(".context-menu")).toBeVisible();
     complete(state);
   },
 };

@@ -28,9 +28,9 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "adroit-chat"
-version = "0.20.0"
+version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c95f707448d5bfec30e4d17cd85e74f5e1fa4ef66993beffa5d0c2c4130baa8a"
+checksum = "3a32b06663a8036f05b3fa192935821340b68bec1f0f358676014257ff374b93"
 dependencies = [
  "acp-adapter",
  "agent-client-protocol",
@@ -256,6 +256,7 @@ name = "adroit-processes"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "listeners",
  "serde",
  "sysinfo",
 ]
@@ -3181,6 +3182,19 @@ name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
+name = "listeners"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "504c4ecfa20498c07ae4ff19b632d212e1fdcef83195b8e9eb2552306c42205f"
+dependencies = [
+ "byteorder",
+ "cc",
+ "libc",
+ "rustix",
+ "windows",
+]
 
 [[package]]
 name = "litemap"

@@ -37,6 +37,7 @@ impl KeepSettings for Serving {
             neovim: Default::default(),
             serve_page: self.0.load(Ordering::SeqCst),
             announce: false,
+            delegation: Default::default(),
         })
     }
 

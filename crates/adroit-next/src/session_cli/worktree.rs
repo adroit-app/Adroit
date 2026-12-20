@@ -99,6 +99,7 @@ mod tests {
             current: true,
             empty: false,
             conflict: false,
+            landed: false,
             bookmarks: vec!["fix-login".into()],
         };
         let file = |status: &str, path: &str| adroit_vcs::Change {

@@ -1,6 +1,7 @@
 //! What git says about a worktree: the files changed in it, its recent
 //! commits, what each changed, and a file's diff.
 
+use std::collections::HashSet;
 use std::path::{Component, Path};
 
 use crate::{
@@ -111,6 +112,19 @@ pub(crate) fn parse_log(out: &str) -> Vec<Commit> {
 }
 
 const LOG_FORMAT: &str = "--format=%H%x1f%P%x1f%h%x1f%s%x1f%cr";
+
+/// The commit the branch of the worktree at `root` left the branch it goes
+/// back to at: the remote's default, else `main` or `master`, else its own
+/// last, or the empty tree before its first.
+pub(crate) async fn base(root: &Path) -> Result<String, Error> {
+    for branch in ["origin/HEAD", "main", "master"] {
+        let asked = ["merge-base", "--end-of-options", branch, "HEAD"];
+        if let Ok(base) = run("git", &asked, Some(root)).await {
+            return Ok(base.trim().to_string());
+        }
+    }
+    last_commit_or_empty(root).await
+}
 
 /// Read a unified diff, keeping at most `max` lines.
 pub(crate) fn parse_diff(out: &str, max: usize) -> Vec<DiffLine> {
@@ -230,12 +244,25 @@ pub(crate) async fn changes(path: &Path) -> Result<Vec<Change>, Error> {
 pub(crate) async fn history(path: &Path, n: usize) -> Result<Vec<Commit>, Error> {
     let count = format!("-n{n}");
     let out = git(path, &["log", "--topo-order", &count, LOG_FORMAT]).await?;
-    Ok(parse_log(&out))
+    let since = format!("{}..HEAD", base(path).await?);
+    let own = git(path, &["rev-list", "--end-of-options", &since]).await?;
+    let own: HashSet<&str> = own.lines().collect();
+    let mut commits = parse_log(&out);
+    for commit in &mut commits {
+        commit.landed = !own.contains(commit.id.as_str());
+    }
+    // What the trunk holds has only what it holds before it, so this keeps
+    // each commit before its parents.
+    commits.sort_by_key(|commit| commit.landed);
+    Ok(commits)
 }
 
 /// The last `n` commits of a worktree's branch that `base` does not hold, each
 /// before its parents.
 pub(crate) async fn history_since(path: &Path, base: &str, n: usize) -> Result<Vec<Commit>, Error> {
+    if last_commit(path).await.is_none() {
+        return Ok(Vec::new());
+    }
     let (count, since) = (format!("-n{n}"), format!("{base}..HEAD"));
     let args = [
         "log",
@@ -289,42 +316,94 @@ pub(crate) async fn file_diff(
         })?;
         return Ok(added(&change.path, &content, lines));
     }
-    let base = match rev {
-        Some(_) => String::new(),
-        None => last_commit_or_empty(path).await?,
+    let Some(rev) = rev else {
+        return diff_since(path, &last_commit_or_empty(path).await?, change, lines).await;
     };
     let mut args = vec!["--literal-pathspecs", "-C", dir, "-c", UNQUOTED];
-    match rev {
-        Some(rev) => args.extend([
-            "show",
-            "--diff-merges=first-parent",
-            "--format=",
-            "--no-color",
-            "--no-ext-diff",
-            "--end-of-options",
-            rev,
-        ]),
-        None => args.extend([
-            "diff",
-            "--no-color",
-            "--no-ext-diff",
-            "--end-of-options",
-            &base,
-        ]),
-    }
-    args.push("--");
+    args.extend([
+        "show",
+        "--diff-merges=first-parent",
+        "--format=",
+        "--no-color",
+        "--no-ext-diff",
+        "--end-of-options",
+        rev,
+        "--",
+    ]);
     args.extend(change.paths());
     let out = run_head("git", &args, None, lines, DIFF_BYTES).await?;
     Ok(parse_diff(&out, lines))
+}
+
+/// What the file of `change` holds over revision `base`, up to `lines` lines.
+pub(crate) async fn diff_since(
+    path: &Path,
+    base: &str,
+    change: &Change,
+    lines: usize,
+) -> Result<Vec<DiffLine>, Error> {
+    let mut args = vec!["--literal-pathspecs", "-C", git_dir(path)?, "-c", UNQUOTED];
+    args.extend([
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--end-of-options",
+        base,
+        "--",
+    ]);
+    args.extend(change.paths());
+    let out = run_head("git", &args, None, lines, DIFF_BYTES).await?;
+    Ok(parse_diff(&out, lines))
+}
+
+async fn last_commit(path: &Path) -> Option<String> {
+    let head = ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"];
+    Some(git(path, &head).await.ok()?.trim().to_string())
+}
+
+/// What the untracked file `path` of the worktree at `root` holds over the
+/// file of that path in revision `base`, up to `lines` lines: git leaves an
+/// untracked file out of its diffs of a worktree, and tells the one `base`
+/// holds as deleted.
+pub(crate) async fn untracked_since(
+    root: &Path,
+    base: &str,
+    path: &str,
+    lines: usize,
+) -> Result<Vec<DiffLine>, Error> {
+    let args = over_blob(&["--no-color"], base, path);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let out = run_head("git", &args, Some(root), lines, DIFF_BYTES).await?;
+    Ok(parse_diff(&out, lines))
+}
+
+/// The arguments that diff `path` as the worktree holds it with what
+/// revision `base` holds there.
+pub(crate) fn over_blob(how: &[&str], base: &str, path: &str) -> Vec<String> {
+    let blob = format!("{base}:{path}");
+    let before = ["--literal-pathspecs", "-c", UNQUOTED, "diff"];
+    let after = ["--no-ext-diff", "--end-of-options", &blob, "--", path];
+    [&before, how, &after]
+        .concat()
+        .into_iter()
+        .map(String::from)
+        .collect()
+}
+
+/// Whether revision `base` holds a file at `path`.
+pub(crate) async fn holds_file(root: &Path, base: &str, path: &str) -> bool {
+    let at = format!("{base}:{path}");
+    git(root, &["cat-file", "-t", &at])
+        .await
+        .is_ok_and(|kind| kind.trim() == "blob")
 }
 
 /// What the worktree at `path` is diffed against: its last commit, or before
 /// the first one the empty tree, named in the repository's own hash, as a
 /// SHA-256 repository names it differently.
 async fn last_commit_or_empty(path: &Path) -> Result<String, Error> {
-    let head = ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"];
-    if git(path, &head).await.is_ok() {
-        return Ok("HEAD".into());
+    if let Some(head) = last_commit(path).await {
+        return Ok(head);
     }
     let empty = git(path, &["hash-object", "-t", "tree", "--stdin"]).await?;
     Ok(empty.trim().to_string())
@@ -778,6 +857,27 @@ mod tests {
             .unwrap();
         let texts: Vec<_> = diff.into_iter().map(|d| d.text).collect();
         assert_eq!(texts, ["b.txt", "@@ -0,0 +1 @@", "+two"]);
+    }
+
+    #[tokio::test]
+    async fn a_branch_s_log_tells_what_the_branch_it_left_holds() {
+        let dir = repo("landed-log");
+        git(&dir, &["checkout", "-q", "-B", "main"]);
+        git(&dir, &["commit", "-q", "--allow-empty", "-m", "base"]);
+        git(&dir, &["switch", "-q", "-c", "work"]);
+        git(&dir, &["commit", "-q", "--allow-empty", "-m", "mine"]);
+
+        let told: Vec<_> = history(&dir, 10)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.subject, c.landed))
+            .collect();
+
+        assert_eq!(
+            told,
+            [("mine".to_string(), false), ("base".to_string(), true)]
+        );
     }
 
     #[tokio::test]

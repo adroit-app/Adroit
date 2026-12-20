@@ -2,66 +2,89 @@
 // the content; an overview of it, its files, its changes and what extensions add about its
 // worktree in the details, over how full its context is and its account's limits.
 
-import { type SessionConfigOption, settingPicks } from "@adroit-app/chat-core";
+import { imageFile, type SessionConfigOption, settingPicks } from "@adroit-app/chat-core";
 import type { ImageActions } from "@adroit-app/chat-ui";
-import type { ShowView } from "./added-view.ts";
-import { changesView } from "./changes-view.ts";
-import type { ImportedPage, Page } from "./correspondence.ts";
-import { correspondenceView } from "./correspondence-view.ts";
+import { type ActivityReach, type ActivityView, activityView } from "./activity-view.ts";
+import { sectionsOf, unplaced } from "./added-sections.ts";
+import type { RunCommand, ShowView } from "./added-view.ts";
+import type { AskedPrompt } from "./asked-prompts.ts";
+import { BranchWatch } from "./branch-watch.ts";
+import { changedView } from "./changed-view.ts";
+import { type ChangesView, changesView } from "./changes-view.ts";
+import { reachedAt } from "./conversation-links.ts";
 import { type Details, type DetailView, details } from "./details.ts";
 import type { Digest } from "./digest.ts";
 import { element } from "./dom.ts";
+import { ExchangeWatch, type MessageSource } from "./exchange-watch.ts";
+import { type AddedPart, addedPart, sectionPart } from "./extension-section.ts";
 import type { CreateEntry } from "./file-creation.ts";
 import type { EntryOperations } from "./file-operations.ts";
 import { fileTree } from "./file-tree.ts";
 import type { FileView } from "./file-view.ts";
 import type { FileReply } from "./folders.ts";
 import { showImage } from "./image-preview.ts";
+import { type ImagesView, imagesView } from "./images-view.ts";
 import { keysIn } from "./keys.ts";
+import { type LinksView, linksView } from "./links-view.ts";
 import { machineStatus } from "./machine-status.ts";
-import { isOverviewPart, type OverviewView, overviewView } from "./overview.ts";
+import { type FindPeer, messagesView } from "./messages-view.ts";
 import {
+  componentInfo,
   followKeptPanel,
   keptPanel,
   type PanelComponent,
   type PanelLayout,
+  type Placed,
   panelText,
+  sectionComponent,
+  sectionOf,
   shownLayout,
+  shownMeters,
   tabAfter,
 } from "./panel.ts";
 import type { ProcessSource } from "./processes.ts";
-import type { RelayPage } from "./relays.ts";
-import { relaysView } from "./relays-view.ts";
-import type { Policy, PolicyAction } from "./requests.ts";
-import { requestsView } from "./requests-view.ts";
+import { type PromptsView, promptsView } from "./prompts-view.ts";
 import { resumePicks, resumeValues, type StartValue } from "./resume-picks.ts";
 import { sessionUsage } from "./session-usage.ts";
 import { agentLabel, hasEnded, type Session } from "./sessions.ts";
 import { glyph, type Shell, type Winbar, type WinbarHandle } from "./shell.ts";
 import { SignInRequired } from "./sign-in.ts";
-import type { Tree as TimelineTree } from "./timeline.ts";
-import { timelineView } from "./timeline-view.ts";
+import { type StatusView, statusView } from "./status-view.ts";
+import { PlanWatch, type Tree as TimelineTree, unfinished } from "./timeline.ts";
+import { tasksView, timelineView } from "./timeline-view.ts";
 import { sessionCrumbs, sessionState, windowName } from "./tree-rows.ts";
 import { winbarStrip } from "./winbar.ts";
 import type { MenuEntry } from "./window-menu.ts";
-import type { CommandReply, Subject, WorkWatch } from "./work.ts";
-import { worktreeAdded } from "./worktree-added.ts";
+import {
+  type Added,
+  addedAbout,
+  type CommandReply,
+  type FileChange,
+  type Subject,
+  type WorkWatch,
+} from "./work.ts";
 
 /** What a session's screen is made of, given by the page or by a story. */
 export interface SessionParts {
   session: Session;
-  correspondence?(after?: number): Promise<Page>;
-  importedHistory?(after?: number): Promise<ImportedPage>;
+  /** What the session and others say to each other, and the sessions known here by their codes. */
+  messages?: MessageSource;
+  peer?: FindPeer;
   timeline?(): Promise<TimelineTree[]>;
-  requests?(action: PolicyAction): Promise<Policy>;
-  relays?(after?: number): Promise<RelayPage>;
-  reviewRelay?(id: string): void;
   /**
    * The session's conversation: an `<adroit-chat>`, which names it by
    * `sessionTitle` and holds the settings it last ran with.
    */
   chat: HTMLElement & {
     sessionTitle?: string;
+    showEntry?(id: string): Promise<boolean>;
+    showSubagent?(sessionId: string): boolean;
+    showTerminal?(terminalId: string): boolean;
+    /** The prompt whose part of the conversation is read, told of by `prompt-in-view-change`. */
+    readonly promptInView?: string | null;
+    draft?: string;
+    attach?(files: Iterable<Blob>): void;
+    focusInput?(): void;
     imageActions?: ImageActions | null;
     controller?: {
       state: { configOptions: readonly SessionConfigOption[] };
@@ -70,7 +93,7 @@ export interface SessionParts {
   };
   /** Tells what the conversation holds, as the Chat reads it; returns a function that stops it. */
   conversation?(seen: (digest: Digest) => void): () => void;
-  /** The processes the session's agent started, read and stopped while the overview is shown. */
+  /** The processes the session's agent started, read and stopped while its activity is shown. */
   processes?: ProcessSource;
   native?: {
     element: HTMLElement;
@@ -88,8 +111,14 @@ export interface SessionParts {
   createEntry?: CreateEntry;
   /** Copies, moves and trashes what the files tree chose. */
   operateEntries?: EntryOperations;
+  /** Starts a session or a terminal in a folder of the files tree. */
+  startIn?: { session(folder: string): void; terminal(folder: string): void };
+  /** Opens a new session's draft in the session's folder, holding `prompt` and `images`. */
+  startWith?(prompt: string, images: File[]): void;
   /** Opens `path` in a view; `closed` is told when its close button is pressed. */
   openFile(path: string, closed: () => void): FileView;
+  /** Brings the session to the front where the window may show something else in its place. */
+  bringForward?(): void;
   /** Opens a file in the window's global content layout when provided. */
   showFile?(path: string): void;
   /** Has an extension run its command about `subject`. */
@@ -123,17 +152,17 @@ export interface SessionScreen {
 export function sessionScreen(frame: Shell, machine: string, parts: SessionParts): SessionScreen {
   let session = parts.session;
   const cwd = session.cwd;
-  let work: WorkWatch | undefined;
-  const watch = () => {
-    work ??= parts.work();
-    return work;
-  };
-  // The tree looks into the repository for its marks while the changes look
-  // at a diff or the history: a sight holds one look, so it has its own.
-  let treeWork: WorkWatch | undefined;
-  const treeWatch = () => {
-    treeWork ??= parts.work();
-    return treeWork;
+  // A sight holds one look into a repository, so each view has a watch of its own.
+  const watches: WorkWatch[] = [];
+  const ownWatch = () => {
+    let work: WorkWatch | undefined;
+    return () => {
+      if (work === undefined) {
+        work = parts.work();
+        watches.push(work);
+      }
+      return work;
+    };
   };
 
   const problem = element("p", { className: "problem session-problem", role: "status" });
@@ -254,6 +283,36 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     choose(true);
   };
 
+  /** Puts the conversation in sight, then has the Chat show something of it. */
+  const inConversation = (show: () => void) => {
+    parts.bringForward?.();
+    if (fileShown) choose(false);
+    if (parts.native?.active()) parts.native.back();
+    show();
+  };
+  const { chat } = parts;
+  const reach: ActivityReach = {
+    entry: chat.showEntry && ((id) => inConversation(() => void chat.showEntry?.(id))),
+    subagent: chat.showSubagent && ((id) => inConversation(() => void chat.showSubagent?.(id))),
+    terminal: chat.showTerminal && ((id) => inConversation(() => void chat.showTerminal?.(id))),
+  };
+
+  /** Puts `prompt` in the composer, under what is already being written there. */
+  const imagesSent = (prompt: AskedPrompt): File[] =>
+    prompt.images.flatMap((image) => imageFile({ ...image, source: "message" }) ?? []);
+  const editAgain = (prompt: AskedPrompt) =>
+    inConversation(() => {
+      const written = chat.draft?.trimEnd() ?? "";
+      chat.draft = written === "" ? prompt.text : `${written}\n\n${prompt.text}`;
+      chat.attach?.(imagesSent(prompt));
+      chat.focusInput?.();
+    });
+  const servedAt = (url: string): string | undefined => {
+    const { port, protocol } = new URL(url);
+    const base = parts.processes?.address?.(Number(port || (protocol === "https:" ? 443 : 80)));
+    return base === undefined ? undefined : reachedAt(url, base);
+  };
+
   const continueButton = element(
     "button",
     { type: "button", className: "button primary" },
@@ -331,7 +390,15 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   // put aside: those shown then are shown again when it comes back.
   const pausing: { view: DetailView; wasShown: boolean }[] = [];
   const closing: { close(): void }[] = [];
-  const overviews: OverviewView[] = [];
+  const statuses: StatusView[] = [];
+  const galleries: ImagesView[] = [];
+  const activities: ActivityView[] = [];
+  const asked: PromptsView[] = [];
+  const linked: LinksView[] = [];
+  const readingPrompt = () => {
+    for (const one of asked) one.reading(parts.chat.promptInView ?? null);
+  };
+  parts.chat.addEventListener("prompt-in-view-change", readingPrompt);
   let digest: Digest | undefined;
   let stopDigest: (() => void) | undefined;
   let active = true;
@@ -343,25 +410,143 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     closing.push(view);
     return view;
   };
-  const make = (component: PanelComponent): DetailView => {
-    if (isOverviewPart(component)) {
-      const made = overviewView(session, digest, parts.processes, [component], (image, images) =>
+  // What extensions add about the worktree is followed whether or not it is
+  // in sight: whether there is any says which tabs there are.
+  const worktree: Subject = { kind: "worktree", path: session.worktree };
+  const addedParts = new Set<AddedPart>();
+  let added: readonly Added[] = [];
+  let addedWork: WorkWatch | undefined;
+  const placedComponents = () => {
+    const layout = keptPanel();
+    return [...layout.tabs.flatMap((tab) => tab.components), ...layout.foot].map(
+      (one) => one.component,
+    );
+  };
+  const followAdded = (on: boolean) => {
+    const wanted =
+      on && placedComponents().some((one) => one === "added" || sectionOf(one) !== undefined);
+    if (wanted === (addedWork !== undefined)) return;
+    if (!wanted) {
+      addedWork?.close();
+      addedWork = undefined;
+      return;
+    }
+    addedWork = parts.work();
+    addedWork.watch((seen) => {
+      added = addedAbout(seen, worktree);
+      for (const one of addedParts) one.update(added);
+      drawPanel();
+    });
+    addedWork.look({ subjects: [worktree], client: "web" });
+  };
+  // Followed whether or not it is in sight, as whether there is any says if it has a tab.
+  const exchanged =
+    parts.messages &&
+    new ExchangeWatch(
+      parts.messages,
+      // A session just started has no code yet, and one continued has another id.
+      (party) => party.session === session.id || party.code === session.code,
+    );
+  const followExchanges = (on: boolean) =>
+    exchanged?.follow(on && placedComponents().includes("messages"));
+  exchanged?.subscribe(() => drawPanel());
+  const plan = parts.timeline && new PlanWatch(parts.timeline);
+  const followPlan = (on: boolean) =>
+    plan?.follow(on && placedComponents().some((one) => one === "timeline" || one === "tasks"));
+  plan?.subscribe(() => drawPanel());
+  const followAside = (on: boolean) => {
+    followAdded(on);
+    followExchanges(on);
+    followPlan(on);
+  };
+  const branch = new BranchWatch(ownWatch(), cwd);
+  const extensionPart = (component: PanelComponent): AddedPart | undefined => {
+    const run = (...asked: Parameters<RunCommand>) => parts.run(worktree, ...asked);
+    if (component === "added")
+      return addedPart(
+        componentInfo(component).title,
+        (all) => unplaced(all, placedComponents()),
+        run,
+        parts.show,
+      );
+    const section = sectionOf(component);
+    return section === undefined
+      ? undefined
+      : sectionPart(sectionComponent(section.extension, section.id), run, parts.show);
+  };
+  const followDigest = () => {
+    stopDigest ??= parts.conversation?.((read) => {
+      digest = read;
+      for (const one of statuses) one.conversation(read);
+      for (const one of galleries) one.update(read.images);
+      for (const one of activities) one.update(read.work, session.running);
+      for (const one of asked) one.update(read.prompts);
+      for (const one of linked) one.update(read.links);
+    });
+  };
+  const make = (placed: Placed): DetailView => {
+    const { component } = placed;
+    if (component === "status") {
+      const made = statusView(session, digest, branch, reach.entry);
+      statuses.push(made);
+      followDigest();
+      return paused(closed(made));
+    }
+    if (component === "images") {
+      const made = imagesView((image, images) =>
         showImage(image, images, parts.chat.imageActions ?? null),
       );
-      overviews.push(made);
-      stopDigest ??= parts.conversation?.((read) => {
-        digest = read;
-        for (const one of overviews) one.conversation(read);
-      });
+      galleries.push(made);
+      made.update(digest?.images ?? []);
+      followDigest();
       return paused(made);
+    }
+    if (component === "activity" || component === "running") {
+      const made = activityView(parts.processes, reach, component === "running");
+      activities.push(made);
+      made.update(digest?.work ?? [], session.running);
+      followDigest();
+      return paused(made);
+    }
+    if (component === "prompts") {
+      const made = promptsView(session.worktree, {
+        ...(reach.entry ? { entry: reach.entry } : {}),
+        // A stopped session has no composer to put it in.
+        get edit() {
+          return "draft" in chat && stoppable() ? editAgain : undefined;
+        },
+        ...(parts.startWith ? { anew: (one) => parts.startWith?.(one.text, imagesSent(one)) } : {}),
+        file: openFile,
+      });
+      asked.push(made);
+      made.update(digest?.prompts ?? []);
+      readingPrompt();
+      followDigest();
+      return paused(made);
+    }
+    if (component === "links") {
+      const made = linksView(reach.entry, servedAt);
+      linked.push(made);
+      made.update(digest?.links ?? []);
+      followDigest();
+      return paused(made);
+    }
+    const part = extensionPart(component);
+    if (part !== undefined) {
+      addedParts.add(part);
+      part.update(added);
+      return part;
     }
     switch (component) {
       case "usage":
-        return paused(closed(sessionUsage(session.agent, parts.work, parts.conversation)));
+        return paused(
+          closed(sessionUsage(session.agent, shownMeters(placed), parts.work, parts.conversation)),
+        );
       case "machine":
         return paused(
           closed(
             machineStatus(
+              shownMeters(placed),
               parts.work,
               (...asked) => parts.run({ kind: "machine" }, ...asked),
               parts.show,
@@ -370,60 +555,119 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         );
       case "files":
         return fileTree(
-          treeWatch(),
+          ownWatch()(),
           cwd,
           openFile,
           parts.find,
           parts.createEntry,
           parts.operateEntries,
+          {
+            changes: () => (placesChanges() ? showChange : undefined),
+            ...(parts.startIn ? { starts: parts.startIn } : {}),
+          },
         );
-      case "changes":
-        return changesView(watch(), cwd);
-      case "requests":
-        return parts.requests ? paused(closed(requestsView(parts.requests))) : missing(component);
-      case "relays":
-        return parts.relays
-          ? paused(closed(relaysView(parts.relays, parts.reviewRelay)))
-          : missing(component);
+      case "changes": {
+        const made = changesView(ownWatch()(), cwd);
+        diffs.add(made);
+        return made;
+      }
       case "timeline":
-        return parts.timeline ? paused(closed(timelineView(parts.timeline))) : missing(component);
-      case "correspondence":
-        return parts.correspondence
-          ? paused(closed(correspondenceView(parts.correspondence, parts.importedHistory)))
+        return plan ? paused(closed(timelineView(plan))) : missing(component);
+      case "tasks":
+        return plan
+          ? paused(closed(tasksView(plan, () => leadTo("timeline"))))
           : missing(component);
-      case "added":
-        return worktreeAdded(watch, session.worktree, parts.run, parts.show);
+      case "changed":
+        return paused(closed(changedView(branch, ownWatch(), openFile)));
+      case "messages":
+        return exchanged ? paused(closed(messagesView(exchanged, parts.peer))) : missing(component);
     }
+    return missing(component);
   };
   const has = (component: PanelComponent) =>
-    (component !== "processes" || parts.processes !== undefined) &&
-    (component !== "requests" || parts.requests !== undefined) &&
-    (component !== "relays" || parts.relays !== undefined) &&
-    (component !== "timeline" || parts.timeline !== undefined) &&
-    (component !== "correspondence" || parts.correspondence !== undefined);
+    (component !== "added" || unplaced(added, placedComponents()).length > 0) &&
+    (sectionOf(component) === undefined || sectionsOf(added).some((one) => one === component)) &&
+    (component !== "messages" ||
+      (exchanged?.told.exchanges.length ?? 0) > 0 ||
+      exchanged?.told.imported === true) &&
+    (component !== "timeline" || (plan?.told.trees.length ?? 0) > 0) &&
+    (component !== "tasks" || unfinished(plan?.told.trees ?? []).length > 0);
   let panel: { layout: PanelLayout; details: Details } | undefined;
   // Kept from one layout to the next, so that what is typed or opened in a
   // view outlasts a change around it.
-  const views = new Map<PanelComponent, DetailView>();
-  const viewOf = (component: PanelComponent): DetailView => {
-    const view = views.get(component) ?? make(component);
-    views.set(component, view);
+  const views = new Map<string, { placed: Placed; view: DetailView }>();
+  const keyOf = (placed: Placed, slot: number | "foot") =>
+    `${slot} ${placed.component} ${shownMeters(placed).join()}`;
+  const viewOf = (placed: Placed, slot: number | "foot"): DetailView => {
+    const key = keyOf(placed, slot);
+    const held = views.get(key);
+    if (held) return held.view;
+    const layout = panel?.layout;
+    const standing = new Set([
+      ...(layout?.tabs.flatMap((tab) => tab.components.map((one) => keyOf(one, tab.id))) ?? []),
+      ...(layout?.foot.map((one) => keyOf(one, "foot")) ?? []),
+    ]);
+    // One moved to another tab goes there as it stands.
+    const moved = [...views].find(
+      ([was, one]) =>
+        !standing.has(was) &&
+        one.placed.component === placed.component &&
+        shownMeters(one.placed).join() === shownMeters(placed).join(),
+    );
+    if (moved) views.delete(moved[0]);
+    const view = moved?.[1].view ?? make(placed);
+    views.set(key, { placed, view });
     return view;
+  };
+  const diffs = new Set<ChangesView>();
+  const tabOf = (component: PanelComponent) =>
+    panel?.layout.tabs.findIndex((tab) =>
+      tab.components.some((one) => one.component === component),
+    ) ?? -1;
+  /** Shows the tab that holds `component`; none when no tab does. */
+  const leadTo = (component: PanelComponent): (() => void) | undefined => {
+    if (tabOf(component) === -1) return undefined;
+    return () => {
+      const at = tabOf(component);
+      if (at !== -1) panel?.details.choose(at);
+    };
+  };
+  const placesChanges = () => tabOf("changes") !== -1;
+  const showChange = (change: FileChange) => {
+    const at = tabOf("changes");
+    const tab = panel?.layout.tabs[at];
+    const placed = tab?.components.find((one) => one.component === "changes");
+    if (!panel || !tab || !placed) return;
+    panel.details.choose(at);
+    const view = viewOf(placed, tab.id);
+    for (const one of diffs) if (one === view) one.open(change);
   };
   /** Draws the panel in the kept layout, unless it is drawn so already; says whether it drew. */
   const drawPanel = (): boolean => {
     const layout = shownLayout(keptPanel(), has);
     if (panel && panelText(panel.layout) === panelText(layout)) return false;
     const chosen = panel ? tabAfter(panel.layout, panel.details.chosen(), layout) : 0;
-    for (const one of views.values()) one.hide();
+    for (const one of views.values()) one.view.hide();
+    const focused = document.activeElement;
+    const scrolled = frame.details.querySelector(".details-scroll:not([hidden])")?.scrollTop;
+    // Told before the panel is drawn: a view is looked for among those of this layout.
+    if (panel) panel.layout = layout;
     panel = { layout, details: details(layout, viewOf, chosen) };
     frame.details.replaceChildren(panel.details.element);
+    // Views are kept, but taking them out of the page loses these.
+    if (focused instanceof HTMLElement && frame.details.contains(focused))
+      focused.focus({ preventScroll: true });
+    const scroll = frame.details.querySelector(".details-scroll:not([hidden])");
+    if (scroll && scrolled !== undefined) scroll.scrollTop = scrolled;
     return true;
   };
   drawPanel();
   // Put aside, it reads nothing: it takes the layout up when it comes back.
+  followAside(true);
   const unfollowPanel = followKeptPanel(() => {
-    if (active) drawPanel();
+    if (!active) return;
+    followAside(true);
+    drawPanel();
   });
   frame.describes(true);
   return {
@@ -431,6 +675,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     active(on) {
       if (on === active) return;
       active = on;
+      followAside(on);
       if (on && drawPanel()) return;
       for (const one of pausing) {
         if (!on) {
@@ -444,18 +689,23 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     update(next) {
       session = next;
       draw();
-      for (const one of overviews) one.update(next);
+      for (const one of statuses) one.update(next);
+      for (const one of activities) one.update(digest?.work ?? [], next.running);
+      for (const one of asked) one.update(digest?.prompts ?? []);
     },
     close() {
       unfollowPanel();
+      exchanged?.follow(false);
+      plan?.follow(false);
       parts.chat.removeEventListener("title-change", titled);
       parts.chat.removeEventListener("controller-change", follow);
       unfollow?.();
       stopDigest?.();
-      for (const one of overviews) one.hide();
+      parts.chat.removeEventListener("prompt-in-view-change", readingPrompt);
+      for (const one of [...statuses, ...galleries, ...activities, ...asked, ...linked]) one.hide();
       for (const one of closing) one.close();
-      work?.close();
-      treeWork?.close();
+      for (const one of watches) one.close();
+      addedWork?.close();
       view?.close();
     },
   };

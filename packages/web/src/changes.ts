@@ -3,8 +3,11 @@
 
 import type { Commit, FileChange, Look, Repository } from "./work.ts";
 
+/** What the repository view goes through. */
+export type ViewLook = Extract<Look, { at: "files" | "diff" | "log" }>;
+
 /** Where going back from `look` leads; none from what is being worked on or the history. */
-export function back(look: Look): Look | undefined {
+export function back(look: ViewLook): ViewLook | undefined {
   switch (look.at) {
     case "diff":
       return look.rev === undefined ? { at: "files" } : { at: "files", rev: look.rev };
@@ -21,10 +24,9 @@ export function answers(read: Repository | undefined, path: string, look: Look):
 }
 
 function sameLook(a: Look, b: Look): boolean {
-  if (a.at !== b.at) return false;
-  if (a.at === "log") return true;
-  if (b.at === "log" || a.rev !== b.rev) return false;
-  if (a.at === "files" || b.at === "files") return a.at === b.at;
+  const rev = (look: Look) => ("rev" in look ? look.rev : undefined);
+  if (a.at !== b.at || rev(a) !== rev(b)) return false;
+  if (!("change" in a && "change" in b)) return true;
   return (
     a.change.status === b.change.status &&
     a.change.path === b.change.path &&
@@ -55,6 +57,12 @@ export function markClass(mark: string): string {
 }
 
 /** Whether `look` is in the history rather than in what is being worked on. */
-export function inHistory(look: Look): boolean {
+export function inHistory(look: ViewLook): boolean {
   return look.at === "log" || look.rev !== undefined;
+}
+
+/** Where `commits` go from its own changes into those the trunk already held; none without both. */
+export function landedAt(commits: readonly Commit[]): number | undefined {
+  const at = commits.findIndex((commit) => commit.landed === true);
+  return at > 0 ? at : undefined;
 }

@@ -25,6 +25,7 @@ use tokio::process::Command;
 
 use adroit_chat::Agent;
 use adroit_files::normalize;
+use adroit_processes::Stop;
 
 use crate::refusal::Refusal;
 use crate::worktrees::Worktrees;
@@ -72,6 +73,7 @@ pub struct Sessions {
     pub worktrees: Arc<dyn Worktrees>,
     /// The environment these sessions are in, when a server keeps one.
     pub surroundings: Option<Arc<dyn crate::surroundings::Surroundings>>,
+    pub asked: processes::Asked,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -373,8 +375,26 @@ impl Sessions {
                 .processes(&id)
                 .await
                 .unwrap_or_else(|reason| SessionsReply::Refused { reason }),
-            SessionsRequest::StopProcess { id, pid, started } => self
-                .stop_process(&id, pid, started)
+            SessionsRequest::ProcessDetails { id, pid, started } => self
+                .process_details(&id, pid, started)
+                .await
+                .unwrap_or_else(|reason| SessionsReply::Refused { reason }),
+            SessionsRequest::StopProcess {
+                id,
+                pid,
+                started,
+                force,
+                with_children,
+            } => self
+                .stop_process(
+                    &id,
+                    pid,
+                    started,
+                    Stop {
+                        force,
+                        with_children,
+                    },
+                )
                 .await
                 .unwrap_or_else(|reason| SessionsReply::Refused { reason }),
             SessionsRequest::Release { id } => match self.release(&id).await {
@@ -2209,6 +2229,7 @@ mod tests {
             max_entry: 4096,
             worktrees: Arc::new(Made::default()),
             surroundings: None,
+            asked: Default::default(),
         };
         std::fs::create_dir(&sessions.dir).unwrap();
         (sessions, dir)

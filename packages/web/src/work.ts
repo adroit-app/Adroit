@@ -177,7 +177,11 @@ export interface RepositorySight {
 export type Look =
   | { at: "files"; rev?: string }
   | { at: "diff"; rev?: string; change: FileChange }
-  | { at: "log" };
+  | { at: "log" }
+  /** What the worktree holds over the branch it goes back to, committed or not. */
+  | { at: "branch" }
+  /** What all that did to one file. */
+  | { at: "branch_diff"; change: FileChange };
 
 export type Folder =
   | { state: "listed"; entries: Entry[]; truncated: boolean }
@@ -188,6 +192,12 @@ export interface FileChange {
   status: string;
   path: string;
   from?: string;
+}
+
+/** A file changed over the branch a worktree goes back to. */
+export interface BranchFile extends FileChange {
+  /** None where they cannot be counted, as those of a binary file. */
+  lines?: { added: number; removed: number };
 }
 
 export type DiffKind = "file" | "hunk" | "added" | "removed" | "context";
@@ -207,6 +217,8 @@ export interface Commit {
   current: boolean;
   empty: boolean;
   conflict: boolean;
+  /** The trunk it goes back to already holds it. */
+  landed?: boolean;
   bookmarks?: string[];
 }
 
@@ -220,6 +232,7 @@ export type Shown =
   | { state: "files"; changes: FileChange[]; truncated?: boolean }
   | { state: "diff"; lines: DiffLine[] }
   | { state: "log"; commits: Commit[] }
+  | { state: "branch"; names: string[]; files: BranchFile[]; truncated?: boolean }
   | { state: "none" }
   | { state: "unreadable"; reason: string };
 

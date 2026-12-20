@@ -4,7 +4,7 @@
 
 import type { IconName } from "./icons.ts";
 import type { PanelComponent, PanelLayout, PanelTab, Placed } from "./panel.ts";
-import { place } from "./panel.ts";
+import { metersOf, place, shownMeters } from "./panel.ts";
 
 /** A tab, by its place, or the foot. */
 export type Slot = number | "foot";
@@ -128,60 +128,98 @@ export function setFolded(layout: PanelLayout, slot: Slot, at: number, on: boole
   });
 }
 
-export function placedAt(
+/** `layout` with the meter `id` of the one at `at` drawn or not; the last one drawn stays. */
+export function setShown(
   layout: PanelLayout,
-  component: PanelComponent,
-): { slot: Slot; at: number } | undefined {
-  for (const [slot, tab] of layout.tabs.entries()) {
-    const at = tab.components.findIndex((one) => one.component === component);
-    if (at >= 0) return { slot, at };
-  }
-  const at = layout.foot.findIndex((one) => one.component === component);
-  return at >= 0 ? { slot: "foot", at } : undefined;
+  slot: Slot,
+  at: number,
+  id: string,
+  on: boolean,
+): PanelLayout {
+  const one = slotComponents(layout, slot)?.[at];
+  if (one === undefined) return layout;
+  const was = shownMeters(one);
+  const shows = metersOf(one.component)
+    .map((meter) => meter.id)
+    .filter((meter) => (meter === id ? on : was.includes(meter)));
+  if (shows.length === 0) return layout;
+  return withSlot(layout, slot, (list) => {
+    list[at] = { ...one, shows };
+    return list;
+  });
+}
+
+export interface Place {
+  slot: Slot;
+  at: number;
+}
+
+/** Everywhere `component` is placed, the tabs in order and then the foot. */
+export function placesOf(layout: PanelLayout, component: PanelComponent): Place[] {
+  return [...layout.tabs.keys(), "foot" as const].flatMap((slot) => {
+    const at = slotComponents(layout, slot)?.findIndex((one) => one.component === component) ?? -1;
+    return at < 0 ? [] : [{ slot, at }];
+  });
+}
+
+/**
+ * Which of `places` to go to: the one after `chosen` when that is among them,
+ * else the one on the tab shown, else the first.
+ */
+export function placeAfter(
+  places: readonly Place[],
+  chosen: Place | undefined,
+  tab: number,
+): Place | undefined {
+  const at = places.findIndex((one) => one.slot === chosen?.slot && one.at === chosen.at);
+  if (at >= 0) return places[(at + 1) % places.length];
+  return places.find((one) => one.slot === tab) ?? places[0];
 }
 
 /**
  * `layout` with what `drag` holds put where `target` says, and where it now
- * is. A component already placed is moved rather than placed twice; one
- * moved keeps how it shows but takes the line `target` gives it.
+ * is. A component from the list is placed there besides wherever else it is,
+ * and one placed is moved with how it shows. Neither puts a component twice
+ * in one tab: the one already there is moved, or gives way.
  */
 export function dropped(
   layout: PanelLayout,
   drag: Drag,
   target: Target,
-): { layout: PanelLayout; chosen: { slot: Slot; at: number } } {
-  const from = "component" in drag ? placedAt(layout, drag.component) : drag;
-  if (from === undefined) {
-    if (!("component" in drag) || slotComponents(layout, target.slot) === undefined)
-      return { layout, chosen: target };
-    const component = drag.component;
-    const inserted = withSlot(layout, target.slot, (list) => {
-      list.splice(Math.min(target.at, list.length), 0, place(component));
+): { layout: PanelLayout; chosen: Place } {
+  const aimed = slotComponents(layout, target.slot);
+  const holding = (component: PanelComponent) => {
+    const at = aimed?.findIndex((one) => one.component === component) ?? -1;
+    return at < 0 ? undefined : { slot: target.slot, at };
+  };
+  const from = "component" in drag ? holding(drag.component) : drag;
+  if (aimed === undefined) return { layout, chosen: from ?? target };
+  if (from?.slot === target.slot && target.beside && target.at === from.at + 1)
+    return { layout, chosen: from };
+  const moving =
+    from === undefined
+      ? "component" in drag
+        ? place(drag.component)
+        : undefined
+      : slotComponents(layout, from.slot)?.[from.at];
+  if (moving === undefined) return { layout, chosen: from ?? target };
+  const leaving = [from, holding(moving.component)].filter((one) => one !== undefined);
+  let taken = layout;
+  let at = Math.min(target.at, aimed.length);
+  for (const [index, one] of leaving.entries()) {
+    if (leaving.findIndex((each) => each.slot === one.slot) !== index) continue;
+    taken = withSlot(taken, one.slot, (list) => {
+      take(list, one.at);
       return list;
     });
-    const at = Math.min(target.at, (slotComponents(inserted, target.slot)?.length ?? 1) - 1);
-    return {
-      layout: setBeside(inserted, target.slot, at, target.beside),
-      chosen: { slot: target.slot, at },
-    };
+    if (one.slot === target.slot && one.at < at) at--;
   }
-  if (from.slot === target.slot && target.beside && target.at === from.at + 1)
-    return { layout, chosen: from };
-  const moving = slotComponents(layout, from.slot)?.[from.at];
-  if (moving === undefined || slotComponents(layout, target.slot) === undefined)
-    return { layout, chosen: from };
-  const taken = withSlot(layout, from.slot, (list) => {
-    take(list, from.at);
-    return list;
-  });
-  const put = from.slot === target.slot && target.at > from.at ? target.at - 1 : target.at;
-  const at = Math.min(put, slotComponents(taken, target.slot)?.length ?? 0);
-  const carried = withSlot(taken, target.slot, (list) => {
+  const put = withSlot(taken, target.slot, (list) => {
     list.splice(at, 0, { ...moving, beside: false });
     return list;
   });
   return {
-    layout: setBeside(carried, target.slot, at, target.beside),
+    layout: setBeside(put, target.slot, at, target.beside),
     chosen: { slot: target.slot, at },
   };
 }

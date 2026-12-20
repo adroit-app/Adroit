@@ -16,9 +16,9 @@ it("surfaces a refused user policy change and closes its stream", async () => {
         closed = true;
       },
     },
-    { op: "configure", session: "abcd", key: "requests", value: false },
+    { op: "grant", session: "abcd", sender: "efgh", allowed: true },
   );
   await expect(reply).rejects.toThrow("Settings are unavailable");
-  expect(sent).toEqual({ op: "configure", session: "abcd", key: "requests", value: false });
+  expect(sent).toEqual({ op: "grant", session: "abcd", sender: "efgh", allowed: true });
   expect(closed).toBe(true);
 });

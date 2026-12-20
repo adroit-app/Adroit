@@ -15,11 +15,12 @@ export interface SessionUsage extends DetailView {
 }
 
 /**
- * The gauges of a session whose agent is `agent`: its account watched on the
+ * The gauges named by `shows` of a session whose agent is `agent`: its account watched on the
  * work stream `open` opens, its context as `conversation` tells it.
  */
 export function sessionUsage(
   agent: string,
+  shows: readonly string[],
   open: () => WorkWatch,
   conversation?: (seen: (digest: Digest) => void) => () => void,
 ): SessionUsage {
@@ -32,7 +33,7 @@ export function sessionUsage(
   let context: Digest["context"] = null;
   let account: GaugesView | undefined;
   const redraw = ticking(drawn, () => {
-    const shown = sessionGauges(context, account, Date.now());
+    const shown = sessionGauges(context, account, Date.now(), shows);
     drawn.hidden = shown.lines.every((line) => line.length === 0);
     const named = agentLabel(agent);
     return gaugeLines(shown.lines, shown.link, `${named} usage settings`, named);

@@ -6,6 +6,7 @@ import {
   closeTab,
   createLayout,
   cycleTab,
+  describedBy,
   equalize,
   exchangeFocused,
   exchangePanes,
@@ -390,5 +391,31 @@ describe("resizing the focused window", () => {
     expect(resizeFocused(focusPane(dragged, "p1"), "columns", -0.1)).toEqual(
       focusPane(dragged, "p1"),
     );
+  });
+});
+
+describe("a file opened from a session's details", () => {
+  const file: Resource = { kind: "file", machine: "local", path: "/src/a.ts", from: "session-a" };
+  const opened = (resource: Resource) =>
+    openResource(createLayout(), resource, { tab: "t1", pane: "p1" });
+
+  it("is described by that session, also once the layout is read back", () => {
+    const kept = parseLayout(serializeLayout(opened(file)));
+    expect(describedBy(activePane(kept)?.resource ?? terminal)).toEqual(session);
+  });
+
+  it("is described by the session that opened it last", () => {
+    const again = openResource(
+      opened(file),
+      { ...file, from: "session-b" },
+      { tab: "t2", pane: "p2" },
+    );
+    expect(again.tabs).toHaveLength(1);
+    expect(describedBy(activePane(again)?.resource ?? terminal)).toMatchObject({ id: "session-b" });
+  });
+
+  it("describes itself as little as any other view when no session opened it", () => {
+    expect(describedBy({ kind: "file", machine: "local", path: "/src/a.ts" })).toBeUndefined();
+    expect(describedBy(session)).toBeUndefined();
   });
 });

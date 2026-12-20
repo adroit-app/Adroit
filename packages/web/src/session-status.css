@@ -1,0 +1,78 @@
+/* How a session stands: the first thing read in its details. */
+.session-status {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 12px;
+}
+.session-status[hidden] {
+  display: none;
+}
+.session-status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.session-status-since {
+  flex: none;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.session-status-who {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-status-says,
+.session-status-about {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.session-status-says.failed {
+  color: var(--fail);
+}
+.session-status-ask {
+  padding: 8px 10px 10px;
+  border: 1px solid var(--wait);
+  border-radius: 8px;
+  background: var(--wait-tint-soft);
+}
+.session-status-ask h4 {
+  margin: 0 0 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.session-status-about {
+  -webkit-line-clamp: 8;
+}
+.session-status-about.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.session-status-answer {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  margin-top: 8px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.session-status-answer:hover {
+  background: var(--raised);
+  color: var(--text);
+}

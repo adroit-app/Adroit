@@ -9,14 +9,19 @@ import { iconPicker } from "./icon-picker.ts";
 import { type IconName, icon } from "./icons.ts";
 import {
   COMPONENT_KINDS,
-  COMPONENTS,
+  type ComponentInfo,
+  componentInfo,
   defaultLayout,
   folds,
+  metersOf,
   PANEL_COMPONENTS,
   type PanelComponent,
   type PanelLayout,
   type Placed,
   panelText,
+  type SectionComponent,
+  sectionOf,
+  shownMeters,
 } from "./panel.ts";
 import {
   addTab,
@@ -24,18 +29,22 @@ import {
   type Drag,
   dropped,
   moveTab,
-  placedAt,
+  type Place,
+  placeAfter,
+  placesOf,
   removeComponent,
   removeTab,
   type Slot,
   setBeside,
   setFolded,
+  setShown,
   shiftComponent,
   slotComponents,
   type Target,
   zoneAt,
 } from "./panel-layout.ts";
 import { NARROW_QUERY } from "./sides.ts";
+import { statusParts } from "./status-view.ts";
 
 export interface PanelKeeping {
   read(): PanelLayout;
@@ -55,10 +64,23 @@ interface Dragging {
   ghost?: HTMLElement;
 }
 
-export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
+/** A section an extension of the machine adds, and what the extension calls it. */
+export interface OfferedSection {
+  component: SectionComponent;
+  title: string;
+}
+
+/** The page; `offering` tells the sections the machine's extensions add, if it can. */
+export function detailsPanelPage(
+  keeping: PanelKeeping,
+  offering?: Promise<readonly OfferedSection[]>,
+): HTMLElement {
+  let offered: readonly OfferedSection[] | undefined;
+  const infoOf = (component: PanelComponent): ComponentInfo =>
+    componentInfo(component, offered?.find((one) => one.component === component)?.title);
   const narrow = matchMedia(NARROW_QUERY);
   let tab = 0;
-  let chosen: { slot: Slot; at: number } | undefined;
+  let chosen: Place | undefined;
   const dnd: Dragging = {};
   const pane = element("div", { className: "dl-pane" });
   const preview = element("div", { className: "dl-preview" });
@@ -101,7 +123,7 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
       element(
         "p",
         { className: "settings-note dl-lead" },
-        "Drag components from the list onto a tab or onto the foot, which shows under every tab; drag one placed to move it, or onto the right of another to put it beside that one. Click one to set how it shows. Sessions opened from now on are drawn so.",
+        "Drag components from the list onto a tab or onto the foot, which shows under every tab; drag one placed to move it, or onto the right of another to put it beside that one. Each can stand on several tabs. Click one to set how it shows. Changes apply at once to every open session.",
       ),
       element(
         "p",
@@ -182,9 +204,9 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
   };
 
   const slotView = (slot: Slot, placed: Placed, at: number, several: boolean) => {
-    const info = COMPONENTS[placed.component];
+    const info = infoOf(placed.component);
     const part = detailPart(placed, folds(placed.component) && (several || placed.folded));
-    part.body.append(specimen(placed.component));
+    part.body.append(specimen(placed.component, info));
     part.sight(true);
     const tool = (name: IconName, title: string, act: () => void, danger = false) => {
       const button = element(
@@ -374,7 +396,7 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
         ),
       );
     const { slot, at } = chosen;
-    const info = COMPONENTS[placed.component];
+    const info = infoOf(placed.component);
     const length = slotComponents(layout, slot)?.length ?? 0;
     const toggle = (label: string, key: string, on: boolean, change: (on: boolean) => void) => {
       const box = element("input", { type: "checkbox", className: "dl-toggle" });
@@ -385,27 +407,41 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
     };
     const where = element("select", { className: "settings-select", ariaLabel: "Placed in" });
     where.dataset.key = "placed-in";
-    for (const [index, one] of layout.tabs.entries()) {
-      const option = element("option", { value: String(index) }, `Tab ${index + 1}: ${one.title}`);
+    for (const index of layout.tabs.keys()) {
+      const option = element("option", { value: String(index) }, placeName(layout, index));
       option.selected = slot === index;
       where.append(option);
     }
-    const footOption = element("option", { value: "foot" }, "Foot, under every tab");
+    const footOption = element("option", { value: "foot" }, placeName(layout, "foot"));
     footOption.selected = slot === "foot";
     where.append(footOption);
-    where.addEventListener("change", () => {
-      const to = readSlot(where.value);
+    const putIn = (to: Slot | undefined, drag: Drag, focus: string) => {
       if (to === undefined || to === slot) return;
       const now = keeping.read();
-      const moved = dropped(
-        now,
-        { slot, at },
-        { slot: to, at: slotComponents(now, to)?.length ?? 0, beside: false },
-      );
+      const put = dropped(now, drag, {
+        slot: to,
+        at: slotComponents(now, to)?.length ?? 0,
+        beside: false,
+      });
       if (to !== "foot") tab = to;
-      chosen = moved.chosen;
-      edit(moved.layout, "placed-in");
-    });
+      chosen = put.chosen;
+      edit(put.layout, focus);
+    };
+    where.addEventListener("change", () => putIn(readSlot(where.value), { slot, at }, "placed-in"));
+    const held = placesOf(layout, placed.component).map((one) => one.slot);
+    const free = ([...layout.tabs.keys(), "foot"] as const).filter((one) => !held.includes(one));
+    const also = element(
+      "select",
+      { className: "settings-select", ariaLabel: "Also place in" },
+      element("option", { value: "" }, "Choose…"),
+      ...free.map((one) => element("option", { value: slotName(one) }, placeName(layout, one))),
+    );
+    also.dataset.key = "also-in";
+    also.addEventListener("change", () =>
+      putIn(readSlot(also.value), { component: placed.component }, "also-in"),
+    );
+    const meters = metersOf(placed.component);
+    const shows = shownMeters(placed);
     const head = element(
       "div",
       { className: "dl-box-head", tabIndex: -1 },
@@ -454,6 +490,16 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
       head,
       element("p", { className: "settings-note dl-about" }, info.about),
       element("label", { className: "dl-option" }, element("span", {}, "Placed in"), where),
+      ...(free.length === 0
+        ? []
+        : [
+            element(
+              "label",
+              { className: "dl-option" },
+              element("span", {}, "Also place in"),
+              also,
+            ),
+          ]),
       ...(folds(placed.component)
         ? [
             toggle("Starts folded", "option-folded", placed.folded, (on) =>
@@ -468,9 +514,50 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
             ),
           ]
         : []),
+      ...(meters.length === 0
+        ? []
+        : [
+            element("div", { className: "dl-kind-title" }, "Show"),
+            ...meters.map(({ id, title }) => {
+              const on = shows.includes(id);
+              const option = toggle(title, `option-show-${id}`, on, (picked) =>
+                edit(setShown(keeping.read(), slot, at, id, picked)),
+              );
+              // Taking the component out is how to draw none.
+              if (on && shows.length === 1) {
+                option.title = "The last one stays; take the component out to show none";
+                for (const box of option.querySelectorAll("input")) box.disabled = true;
+              }
+              return option;
+            }),
+          ]),
     );
   };
 
+  /** Adroit's components, then the sections the machine offers and those placed. */
+  const listed = (layout: PanelLayout): PanelComponent[] => [
+    ...new Set([
+      ...PANEL_COMPONENTS,
+      ...(offered ?? []).map((one) => one.component),
+      ...[...layout.tabs.flatMap((tab) => tab.components), ...layout.foot].map(
+        (one) => one.component,
+      ),
+    ]),
+  ];
+  const kindsOf = (names: readonly PanelComponent[]): [string, PanelComponent[]][] => {
+    const kinds = new Set<string>([
+      ...COMPONENT_KINDS,
+      ...names.map((name) => infoOf(name).kind).sort(),
+    ]);
+    return [...kinds].flatMap((kind) => {
+      const held = names.filter((name) => infoOf(name).kind === kind);
+      return held.length === 0 ? [] : [[kind, held]];
+    });
+  };
+  const absent = (component: PanelComponent) =>
+    sectionOf(component) !== undefined &&
+    offered !== undefined &&
+    !offered.some((one) => one.component === component);
   const palette = (layout: PanelLayout) =>
     element(
       "div",
@@ -479,23 +566,23 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
       element(
         "div",
         { className: "dl-palette-list" },
-        ...COMPONENT_KINDS.flatMap((kind) => {
-          const offered = PANEL_COMPONENTS.filter((name) => COMPONENTS[name].kind === kind);
-          if (offered.length === 0) return [];
+        ...kindsOf(listed(layout)).flatMap(([kind, names]) => {
           return [
             element(
               "div",
               { className: "dl-kind" },
               element("div", { className: "dl-kind-title" }, kind),
-              ...offered.map((name) => card(name, placedAt(layout, name) !== undefined)),
+              ...names.map((name) => card(layout, name)),
             ),
           ];
         }),
       ),
     );
 
-  const card = (component: PanelComponent, placed: boolean) => {
-    const info = COMPONENTS[component];
+  const card = (layout: PanelLayout, component: PanelComponent) => {
+    const info = infoOf(component);
+    const places = placesOf(layout, component);
+    const placed = places.length > 0;
     const view = element(
       "div",
       {
@@ -503,7 +590,7 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
         title: placed
           ? narrow.matches
             ? "Tap to edit this component"
-            : "Placed already: drag it onto the panel to move it there"
+            : "Click to go to where it is placed, or drag it onto another tab to place it there too"
           : "Tap to add to the tab shown, or drag onto the panel",
         tabIndex: 0,
         role: "button",
@@ -518,21 +605,25 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
           { className: "dl-card-title" },
           info.title,
           ...(placed
-            ? [element("span", { className: "dl-card-mark", title: "Placed" }, icon("check", 11))]
+            ? [element("span", { className: "dl-card-mark" }, placesText(layout, places))]
             : []),
         ),
-        element("div", { className: "dl-card-about" }, info.about),
+        element(
+          "div",
+          { className: "dl-card-about" },
+          absent(component) ? "Not on this machine" : info.about,
+        ),
       ),
     );
     view.dataset.key = `card-${component}`;
     view.addEventListener("mousedown", (event) => press({ component }, event));
-    const addToTab = () => {
+    const goOrAdd = () => {
       const now = keeping.read();
-      const existing = placedAt(now, component);
-      if (narrow.matches && existing) {
-        if (existing.slot !== "foot") tab = existing.slot;
-        chosen = existing;
-        draw("options-head");
+      const next = placeAfter(placesOf(now, component), chosen, tab);
+      if (next) {
+        if (next.slot !== "foot") tab = next.slot;
+        chosen = next;
+        draw(narrow.matches ? "options-head" : undefined);
         return;
       }
       const put = dropped(
@@ -543,11 +634,11 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
       chosen = put.chosen;
       edit(put.layout, narrow.matches ? "options-head" : undefined);
     };
-    view.addEventListener("click", addToTab);
+    view.addEventListener("click", goOrAdd);
     view.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
-      addToTab();
+      goOrAdd();
     });
     return view;
   };
@@ -635,8 +726,8 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
       dnd.ghost = element(
         "div",
         { className: "dl-ghost" },
-        icon(COMPONENTS[component].icon, 13),
-        COMPONENTS[component].title,
+        icon(infoOf(component).icon, 13),
+        infoOf(component).title,
       );
       document.body.append(dnd.ghost);
       draw();
@@ -664,12 +755,36 @@ export function detailsPanelPage(keeping: PanelKeeping): HTMLElement {
   });
 
   draw();
+  void offering?.then(
+    (told) => {
+      offered = told;
+      draw();
+    },
+    // Without an answer none is said to be missing.
+    () => {},
+  );
   return pane;
 }
 
+function placeName(layout: PanelLayout, slot: Slot): string {
+  return slot === "foot"
+    ? "Foot, under every tab"
+    : `Tab ${slot + 1}: ${layout.tabs[slot]?.title ?? ""}`;
+}
+
+/** Where `places` are, in as many words as a card has room for. */
+function placesText(layout: PanelLayout, places: readonly Place[]): string {
+  const [only] = places;
+  if (places.length > 1)
+    return places.some((one) => one.slot === "foot")
+      ? `${places.length} places`
+      : `${places.length} tabs`;
+  if (only === undefined) return "";
+  return only.slot === "foot" ? "Foot" : (layout.tabs[only.slot]?.title ?? "");
+}
+
 /** What a component looks like in the picture: drawn with the panel's own classes, from made-up content. */
-function specimen(component: PanelComponent): HTMLElement {
-  const info = COMPONENTS[component];
+function specimen(component: PanelComponent, info: ComponentInfo): HTMLElement {
   const list = (items: string[]) =>
     element(
       "div",
@@ -686,35 +801,39 @@ function specimen(component: PanelComponent): HTMLElement {
       ),
     );
   switch (component) {
-    case "facts":
+    case "status":
       return element(
         "div",
-        { className: "details-overview" },
-        element(
-          "dl",
-          { className: "details-facts" },
-          element("dt", { className: "details-facts-key" }, "State"),
-          element(
-            "dd",
-            { className: "details-facts-value" },
-            element("span", { className: "state-badge run" }, "Working"),
-          ),
-          element("dt", { className: "details-facts-key" }, "Agent"),
-          element("dd", { className: "details-facts-value" }, "Claude Code"),
-          element("dt", { className: "details-facts-key" }, "Folder"),
-          element("dd", { className: "details-facts-value mono" }, "~/src/app"),
+        { className: "session-status" },
+        ...statusParts(
+          {
+            state: "run",
+            label: "Working",
+            since: null,
+            who: "Claude Code",
+            says: "Run the tests of the login form",
+            failed: false,
+            waiting: null,
+            facts: [
+              { key: "Branch", value: "fix-login" },
+              { key: "Folder", value: "~/src/app" },
+            ],
+          },
+          element("span", { className: "session-status-since" }, "4m 12s"),
         ),
       );
-    case "processes":
-      return list(["zsh", "node server.js"]);
-    case "subagents":
-      return list(["Look into the failing test"]);
-    case "background":
+    case "tasks":
+      return list(["Test the refresh path", "Open a pull request"]);
+    case "changed":
+      return list(["src/auth/token.ts", "src/auth/session.ts"]);
+    case "activity":
+      return list(["Look into the failing test", "npm run watch", "node server.js"]);
+    case "running":
       return list(["npm run watch"]);
     case "prompts":
       return list(["Fix the expired login token", "Run the tests again"]);
     case "links":
-      return list(["https://example.com/docs"]);
+      return list(["Refresh an expired login token", "localhost:5173"]);
     case "images":
       return element(
         "div",

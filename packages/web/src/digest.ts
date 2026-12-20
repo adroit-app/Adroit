@@ -1,59 +1,66 @@
 // What the details say of a conversation, read from the state the Chat keeps.
 
 import {
-  type AskRequest,
-  type ChatConnection,
-  type ChatEvent,
+  type AskEntry,
+  askSubject,
   type ChatState,
-  type ContentBlock,
   imagesOf,
-  initialState,
   money,
-  reduce,
   sessionSettings,
-  textOf,
 } from "@adroit-app/chat-core";
+import { type Work, workOf } from "./activity.ts";
+import { type AskedPrompt, askedPrompts } from "./asked-prompts.ts";
+import { type ConversationLink, conversationLinks } from "./conversation-links.ts";
+
+/** A question or a permission the agent waits on the user for. */
+export interface Waiting {
+  permission: boolean;
+  /** The command, what it asks to do, or the question. */
+  about: string;
+  entry: string;
+  /** When it asked, in ms since the epoch; none when not known. */
+  at: number | null;
+}
 
 export interface Digest {
   model: string | null;
   context: { used: number; size: number; share: number; cost: string | null } | null;
-  /** What the agent waits on the user for; none while it waits on nothing. */
-  waiting: string | null;
-  prompts: { id: string; text: string }[];
-  links: string[];
+  /** What the agent is at, by the last tool call under way. */
+  doing: string | null;
+  /** What the agent waits on the user for first; none while it waits on nothing. */
+  waiting: Waiting | null;
+  prompts: AskedPrompt[];
+  links: ConversationLink[];
   images: { id: string; mimeType: string; data: string }[];
-  subagents: { id: string; title: string; working: boolean }[];
-  background: { kind: string; title: string }[];
+  /** What the agent's subagents, shells and other background work did and do. */
+  work: Work[];
 }
 
-export function conversationDigest(state: ChatState): Digest {
+/** What `state` holds at `now`; `closed`, nothing in it is at work any more. */
+export function conversationDigest(
+  state: ChatState,
+  now: number = Date.now(),
+  closed = false,
+): Digest {
   const model = sessionSettings(state.configOptions).find((one) => one.category === "model");
   const context = state.context;
-  const prompts: Digest["prompts"] = [];
-  const links = new Set<string>();
   const images: Digest["images"] = [];
-  let waiting: string | null = null;
+  let waiting: Waiting | null = null;
+  let doing: string | null = null;
   for (const entry of state.entries) {
     if (entry.kind === "ask") {
-      if (entry.answer === null) waiting ??= asked(entry.ask);
+      if (entry.answer === null) waiting ??= asked(entry, state);
       continue;
     }
     if (entry.kind === "tool") {
+      if (!closed && (entry.status === "pending" || entry.status === "in_progress"))
+        doing = entry.title;
       for (const image of imagesOf(entry.content)) images.push({ id: entry.id, ...image });
       continue;
     }
     if (entry.kind !== "user" && entry.kind !== "agent") continue;
-    if (entry.kind === "user") prompts.push({ id: entry.id, text: textOf(entry.content) });
-    for (const link of linksIn(entry.content)) links.add(link);
     for (const image of imagesOf(entry.content)) images.push({ id: entry.id, ...image });
   }
-  const tools = new Map(
-    state.entries.flatMap((entry) => (entry.kind === "tool" ? [[entry.id, entry.title]] : [])),
-  );
-  const subagentTitle = (id: string) => {
-    const subagent = state.subagents[id];
-    return subagent?.title ?? subagent?.description ?? id;
-  };
   return {
     model: model?.value ?? null,
     context:
@@ -65,58 +72,49 @@ export function conversationDigest(state: ChatState): Digest {
             share: context.size > 0 ? context.used / context.size : 0,
             cost: context.cost === null ? null : money(context.cost),
           },
+    doing,
     waiting,
-    prompts,
-    links: [...links],
+    prompts: askedPrompts(state).map((one) =>
+      closed && one.outcome === "running" ? { ...one, outcome: null } : one,
+    ),
+    links: conversationLinks(state),
     images,
-    subagents: Object.values(state.subagents).map((subagent) => ({
-      id: subagent.sessionId,
-      title: subagentTitle(subagent.sessionId),
-      working: subagent.activity === "running",
-    })),
-    background: (state.background ?? []).map((work) => {
-      if ("toolCallId" in work && typeof work.toolCallId === "string")
-        return { kind: work.type, title: tools.get(work.toolCallId) ?? work.toolCallId };
-      if ("terminalId" in work && typeof work.terminalId === "string")
-        return {
-          kind: work.type,
-          title: state.terminals[work.terminalId]?.command ?? work.terminalId,
-        };
-      if ("sessionId" in work && typeof work.sessionId === "string")
-        return { kind: work.type, title: subagentTitle(work.sessionId) };
-      return { kind: work.type, title: work.type };
-    }),
+    work: workOf(state, now, closed),
   };
 }
 
-function asked(ask: AskRequest): string {
-  if (ask.type === "permission") return `Permission for ${ask.request.title}`;
-  return ask.request.message;
+function asked(entry: AskEntry, state: ChatState): Waiting {
+  const { ask } = entry;
+  return {
+    permission: ask.type === "permission",
+    about:
+      ask.type === "permission"
+        ? askSubject(entry, state) || ask.request.title
+        : ask.request.message,
+    entry: entry.id,
+    at: entry.at ?? null,
+  };
 }
 
-const LINK = /https?:\/\/[^\s<>"'`)\]]+/g;
-
-function linksIn(blocks: readonly ContentBlock[]): string[] {
-  const found: string[] = [];
-  for (const block of blocks) {
-    if (block.type === "resource_link" && typeof block.uri === "string") found.push(block.uri);
-    if (block.type !== "text" || typeof block.text !== "string") continue;
-    for (const match of block.text.matchAll(LINK)) found.push(match[0].replace(/[.,;:!?]+$/, ""));
-  }
-  return found.filter((link) => /^https?:\/\//.test(link));
+/** The part of `<adroit-chat>` a watch follows: it says when its controller is another. */
+export interface WatchedChat {
+  readonly controller: {
+    readonly state: ChatState;
+    readonly closed: AbortSignal;
+    subscribe(listener: () => void): () => void;
+  } | null;
+  addEventListener(type: "controller-change", listener: () => void): void;
 }
 
 /**
- * Keeps its own reading of the conversation the Chat is connected to, and
- * tells subscribers its digest once a burst of updates has settled.
+ * Follows the conversation a Chat shows, and tells subscribers its digest
+ * once a burst of updates has settled.
  */
 export class ConversationWatch {
-  #state: ChatState | undefined;
-  /** The connection closed: nothing in the conversation is at work any more. */
-  #closed = false;
+  #chat: WatchedChat | undefined;
+  #unsubscribe: (() => void) | undefined;
   #digest: Digest | undefined;
   #scheduled = false;
-  #asked = 0;
   readonly #seen = new Set<(digest: Digest) => void>();
 
   constructor(
@@ -125,46 +123,19 @@ export class ConversationWatch {
     },
   ) {}
 
-  /** `connection`, telling this watch what it tells the Chat. */
-  tee(connection: ChatConnection): ChatConnection {
-    this.#state = initialState(connection.sessionId);
-    this.#closed = false;
-    this.#changed();
-    const take = (event: ChatEvent) => {
-      if (this.#state === undefined) return;
-      this.#state = reduce(this.#state, event);
-      this.#changed();
-    };
-    return {
-      ...connection,
-      connect: (client) =>
-        connection.connect({
-          sessionUpdate: (notification) => {
-            client.sessionUpdate(notification);
-            take({ type: "update", notification });
-          },
-          requestPermission: (request, signal) => {
-            const id = `watched-${++this.#asked}`;
-            take({ type: "permission-asked", id, request });
-            return client.requestPermission(request, signal).finally(() => {
-              take({ type: "ask-withdrawn", id });
-            });
-          },
-          createElicitation: (request, signal) => {
-            const id = `watched-${++this.#asked}`;
-            take({ type: "elicitation-asked", id, request });
-            return client.createElicitation(request, signal).finally(() => {
-              take({ type: "ask-withdrawn", id });
-            });
-          },
-          authStatus: (status) => client.authStatus?.(status),
-          closed: (error) => {
-            client.closed?.(error);
-            this.#closed = true;
-            this.#changed();
-          },
-        }),
-    };
+  /** Follows `chat`, through every session it is connected to. */
+  follow(chat: WatchedChat): void {
+    this.#chat = chat;
+    chat.addEventListener("controller-change", () => this.#take());
+    this.#take();
+  }
+
+  #take(): void {
+    this.#unsubscribe?.();
+    const controller = this.#chat?.controller;
+    this.#unsubscribe = controller?.subscribe(() => this.#changed());
+    controller?.closed.addEventListener("abort", () => this.#changed(), { once: true });
+    if (controller) this.#changed();
   }
 
   /** Calls `seen` with each digest, the last one first; returns a function that stops it. */
@@ -179,15 +150,9 @@ export class ConversationWatch {
     this.#scheduled = true;
     this.schedule(() => {
       this.#scheduled = false;
-      if (this.#state === undefined) return;
-      const read = conversationDigest(this.#state);
-      const digest = this.#closed
-        ? {
-            ...read,
-            subagents: read.subagents.map((one) => ({ ...one, working: false })),
-            background: [],
-          }
-        : read;
+      const controller = this.#chat?.controller;
+      if (!controller) return;
+      const digest = conversationDigest(controller.state, Date.now(), controller.closed.aborted);
       this.#digest = digest;
       for (const seen of this.#seen) seen(digest);
     });

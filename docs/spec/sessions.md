@@ -13,9 +13,12 @@ starts there. Its folder is offered to start in either way, while it exists.
 A folder can also be put in the tree before anything has started in it.
 
 A running session lists the processes its agent started, such as shells
-and servers, and any of them can be asked to end. The agent itself ends
-only with its session, and a process is never stopped for another that
-took its process id.
+and servers, each under the one that started it, with the memory and the
+processor time it uses. The folder one works in and the TCP ports it listens
+on are told when asked for, where the machine tells them. Any of them can be
+asked to end, alone or with what it started, and one that does not end when
+asked can be ended by force. The agent itself ends only with its session,
+and a process is never stopped for another that took its process id.
 
 An agent can ask a form through ACP and receive its structured answer.
 A question left open after a turn completes remains answerable until it

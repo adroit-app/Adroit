@@ -1,6 +1,7 @@
 // Adroit's own task trees, as crates/protocol/src/timeline.rs keeps them.
 
 import { type RecordChannel, recordReply } from "./json-reply.ts";
+import { problemOf, ShownWatch } from "./shown-watch.ts";
 
 export type Status = "pending" | "in_progress" | "completed" | "blocked";
 export interface Progress {
@@ -50,9 +51,55 @@ export async function readTimeline(stream: RecordChannel, session: string): Prom
   return reply.trees;
 }
 
-export function elapsed(tree: Pick<Tree, "started_ms" | "ended_ms">, now: number): string {
-  const seconds = Math.floor(Math.max(0, (tree.ended_ms ?? now) - tree.started_ms) / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+/** What is left of a goal, in short. */
+export interface Ahead {
+  /** The steps under way or blocked, then those to come, in the plan's order, as many as fit. */
+  next: Tree[];
+  /** How many more steps are to come. */
+  more: number;
+  done: number;
+}
+
+/** What `goal` has left to do, `most` of it named. */
+export function ahead(goal: Tree, most: number): Ahead {
+  const leaves = goal.children.flatMap(leavesOf);
+  const left = leaves.filter((one) => one.status !== "completed");
+  const now = left.filter((one) => one.status !== "pending");
+  const next = [...now, ...left.filter((one) => one.status === "pending")].slice(
+    0,
+    Math.max(most, now.length),
+  );
+  return { next, more: left.length - next.length, done: leaves.length - left.length };
+}
+
+// A completed step counts whole, whatever its own steps say.
+function leavesOf(tree: Tree): Tree[] {
+  return tree.children.length === 0 || tree.status === "completed"
+    ? [tree]
+    : tree.children.flatMap(leavesOf);
+}
+
+/** The goals of `trees` not finished yet, the last one set first. */
+export function unfinished(trees: readonly Tree[]): Tree[] {
+  return trees.filter((tree) => tree.status !== "completed").reverse();
+}
+
+export interface Plan {
+  trees: readonly Tree[];
+  problem: string | null;
+}
+
+/** Follows the plan `source` reads. */
+export class PlanWatch extends ShownWatch<Plan> {
+  constructor(readonly source: () => Promise<Tree[]>) {
+    super({ trees: [], problem: null });
+  }
+
+  protected async tell(): Promise<Plan> {
+    try {
+      return { trees: await this.source(), problem: null };
+    } catch (error) {
+      return { ...this.told, problem: problemOf(error) };
+    }
+  }
 }

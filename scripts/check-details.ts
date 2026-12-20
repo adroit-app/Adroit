@@ -54,23 +54,21 @@ try {
       Math.abs(boxes.timeline.bottom - boxes.tree.bottom) <= 1,
       "the timeline must be as tall as its tasks, whatever room the tab has left",
     );
-    // Found and read in one go, as each reading of the plan draws the tasks afresh.
-    const mark = await page.evaluate(() => {
-      const summary = document.querySelector(".timeline-task summary");
-      if (!summary) throw new Error("no task in the timeline");
+    const head = await page.evaluate(() => {
+      const heading = document.querySelector(".timeline-heading");
       return {
-        own: getComputedStyle(summary).listStyleType,
-        chevrons: summary.querySelectorAll(".timeline-chevron svg").length,
+        open: heading?.getAttribute("aria-expanded"),
+        chevrons: heading?.querySelectorAll(".timeline-chevron svg").length,
       };
     });
     assert.deepEqual(
-      mark,
-      { own: "none", chevrons: 1 },
-      "a task must fold with the panel's chevron, not the browser's triangle",
+      head,
+      { open: "true", chevrons: 1 },
+      "a goal must fold by its heading, with the panel's chevron",
     );
     const goals = await page.evaluate(() =>
       [...document.querySelectorAll(".timeline-tree")].map((tree) => ({
-        tasks: [...tree.querySelectorAll(".timeline-task-title")].map((title) => title.textContent),
+        tasks: [...tree.querySelectorAll(".detail-title")].map((title) => title.textContent),
         said: [...tree.querySelectorAll<HTMLElement>(".timeline-goal-facts p")]
           .filter((line) => line.checkVisibility())
           .map((line) => line.textContent),
@@ -92,12 +90,12 @@ try {
     const spacing = await page.evaluate(() => {
       const part = document.querySelector('[data-component="timeline"]');
       const head = part?.querySelector(".details-part-head");
-      const title = part?.querySelector(".timeline-title");
+      const title = part?.querySelector(".timeline-heading h4");
       if (!part || !head || !title) throw new Error("no headed timeline");
       return {
         gap: title.getBoundingClientRect().top - head.getBoundingClientRect().bottom,
         lines: [...part.querySelectorAll(".timeline-tree")].map(
-          (tree) => getComputedStyle(tree).borderBottomWidth,
+          (tree) => getComputedStyle(tree).borderTopWidth,
         ),
       };
     });
@@ -107,8 +105,8 @@ try {
     );
     assert.deepEqual(
       spacing.lines,
-      [...Array<string>(7).fill("1px"), "0px"],
-      "a line must part one goal from the next, and none follow the last",
+      ["0px", ...Array<string>(7).fill("1px")],
+      "a line must part one goal from the next, and none stand over the first",
     );
     const image = page.locator(".details-list-thumb");
     assert.ok(
@@ -160,8 +158,7 @@ try {
   }
   const base = pathToFileURL(resolve("dist/storybook/iframe.html"));
   await page.goto(`${base}?id=details-layout--short-lists&viewMode=story`);
-  for (const text of ["No words have been proposed", "No correspondence yet"])
-    await page.getByText(text).waitFor();
+  for (const text of ["Nothing asked yet", "No links yet"]) await page.getByText(text).waitFor();
   await page.locator(".details-list-thumb").waitFor();
   const room = await page.evaluate(() => {
     const area = document.querySelector(".content-pane-details .details-scroll");
@@ -270,18 +267,18 @@ try {
     0,
     "a component removed in another window must leave the open panel",
   );
-  await keep(tab(1, "Renamed", "facts"), tab(0, "Second", "images"));
-  await panel.locator('[data-component="facts"]').waitFor();
+  await keep(tab(1, "Renamed", "status"), tab(0, "Second", "images"));
+  await panel.locator('[data-component="status"]').waitFor();
   assert.equal(
     await panel.locator(".panel-tab.active").textContent(),
     "Renamed",
     "the chosen tab must stay chosen when it is renamed and moved",
   );
-  await keep(tab(1, "Asks", "requests", "images"));
-  const sender = panel.getByLabel("Sender conversation code");
+  await keep(tab(1, "Tree", "files", "images"));
+  const sender = panel.getByPlaceholder("Find a file");
   await sender.fill("k7f3");
-  await keep(tab(1, "Requests", "images", "requests"));
-  await panel.locator('.details-part:last-child[data-component="requests"]').waitFor();
+  await keep(tab(1, "Files", "images", "files"));
+  await panel.locator('.details-part:last-child[data-component="files"]').waitFor();
   assert.equal(
     await sender.inputValue(),
     "k7f3",

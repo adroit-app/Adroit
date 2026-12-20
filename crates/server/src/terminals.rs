@@ -847,6 +847,7 @@ mod tests {
             neovim: program(&["nvim", "--clean"], &[("NVIM_APPNAME", "work")]),
             serve_page: false,
             announce: false,
+            delegation: Default::default(),
         };
 
         assert_eq!(
@@ -879,6 +880,7 @@ mod tests {
             neovim: Program::default(),
             serve_page: false,
             announce: false,
+            delegation: Default::default(),
         };
 
         assert_eq!(launched(Vec::new(), Some(&unset)), (Vec::new(), Vec::new()));
