@@ -809,6 +809,7 @@ function specimen(component: PanelComponent, info: ComponentInfo): HTMLElement {
           {
             state: "run",
             label: "Working",
+            unread: false,
             since: null,
             who: "Claude Code",
             says: "Run the tests of the login form",

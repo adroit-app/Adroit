@@ -374,23 +374,31 @@ function keyed(button: HTMLElement, title: string, action: Action): void {
   name();
 }
 
-/** How a session stands, drawn as Adroit marks it. */
-export function glyph(state: SessionState, size = 14): HTMLElement {
+/** How a session stands, drawn as Adroit marks it, and whether its last turn is `unread`. */
+export function glyph(state: SessionState, size = 14, unread = false): HTMLElement {
   const [name, words] = GLYPHS[state];
-  return element("span", { className: `state-glyph ${state}`, title: words }, icon(name, size));
+  return element(
+    "span",
+    {
+      className: `state-glyph ${state}${unread ? " unread" : ""}`,
+      title: unread && (state === "done" || state === "fail") ? `${words}, unread` : words,
+    },
+    icon(name, size),
+  );
 }
 
+/** A shape of its own for each, so none is told by its colour alone. */
 const GLYPHS: Record<SessionState, [IconName, string]> = {
-  wait: ["bell", "Waiting on you"],
+  wait: ["bell-filled", "Waiting on you"],
   run: ["loader", "Working"],
-  background: ["loader", "Running in background"],
-  idle: ["circle", "Idle"],
-  sleep: ["moon", "Sleeping; send a prompt to wake"],
-  stopped: ["circle", "Stopped"],
-  start: ["loader", "Starting"],
-  done: ["check", "Completed, unread"],
-  suspended: ["player-pause", "Interrupted; continue to resume"],
-  fail: ["alert-triangle", "Failed"],
+  background: ["activity", "Running in background"],
+  idle: ["point-filled", "Idle"],
+  sleep: ["moon-filled", "Sleeping; send a prompt to wake"],
+  stopped: ["player-stop-filled", "Stopped; continue to resume"],
+  start: ["dots", "Starting"],
+  done: ["circle-check-filled", "Completed"],
+  suspended: ["player-pause-filled", "Interrupted; continue to resume"],
+  fail: ["alert-triangle-filled", "Failed"],
   moved: ["arrow-forward-up", "Released to be continued elsewhere"],
 };
 

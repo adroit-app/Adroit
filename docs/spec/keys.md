@@ -21,8 +21,8 @@ sequences still finish there and move between the prompt and transcript.
 The embedded chat owns its transcript bindings; `keys.toml` changes Adroit's
 host bindings.
 
-An action that steps through something, such as the tabs, the waiting
-sessions or a window's size, repeats: once a sequence bound to it runs, its
+An action that steps through something, such as the tabs, the sessions that
+need the user or a window's size, repeats: once a sequence bound to it runs, its
 last key alone runs it again, and so does another key that completes, after
 the same keys before it, a binding stepping through the same. A key held with
 Ctrl repeats only as it is bound. The mode chip says `REPEAT` meanwhile, and

@@ -29,7 +29,7 @@ export interface KeyParts {
   move?(action: Action): boolean;
   /** Tells that `action` moves into the content from the tree or the details. */
   enter?(action: Action): void;
-  /** Shows the waiting session `step` after the one shown. */
+  /** Shows the session that needs the user `step` after the one shown. */
   waiting(step: 1 | -1): void;
   /** Starts drafting a new session. */
   draft(): void;

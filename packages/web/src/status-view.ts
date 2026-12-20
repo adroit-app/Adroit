@@ -82,7 +82,11 @@ export function statusParts(
     element(
       "div",
       { className: "session-status-line" },
-      element("span", { className: `state-badge ${status.state}` }, status.label),
+      element(
+        "span",
+        { className: `state-badge ${status.state}${status.unread ? " unread" : ""}` },
+        status.label,
+      ),
       since,
       element("span", { className: "session-status-who", title: status.who }, status.who),
     ),

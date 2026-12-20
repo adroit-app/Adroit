@@ -37,6 +37,23 @@ describe("what the user is told of sessions", () => {
     ]);
   });
 
+  it("tells nothing of a turn that finished in sight, nor of one looked at since", () => {
+    const notices = new WaitingNotices();
+    notices.seen([session("a"), session("b", { state: "idle", completed: 4, unread: true })]);
+    const read = [
+      session("a", { state: "idle", completed: 4 }),
+      session("b", { state: "idle", completed: 4 }),
+    ];
+    expect(notices.seen(read)).toEqual([]);
+  });
+
+  it("tells of a later turn finished unread, though the one before was finished too", () => {
+    const notices = new WaitingNotices();
+    notices.seen([session("a", { state: "idle", completed: 4 })]);
+    const later = session("a", { state: "idle", completed: 9, unread: true });
+    expect(notices.seen([later])).toHaveLength(1);
+  });
+
   it("tells once, until the session moves on and comes back", () => {
     const notices = new WaitingNotices();
     notices.seen([session("a")]);

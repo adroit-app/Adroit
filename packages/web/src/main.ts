@@ -204,6 +204,7 @@ import {
   baseName,
   type Closable,
   machineName,
+  needing,
   sessionName,
   standing,
   windowName,
@@ -2140,7 +2141,7 @@ async function main(): Promise<void> {
     waiting(step) {
       // Every machine's, in the order the tree lists the machines.
       const waiting = everyPlace().flatMap((place) =>
-        place.sessions.filter((session) => session.waiting).map((session) => ({ place, session })),
+        needing(place.sessions).map((session) => ({ place, session })),
       );
       if (waiting.length === 0) return;
       const shown = current();

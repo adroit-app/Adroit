@@ -16,6 +16,8 @@ export interface StatusFact {
 export interface SessionStatus {
   state: SessionState;
   label: string;
+  /** Whether its last turn ended and has not been looked at. */
+  unread: boolean;
   /** For how long it has been so, or since when. */
   since: string | null;
   /** The agent, and its model once it told it. */
@@ -36,7 +38,7 @@ const STATES: Readonly<Record<SessionState, string>> = {
   sleep: "Sleeping",
   stopped: "Stopped",
   start: "Starting",
-  done: "Completed, unread",
+  done: "Completed",
   suspended: "Interrupted",
   fail: "Failed",
   moved: "Moved elsewhere",
@@ -74,6 +76,7 @@ export function sessionStatus(
   return {
     state,
     label: STATES[state],
+    unread: session.unread === true,
     since: since(),
     who: [agentLabel(session.agent), digest?.model].filter(Boolean).join(" · "),
     says: says(),

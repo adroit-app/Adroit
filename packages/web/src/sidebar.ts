@@ -1,5 +1,5 @@
 // One environment's part of the tree in the sidebar: its heading, its workspaces, their sessions and worktrees, and the
-// sessions waiting on the user below.
+// sessions that need the user below.
 
 import { closesAny, closings } from "./close-all.ts";
 import { element } from "./dom.ts";
@@ -15,8 +15,10 @@ import {
   type Closable,
   closable,
   type KnownWorktree,
+  needing,
   type Part,
   type Running,
+  sessionName,
   sessionState,
   type TreeOptions,
   type TreeRow,
@@ -27,7 +29,7 @@ import type { Folders } from "./work.ts";
 
 export interface Sidebar {
   element: HTMLElement;
-  /** Its sessions waiting on the user, kept in sight below every environment's rows. */
+  /** Its sessions that need the user, kept in sight below every environment's rows. */
   waiting: HTMLElement;
   /** Keeps only the work `words` find; empty keeps all. */
   filter(words: string): void;
@@ -362,7 +364,7 @@ function drawRow(
         href: at(`#/session/${encodeURIComponent(row.id)}`),
         title: row.id,
       },
-      glyph(row.state, 13),
+      glyph(row.state, 13, row.unread),
       ...(row.code ? [element("span", { className: "session-code" }, row.code)] : []),
       element("span", { className: "list-row-name" }, row.name),
       ...inWorktree(row.within),
@@ -635,23 +637,23 @@ function action(name: IconName, title: string, act: () => void): HTMLElement {
   return button;
 }
 
-/** The sessions waiting on the user, under a heading of their own; none, nothing. */
+/** The sessions that need the user, under a heading of their own; none, nothing. */
 function waiting(
   sessions: readonly Session[],
   shown: string | undefined,
   at: (hash: string) => string,
 ): HTMLElement[] {
-  const waits = sessions.filter((session) => sessionState(session) === "wait");
+  const waits = needing(sessions);
   if (waits.length === 0) return [];
   return [
     element("div", { className: "sidebar-divider" }),
     element(
       "div",
       { className: "sidebar-title" },
-      element("span", {}, "Waiting on you"),
+      element("span", {}, "Needs you"),
       element(
         "span",
-        { className: "sidebar-title-keys", title: "The previous and the next waiting" },
+        { className: "sidebar-title-keys", title: "The previous and the next that needs you" },
         ...(["waiting.prev", "waiting.next"] as const).flatMap((action) => {
           const keys = keysOf(action);
           return keys === undefined ? [] : [element("kbd", {}, shownKey(keys))];
@@ -660,7 +662,7 @@ function waiting(
     ),
     element(
       "nav",
-      { className: "list-rows sidebar-inbox", ariaLabel: "Waiting on you" },
+      { className: "list-rows sidebar-inbox", ariaLabel: "Needs you" },
       ...waits.map((session) => {
         const link = element(
           "a",
@@ -668,12 +670,16 @@ function waiting(
             className: `list-row session${session.id === shown ? " shown" : ""}`,
             href: at(`#/session/${encodeURIComponent(session.id)}`),
           },
-          glyph("wait", 13),
+          glyph(sessionState(session), 13, session.unread),
           element(
             "span",
             { className: "sidebar-inbox-text" },
-            element("span", { className: "list-row-name" }, baseName(session.workspace)),
-            element("span", { className: "sidebar-inbox-sub" }, session.cwd),
+            element("span", { className: "list-row-name" }, sessionName(session)),
+            element(
+              "span",
+              { className: "sidebar-inbox-sub", title: session.cwd },
+              baseName(session.workspace),
+            ),
           ),
         );
         link.dataset.key = `session:${session.id}`;

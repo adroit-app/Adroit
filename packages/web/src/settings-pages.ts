@@ -58,8 +58,8 @@ export function windowPage(app: boolean): HTMLElement[] {
         : []),
       settingRow(
         {
-          label: "Notify when a session waits",
-          hint: "A notification when a session starts waiting on you while the window is not in front.",
+          label: "Notify when a session waits or finishes",
+          hint: "A notification when a session starts waiting on you, or finishes a turn, while the window is not in front.",
           said: notifySaid,
         },
         notify,

@@ -506,7 +506,7 @@ export function hints(area: Area, mac = true): Hint[] {
     ...HINTS[area],
     ...(area === "prompt" ? [{ keys: sendKey(mac), does: "send" }] : []),
     { keys: "Ctrl+q h l", does: "move between panes" },
-    { keys: "Mod+j", does: "next waiting" },
+    { keys: "F1", does: "all keys" },
     { keys: "Mod+p", does: "find" },
   ];
 }
@@ -584,8 +584,8 @@ const DOES: Readonly<Record<Action, string>> = {
   "window.prev": "Move to the previous pane, going round",
   "window.top": "Move to the first pane",
   "window.bottom": "Move to the last pane",
-  "waiting.next": "Show the next session waiting on you",
-  "waiting.prev": "Show the previous session waiting on you",
+  "waiting.next": "Show the next session that needs you: asking, failed or finished",
+  "waiting.prev": "Show the previous session that needs you: asking, failed or finished",
   "session.new": "Draft a new session",
   "session.here": "Draft a new session in the folder selected or shown",
   "session.rename": "Rename the session",

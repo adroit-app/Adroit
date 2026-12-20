@@ -1,5 +1,13 @@
 // The icons the page draws: Tabler's, as Adroit draws its own.
 
+import alertTriangleFilled from "@tabler/icons/filled/alert-triangle.svg?raw";
+import bellFilled from "@tabler/icons/filled/bell.svg?raw";
+import circleCheckFilled from "@tabler/icons/filled/circle-check.svg?raw";
+import moonFilled from "@tabler/icons/filled/moon.svg?raw";
+import playerPauseFilled from "@tabler/icons/filled/player-pause.svg?raw";
+import playerStopFilled from "@tabler/icons/filled/player-stop.svg?raw";
+import pointFilled from "@tabler/icons/filled/point.svg?raw";
+import activity from "@tabler/icons/outline/activity.svg?raw";
 import adjustmentsHorizontal from "@tabler/icons/outline/adjustments-horizontal.svg?raw";
 import alertTriangle from "@tabler/icons/outline/alert-triangle.svg?raw";
 import arrowBarToRight from "@tabler/icons/outline/arrow-bar-to-right.svg?raw";
@@ -94,6 +102,14 @@ import usersGroup from "@tabler/icons/outline/users-group.svg?raw";
 import x from "@tabler/icons/outline/x.svg?raw";
 
 const SVGS = {
+  activity,
+  "alert-triangle-filled": alertTriangleFilled,
+  "bell-filled": bellFilled,
+  "circle-check-filled": circleCheckFilled,
+  "moon-filled": moonFilled,
+  "player-pause-filled": playerPauseFilled,
+  "player-stop-filled": playerStopFilled,
+  "point-filled": pointFilled,
   console: consoleTerminal,
   "info-circle": infoCircle,
   "sun-moon": sunMoon,

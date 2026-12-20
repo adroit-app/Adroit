@@ -511,44 +511,145 @@ button.list-row:hover {
 .state-glyph.wait {
   color: var(--wait);
 }
-.state-glyph.run {
+.state-glyph.run,
+.state-glyph.background {
   color: var(--run);
 }
-.state-glyph.background {
-  color: var(--text-2);
-}
-.state-glyph.done {
-  color: var(--done);
-}
+.state-glyph.done,
+.state-glyph.fail,
 .state-glyph.moved,
 .state-glyph.idle {
   color: var(--text-3);
 }
-.state-glyph.fail {
+/* With no agent running, a session steps back behind those that have one. */
+.state-glyph:is(.sleep, .stopped, .suspended, .moved),
+.list-row.session:not(.shown):has(> .state-glyph:is(.sleep, .stopped, .suspended, .moved))
+  > :not(.state-glyph) {
+  opacity: 0.6;
+}
+.state-glyph.done.unread {
+  color: var(--done);
+}
+.state-glyph.fail.unread {
   color: var(--fail);
 }
 @media (prefers-reduced-motion: no-preference) {
   .contributed-mark.icon-loader svg {
     animation: spin 1.8s linear infinite;
   }
+  .state-glyph.run svg {
+    animation: spin 1.8s linear infinite;
+  }
+  /* As a heart monitor draws: a bright head sweeps over the line, wiping what is just ahead, and its trace fades to the faint line. */
+  .state-glyph.background svg {
+    mask-image: linear-gradient(
+      to right,
+      rgb(0 0 0 / 0.4) 50%,
+      #000 88%,
+      transparent 88%,
+      transparent 94%,
+      rgb(0 0 0 / 0.4) 94%
+    );
+    mask-size: 300% 100%;
+    animation: glyph-sweep 2s linear infinite;
+  }
+  /* The three dots light up one after another. */
+  .state-glyph.start path {
+    animation: glyph-dot 1.2s ease-in-out infinite;
+  }
+  .state-glyph.start path:nth-child(3) {
+    animation-delay: -1s;
+  }
+  .state-glyph.start path:nth-child(4) {
+    animation-delay: -0.8s;
+  }
+  /* What needs the user moves for a moment, then rests, as long as it does. */
+  .state-glyph.wait svg {
+    transform-origin: 50% 10%;
+    animation: glyph-ring 3s ease-in-out infinite;
+  }
+  .state-glyph.fail.unread svg {
+    animation: glyph-shake 3s ease-in-out infinite;
+  }
+  .state-glyph.done.unread svg {
+    animation: glyph-pop 3s ease-in-out infinite;
+  }
   .contributed-command.quiet[aria-busy="true"] svg {
     animation: spin 1s linear infinite;
   }
-}
-.state-glyph.run .icon-loader svg,
-.state-glyph.background .icon-loader svg,
-.state-glyph.start .icon-loader svg {
-  animation: spin 1.8s linear infinite;
 }
 @keyframes spin {
   to {
     transform: rotate(360deg);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .state-glyph.run .icon-loader svg,
-  .state-glyph.background .icon-loader svg {
-    animation: none;
+@keyframes glyph-ring {
+  0%,
+  30%,
+  100% {
+    transform: rotate(0);
+  }
+  5% {
+    transform: rotate(18deg);
+  }
+  10% {
+    transform: rotate(-15deg);
+  }
+  15% {
+    transform: rotate(11deg);
+  }
+  20% {
+    transform: rotate(-7deg);
+  }
+  25% {
+    transform: rotate(3deg);
+  }
+}
+@keyframes glyph-shake {
+  0%,
+  20%,
+  100% {
+    transform: translateX(0);
+  }
+  4%,
+  12% {
+    transform: translateX(-9%);
+  }
+  8%,
+  16% {
+    transform: translateX(9%);
+  }
+}
+@keyframes glyph-pop {
+  0%,
+  20%,
+  100% {
+    transform: scale(1);
+  }
+  7% {
+    transform: scale(1.25);
+  }
+  14% {
+    transform: scale(0.92);
+  }
+}
+/* From one of the mask to the next, which are thrice as wide as the icon. */
+@keyframes glyph-sweep {
+  from {
+    mask-position: 150% 0;
+  }
+  to {
+    mask-position: 0 0;
+  }
+}
+@keyframes glyph-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+  }
+  30% {
+    opacity: 1;
   }
 }
 
@@ -2526,10 +2627,10 @@ dialog.image-preview adroit-image-viewer {
 .state-badge.wait {
   color: var(--wait);
 }
-.state-badge.run {
+.state-badge.run,
+.state-badge.background {
   color: var(--run);
 }
-.state-badge.background,
 .state-badge.idle,
 .state-badge.moved {
   color: var(--text-2);
@@ -2574,10 +2675,14 @@ dialog.image-preview adroit-image-viewer {
 .state-glyph.suspended {
   color: var(--text-3);
 }
-.state-badge.done {
+.state-badge.done,
+.state-badge.fail {
+  color: var(--text-2);
+}
+.state-badge.done.unread {
   color: var(--done);
 }
-.state-badge.fail {
+.state-badge.fail.unread {
   color: var(--fail);
 }
 .state-badge.start {

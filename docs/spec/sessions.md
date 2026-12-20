@@ -86,11 +86,19 @@ user, idle, sleeping, failed and stopped conversations. A conversation whose
 agent ended its turn but left work running in the background is shown apart
 from an idle one, where the agent reports such work. A host lost unexpectedly is
 shown as interrupted and can be continued from the agent's record.
+An agent at rest shows whether its last turn completed or failed, also once that
+was read; it is idle when it has had no turn yet.
 
 A completed turn is marked unread in each window until that window shows
 its conversation in the foreground. Opening another window or leaving a
 window in the background does not mark its results read. A late read
 acknowledgment cannot clear a later turn's unread result.
+
+The sessions of every machine that need the user stay in sight below the
+tree, whatever is folded or filtered in it: those waiting for an answer and
+those with an unread turn, whether it completed or failed. Keys step through
+them. One leaves the list once it is answered or read. An interrupted session
+is not listed there; the tree marks it.
 
 While a window is not focused, it tells the user in a system notification
 when a conversation comes to wait for them or finishes a turn unread, once

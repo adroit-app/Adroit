@@ -122,6 +122,14 @@ describe("how a session stands", () => {
   });
 
   it("says no more than it knows", () => {
+    expect(status({ state: "idle", completed: 4 }, undefined)).toMatchObject({
+      label: "Completed",
+      unread: false,
+    });
+    expect(status({ state: "idle", completed: 4, unread: true }, undefined)).toMatchObject({
+      label: "Completed",
+      unread: true,
+    });
     expect(status({ state: "idle" }, undefined)).toMatchObject({
       since: null,
       says: null,

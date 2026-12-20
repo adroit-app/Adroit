@@ -182,7 +182,7 @@ describe("hints", () => {
   it("names the keys bound in the area the keys are in, with those that hold everywhere", () => {
     const tree = hints("tree");
     expect(tree).toContainEqual({ keys: "j k", does: "move" });
-    expect(tree).toContainEqual({ keys: "Mod+j", does: "next waiting" });
+    expect(tree).toContainEqual({ keys: "F1", does: "all keys" });
     expect(hints("prompt")).toContainEqual({ keys: "Esc", does: "leave" });
     expect(hints("prompt", true)).toContainEqual({ keys: "Cmd+Enter", does: "send" });
     expect(hints("prompt", false)).toContainEqual({ keys: "Ctrl+Enter", does: "send" });

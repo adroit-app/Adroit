@@ -2,7 +2,7 @@
 // on the user, and one whose turn finished unread.
 
 import type { Session } from "./sessions.ts";
-import { baseName, type SessionState, sessionState } from "./tree-rows.ts";
+import { baseName, type Need, need } from "./tree-rows.ts";
 
 export interface WaitingNotice {
   session: string;
@@ -10,24 +10,24 @@ export interface WaitingNotice {
   body: string;
 }
 
-const TOLD: Partial<Record<SessionState, string>> = {
+const TOLD: Partial<Record<Need, string>> = {
   wait: "Waiting for you",
   done: "Finished",
 };
 
 export class WaitingNotices {
-  #states: Map<string, SessionState> | undefined;
+  #needs: Map<string, Need | undefined> | undefined;
 
   /** What to tell of `sessions`, as they stand now against how they stood. */
   seen(sessions: readonly Session[]): WaitingNotice[] {
-    const before = this.#states;
-    const now = new Map(sessions.map((one) => [one.id, sessionState(one)]));
-    this.#states = now;
+    const before = this.#needs;
+    const now = new Map(sessions.map((one) => [one.id, need(one)]));
+    this.#needs = now;
     if (!before) return [];
     return sessions.flatMap((one) => {
-      const state = sessionState(one);
-      const body = TOLD[state];
-      if (!body || before.get(one.id) === state) return [];
+      const needs = need(one);
+      const body = needs && TOLD[needs];
+      if (!body || before.get(one.id) === needs) return [];
       return [{ session: one.id, title: one.title || one.code || baseName(one.cwd), body }];
     });
   }

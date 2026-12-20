@@ -133,6 +133,8 @@ export type TreeRow =
       name: string;
       agent: string;
       state: SessionState;
+      /** Whether its last turn ended and has not been looked at. */
+      unread: boolean;
       /** Whether its agent has ended for good, neither running nor sleeping to be woken. */
       ended: boolean;
       started: number;
@@ -197,7 +199,8 @@ export function sessionState(session: Session): SessionState {
       return "wait";
     case "idle":
       if (session.unread) return "done";
-      return session.background ? "background" : "idle";
+      if (session.background) return "background";
+      return session.completed ? "done" : "idle";
     case "sleeping":
       return session.unread ? "done" : "sleep";
     case "stopped":
@@ -276,13 +279,11 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
   const unfolded = options.unfolded === true;
   const open = (key: string, first: boolean) =>
     words === "" ? (turned.get(key) ?? (unfolded || first)) : (options.narrowed?.get(key) ?? true);
-  const placed = withoutContinued(sessions)
-    .filter((session) => !(session.scratch?.temporary && !session.running))
-    .map((session) =>
-      session.scratch
-        ? { ...session, workspace: session.scratch.root, worktree: session.scratch.directory }
-        : session,
-    );
+  const placed = listed(sessions).map((session) =>
+    session.scratch
+      ? { ...session, workspace: session.scratch.root, worktree: session.scratch.directory }
+      : session,
+  );
   const shows = (part: Part) => options.hidden?.has(part) !== true;
   // With the sessions hidden, the terminals opened from them are listed by their folder.
   const codes = new Set(shows("sessions") ? placed.map((session) => session.code) : []);
@@ -408,6 +409,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
           name: session.title || withinWorktree(session) || "Session",
           agent: agentLabel(session.agent),
           state: sessionState(session),
+          unread: session.unread === true,
           ended: hasEnded(session),
           started: session.started,
           ...inWorktree(session),
@@ -643,6 +645,31 @@ export function closable(sessions: readonly Session[], terminals: readonly Termi
     terminals: running.filter((one) => one.editor === undefined).map((one) => one.id),
     editors: running.filter((one) => one.editor !== undefined).map((one) => one.id),
   };
+}
+
+/** Those of `sessions` the tree lists: a conversation once, where it last went on, and no temporary scratch one that ended. */
+function listed(sessions: readonly Session[]): Session[] {
+  return withoutContinued(sessions).filter(
+    (session) => !(session.scratch?.temporary && !session.running),
+  );
+}
+
+export type Need = "wait" | "fail" | "done";
+
+/** What needs the user, the most pressing first. */
+const NEEDS: readonly Need[] = ["wait", "fail", "done"];
+
+/** What `session` needs the user for: a question until it is answered, a turn's end until it is looked at. */
+export function need(session: Session): Need | undefined {
+  const state = sessionState(session);
+  if (state === "wait") return state;
+  return (state === "fail" || state === "done") && session.unread ? state : undefined;
+}
+
+/** The sessions that need the user: asking something, or with a turn that failed or finished unread. */
+export function needing(sessions: readonly Session[]): Session[] {
+  const kept = listed(sessions);
+  return NEEDS.flatMap((one) => kept.filter((session) => need(session) === one));
 }
 
 /** How many sessions wait on the user, and how many are working. */

@@ -246,7 +246,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     badge.textContent = `In ${agentLabel(session.agent)}'s terminal`;
     back.disabled = !(parts.native?.backable() ?? false);
     const said: Winbar = {
-      mark: glyph(sessionState(session)),
+      mark: glyph(sessionState(session), 14, session.unread),
       name: windowName(session, parts.chat.sessionTitle),
       ...(parts.rename
         ? {
