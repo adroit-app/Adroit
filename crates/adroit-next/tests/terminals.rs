@@ -364,7 +364,10 @@ async fn shell(connection: &adroit_link::Connection, cwd: &Path) -> Terminal {
     let TerminalsReply::Started { terminal } = reply else {
         panic!("expected started, got {reply:?}");
     };
-    in_front(connection, &terminal.id, "sh").await;
+    // macOS runs the shell selected there in sh's place.
+    let runs = std::fs::read_link("/private/var/select/sh").unwrap_or("/bin/sh".into());
+    let name = runs.file_name().unwrap().to_str().unwrap();
+    in_front(connection, &terminal.id, name).await;
     *terminal
 }
 

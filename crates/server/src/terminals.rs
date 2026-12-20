@@ -482,6 +482,7 @@ impl Terminals {
                     .cloned()
                     .or_else(|| std::env::var("SHELL").ok())
                     .unwrap_or_else(|| "/bin/sh".into()),
+                Path::new(SH_SELECTED),
             ));
         }
         let mut variables = match &self.variables {
@@ -835,9 +836,16 @@ struct Busy {
 /// one started to run a command has none of.
 const SHELL_TAG: &str = "adroit.shell:";
 
-fn shell_tag(program: &str) -> String {
-    let name = program.rsplit('/').next().unwrap_or(program);
-    format!("{SHELL_TAG}{name}")
+/// The shell macOS's `/bin/sh` runs in its own place.
+const SH_SELECTED: &str = "/private/var/select/sh";
+
+fn shell_tag(program: &str, sh_selected: &Path) -> String {
+    let selected = (program == "/bin/sh")
+        .then(|| std::fs::read_link(sh_selected).ok())
+        .flatten();
+    let runs = selected.as_deref().unwrap_or(Path::new(program));
+    let name = runs.file_name().unwrap_or(runs.as_os_str());
+    format!("{SHELL_TAG}{}", name.to_string_lossy())
 }
 
 /// The most of a program's name Linux tells.
@@ -1056,14 +1064,29 @@ mod tests {
 
     #[test]
     fn a_terminal_waits_only_while_the_shell_it_was_opened_for_is_in_front() {
-        let opened = [shell_tag("/opt/homebrew/bin/fish")];
+        let nowhere = Path::new("/nowhere/sh");
+        let opened = [shell_tag("/opt/homebrew/bin/fish", nowhere)];
         assert!(waits(&opened, Some("fish")));
         for running in [Some("make"), Some("bash"), Some("fis"), None] {
             assert!(!waits(&opened, running), "{running:?}");
         }
         assert!(!waits(&[], Some("fish")));
-        let long = [shell_tag("a-shell-with-a-long-name")];
+        let long = [shell_tag("a-shell-with-a-long-name", nowhere)];
         assert!(waits(&long, Some("a-shell-with-a-")));
+    }
+
+    #[test]
+    fn a_terminal_of_sh_waits_while_the_shell_the_system_runs_as_sh_is_in_front() {
+        let dir = tempfile::tempdir().unwrap();
+        let selected = dir.path().join("sh");
+        assert!(waits(&[shell_tag("/bin/sh", &selected)], Some("sh")));
+        std::os::unix::fs::symlink("/bin/bash", &selected).unwrap();
+
+        let opened = [shell_tag("/bin/sh", &selected)];
+
+        assert!(waits(&opened, Some("bash")));
+        assert!(!waits(&opened, Some("zsh")));
+        assert!(waits(&[shell_tag("/bin/zsh", &selected)], Some("zsh")));
     }
 
     #[tokio::test]
