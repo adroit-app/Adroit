@@ -55,7 +55,7 @@ export function slug(heading: string): string {
 /**
  * Keeps the links within the Markdown drawn in `view` from changing the
  * page's address, which names what the page shows: each scrolls to its place
- * in the text instead.
+ * in the text instead, and one that leads to the web opens beside the page.
  */
 export function keepLinksInView(view: HTMLElement): void {
   view.addEventListener("click", (event) => {
@@ -63,7 +63,13 @@ export function keepLinksInView(view: HTMLElement): void {
       .composedPath()
       .find((node): node is HTMLAnchorElement => node instanceof HTMLAnchorElement);
     const id = inPage(link?.getAttribute("href") ?? null);
-    if (id === undefined) return;
+    if (id === undefined) {
+      if (link && /^https?:$/.test(link.protocol)) {
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+      return;
+    }
     event.preventDefault();
     if (id === "") return;
     // Looked for in the text the link is in: two posts may name the same

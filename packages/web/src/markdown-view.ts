@@ -11,12 +11,14 @@ import type { ByteChannel } from "./opened.ts";
 
 let adopted = false;
 
-function adoptSheet(): void {
+function prepare(): void {
   if (adopted) return;
   adopted = true;
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(embed);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  // Arto has a link to a file call this of its host; the page hears the click instead.
+  Object.assign(window, { handleMarkdownLinkClick: () => {} });
 }
 
 /** The theme the page is drawn in: the one its root names, else the system's. */
@@ -26,15 +28,25 @@ export function pageTheme(): "light" | "dark" {
   return matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 
+/** How one text is drawn: still being written, or with each newline a line break. */
+export interface Drawing {
+  streaming?: boolean;
+  lineBreaks?: boolean;
+}
+
 /** `source` drawn as the Chat draws Markdown, with no HTML of its own run. */
-export function drawnMarkdown(source: string): HTMLElement & { host: MarkdownHost } {
-  adoptSheet();
+export function drawnMarkdown(
+  source: string,
+  drawing: Drawing = {},
+): HTMLElement & { host: MarkdownHost } {
+  prepare();
   const host: MarkdownHost = { basePath: "/" };
   return Object.assign(document.createElement("adroit-markdown"), {
     source,
     policy: { ...SAFE_MARKDOWN, ...markdownPolicy(keptMarkdownImages()) },
     host,
     theme: pageTheme(),
+    ...drawing,
   });
 }
 

@@ -1,4 +1,5 @@
 import { type ChatState, type Entry, initialState, type TurnEntry } from "@adroit-app/chat-core";
+import type { Files } from "@arto-app/markdown/wasm";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { askedPrompts } from "../src/asked-prompts.ts";
@@ -6,6 +7,7 @@ import { conversationLinks } from "../src/conversation-links.ts";
 import { element } from "../src/dom.ts";
 import { draftScreen } from "../src/draft.ts";
 import { linksView } from "../src/links-view.ts";
+import { keepMarkdownImages, keptMarkdownImages } from "../src/markdown-images.ts";
 import { promptsView } from "../src/prompts-view.ts";
 import { shell } from "../src/shell.ts";
 
@@ -77,7 +79,7 @@ function conversation(now: number): ChatState {
       }),
       asked(
         "refresh",
-        "Users are sent back to the login page after an hour, see acme/app#97.\nRefresh the token instead of dropping it, as https://datatracker.ietf.org/doc/html/rfc6749 has it in section 6.",
+        "Users are sent back to the login page after an hour, see acme/app#97.\nRefresh the token instead of dropping it, as https://datatracker.ietf.org/doc/html/rfc6749 has it in section 6.\n\n1. Keep `read()` as it is\n2. Ask the server once",
         50 * MINUTE,
         true,
       ),
@@ -103,7 +105,7 @@ function conversation(now: number): ChatState {
       },
       said(
         "a2",
-        "An expired token is now **refreshed once** before the user is sent to the login page.",
+        'An expired token is now **refreshed once** before the user is sent to the login page, as [the notes](docs/auth.md#refresh) say.\n\n```svg\n<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10"><rect width="40" height="10" fill="teal"/></svg>\n```',
       ),
       asked("again", "Run the tests again, and fix what fails", 4 * MINUTE),
       turn("t5", 4 * MINUTE, 0, {
@@ -129,15 +131,25 @@ function framed(view: HTMLElement, did: string[]): HTMLElement {
   return frame;
 }
 
-function prompts(): HTMLElement {
+function prompts(state = conversation(Date.now())): HTMLElement {
   const did: string[] = [];
-  const view = promptsView("/w/app", {
+  const view = promptsView("/w/app", "/w/app/web", {
     entry: (id) => did.push(`show ${id}`),
     edit: (one) => did.push(`edit ${one.id}`),
     anew: (one) => did.push(`anew ${one.id}`),
     file: (path) => did.push(`open ${path}`),
+    images(arrived) {
+      const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+      const files = (held: boolean): Files => ({
+        stat: (path) =>
+          held && path === "/w/app/web/shots/login.svg" ? { path, len: svg.length } : null,
+        read: () => svg,
+      });
+      setTimeout(() => arrived(files(true)));
+      return files(false);
+    },
   });
-  view.update(askedPrompts(conversation(Date.now())));
+  view.update(askedPrompts(state));
   view.reading("refresh");
   view.show();
   return framed(view.element, did);
@@ -165,7 +177,7 @@ const says = (canvas: HTMLElement, title: string) =>
 
 /** Each prompt says what came of it, the last first, and marks the one being read. */
 export const Prompts: StoryObj = {
-  render: prompts,
+  render: () => prompts(),
   play: async ({ canvasElement }) => {
     expect(titles(canvasElement).map((one) => one?.split(" ")[0])).toEqual([
       "Run",
@@ -190,11 +202,31 @@ export const Prompts: StoryObj = {
 
 /** One opens to its answer and the files it changed, each of them to its diff. */
 export const PromptOpened: StoryObj = {
-  render: prompts,
+  render: () => prompts(),
   play: async ({ canvasElement }) => {
     await userEvent.click(row(canvasElement, "Users").querySelector(".detail-title") as Element);
     const open = canvasElement.querySelector(".detail-open:not([hidden])") as HTMLElement;
-    expect(open.textContent).toContain("now refreshed once before");
+    await waitFor(() => expect(open.querySelectorAll(".markdown-body")).toHaveLength(2));
+    const [asked, answered] = open.querySelectorAll(".markdown-body");
+    expect([...(asked?.querySelectorAll("ol > li") ?? [])].map((one) => one.textContent)).toEqual([
+      "Keep read() as it is",
+      "Ask the server once",
+    ]);
+    expect(asked?.querySelector("code")?.textContent).toBe("read()");
+    // A line the user broke stays broken.
+    expect(asked?.querySelectorAll("p br")).toHaveLength(1);
+    expect(answered?.querySelector("strong")?.textContent).toBe("refreshed once");
+    expect(getComputedStyle(answered as Element).fontSize).toBe("12px");
+    const link = asked?.querySelector("a") as HTMLAnchorElement;
+    canvasElement.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    await userEvent.click(link);
+    expect(link.target).toBe("_blank");
+    await userEvent.click(within(answered as HTMLElement).getByText("the notes"));
+    expect(calls(canvasElement)).toEqual(["open /w/app/web/docs/auth.md"]);
+    const drawing = answered?.querySelector(".svg-block") as HTMLElement;
+    expect([...drawing.children].filter((one) => one.checkVisibility())).toEqual([
+      drawing.querySelector("img"),
+    ]);
     const file = row(open, "src/auth/token.ts");
     expect(file.textContent).toContain("+2");
     expect(file.textContent).toContain("−1");
@@ -206,8 +238,35 @@ export const PromptOpened: StoryObj = {
   },
 };
 
+/** An image the answer names is read from the session's folder once images are allowed. */
+export const PromptImage: StoryObj = {
+  render: () => {
+    const state = conversation(Date.now());
+    const shown: Entry = {
+      kind: "agent",
+      id: "a4",
+      content: [text("![The page](shots/login.svg)")],
+    };
+    return prompts({ ...state, entries: [...state.entries, shown] });
+  },
+  play: async ({ canvasElement }) => {
+    const before = keptMarkdownImages();
+    await userEvent.click(row(canvasElement, "Run").querySelector(".detail-title") as Element);
+    try {
+      keepMarkdownImages({ local: true, web: false });
+      await waitFor(() =>
+        expect(within(canvasElement).getByAltText("The page").getAttribute("src")).toMatch(
+          /^data:/,
+        ),
+      );
+    } finally {
+      localStorage.setItem("adroit.markdown-images", JSON.stringify(before));
+    }
+  },
+};
+
 export const PromptsFound: StoryObj = {
-  render: prompts,
+  render: () => prompts(),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const named = () => titles(canvasElement).map((one) => one?.split(" ")[0]);

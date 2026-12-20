@@ -1,8 +1,9 @@
 // The prompts of a conversation, in the details: a table of its contents that
 // says what came of each, and leads to it.
 
-import { formatElapsed, isLong } from "@adroit-app/chat-core";
-import { type AskedPrompt, type ChangedFile, patchLines, plainWords } from "./asked-prompts.ts";
+import { formatElapsed, isLong, linkTarget } from "@adroit-app/chat-core";
+import type { Files } from "@arto-app/markdown/wasm";
+import { type AskedPrompt, type ChangedFile, patchLines } from "./asked-prompts.ts";
 import {
   chips,
   DetailRows,
@@ -16,6 +17,8 @@ import {
 import type { DetailView } from "./details.ts";
 import { diffLines } from "./diff-lines.ts";
 import { element } from "./dom.ts";
+import { keepLinksInView } from "./markdown.ts";
+import { type Drawing, drawnMarkdown } from "./markdown-view.ts";
 import { formatWhen } from "./when.ts";
 
 /** What can be done with a prompt from here; each is absent where it cannot be. */
@@ -26,8 +29,10 @@ export interface PromptReach {
   readonly edit?: ((prompt: AskedPrompt) => void) | undefined;
   /** Starts a new session's draft with the prompt. */
   anew?(prompt: AskedPrompt): void;
-  /** Opens a file it changed. */
+  /** Opens a file it changed, or one its words lead to. */
   file?(path: string): void;
+  /** The images its words may name, given anew to `arrived` as they are read. */
+  images?(arrived: (files: Files) => void): Files;
 }
 
 export interface PromptsView extends DetailView {
@@ -49,8 +54,11 @@ const MARKS: Readonly<
   failed: { mark: "x", tone: "fail" },
 };
 
-/** `folder` is what the paths of changed files are said within. */
-export function promptsView(folder: string, reach: PromptReach): PromptsView {
+/**
+ * `folder` is what the paths of changed files are said within, and `cwd` where
+ * the conversation's own paths start.
+ */
+export function promptsView(folder: string, cwd: string, reach: PromptReach): PromptsView {
   let prompts: readonly AskedPrompt[] = [];
   let read: string | null = null;
   let filter: (typeof SHOWN)[number] = "All";
@@ -120,21 +128,58 @@ export function promptsView(folder: string, reach: PromptReach): PromptsView {
     };
   };
 
+  let files: Files | undefined;
+  const drawn = new Set<WeakRef<ReturnType<typeof drawnMarkdown>>>();
+  const host = () => ({
+    basePath: `${cwd.replace(/\/$/, "")}/.chat.md`,
+    files: files ?? null,
+  });
+
+  const written = (markdown: string, drawing: Drawing): HTMLElement => {
+    files ??= reach.images?.((now) => {
+      files = now;
+      for (const one of drawn) {
+        const view = one.deref();
+        if (view) view.host = host();
+        else drawn.delete(one);
+      }
+    });
+    const view = drawnMarkdown(markdown, drawing);
+    view.host = host();
+    drawn.add(new WeakRef(view));
+    const box = element("div", { className: "detail-clipped detail-markdown" }, view);
+    keepLinksInView(box);
+    box.addEventListener("click", (event) => {
+      if (!(event.target instanceof Element)) return;
+      // The renderer draws a link to a file as a span that names it.
+      const href = event.target
+        .closest("[data-md-link]")
+        ?.getAttribute("data-md-link")
+        ?.replace(/#.*/, "");
+      const target = href ? linkTarget(href, cwd) : null;
+      if (target?.type === "location")
+        reach.file?.(target.location.absolutePath ?? target.location.path);
+    });
+    return box;
+  };
+
   const opened = (one: AskedPrompt): Node[] => {
     const files = new DetailRows();
     files.draw(one.files.map(fileRow));
     return [
       ...(isLong(one.text) || one.text.includes("\n")
-        ? [openHeading("Asked"), words(one.text.trim())]
+        ? [openHeading("Asked"), written(one.text.trim(), { lineBreaks: true })]
         : []),
-      ...(one.answer === null ? [] : [openHeading("Answered"), words(plainWords(one.answer))]),
+      ...(one.answer === null
+        ? []
+        : [openHeading("Answered"), written(one.answer, { streaming: one.outcome === "running" })]),
       ...(one.files.length === 0 ? [] : [openHeading("Changed"), files.element]),
     ];
   };
 
   const row = (one: AskedPrompt): KeyedRow => {
     const { edit, anew } = reach;
-    const content = JSON.stringify([one.answer, one.files]);
+    const content = JSON.stringify([one.answer, one.outcome === "running", one.files]);
     const holds = one.answer !== null || one.files.length > 0 || one.text.includes("\n");
     const { mark, tone } = one.outcome
       ? MARKS[one.outcome]
@@ -238,5 +283,3 @@ function came(one: AskedPrompt, now: number): string {
     .filter((said) => said !== null)
     .join(" · ");
 }
-
-const words = (text: string) => element("p", { className: "detail-clipped" }, text);

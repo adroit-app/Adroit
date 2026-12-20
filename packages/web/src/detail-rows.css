@@ -262,7 +262,7 @@
 .detail-open[hidden] {
   display: none;
 }
-.detail-open h5 {
+.detail-open h5:where(:not(.markdown-body *)) {
   margin: 10px 0 3px;
   color: var(--text-3);
   font-size: 11px;
@@ -290,6 +290,13 @@
 }
 .detail-clipped .detail-rows {
   white-space: normal;
+}
+.detail-markdown {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.detail-markdown .markdown-viewer .markdown-body {
+  font-size: 12px;
 }
 .detail-output {
   margin: 0;

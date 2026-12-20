@@ -110,11 +110,12 @@ what runs.
 
 Prompts lists what the user asked, the last first: when, how the work it led
 to went and how long it took, and how many files it changed. It marks the one
-whose part of the conversation is being read. Each opens to what was answered
-and to the changes made for it, and from each the conversation can be taken
-to it, or the prompt put back in the composer to change and send again, or
-used in a new session. What is listed is the history this window holds, so
-earlier prompts join as it is read further back.
+whose part of the conversation is being read. Each opens to what was asked and
+answered, drawn as Markdown as the conversation draws it, and to the changes
+made for it. From each the conversation can be taken to it, or the prompt put
+back in the composer to change and send again, or used in a new session. What
+is listed is the history this window holds, so earlier prompts join as it is
+read further back.
 
 Links lists where the conversation leads, whoever brought it up: pull
 requests and issues, pages, and what the session's machine serves. Each is

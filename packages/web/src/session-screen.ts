@@ -4,6 +4,7 @@
 
 import { imageFile, type SessionConfigOption, settingPicks } from "@adroit-app/chat-core";
 import type { ImageActions } from "@adroit-app/chat-ui";
+import type { Files } from "@arto-app/markdown/wasm";
 import { type ActivityReach, type ActivityView, activityView } from "./activity-view.ts";
 import { sectionsOf } from "./added-sections.ts";
 import type { RunCommand, ShowView } from "./added-view.ts";
@@ -21,6 +22,7 @@ import type { CreateEntry } from "./file-creation.ts";
 import type { EntryOperations } from "./file-operations.ts";
 import { fileTree } from "./file-tree.ts";
 import type { FileView } from "./file-view.ts";
+import type { FolderImages } from "./folder-images.ts";
 import type { FileReply } from "./folders.ts";
 import { showImage } from "./image-preview.ts";
 import { type ImagesView, imagesView } from "./images-view.ts";
@@ -116,6 +118,8 @@ export interface SessionParts {
   startWith?(prompt: string, images: File[]): void;
   /** Opens `path` in a view; `closed` is told when its close button is pressed. */
   openFile(path: string, closed: () => void): FileView;
+  /** The images within the session's folder, given anew to `arrived` as they are read. */
+  images?(arrived: (files: Files) => void): FolderImages;
   /** Brings the session to the front where the window may show something else in its place. */
   bringForward?(): void;
   /** Opens a file in the window's global content layout when provided. */
@@ -500,7 +504,8 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       return paused(made);
     }
     if (component === "prompts") {
-      const made = promptsView(session.worktree, {
+      const { images } = parts;
+      const made = promptsView(session.worktree, cwd, {
         ...(reach.entry ? { entry: reach.entry } : {}),
         // A stopped session has no composer to put it in.
         get edit() {
@@ -508,6 +513,15 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         },
         ...(parts.startWith ? { anew: (one) => parts.startWith?.(one.text, imagesSent(one)) } : {}),
         file: openFile,
+        ...(images
+          ? {
+              images: (arrived) => {
+                const read = images(arrived);
+                closing.push(read);
+                return read.files;
+              },
+            }
+          : {}),
       });
       asked.push(made);
       made.update(digest?.prompts ?? []);

@@ -1358,6 +1358,11 @@ adroit-markdown .markdown-viewer[data-theme] {
   min-height: 0;
   background: transparent;
 }
+/* The Chat switches a drawn SVG between its image and its source; outside it,
+   only the image is shown. */
+adroit-markdown .markdown-body .svg-block > :is(pre, .svg-toggle) {
+  display: none;
+}
 .github .post adroit-markdown .markdown-viewer[data-theme] {
   --font-size-base: 13px;
 }

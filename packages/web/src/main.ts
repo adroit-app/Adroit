@@ -3057,6 +3057,7 @@ async function showSession(
     startIn,
     startWith: (prompt, images) =>
       startOffered(place, { cwd: session?.cwd ?? cwd, worktree: "", prompt, images }),
+    ...(cwd ? { images: (arrived) => folderImages((name) => link.open(name), cwd, arrived) } : {}),
     openFile: (path, closed) =>
       fileView(
         (name) => link.open(name),
