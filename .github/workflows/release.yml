@@ -45,6 +45,13 @@ jobs:
           path: dist
           pattern: bundle-*
           merge-multiple: true
+      # An artifact of several paths keeps the folders they share, such as
+      # deb/ and rpm/, and the release holds files alone.
+      - working-directory: dist
+        run: |
+          find . -mindepth 2 -type f -exec mv -n -t . -- {} +
+          find . -mindepth 1 -type d -empty -delete
+          ls -l
       # Made by the job that uploads, so they are of exactly what is attached.
       - working-directory: dist
         run: for f in *; do sha256sum -- "$f" >"$f.sha256"; done
