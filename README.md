@@ -55,10 +55,9 @@ attaches the packages with their checksums once all of them are built. The
 release has no assets until then. Nothing is committed for a release: the tag
 is the only record of the version.
 
-The macOS app is signed by the identity "Adroit Release", from the secrets
-`MACOS_SIGNING_P12` (the certificate and its key, in base64) and
-`MACOS_SIGNING_PASSWORD` of the repository's environment `release`, which have
-to be there before the first release.
+The macOS app is signed by the self-signed identity "lambdalisue Release",
+from the secrets `MACOS_SIGNING_P12` (the certificate and its key, in base64)
+and `MACOS_SIGNING_PASSWORD` the organization shares with this repository.
 
 The design lives in [docs/concept.md](docs/concept.md), the decisions behind it
 in [docs/adr/](docs/adr/), and the behaviour it promises in

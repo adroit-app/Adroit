@@ -16,8 +16,8 @@ on:
         description: The version to stamp, without a leading v
         type: string
         default: 0.0.0-ci
-      # Signs the macOS app by the release identity, kept in the secrets of
-      # the environment "release"; ad hoc otherwise. Every release is signed
+      # Signs the macOS app by the identity "lambdalisue Release", from the
+      # organization's secrets; ad hoc otherwise. Every release is signed
       # by the same one, so an update keeps what users let the app do.
       sign:
         type: boolean
@@ -50,15 +50,12 @@ jobs:
       - uses: nicknovitski/nix-develop@v1.2.1
       - run: perl scripts/stamp-version.pl "$VERSION"
       - run: just install
-      # Tauri signs by the identity these name; without them, ad hoc.
-      - name: Name the release signing identity
+      # Tauri signs by the identity this names; without it, ad hoc.
+      - name: Import the release signing identity
         if: inputs.sign
         run: |
-          {
-            echo "APPLE_CERTIFICATE=$MACOS_SIGNING_P12"
-            echo "APPLE_CERTIFICATE_PASSWORD=$MACOS_SIGNING_PASSWORD"
-            echo "APPLE_SIGNING_IDENTITY=Adroit Release"
-          } >>"$GITHUB_ENV"
+          scripts/import-identity.sh "$RUNNER_TEMP/signing.keychain-db"
+          echo "APPLE_SIGNING_IDENTITY=lambdalisue Release" >>"$GITHUB_ENV"
         env:
           MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
           MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
