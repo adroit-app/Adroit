@@ -8,5 +8,5 @@
   "app": {
     "security": { "csp": null }
   },
-  "bundle": { "active": true, "icon": ["../desktop-app/icons/icon.png"] }
+  "bundle": { "active": true, "icon": ["icons/icon.png"] }
 }

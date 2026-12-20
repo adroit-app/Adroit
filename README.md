@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/adroit-logo-horizontal-light.svg">
+    <img src="assets/logo/adroit-logo-horizontal.svg" alt="Adroit" width="360">
+  </picture>
+</p>
+
 # next-Adroit
 
 Drive any coding agent over ACP, from the desktop, a browser or an iPhone.

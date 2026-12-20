@@ -90,6 +90,7 @@ macOS execution checks are requested through the Native verification workflow.
 | `packages/link/` | Adroit Link for the TypeScript UI, with types, over `crates/link-web` |
 | `packages/chat/` | a session's stream as adroit-chat's `ChatConnection` |
 | `packages/web/` | the browser page: pairing, the sessions, and a session in `<adroit-chat>` (`just page`) |
+| `assets/logo/` | the logo, as `scripts/logo.ts` draws it with the icons of each app |
 | `assets/themes/` | the named colour themes Adroit comes with, with their licences |
 | `scripts/` | scripts the justfile and the workflows run |
 | `docs/` | concept, ADRs, specs |
