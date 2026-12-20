@@ -16,7 +16,10 @@ function machine(answers: { status?: ProfilesReply; login?: ProfilesReply }) {
         catalog: {
           revision: "c",
           default_profile: null,
-          profiles: [{ id: "work", label: "Work", definition: {}, revision: "r1" }],
+          profiles: [
+            { id: "work", label: "Work", definition: {}, revision: "r1" },
+            { id: "home", label: "Home", definition: {}, revision: "r1" },
+          ],
         },
       };
     const answer = request.op === "status" ? answers.status : answers.login;
@@ -32,13 +35,17 @@ describe("signing in from a conversation", () => {
     const signIn = profileSignIn(
       ask,
       () => "work",
-      (one) => shown.push(one),
+      async (one) => {
+        shown.push(one);
+      },
       () => {},
     );
 
-    expect(await signIn.open()).toBeNull();
+    await signIn.open();
     expect(shown).toEqual([terminal]);
-    expect(asked.at(-1)).toMatchObject({ op: "login", profile: "work", revision: "r1" });
+    expect(asked).toContainEqual(
+      expect.objectContaining({ op: "login", profile: "work", revision: "r1" }),
+    );
   });
 
   it("says why no terminal opened, and opens none", async () => {
@@ -48,7 +55,9 @@ describe("signing in from a conversation", () => {
       profileSignIn(
         machine({}).ask,
         () => agent,
-        (one) => shown.push(one),
+        async (one) => {
+          shown.push(one);
+        },
         (reason) => failures.push(reason),
       ).open();
 
@@ -63,7 +72,7 @@ describe("signing in from a conversation", () => {
       profileSignIn(
         machine({ status: { op: "status", profile: "work", status } }).ask,
         () => "work",
-        () => {},
+        async () => {},
         () => {},
       );
 
@@ -82,7 +91,7 @@ describe("signing in from a conversation", () => {
       profileSignIn(
         ask,
         () => "work",
-        () => {},
+        async () => {},
         () => {},
         () => revision,
       );
@@ -95,11 +104,100 @@ describe("signing in from a conversation", () => {
     expect(await running("r1").signedIn()).toBe(true);
   });
 
+  it("says once its terminal is over whether the account is signed in", async () => {
+    const ending = async (status: string) => {
+      let over = () => {};
+      const signIn = profileSignIn(
+        machine({
+          login: { op: "login", terminal },
+          status: { op: "status", profile: "work", status },
+        }).ask,
+        () => "work",
+        () =>
+          new Promise((resolve) => {
+            over = resolve;
+          }),
+        () => {},
+      );
+      const { readable, signedIn } = await signIn.open();
+      over();
+      return { readable, signedIn: await signedIn };
+    };
+
+    expect(await ending("signedIn")).toEqual({ readable: true, signedIn: true });
+    expect(await ending("signedOut")).toEqual({ readable: true, signedIn: false });
+    expect(await ending("unknown")).toEqual({ readable: false, signedIn: false });
+  });
+
+  it("shows the terminal still open again rather than opening another", async () => {
+    const { ask, asked } = machine({ login: { op: "login", terminal } });
+    const ends: (() => void)[] = [];
+    const signIn = profileSignIn(
+      ask,
+      () => "work",
+      () => new Promise((resolve) => ends.push(resolve)),
+      () => {},
+    );
+    const logins = () => asked.filter((request) => request.op === "login").length;
+
+    const [{ signedIn }] = await Promise.all([signIn.open(), signIn.open()]);
+    expect(ends).toHaveLength(2);
+    expect(logins()).toBe(1);
+
+    ends[0]?.();
+    await signedIn;
+    await signIn.open();
+    expect(logins()).toBe(2);
+  });
+
+  it("keeps to the account its terminal was opened for when another is chosen since", async () => {
+    const { ask, asked } = machine({
+      login: { op: "login", terminal },
+      status: { op: "status", profile: "work", status: "signedIn" },
+    });
+    let agent = "work";
+    const ends: (() => void)[] = [];
+    const signIn = profileSignIn(
+      ask,
+      () => agent,
+      () => new Promise((resolve) => ends.push(resolve)),
+      () => {},
+    );
+    const { signedIn } = await signIn.open();
+    agent = "home";
+    ends[0]?.();
+    await signedIn;
+    expect(asked.at(-1)).toMatchObject({ op: "status", profile: "work" });
+
+    agent = "work";
+    await signIn.open();
+    agent = "home";
+    await signIn.open();
+    expect(asked.filter((request) => request.op === "login").map((one) => one.profile)).toEqual([
+      "work",
+      "work",
+      "home",
+    ]);
+  });
+
+  it("does not take one account's sign-in for that of another chosen meanwhile", async () => {
+    let agent = "work";
+    const signIn = profileSignIn(
+      machine({ status: { op: "status", profile: "work", status: "signedIn" } }).ask,
+      () => agent,
+      async () => {},
+      () => {},
+    );
+    const asked = signIn.signedIn();
+    agent = "home";
+    expect(await asked).toBe(false);
+  });
+
   it("goes on for an agent whose sign-in the machine cannot read, as only trying tells", async () => {
     const signIn = profileSignIn(
       machine({}).ask,
       () => "work",
-      () => {},
+      async () => {},
       () => {},
     );
 

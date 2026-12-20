@@ -318,7 +318,7 @@ export const SignedOutStart: StoryObj = {
         profileSignIn(
           async () => ({ op: "refused", reason: "nothing to sign in to" }),
           agent,
-          () => {},
+          async () => {},
           () => {},
         ),
       start: async () => ({ signIn: "Claude Code is not signed in" }),
@@ -332,6 +332,82 @@ export const SignedOutStart: StoryObj = {
     chat.controller?.send([{ type: "text", text: "Fix the login" }]);
     await waitFor(() => expect(chat.controller?.state.signIn).toBeTruthy());
     expect(canvasElement.querySelector('[title="Remove from the tree"]')).toBeTruthy();
+  },
+};
+
+/** A draft whose sign-in is finished in its terminal: the card goes without a press of Continue. */
+export const SignedInFromTerminal: StoryObj = {
+  render: () => {
+    const frame = framed(undefined);
+    let signedIn = false;
+    const listeners = new Set<() => void>();
+    draftScreen(frame, {
+      focus: false,
+      machine: "mac-studio",
+      agents: [{ id: "claude", label: "Claude Code" }],
+      cwd: "/Users/me/src/next-Adroit",
+      prompt: "Fix the login",
+      kept: async () => [],
+      choose: async () => null,
+      signIn: (agent) =>
+        profileSignIn(
+          async (request) => {
+            if (request.op === "list")
+              return {
+                op: "listed",
+                catalog: {
+                  revision: "c",
+                  default_profile: null,
+                  profiles: [
+                    { id: "claude", label: "Claude Code", definition: {}, revision: "r1" },
+                  ],
+                },
+              };
+            if (request.op === "login")
+              return {
+                op: "login",
+                terminal: { id: "t1", cwd: null, title: null, rows: 24, cols: 80, running: true },
+              };
+            return {
+              op: "status",
+              profile: "claude",
+              status: signedIn ? "signedIn" : "signedOut",
+            };
+          },
+          agent,
+          () =>
+            new Promise((over) => {
+              addEventListener(
+                "fixture-signed-in",
+                () => {
+                  signedIn = true;
+                  over();
+                  for (const told of listeners) told();
+                },
+                { once: true },
+              );
+            }),
+          () => {},
+          undefined,
+          listeners,
+        ),
+      start: async () => ({ signIn: "Claude Code is not signed in" }),
+    });
+    return frame.element;
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat");
+    if (!chat) throw new Error("no chat to send from");
+    await waitFor(() => expect(chat.controller).toBeTruthy());
+    chat.controller?.send([{ type: "text", text: "Fix the login" }]);
+    const card = () => chat.shadowRoot?.querySelector(".signin");
+    await waitFor(() => expect(card()).toBeTruthy());
+    card()?.querySelector<HTMLButtonElement>("button")?.click();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(card()?.textContent).not.toContain("Continue");
+    dispatchEvent(new Event("fixture-signed-in"));
+    await waitFor(() => expect(chat.shadowRoot?.textContent).toContain("Send again?"));
+    expect(card()).toBeFalsy();
   },
 };
 

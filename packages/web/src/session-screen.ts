@@ -135,8 +135,8 @@ export interface SessionParts {
   /** Continues the agent's record in a running session. */
   /** Continues the stopped session, its new agent starting with `values`. */
   resume?(values: StartValue[]): Promise<void>;
-  /** Opens the sign-in continuing the session waits for. */
-  signIn?(): Promise<unknown>;
+  /** Runs the sign-in continuing the session waits for; whether it ended signed in. */
+  signIn?(): Promise<boolean>;
   rename?(title: string): Promise<void>;
   /** The conversation tab became visible. */
   shown?(): void;
@@ -169,11 +169,18 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   };
 
   const problem = element("p", { className: "problem session-problem", role: "status" });
-  const failed = (error: unknown) => {
+  const failed = (error: unknown, again?: () => void) => {
     problem.textContent = error instanceof Error ? error.message : String(error);
     if (!(error instanceof SignInRequired) || !parts.signIn) return;
     const signIn = element("button", { type: "button", className: "button" }, "Sign in");
-    signIn.addEventListener("click", () => void parts.signIn?.().catch(failed));
+    signIn.addEventListener("click", () => {
+      void parts
+        .signIn?.()
+        .then((done) => {
+          if (done && signIn.isConnected) again?.();
+        })
+        .catch(failed);
+    });
     problem.append(" ", signIn);
   };
   let acting = false;
@@ -184,7 +191,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     problem.textContent = "";
     draw();
     void run()
-      .catch(failed)
+      .catch((error: unknown) => failed(error, () => act(run)))
       .finally(() => {
         acting = false;
         draw();

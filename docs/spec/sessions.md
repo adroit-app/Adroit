@@ -182,8 +182,12 @@ the agent refuses stays in the conversation, saying why, to send again.
 When an agent needs its account signed in, whether as a session starts, as a
 stopped one is continued or during a turn, the window offers to sign in
 rather than only saying it failed. The sign-in runs in a terminal, as
-[a profile's](profiles.md) does, and the prompt that waited for it can then
-be sent again.
+[a profile's](profiles.md) does. Once it ends with the account signed in, the
+window goes on by itself: a stopped session is continued, the offer to sign in
+goes from every conversation it shows of that account, and the prompt that
+waited for it can be sent again. The offer also goes once the agent works
+again. For an agent whose sign-in cannot be read, the user says when it is
+done.
 
 Where a draft starts is chosen under its "Starts in" field: scratch, the
 folders the machine's sessions started in lately, and, once a path is typed,

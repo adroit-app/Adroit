@@ -183,6 +183,7 @@ import { newSessionHref, type OpenWhere, type Sidebar, sidebar } from "./sidebar
 import { every, sidebarFrame } from "./sidebar-frame.ts";
 import { NARROW_QUERY } from "./sides.ts";
 import { profileSignIn, type SignIn, SignInRequired } from "./sign-in.ts";
+import { answerSignIn } from "./sign-in-card.ts";
 import { completing, completions, recentFolders } from "./start-folders.ts";
 import { status } from "./status-line.ts";
 import {
@@ -345,6 +346,10 @@ interface Place {
   terminals: Terminal[];
   /** The terminals started from this page that the machine has yet to list. */
   startedTerminals: Set<string>;
+  /** What waits for a terminal to be over, by the terminal's id. */
+  terminalEnds: Map<string, (() => void)[]>;
+  /** Told when a terminal of the machine ended, in which the user may have signed in. */
+  maybeSignedIn: Set<() => void>;
   tree: Sidebar;
   details: ReturnType<typeof machineView>;
   relayNotices?: ReturnType<typeof relayReview>;
@@ -958,6 +963,9 @@ async function main(): Promise<void> {
     const left = location.hash;
     contents.ended({ kind: "terminal", machine, id });
     if (location.hash !== left) closedTo.set(left, location.hash);
+    const ends = places.get(machine)?.terminalEnds;
+    for (const told of ends?.get(id) ?? []) told();
+    ends?.delete(id);
   };
   /** Takes `terminal` in as started from this page, before the machine lists it. */
   const terminalStarted = (place: Place, terminal: Terminal) => {
@@ -978,9 +986,14 @@ async function main(): Promise<void> {
       agent,
       (terminal) => {
         if (place.link === linked) showTerminal(place, terminal, location.hash);
+        return new Promise((over) => {
+          const { terminalEnds: ends } = place;
+          ends.set(terminal.id, [...(ends.get(terminal.id) ?? []), over]);
+        });
       },
       (reason) => status.failed("The sign-in could not be opened", reason),
       revision,
+      place.maybeSignedIn,
     );
   const openTerminal = async (
     place: Place,
@@ -1782,6 +1795,8 @@ async function main(): Promise<void> {
       folders: [],
       terminals: [],
       startedTerminals: new Set(),
+      terminalEnds: new Map(),
+      maybeSignedIn: new Set(),
       sight: { folders: [], worktrees: [] },
       worktrees: new Map(),
       files: new Map(),
@@ -2349,12 +2364,16 @@ async function main(): Promise<void> {
     place.terminalWatch = keepTerminals(
       () => made.open("terminals"),
       (listed) => {
+        const ran = place.terminals.flatMap((one) => (one.running ? [one.id] : []));
+        if (terminalsOver(ran, listed, place.startedTerminals).length > 0)
+          for (const told of place.maybeSignedIn) told();
         place.terminals = listed;
         for (const { id } of listed) place.startedTerminals.delete(id);
         const shown = contents
           .resources()
           .flatMap((one) => (one.kind === "terminal" && one.machine === place.key ? [one.id] : []));
-        for (const id of terminalsOver(shown, listed, place.startedTerminals))
+        const awaited = [...place.terminalEnds.keys()].filter((id) => !shown.includes(id));
+        for (const id of terminalsOver([...shown, ...awaited], listed, place.startedTerminals))
           terminalOver(place.key, id);
         drawTrees();
         contents.each((resource, view) => {
@@ -2895,7 +2914,8 @@ async function showSession(
     () => session?.agent ?? "",
     () => session?.profile_revision,
   );
-  chat.terminalSignIn = () => signIn.open();
+  const signInCard = answerSignIn(chat, signIn);
+  signal.addEventListener("abort", signInCard.close, { once: true });
   watched.follow(chat);
   chat.connection = {
     ...connection,
@@ -2905,9 +2925,7 @@ async function showSession(
   // The log may end with a turn that failed for want of a sign-in made since.
   void connection
     .replayed()
-    .then(async () => {
-      if (chat.controller?.state.signIn && (await signIn.signedIn())) chat.controller.signedIn();
-    })
+    .then(signInCard.check)
     .catch((error) => console.debug("The session ended before its log was told", error));
   const host = machineHost(link);
   offerSessionPaths(chat, host, session.cwd);
@@ -3096,7 +3114,7 @@ async function showSession(
     forget: () => {
       if (session) forget(session);
     },
-    signIn: () => signIn.open(),
+    signIn: async () => (await signIn.open()).signedIn,
     resume: async (values) => {
       const reply = await link.ask<SessionsReply>("sessions", {
         op: "resume",
@@ -3122,6 +3140,7 @@ async function showSession(
     close() {
       preview?.close();
       first?.release();
+      signInCard.close();
       native.close();
       draft.close();
       void prompt?.close().catch((error) => console.debug("Neovim had closed already", error));

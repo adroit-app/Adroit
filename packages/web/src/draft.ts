@@ -12,6 +12,7 @@ import { icon } from "./icons.ts";
 import { reasonOf } from "./reason.ts";
 import { SEND_KEY, type Shell } from "./shell.ts";
 import type { SignIn } from "./sign-in.ts";
+import { answerSignIn } from "./sign-in-card.ts";
 import {
   type FolderOption,
   folderOptions,
@@ -265,7 +266,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   chat.append(empty);
   const letGo = parts.prepare?.(chat);
   const signIn = parts.signIn?.(() => agent.value);
-  if (signIn) chat.terminalSignIn = () => signIn.open();
+  const signInCard = signIn && answerSignIn(chat, signIn);
   const connection = draftConnection((prompt) => started(prompt), signIn?.auth);
   chat.connection = connection;
   if (parts.prompt) chat.draft = parts.prompt;
@@ -634,6 +635,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     unsent: () => starting > 0 || chat.draft.trim() !== "" || chat.attachments.length > 0,
     close() {
       letGo?.();
+      signInCard?.close();
     },
   };
 }
