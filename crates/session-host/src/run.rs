@@ -453,7 +453,9 @@ pub async fn run(config: Config) -> io::Result<End> {
                 Event::Connected(sender, id) => {
                     let client = hub.connect();
                     clients.insert(client, sender);
-                    if let Some(native) = &mut native {
+                    // Once ready, input is refused rather than waited for, so only a
+                    // relay attaching has a boundary left to reach.
+                    if let Some(native) = native.as_mut().filter(|native| !native.ready) {
                         native.fences.join(client);
                     }
                     if let Some(preparing) = &mut preparing {
@@ -498,7 +500,7 @@ pub async fn run(config: Config) -> io::Result<End> {
                 Event::Control(client, host::Request::NativeTui) => {
                     if !native_tui || native.is_some() || managed.contains_key(&client)
                         || !hub.checkpoint_candidate() || backlog.load(Ordering::Acquire) != 0
-                        || clients.keys().any(|&other| other != client && managed.get(&other).is_none_or(|relay| !relay.fence)) {
+                        || clients.keys().any(|other| managed.get(other).is_some_and(|relay| !relay.fence)) {
                         native::refuse(&mut clients, client, "the session cannot prepare a native continuation now")?;
                         continue;
                     }
@@ -507,16 +509,25 @@ pub async fn run(config: Config) -> io::Result<End> {
                     epoch = epoch.checked_add(1).ok_or_else(|| io::Error::other("too many input boundaries"))?;
                     let mut preparation = native::Native::new(client, epoch, hub.position());
                     for other in clients.keys().copied().filter(|other| *other != client).collect::<Vec<_>>() {
-                        preparation.join(other, &mut clients)?;
+                        if managed.contains_key(&other) {
+                            preparation.join(other, &mut clients)?;
+                        } else {
+                            // It understands no pause, and is heard until it leaves:
+                            // whoever asks how the session is connects like this.
+                            preparation.fences.join(other);
+                        }
                     }
                     native = Some(preparation);
                     continue;
                 }
                 Event::Control(client, host::Request::CommitNativeTui { epoch: boundary }) => {
                     let instant = std::time::Instant::now();
+                    // The backlog is not asked: once ready it can hold only our
+                    // own request, which the agent may answer before its writer
+                    // has counted it as written.
                     if native.as_ref().is_some_and(|native| native.owner == client && native.ready
                         && native.fences.epoch == boundary && native.fences.ready(instant)
-                        && native.unchanged(&hub) && backlog.load(Ordering::Acquire) == 0) {
+                        && native.unchanged(&hub)) {
                         let mut activity = hub.activity();
                         activity.state = adroit_protocol::sessions::SessionState::Stopped;
                         crate::metadata::remember_activity(&metadata, &activity)?;

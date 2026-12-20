@@ -148,8 +148,9 @@ descriptor. It does not attach as a relay and sends:
 ```
 
 The host requires explicit idle state with no outstanding work, native TUI
-support, and input fences from every other connection. It pauses the relays
-before asking the adapter. Prior input cancels preparation and is delivered
+support, and input fences from every attached relay. It pauses the relays,
+and waits for every connection that is no relay to leave, before asking the
+adapter. Prior input cancels preparation and is delivered
 normally. Preparation has a bounded wait; its controller disconnecting also
 resumes the relays. Ordinary checkpoint retention is suspended meanwhile.
 
@@ -162,6 +163,7 @@ The successful private reply is provisional:
 `terminal` is the adapter's opaque ACP `terminal/create` descriptor. It may
 contain credentials; it is never logged, relayed to clients or exposed to
 agent tools. New relays must also pause and reach the same input boundary.
+A connection that is no relay does not hold a ready boundary up.
 Once ready, input violating a pause is disconnected without an acceptance
 acknowledgment, so its relay retains it for later delivery.
 

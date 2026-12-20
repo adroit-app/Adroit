@@ -389,7 +389,7 @@ async fn a_second_server_on_the_same_state_is_refused_and_leaves_the_first_servi
     contender.default.requests = Some(Arc::new(Source(activations.clone())));
     let second = tokio::time::timeout(Duration::from_secs(5), serve(contender))
         .await
-        .expect("the second server gives up at once");
+        .expect("the second server gives up soon");
 
     assert!(second.is_err());
     assert_eq!(
@@ -402,6 +402,26 @@ async fn a_second_server_on_the_same_state_is_refused_and_leaves_the_first_servi
         ask(&connection, SessionsRequest::List).await,
         SessionsReply::Sessions { .. }
     ));
+}
+
+#[test]
+fn a_server_takes_the_state_over_once_what_a_killed_one_was_starting_lets_it_go() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let killed = adroit_server::serve::listen(&state).unwrap();
+    // As a process being started holds it: a copy of the open file, which
+    // keeps the lock when the server is gone and closes without unlocking.
+    let copy = std::fs::File::open(state.join("server.lock")).unwrap();
+    drop(killed);
+    copy.try_lock().unwrap();
+    let starting = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        drop(copy);
+    });
+
+    assert!(adroit_server::serve::listen(&state).is_ok());
+
+    starting.join().unwrap();
 }
 
 #[tokio::test]

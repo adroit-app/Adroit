@@ -374,11 +374,10 @@ fn fixture_native_prepare() {
         .unwrap();
     let sessions = sessions_in(&dir);
     let mut handoff = runtime.block_on(sessions.prepare_native(&source)).unwrap();
-    std::fs::write(
-        dir.join("native-launch.json"),
-        serde_json::to_vec(&handoff.terminal_command(Path::new(EXE)).unwrap()).unwrap(),
-    )
-    .unwrap();
+    place(
+        &dir.join("native-launch.json"),
+        &serde_json::to_vec(&handoff.terminal_command(Path::new(EXE)).unwrap()).unwrap(),
+    );
     if std::env::var("ADROIT_NATIVE_TEST_REGISTER").unwrap() == "1" {
         let terminal = loop {
             if let Ok(terminal) = std::fs::read_to_string(dir.join("terminal-id")) {
@@ -392,6 +391,14 @@ fn fixture_native_prepare() {
     loop {
         std::thread::sleep(Duration::from_secs(1));
     }
+}
+
+/// Writes a file another process reads as soon as it exists, so that it never
+/// finds one half written.
+fn place(path: &Path, content: &[u8]) {
+    let part = path.with_extension("part");
+    std::fs::write(&part, content).unwrap();
+    std::fs::rename(part, path).unwrap();
 }
 
 async fn pending_terminal(state: &State) -> u128 {
@@ -441,11 +448,10 @@ async fn a_registered_native_terminal_keeps_its_lease_after_its_coordinator_dies
     let source = state.session().await;
     let mut coordinator = Coordinator::start(&state, &source, true);
     let terminal = pending_terminal(&state).await;
-    std::fs::write(
-        state.dir.path().join("terminal-id"),
-        adroit_term::name_of(terminal),
-    )
-    .unwrap();
+    place(
+        &state.dir.path().join("terminal-id"),
+        adroit_term::name_of(terminal).as_bytes(),
+    );
     eventually("coordinator registered", async || {
         state.dir.path().join("registered").exists()
     })

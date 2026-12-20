@@ -1185,6 +1185,130 @@ async fn in_flight_input_cancels_native_preparation_without_losing_the_input() {
 }
 
 #[tokio::test]
+async fn native_preparation_waits_for_a_connection_that_is_no_relay_to_leave() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "tui");
+    args(&mut config).push("idle".into());
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut controller = Client::connect(&socket).await;
+    controller.idle_after(0).await;
+    let mut asking = Client::connect(&socket).await;
+    asking.send(SessionRequest::Status).await;
+    assert!(matches!(asking.next().await, SessionReply::Status { .. }));
+    controller.control(json!({"op":"host_native_tui"})).await;
+    let early =
+        tokio::time::timeout(Duration::from_millis(200), controller.lines.next_line()).await;
+    assert!(early.is_err(), "{early:?}");
+    asking.send(SessionRequest::Status).await;
+    assert!(matches!(asking.next().await, SessionReply::Status { .. }));
+    drop(asking);
+    assert_eq!(controller.private().await["op"], "host_native_tui_ready");
+    controller.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn input_from_a_connection_that_is_no_relay_cancels_native_preparation() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "tui");
+    args(&mut config).push("idle".into());
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut controller = Client::connect(&socket).await;
+    controller.idle_after(0).await;
+    let mut writer = Client::connect(&socket).await;
+    writer.send(SessionRequest::Status).await;
+    assert!(matches!(writer.next().await, SessionReply::Status { .. }));
+    controller.control(json!({"op":"host_native_tui"})).await;
+    let early =
+        tokio::time::timeout(Duration::from_millis(200), controller.lines.next_line()).await;
+    assert!(early.is_err(), "{early:?}");
+    writer
+        .send(SessionRequest::Acp {
+            acp: json!({"id":"initialize-again","method":"initialize","params":{}}),
+        })
+        .await;
+    assert_eq!(controller.private().await["op"], "host_native_tui_refused");
+    assert!(
+        matches!(writer.next().await, SessionReply::Acp { acp } if acp["id"] == "initialize-again")
+    );
+    controller.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_connection_that_is_no_relay_does_not_keep_a_prepared_native_boundary_from_committing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "tui");
+    args(&mut config).push("idle".into());
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut controller = Client::connect(&socket).await;
+    controller.idle_after(0).await;
+    controller.control(json!({"op":"host_native_tui"})).await;
+    let prepared = controller.private().await;
+    assert_eq!(prepared["op"], "host_native_tui_ready");
+    let mut asking = Client::connect(&socket).await;
+    asking.send(SessionRequest::Status).await;
+    assert!(matches!(asking.next().await, SessionReply::Status { .. }));
+    controller
+        .control(json!({"op":"host_native_tui_commit","epoch":prepared["epoch"]}))
+        .await;
+    assert_eq!(
+        controller.private().await,
+        json!({"op":"host_native_tui_committed","epoch":prepared["epoch"]})
+    );
+    host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_native_boundary_commits_though_the_agent_answered_before_taking_the_whole_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "tui");
+    // The request names the session, so it is larger than a pipe holds and is
+    // still being written when the agent answers it.
+    args(&mut config).extend([
+        "idle".into(),
+        "early-tui".into(),
+        "session-bytes=1048576".into(),
+    ]);
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut controller = Client::connect(&socket).await;
+    controller.idle_after(0).await;
+    controller.control(json!({"op":"host_native_tui"})).await;
+    let prepared = controller.private().await;
+    assert_eq!(prepared["op"], "host_native_tui_ready");
+    controller
+        .control(json!({"op":"host_native_tui_commit","epoch":prepared["epoch"]}))
+        .await;
+    assert_eq!(
+        controller.private().await,
+        json!({"op":"host_native_tui_committed","epoch":prepared["epoch"]})
+    );
+    host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_relay_without_input_fences_refuses_native_preparation_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "tui");
+    args(&mut config).push("idle".into());
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut controller = Client::connect(&socket).await;
+    controller.idle_after(0).await;
+    let mut relay = Client::connect(&socket).await;
+    relay.control(json!({"op":"host_attach","version":1})).await;
+    assert_eq!(relay.private().await["op"], "host_attached");
+    controller.control(json!({"op":"host_native_tui"})).await;
+    assert_eq!(controller.private().await["op"], "host_native_tui_refused");
+    controller.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn only_the_controller_can_commit_its_current_idle_native_boundary() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = config_in_mode(dir.path(), "tui");

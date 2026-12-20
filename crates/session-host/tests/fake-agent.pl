@@ -8,6 +8,9 @@
 # update N bytes long. Each prompt's first update names, as `mcp`, the MCP
 # servers the session was opened with, and as `account` its FAKE_ACCOUNT. It keeps one earlier session, `kept-1`, which
 # `session/list` names and `session/resume` opens, replaying one update.
+# With `session-bytes=N`, the session it opens has an id N bytes long instead;
+# with `early-tui`, it answers the request for its native interface once it
+# knows the request's id, and reads nothing more.
 use strict;
 use warnings;
 use JSON::PP;
@@ -19,6 +22,7 @@ my %waiting;    # permission id => prompt id it holds up
 my $asked = 0;
 my @mcp;      # names of the MCP servers the session was opened with
 my %mode = map { /^([^=]+)=(.*)$/ ? ($1 => $2) : ($_ => 1) } @ARGV;
+my $session = $mode{'session-bytes'} ? 's' x $mode{'session-bytes'} : 'fake-1';
 
 # Run with no session host to end it, it would outlive the test; it ends
 # by itself, and its host with it, once nothing has reached it for a while.
@@ -36,6 +40,10 @@ sub next_line {
         $searched = length $unread;
         alarm 30;
         my $read = sysread(STDIN, $unread, 1 << 16, length $unread);
+        if ($mode{'early-tui'} && $unread =~ /"id":"(adroit-host-native-[0-9]+)"/) {
+            print $json->encode({jsonrpc => '2.0', id => $1, result => {terminal => {command => 'native-agent'}}}), "\n";
+            sleep 30;
+        }
         next if $read;
         alarm 0;
         return length $unread ? substr($unread, 0, length $unread, '') : undef;
@@ -58,9 +66,9 @@ while (defined(my $line = next_line())) {
         }
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => 'commands'}}), "\n" if $mode{notify};
         @mcp = map { $_->{name} } @{ $msg->{params}{mcpServers} // [] };
-        print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {sessionId => 'fake-1', cwd => $msg->{params}{cwd}}}), "\n";
+        print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {sessionId => $session, cwd => $msg->{params}{cwd}}}), "\n";
         select undef, undef, undef, $mode{'idle-delay'} if $mode{'idle-delay'};
-        print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => {sessionUpdate => 'state_update', state => 'idle', background => []}}}), "\n" if $mode{idle};
+        print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => $session, update => {sessionUpdate => 'state_update', state => 'idle', background => []}}}), "\n" if $mode{idle};
         sleep 30 if $mode{deaf};
     } elsif ($method eq 'session/list') {
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {sessions => [{sessionId => 'kept-1', cwd => $msg->{params}{cwd}, title => 'earlier'}]}}), "\n";

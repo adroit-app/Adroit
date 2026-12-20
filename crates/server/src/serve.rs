@@ -1508,6 +1508,11 @@ async fn answer_once<Request: DeserializeOwned, Reply: Serialize>(
     stream.finish();
 }
 
+/// How long the lock of a server that is gone may outlive it: a process it
+/// was starting holds a copy of every open file until it runs its program,
+/// and the lock with it.
+const LET_GO: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Holds the state folder `state` for this server while the file returned
 /// is open; an error when another server holds it.
 fn lock(state: &Path) -> io::Result<std::fs::File> {
@@ -1516,13 +1521,21 @@ fn lock(state: &Path) -> io::Result<std::fs::File> {
         .truncate(false)
         .write(true)
         .open(state.join("server.lock"))?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(std::fs::TryLockError::WouldBlock) => Err(io::Error::other(format!(
-            "another server already serves {}",
-            state.display()
-        ))),
-        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    let deadline = std::time::Instant::now() + LET_GO;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(io::Error::other(format!(
+                    "another server already serves {}",
+                    state.display()
+                )));
+            }
+            Err(std::fs::TryLockError::Error(e)) => return Err(e),
+        }
     }
 }
 
