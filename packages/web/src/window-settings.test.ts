@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notifyWaiting, ZOOM_LEVELS, zoomLabel, zoomLevel, zoomStep } from "./window-settings.ts";
+import { tellsOf, ZOOM_LEVELS, zoomLabel, zoomLevel, zoomStep } from "./window-settings.ts";
 
 describe("zoomLevel", () => {
   it("keeps a level the window can be zoomed to, and actual size otherwise", () => {
@@ -34,10 +34,16 @@ describe("zoomLabel", () => {
   });
 });
 
-describe("notifyWaiting", () => {
+describe("tellsOf", () => {
   it("is on unless it was turned off", () => {
-    expect(notifyWaiting(null)).toBe(true);
-    expect(notifyWaiting("off")).toBe(false);
-    expect(notifyWaiting("on")).toBe(true);
+    expect(tellsOf(null, null)).toBe(true);
+    expect(tellsOf("off", null)).toBe(false);
+    expect(tellsOf("on", null)).toBe(true);
+  });
+
+  it("stays off where every notification was turned off at once, until it is chosen itself", () => {
+    expect(tellsOf(null, "off")).toBe(false);
+    expect(tellsOf("off", "off")).toBe(false);
+    expect(tellsOf("on", "off")).toBe(true);
   });
 });

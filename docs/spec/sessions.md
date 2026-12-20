@@ -101,11 +101,12 @@ them. One leaves the list once it is answered or read. An interrupted session
 is not listed there; the tree marks it.
 
 While a window is not focused, it tells the user in a system notification
-when a conversation comes to wait for them or finishes a turn unread, once
-each time. Conversations already standing so when the window opens are not
-told of. Choosing the notification brings forward the window that told of it
-and shows that conversation there. In a browser the page asks for leave to
-notify at the first press in it.
+when a conversation comes to wait for them, and when a turn ends unread,
+completed or failed, once each time. The settings choose which of the three
+are told of; all are unless turned off. Conversations already standing so
+when the window opens are not told of. Choosing the notification brings
+forward the window that told of it and shows that conversation there. In a
+browser the page asks for leave to notify at the first press in it.
 
 Running sessions prevent idle system sleep on macOS, and ask logind and the
 GNOME session to prevent it on Linux where they are available. The display

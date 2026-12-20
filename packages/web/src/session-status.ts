@@ -30,7 +30,8 @@ export interface SessionStatus {
   facts: StatusFact[];
 }
 
-const STATES: Readonly<Record<SessionState, string>> = {
+/** What the page calls each state a session is in. */
+export const STATES: Readonly<Record<SessionState, string>> = {
   wait: "Waiting on you",
   run: "Working",
   background: "Running in background",

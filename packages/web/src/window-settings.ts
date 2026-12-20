@@ -1,13 +1,16 @@
 // What the Window settings keep for every machine: how large the desktop
-// app's windows draw everything, and whether a session that comes to wait is
-// told of while the window is elsewhere.
+// app's windows draw everything, and which sessions that come to need the user
+// are told of while the window is elsewhere.
 
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import type { Need } from "./tree-rows.ts";
 
 export const ZOOM_LEVELS: readonly number[] = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75];
 
 const ZOOM = "adroit.zoom";
-const NOTIFY = "adroit.notify-waiting";
+/** Held "off" by whoever turned every notification off at once, before each could be chosen. */
+const NOTIFY_ANY = "adroit.notify-waiting";
+const NOTIFY = "adroit.notify.";
 
 /** The zoom `stored` keeps: one of the levels, or actual size. */
 export function zoomLevel(stored: string | null): number {
@@ -28,9 +31,9 @@ export function zoomLabel(level: number): string {
   return `${Math.round(level * 100)}%`;
 }
 
-/** Whether a session that comes to wait is told of, as `stored` keeps it. */
-export function notifyWaiting(stored: string | null): boolean {
-  return stored !== "off";
+/** Whether the user is told of a need, as `stored` keeps it and, until it was chosen, as `any` keeps all. */
+export function tellsOf(stored: string | null, any: string | null): boolean {
+  return (stored ?? any) !== "off";
 }
 
 export function keptZoom(): number {
@@ -42,13 +45,13 @@ export function keepZoom(level: number): void {
   else localStorage.setItem(ZOOM, String(level));
 }
 
-export function keptNotify(): boolean {
-  return notifyWaiting(localStorage.getItem(NOTIFY));
+/** Whether the user is told of sessions that come to need them for `need`. */
+export function keptNotify(need: Need): boolean {
+  return tellsOf(localStorage.getItem(NOTIFY + need), localStorage.getItem(NOTIFY_ANY));
 }
 
-export function keepNotify(on: boolean): void {
-  if (on) localStorage.removeItem(NOTIFY);
-  else localStorage.setItem(NOTIFY, "off");
+export function keepNotify(need: Need, on: boolean): void {
+  localStorage.setItem(NOTIFY + need, on ? "on" : "off");
 }
 
 /** The level the desktop app's window is zoomed to now. */

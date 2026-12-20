@@ -448,8 +448,8 @@ function tellWaiting(place: Place): void {
   const elected = notifierOf(place);
   const notices = waitingNotices.get(place) ?? new WaitingNotices();
   waitingNotices.set(place, notices);
-  const told = notices.seen(place.sessions);
-  if (told.length === 0 || document.hasFocus() || !elected.mayTell || !keptNotify()) return;
+  const told = notices.seen(place.sessions).filter((one) => keptNotify(one.need));
+  if (told.length === 0 || document.hasFocus() || !elected.mayTell) return;
   if (!("Notification" in globalThis) || Notification.permission !== "granted") return;
   for (const one of told) {
     let shown: Notification;

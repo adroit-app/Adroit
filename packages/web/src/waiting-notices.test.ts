@@ -25,7 +25,7 @@ describe("what the user is told of sessions", () => {
     const notices = new WaitingNotices();
     notices.seen([session("a", { title: "Fix the bug" })]);
     expect(notices.seen([session("a", { title: "Fix the bug", state: "waiting" })])).toEqual([
-      { session: "a", title: "Fix the bug", body: "Waiting for you" },
+      { session: "a", title: "Fix the bug", need: "wait", body: "Waiting on you" },
     ]);
   });
 
@@ -33,8 +33,24 @@ describe("what the user is told of sessions", () => {
     const notices = new WaitingNotices();
     notices.seen([session("a", { code: "zvpw" })]);
     expect(notices.seen([session("a", { code: "zvpw", state: "idle", unread: true })])).toEqual([
-      { session: "a", title: "zvpw", body: "Finished" },
+      { session: "a", title: "zvpw", need: "done", body: "Completed" },
     ]);
+  });
+
+  it("tells of a session whose turn failed unread", () => {
+    const notices = new WaitingNotices();
+    notices.seen([session("a", { code: "zvpw" })]);
+    const failed = session("a", { code: "zvpw", state: "failed", unread: true });
+    expect(notices.seen([failed])).toEqual([
+      { session: "a", title: "zvpw", need: "fail", body: "Failed" },
+    ]);
+    expect(notices.seen([failed])).toEqual([]);
+  });
+
+  it("tells nothing of a turn that failed in sight", () => {
+    const notices = new WaitingNotices();
+    notices.seen([session("a")]);
+    expect(notices.seen([session("a", { state: "failed" })])).toEqual([]);
   });
 
   it("tells nothing of a turn that finished in sight, nor of one looked at since", () => {

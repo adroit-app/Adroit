@@ -3,6 +3,7 @@
 
 import { element } from "./dom.ts";
 import type { AskServer } from "./server.ts";
+import { STATES } from "./session-status.ts";
 import {
   choice,
   numberField,
@@ -13,6 +14,7 @@ import {
   toggle,
 } from "./settings-form.ts";
 import { keepFont, keptFont, terminalFont } from "./theme.ts";
+import type { Need } from "./tree-rows.ts";
 import {
   keepNotify,
   keepZoom,
@@ -22,27 +24,38 @@ import {
   zoomLabel,
 } from "./window-settings.ts";
 
-/** The Window page; the zoom only where the app draws the page, as a browser zooms itself. */
-export function windowPage(app: boolean): HTMLElement[] {
-  const notifySaid = saidLine();
-  const notify = toggle(keptNotify(), (on) => {
-    keepNotify(on);
-    notifySaid.classList.toggle("wrong", false);
-    notifySaid.textContent = "";
+const NOTIFIED: readonly (readonly [need: Need, hint: string])[] = [
+  ["wait", "When a session starts waiting on you, while no window is in front."],
+  ["done", "When a turn completes, while no window is in front."],
+  ["fail", "When a turn fails, while no window is in front."],
+];
+
+/** Whether the system's notifications tell of sessions that need the user for `need`. */
+function notifyRow(need: Need, hint: string): HTMLElement {
+  const said = saidLine();
+  const notify = toggle(keptNotify(need), (on) => {
+    keepNotify(need, on);
+    said.classList.toggle("wrong", false);
+    said.textContent = "";
     if (!on || !("Notification" in globalThis)) return;
     const told = (permission: NotificationPermission) => {
       if (permission !== "denied") return;
-      notifySaid.classList.add("wrong");
-      notifySaid.textContent = "Notifications are turned off for it in the system's settings.";
+      said.classList.add("wrong");
+      said.textContent = "Notifications are turned off for it in the system's settings.";
     };
     if (Notification.permission === "default") void Notification.requestPermission().then(told);
     else told(Notification.permission);
   });
+  return settingRow({ label: STATES[need], hint, said }, notify);
+}
+
+/** The Window page; the zoom only where the app draws the page, as a browser zooms itself. */
+export function windowPage(app: boolean): HTMLElement[] {
   return [
-    settingGroup(
-      undefined,
-      ...(app
-        ? [
+    ...(app
+      ? [
+          settingGroup(
+            undefined,
             settingRow(
               {
                 label: "Zoom",
@@ -54,17 +67,10 @@ export function windowPage(app: boolean): HTMLElement[] {
                 (value) => keepZoom(Number(value)),
               ),
             ),
-          ]
-        : []),
-      settingRow(
-        {
-          label: "Notify when a session waits or finishes",
-          hint: "A notification when a session starts waiting on you, or finishes a turn, while the window is not in front.",
-          said: notifySaid,
-        },
-        notify,
-      ),
-    ),
+          ),
+        ]
+      : []),
+    settingGroup("Notifications", ...NOTIFIED.map(([need, hint]) => notifyRow(need, hint))),
   ];
 }
 

@@ -30,6 +30,7 @@ import { namedTheme } from "../src/themes.ts";
 import type { Tree } from "../src/timeline.ts";
 import { standing } from "../src/tree-rows.ts";
 import { showView } from "../src/view-dialog.ts";
+import { keptNotify } from "../src/window-settings.ts";
 import {
   ADDED,
   fakeConversation,
@@ -1114,7 +1115,37 @@ export const SettingsEditorOfTheApp: StoryObj = {
   render: () =>
     settings("editor", { editors: async () => [{ id: "adroit.neovim", name: "Neovim" }] }),
 };
-export const SettingsWindow: StoryObj = { render: () => settings("window") };
+function forgetNotify(): void {
+  for (const key of ["notify-waiting", "notify.wait", "notify.done", "notify.fail"])
+    localStorage.removeItem(`adroit.${key}`);
+}
+/** The notifications of who had turned them all off, with one turned on again. */
+export const SettingsWindow: StoryObj = {
+  render: () => {
+    forgetNotify();
+    localStorage.setItem("adroit.notify-waiting", "off");
+    return settings("window");
+  },
+  play: async ({ canvasElement }) => {
+    const toggles = () =>
+      [...canvasElement.querySelectorAll<HTMLInputElement>('input[role="switch"]')].map(
+        (one) => [one.ariaLabel, one.checked] as const,
+      );
+    try {
+      expect(toggles()).toEqual([
+        ["Waiting on you", false],
+        ["Completed", false],
+        ["Failed", false],
+      ]);
+      canvasElement.querySelector<HTMLInputElement>('input[aria-label="Failed"]')?.click();
+      expect(keptNotify("fail")).toBe(true);
+      expect(keptNotify("wait")).toBe(false);
+      expect(keptNotify("done")).toBe(false);
+    } finally {
+      forgetNotify();
+    }
+  },
+};
 export const SettingsAbout: StoryObj = { render: () => settings("about") };
 export const SettingsAboutOfTheApp: StoryObj = {
   render: () =>
