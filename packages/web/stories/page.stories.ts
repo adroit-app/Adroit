@@ -404,8 +404,7 @@ export const SignedInFromTerminal: StoryObj = {
     const card = () => chat.shadowRoot?.querySelector(".signin");
     await waitFor(() => expect(card()).toBeTruthy());
     card()?.querySelector<HTMLButtonElement>("button")?.click();
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(card()?.textContent).not.toContain("Continue");
+    await waitFor(() => expect(card()?.textContent).toContain("Continue"));
     dispatchEvent(new Event("fixture-signed-in"));
     await waitFor(() => expect(chat.shadowRoot?.textContent).toContain("Send again?"));
     expect(card()).toBeFalsy();

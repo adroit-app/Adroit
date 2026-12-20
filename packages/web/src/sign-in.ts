@@ -26,8 +26,6 @@ export interface SignIn {
 
 /** A sign-in under way in its terminal. */
 export interface SigningIn {
-  /** Whether the machine can say how the account's sign-in stands. */
-  readonly readable: boolean;
   /** Whether the account is signed in once the terminal is over, as `SignIn.signedIn` says it. */
   readonly signedIn: Promise<boolean>;
 }
@@ -111,8 +109,7 @@ export function profileSignIn(
       open.set(named, beginning);
       const { terminal, signedIn } = await beginning;
       if (under) void shown(terminal);
-      const readable = (await readStatus(named)) !== "unknown";
-      return { readable, signedIn };
+      return { signedIn };
     },
     async signedIn() {
       const named = agent();

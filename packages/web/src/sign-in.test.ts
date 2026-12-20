@@ -119,14 +119,14 @@ describe("signing in from a conversation", () => {
           }),
         () => {},
       );
-      const { readable, signedIn } = await signIn.open();
+      const { signedIn } = await signIn.open();
       over();
-      return { readable, signedIn: await signedIn };
+      return signedIn;
     };
 
-    expect(await ending("signedIn")).toEqual({ readable: true, signedIn: true });
-    expect(await ending("signedOut")).toEqual({ readable: true, signedIn: false });
-    expect(await ending("unknown")).toEqual({ readable: false, signedIn: false });
+    expect(await ending("signedIn")).toBe(true);
+    expect(await ending("signedOut")).toBe(false);
+    expect(await ending("unknown")).toBe(false);
   });
 
   it("shows the terminal still open again rather than opening another", async () => {

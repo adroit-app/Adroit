@@ -195,8 +195,8 @@ rather than only saying it failed. The sign-in runs in a terminal, as
 window goes on by itself: a stopped session is continued, the offer to sign in
 goes from every conversation it shows of that account, and the prompt that
 waited for it can be sent again. The offer also goes once the agent works
-again. For an agent whose sign-in cannot be read, the user says when it is
-done.
+again. The user can also say that the sign-in is done, and does so for an
+agent whose sign-in cannot be read.
 
 Where a draft starts is chosen under its "Starts in" field: scratch, the
 folders the machine's sessions started in lately, and, once a path is typed,
