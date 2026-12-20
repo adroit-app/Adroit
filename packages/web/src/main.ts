@@ -203,7 +203,7 @@ import {
   standing,
   windowName,
 } from "./tree-rows.ts";
-import { UnsettledPrompts } from "./unsettled.ts";
+import { showsAgain, UnsettledPrompts } from "./unsettled.ts";
 import { showView } from "./view-dialog.ts";
 import { fitViewport } from "./viewport.ts";
 import { WaitingNotices } from "./waiting-notices.ts";
@@ -2840,6 +2840,7 @@ async function showSession(
       if (current())
         showOn(place)("Could not save the session name", element("p", {}, String(error)));
     }),
+    connection.position,
   );
   // An agent may take long to say it took its first prompt in: until then the
   // prompt is shown as one sent here.
@@ -2887,7 +2888,7 @@ async function showSession(
   const draft = bindPromptDraft(chat, promptDrafts, place.drafts, id);
   const prompt = desktop ? await promptInNeovim(desktop) : undefined;
   if (prompt) chat.promptInput = prompt;
-  void unsettled.restore(place.drafts, id, connection, chat, promptDrafts);
+  void unsettled.restore(place.drafts, id, showsAgain(chat, connection), chat, promptDrafts);
   const cwd = session.cwd;
   let screen: SessionScreen | undefined;
   let wasNative = false;
@@ -2934,10 +2935,17 @@ async function showSession(
             if (current())
               showOn(place)("Could not save the session name", element("p", {}, String(error)));
           }),
+          connection.position,
         ),
       };
       draft.retarget(next.id, true);
-      void unsettled.restore(place.drafts, next.id, connection, chat, promptDrafts);
+      void unsettled.restore(
+        place.drafts,
+        next.id,
+        showsAgain(chat, connection),
+        chat,
+        promptDrafts,
+      );
       place.sessions = [next, ...place.sessions.filter((one) => one.id !== next.id)];
       native.update(next, connection.nativeTui);
       screen?.update(next);

@@ -98,6 +98,33 @@ const answered = (seq: number, id: string) => ({
   acp: { jsonrpc: "2.0", id, result: { outcome: { outcome: "cancelled" } } },
 });
 
+const entry = (seq: number, acp: Record<string, unknown>) => ({
+  op: "entry",
+  seq,
+  at: 0,
+  acp: { jsonrpc: "2.0", ...acp },
+});
+const sentPrompt = (seq: number, key: string, text: string) =>
+  entry(seq, {
+    id: seq,
+    method: "session/prompt",
+    params: { sessionId: "s1", idempotencyKey: key, prompt: [{ type: "text", text }] },
+  });
+const userMessage = (seq: number, text: string) =>
+  entry(seq, {
+    method: "session/update",
+    params: {
+      sessionId: "s1",
+      update: {
+        sessionUpdate: "user_message",
+        messageId: `m${seq}`,
+        content: [{ type: "text", text }],
+      },
+    },
+  });
+const cancelled = (seq: number) =>
+  entry(seq, { method: "session/cancel", params: { sessionId: "s1" } });
+
 /** A chat that records what it is told, and answers each question `answer`. */
 function recorder(answer: RequestPermissionResponse = { outcome: { outcome: "cancelled" } }) {
   const said: string[] = [];
@@ -496,37 +523,185 @@ describe("sessionChat", () => {
     expect(unanswered(new Error("the link failed"))).toBe(true);
   });
 
-  it("tells, once caught up, whether the host took a prompt sent under a key", async () => {
+  it("tells, once caught up, what became of a prompt sent under a key", async () => {
     const stream = new FakeStream();
     const chat = await opened(stream);
-    const taken = (seq: number, key: string) => ({
-      op: "entry",
-      seq,
-      at: 0,
-      acp: {
-        jsonrpc: "2.0",
-        id: seq,
-        method: "session/prompt",
-        params: { sessionId: "s1", idempotencyKey: key, prompt: [] },
-      },
-    });
 
-    const asked = chat.took("k1");
-    const other = chat.took("k2");
-    stream.reply(taken(1, "k1"), { op: "caught_up", last: 1 });
+    const waiting = chat.fate("k1");
+    const lost = chat.fate("k2");
+    stream.reply(sentPrompt(1, "k1", "hi"), { op: "caught_up", last: 1 });
 
-    await expect(asked).resolves.toBe(true);
-    await expect(other).resolves.toBe(false);
+    await expect(waiting).resolves.toBe("waiting");
+    await expect(lost).resolves.toBe("lost");
   });
 
-  it("cannot tell a prompt was never taken once the log has let its start go", async () => {
+  it("tells a prompt the conversation shows apart from one the agent has yet to take in", async () => {
     const stream = new FakeStream();
     const chat = await opened(stream);
 
-    const asked = chat.took("k1");
-    stream.reply({ op: "truncated", first: 40 }, { op: "caught_up", last: 41 });
+    stream.reply(
+      userMessage(1, "again"),
+      sentPrompt(2, "k1", "hi"),
+      sentPrompt(3, "k2", "again"),
+      userMessage(4, "hi"),
+      { op: "caught_up", last: 4 },
+    );
+
+    await expect(chat.fate("k1")).resolves.toBe("told");
+    await expect(chat.fate("k2")).resolves.toBe("waiting");
+  });
+
+  it("takes no prompt for another that says the same beside other images", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+    const shot = (name: string) => [
+      { type: "resource_link", name, uri: `file:///blobs/${name}`, mimeType: "image/png" },
+    ];
+    const sends = (seq: number, key: string, prompt: unknown) =>
+      entry(seq, {
+        id: seq,
+        method: "session/prompt",
+        params: { sessionId: "s1", idempotencyKey: key, prompt },
+      });
+
+    stream.reply(
+      sends(1, "a", shot("a")),
+      sends(2, "b", shot("b")),
+      entry(3, {
+        method: "session/update",
+        params: {
+          sessionId: "s1",
+          update: { sessionUpdate: "user_message", messageId: "m1", content: shot("a") },
+        },
+      }),
+      { op: "caught_up", last: 3 },
+    );
+
+    await expect(chat.fate("a")).resolves.toBe("told");
+    await expect(chat.fate("b")).resolves.toBe("waiting");
+  });
+
+  it("tells a prompt still queued as waiting, though one that says the same was taken in", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+
+    stream.reply(
+      sentPrompt(1, "first", "go on"),
+      sentPrompt(2, "second", "go on"),
+      userMessage(3, "go on"),
+      entry(4, {
+        method: "_acp-adapter/queue/changed",
+        params: {
+          sessionId: "s1",
+          prompts: [{ promptId: "p2", prompt: [{ type: "text", text: "go on" }] }],
+        },
+      }),
+      { op: "caught_up", last: 4 },
+    );
+
+    await expect(chat.fate("second")).resolves.toBe("waiting");
+  });
+
+  it("tells a prompt a cancel dropped before the agent took it in as lost", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+
+    stream.reply(
+      sentPrompt(1, "taken", "one"),
+      userMessage(2, "one"),
+      sentPrompt(3, "dropped", "two"),
+      cancelled(4),
+      sentPrompt(5, "after", "three"),
+      { op: "caught_up", last: 5 },
+    );
+
+    await expect(chat.fate("taken")).resolves.toBe("told");
+    await expect(chat.fate("dropped")).resolves.toBe("lost");
+    await expect(chat.fate("after")).resolves.toBe("waiting");
+  });
+
+  it("tells a cancelled prompt as lost, though one that says the same was taken in", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+
+    stream.reply(
+      sentPrompt(1, "first", "go on"),
+      sentPrompt(2, "second", "go on"),
+      userMessage(3, "go on"),
+      cancelled(4),
+      sentPrompt(5, "third", "go on"),
+      userMessage(6, "go on"),
+      { op: "caught_up", last: 6 },
+    );
+
+    await expect(chat.fate("first")).resolves.toBe("told");
+    await expect(chat.fate("second")).resolves.toBe("lost");
+    await expect(chat.fate("third")).resolves.toBe("told");
+  });
+
+  it("places a prompt behind those that say the same and were not taken in", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+    const says = (text: string) => [{ type: "text" as const, text }];
+
+    stream.reply(
+      sentPrompt(1, "taken", "one"),
+      userMessage(2, "one"),
+      sentPrompt(3, "dropped", "go on"),
+      cancelled(4),
+      sentPrompt(5, "another client's", "go on"),
+      sentPrompt(6, "held", "go on"),
+      update(7, "x"),
+      { op: "caught_up", last: 7 },
+    );
+    await chat.replayed();
+
+    expect(chat.position(says("go on"))).toBe(4);
+    expect(chat.position(says("one"))).toBe(7);
+    expect(chat.position(says("new"))).toBe(7);
+  });
+
+  it("tells a prompt held by an agent since started anew as lost, not to be run unasked", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+
+    stream.reply(
+      sentPrompt(1, "held", "later"),
+      userMessage(2, "older"),
+      entry(3, {
+        method: "session/update",
+        params: { sessionId: "s1", update: { sessionUpdate: "replay_complete" } },
+      }),
+      sentPrompt(4, "since", "now"),
+      { op: "caught_up", last: 4 },
+    );
+
+    await expect(chat.fate("held")).resolves.toBe("lost");
+    await expect(chat.fate("since")).resolves.toBe("waiting");
+  });
+
+  it("cannot tell a prompt's fate once the log has let go of where it may be", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+
+    const asked = chat.fate("k1");
+    const later = chat.fate("k1", 39);
+    stream.reply({ op: "truncated", first: 40 }, update(40, "x"), { op: "caught_up", last: 40 });
+    while (!stream.sent.some((m) => (m as { op: string }).op === "earlier")) await settle();
+    stream.reply({ op: "earlier", entries: [], more: false });
 
     await expect(asked).rejects.toThrow();
+    await expect(later).resolves.toBe("lost");
+  });
+
+  it("leaves a prompt sent once the stream was given up unanswered", async () => {
+    const stream = new FakeStream();
+    const chat = await opened(stream);
+    chat.close();
+
+    const error = await chat.prompt({ prompt: [], idempotencyKey: "k1" }).catch((e: unknown) => e);
+
+    expect(unanswered(error)).toBe(true);
   });
 
   it("rejects a prompt the agent refused with its error", async () => {
@@ -1039,6 +1214,36 @@ describe("prompts sent during a turn", () => {
     expect(await withdrawn).toBe(true);
   });
 
+  it("sends a prompt again under its first key, known to the chat by its new one", async () => {
+    const s = stream();
+    const chat = await queued(s);
+    const told: unknown[] = [];
+    chat.connect({ ...recorder().client, queueChanged: (queue) => told.push(queue) });
+    s.reply(
+      adapter(1, "_acp-adapter/queue/changed", {
+        sessionId: "s1",
+        prompts: [{ promptId: "p1", prompt: [{ type: "text", text: "hi" }], delivery: "next" }],
+      }),
+    );
+    await settle();
+
+    void chat.prompt({
+      prompt: [{ type: "text", text: "hi" }],
+      idempotencyKey: "new",
+      sentAs: "first",
+    });
+    while (prompts(s).length === 0) await settle();
+
+    expect(prompts(s)[0]?.params).toMatchObject({ idempotencyKey: "first" });
+    expect(told.at(-1)).toEqual([{ idempotencyKey: "new", delivery: "next" }]);
+    void chat.withdraw?.("new");
+    while (!s.acp().some((m) => m.method === "_acp-adapter/queue/remove")) await settle();
+    expect(s.acp().find((m) => m.method === "_acp-adapter/queue/remove")?.params).toEqual({
+      sessionId: "s1",
+      promptId: "p1",
+    });
+  });
+
   it("finds no queued prompt the queue has not listed", async () => {
     const chat = await queued(stream());
     expect(await chat.deliver?.("unknown", "now")).toBe("absent");
@@ -1172,13 +1377,92 @@ describe("resuming from a saved copy of the conversation", () => {
     expect(asked.map((one) => (one as { title?: string }).title)).toEqual(["q"]);
   });
 
-  it("does not claim a prompt was never taken, as the log before the copy is not read", async () => {
+  const asksEarlier = (stream: FakeStream) =>
+    stream.sent.filter((m) => (m as { op: string }).op === "earlier");
+
+  it("reads the log back from the copy to tell the fate of a prompt sent before it", async () => {
     const stream = new FakeStream();
     const { chat } = await resumed(stream);
     stream.reply({ op: "caught_up", last: 4 });
     const connection = await chat;
 
-    await expect(connection.took("k")).rejects.toThrow();
+    const waiting = connection.fate("k", 1);
+    while (asksEarlier(stream).length === 0) await settle();
+    expect(asksEarlier(stream)).toEqual([expect.objectContaining({ before: 5 })]);
+    stream.reply({ op: "earlier", entries: [update(4, "old")], more: true });
+    while (asksEarlier(stream).length === 1) await settle();
+    expect(asksEarlier(stream)[1]).toMatchObject({ before: 4 });
+    stream.reply({
+      op: "earlier",
+      entries: [update(2, "older"), sentPrompt(3, "k", "hi")],
+      more: true,
+    });
+
+    await expect(waiting).resolves.toBe("waiting");
+    expect(asksEarlier(stream)).toHaveLength(2);
+  });
+
+  it("tells of a cancel that comes while the log is read back", async () => {
+    const stream = new FakeStream();
+    const { chat } = await resumed(stream);
+    stream.reply({ op: "caught_up", last: 4 });
+    const connection = await chat;
+
+    const fate = connection.fate("k", 2);
+    while (asksEarlier(stream).length === 0) await settle();
+    stream.reply(cancelled(5), {
+      op: "earlier",
+      entries: [sentPrompt(3, "k", "hi"), update(4, "old")],
+      more: true,
+    });
+
+    await expect(fate).resolves.toBe("lost");
+  });
+
+  it("tells a prompt the log never held as lost, though it goes on from a copy", async () => {
+    const stream = new FakeStream();
+    const { chat } = await resumed(stream);
+    stream.reply({ op: "caught_up", last: 4 });
+    const connection = await chat;
+
+    await expect(connection.fate("k", 4)).resolves.toBe("lost");
+    const older = connection.fate("k", 3);
+    while (asksEarlier(stream).length === 0) await settle();
+    stream.reply({ op: "earlier", entries: [update(4, "old")], more: true });
+    await expect(older).resolves.toBe("lost");
+  });
+
+  it("cannot tell a prompt's fate when the log let go of it before the copy", async () => {
+    const stream = new FakeStream();
+    const { chat } = await resumed(stream);
+    stream.reply({ op: "caught_up", last: 4 });
+    const connection = await chat;
+
+    const asked = connection.fate("k");
+    while (asksEarlier(stream).length === 0) await settle();
+    stream.reply({ op: "earlier", entries: [update(4, "old")], more: false });
+    while (asksEarlier(stream).length === 1) await settle();
+    stream.reply({ op: "earlier", entries: [], more: false });
+
+    await expect(asked).rejects.toThrow();
+  });
+
+  it("keeps what a fate reads apart from the history the chat asks for at once", async () => {
+    const stream = new FakeStream();
+    const { chat } = await resumed(stream, { ...saved, seqs: [4] } as typeof saved);
+    stream.reply({ op: "caught_up", last: 4 });
+    const connection = await chat;
+
+    const history = connection.earlier?.();
+    const fate = connection.fate("k", 2);
+    while (asksEarlier(stream).length < 2) await settle();
+    stream.reply(
+      { op: "earlier", entries: [update(1, "first")], more: false },
+      { op: "earlier", entries: [sentPrompt(3, "k", "hi"), update(4, "old")], more: true },
+    );
+
+    await expect(fate).resolves.toBe("waiting");
+    expect((await history)?.updates).toHaveLength(1);
   });
 
   it.each([

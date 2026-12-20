@@ -89,8 +89,25 @@ export interface Blobs {
   nameOf(uri: string): string | undefined;
 }
 
+/**
+ * What became of a prompt whose answer never came: `lost`, as the host never
+ * took it, or the agent holding it was cancelled or started anew before taking
+ * it in; `waiting`, as the host took it and the conversation has yet to show
+ * it; or `told` in the conversation.
+ */
+export type PromptFate = "lost" | "waiting" | "told";
+
+type PromptRequest = Parameters<ChatConnection["prompt"]>[0] & {
+  /**
+   * The key the prompt was first sent under, when it is sent again: the agent
+   * side runs it once, while the chat knows it by `idempotencyKey`.
+   */
+  sentAs?: string;
+};
+
 /** A session's chat connection, held until the page gives it up. */
 export interface SessionChat extends ChatConnection {
+  prompt(request: PromptRequest): Promise<PromptResponse>;
   readonly readOnly: boolean;
   /** The adapter can prepare a native terminal continuation. */
   readonly nativeTui: boolean;
@@ -99,10 +116,17 @@ export interface SessionChat extends ChatConnection {
   /** Resolves after entries through this sequence have reached the chat client. */
   displayed(through: number): Promise<void>;
   /**
-   * Resolves, once the log has been told up to now, whether the host took a
-   * prompt sent under `idempotencyKey`; rejects when the stream ends first.
+   * Where in the host's log to read from for what becomes of `prompt`, sent
+   * now: after the last entry received, or before the first prompt that says
+   * the same and was not yet taken in, as a message shows only what was said.
    */
-  took(idempotencyKey: string): Promise<boolean>;
+  position(prompt: ContentBlock[]): number;
+  /**
+   * Resolves, once the log has been told up to now, what became of a prompt
+   * sent under `idempotencyKey` when the log was at `after`; rejects when the
+   * stream ends first, or the log no longer reaches back to `after`.
+   */
+  fate(idempotencyKey: string, after?: number): Promise<PromptFate>;
   /** Gives the stream up; the chat is told nothing more. */
   close(): void;
 }
@@ -174,11 +198,13 @@ class Session {
    * before it; null where a saved copy did not say.
    */
   #oldest: number | null = 1;
-  #earlierAnswer:
-    | { resolve(answer: { entries: Entry[]; more: boolean }): void; reject(error: Error): void }
-    | undefined;
-  /** The host let the start of the log go before telling it. */
-  #cut = false;
+  /** Those asking for earlier entries, in the order the host answers them. */
+  #earlierAnswers: Array<{
+    resolve(answer: { entries: Entry[]; more: boolean }): void;
+    reject(error: Error): void;
+  }> = [];
+  /** Every entry after this one was told; those up to it only where `earlier` reads them back. */
+  #toldAfter = 0;
   /** The agent's questions no one has answered, by id. */
   readonly #open = new Map<string | number, Message>();
   /** Those already put to the connected chat, each withdrawn from it by its controller. */
@@ -199,6 +225,8 @@ class Session {
    * acp-adapter queues it under once its queue lists it.
    */
   #sent: Array<{ key: string; said: string; promptId?: string }> = [];
+  /** The prompts the queue last listed. */
+  #queue: HeldPrompt[] = [];
 
   constructor(stream: Channel, blobs: Blobs | undefined, options: SessionChatOptions) {
     this.#stream = stream;
@@ -211,7 +239,7 @@ class Session {
         this.#seqs.push(resume.seqs?.[at] ?? 0);
       });
       this.#received = resume.through;
-      this.#cut = true;
+      this.#toldAfter = resume.through;
       this.#oldest = resume.seqs ? (resume.seqs[0] ?? resume.through + 1) : null;
     }
   }
@@ -221,10 +249,7 @@ class Session {
     for (;;) {
       const before = this.#oldest;
       if (before === null || before <= 1) return { updates: [], more: false };
-      const answer = await new Promise<{ entries: Entry[]; more: boolean }>((resolve, reject) => {
-        this.#earlierAnswer = { resolve, reject };
-        this.#send({ op: "earlier", before, most: EARLIER_RUN }).catch(reject);
-      });
+      const answer = await this.#askEarlier(before);
       this.#oldest = answer.more ? (answer.entries[0]?.seq ?? 1) : 1;
       const run = answer.entries.filter(
         (entry) =>
@@ -247,6 +272,32 @@ class Session {
       this.#historyChanged();
       if (updates.length > 0 || this.#oldest <= 1) return { updates, more: this.#oldest > 1 };
     }
+  }
+
+  #askEarlier(before: number): Promise<{ entries: Entry[]; more: boolean }> {
+    if (this.#ended !== undefined) return Promise.reject(new Error("the session ended"));
+    return new Promise((resolve, reject) => {
+      this.#earlierAnswers.push({ resolve, reject });
+      this.#send({ op: "earlier", before, most: EARLIER_RUN }).catch(reject);
+    });
+  }
+
+  /** The host's log after `after`, read back from the host where it was not told. */
+  async #logAfter(after: number): Promise<Message[]> {
+    const read: Message[] = [];
+    let before = this.#toldAfter + 1;
+    while (before > after + 1) {
+      const { entries } = await this.#askEarlier(before);
+      const first = entries[0];
+      if (!first) throw new Error("the log no longer reaches back to where the prompt may be");
+      read.unshift(...entries.filter((entry) => entry.seq > after).map((entry) => entry.acp));
+      before = first.seq;
+    }
+    // Taken last, as more may be told while the rest is read back.
+    const told = this.#log.filter(
+      (_, at) => (this.#seqs[at] ?? 0) > Math.max(after, this.#toldAfter),
+    );
+    return [...read, ...told];
   }
 
   async open(): Promise<SessionChat> {
@@ -310,20 +361,21 @@ class Session {
         }
         await this.#telling;
       },
-      took: async (key) => {
+      position: (prompt) => {
+        const said = contentKey(prompt);
+        const first = promptsIn(this.#log).find(
+          (one) => one.said === said && !one.taken && !one.dropped,
+        );
+        return first ? (this.#seqs[first.at] ?? 1) - 1 : this.#received;
+      },
+
+      fate: async (key, after = 0) => {
         while (!this.#caughtUp) {
           if (this.#ended !== undefined)
             throw new Error("the session ended before its log was told");
           await new Promise<void>((resolve) => this.#progress.add(resolve));
         }
-        const took = this.#log.some(
-          (message) =>
-            message.method === "session/prompt" &&
-            (message.params as { idempotencyKey?: unknown } | undefined)?.idempotencyKey === key,
-        );
-        if (!took && this.#cut)
-          throw new Error("the log no longer holds its start, where the prompt may be");
-        return took;
+        return fateOf(key, await this.#logAfter(after), this.#queue);
       },
       abilities: extensions
         ? { withdraw: true, ...(delivering ? { delivery: delivering } : {}) }
@@ -362,16 +414,18 @@ class Session {
             },
           }
         : {}),
-      prompt: ({ prompt, idempotencyKey, delivery }) => {
+      prompt: ({ prompt, idempotencyKey, delivery, sentAs }) => {
         if (this.#readOnly) return Promise.reject(new Error("the session is stopped"));
         const send = (content: ContentBlock[]) => {
           const submission = { key: idempotencyKey, said: JSON.stringify(content) };
           this.#sent.push(submission);
+          // The queue listed it when it was first sent, and will not again.
+          if (sentAs !== undefined) this.#queueChanged({ prompts: this.#queue });
           return (
             this.#request("session/prompt", {
               sessionId: this.#sessionId,
               prompt: content,
-              idempotencyKey,
+              idempotencyKey: sentAs ?? idempotencyKey,
               ...(delivery && extensions ? { _meta: { acpAdapter: { delivery } } } : {}),
             }) as Promise<PromptResponse>
           ).finally(() => {
@@ -470,12 +524,11 @@ class Session {
         this.#progress.clear();
         return;
       case "truncated":
-        this.#cut = true;
+        this.#toldAfter = reply.first - 1;
         if (this.#options.resume) this.#refuse();
         return;
       case "earlier":
-        this.#earlierAnswer?.resolve(reply);
-        this.#earlierAnswer = undefined;
+        this.#earlierAnswers.shift()?.resolve(reply);
         return;
       case "caught_up":
         if (this.#options.resume && !this.#caughtUp) {
@@ -571,6 +624,7 @@ class Session {
    * as a guess could change another prompt.
    */
   #queueChanged({ prompts = [] }: { prompts?: HeldPrompt[] }): void {
+    this.#queue = prompts;
     const known = new Set(this.#sent.map((sent) => sent.promptId));
     for (const held of prompts) {
       if (known.has(held.promptId)) continue;
@@ -788,19 +842,12 @@ class Session {
     this.#progress.clear();
     this.#failed(new Error(error ?? "the session ended"));
     for (const [, resolve] of this.#waiting) {
-      resolve({
-        jsonrpc: "2.0",
-        error: {
-          code: -32603,
-          message: error ?? "the session ended",
-          data: { unanswered: true },
-        },
-      });
+      resolve({ jsonrpc: "2.0", error: unansweredError(error) });
     }
     this.#waiting.clear();
     this.#client?.closed?.(error);
-    this.#earlierAnswer?.reject(new Error(error ?? "the session ended"));
-    this.#earlierAnswer = undefined;
+    for (const asked of this.#earlierAnswers) asked.reject(new Error(error ?? "the session ended"));
+    this.#earlierAnswers = [];
     this.#stream.close();
   }
 
@@ -810,6 +857,8 @@ class Session {
   }
 
   async #ask(id: string | number, method: string, params: unknown): Promise<unknown> {
+    // No answer can come any more, whether or not the stream says so.
+    if (this.#ended !== undefined) throw unansweredError(this.#ended);
     const answered = new Promise<Message>((resolve) => this.#waiting.set(id, resolve));
     await this.#send({ op: "acp", acp: { jsonrpc: "2.0", id, method, params } });
     const answer = await answered;
@@ -828,6 +877,80 @@ class Session {
     this.#sending = sent.catch(() => {});
     return sent;
   }
+}
+
+function unansweredError(error: string | null): NonNullable<Message["error"]> {
+  return {
+    code: -32603,
+    message: error ?? "the session ended",
+    data: { unanswered: true },
+  };
+}
+
+/** What a log tells of a prompt: a message may have shown it, or the agent holding it let go of it. */
+interface LoggedPrompt {
+  key: unknown;
+  said: string;
+  /** Where in the log it was first sent. */
+  at: number;
+  taken: boolean;
+  dropped: boolean;
+}
+
+/** The prompts `log` holds, in the order first sent, each with what became of it. */
+function promptsIn(log: Message[]): LoggedPrompt[] {
+  const sent = new Map<unknown, LoggedPrompt>();
+  log.forEach((message, at) => {
+    const update = updateOf(message);
+    if (message.method === "session/prompt") {
+      const asked = message.params as { idempotencyKey?: unknown; prompt?: unknown };
+      const key = asked.idempotencyKey ?? message;
+      const before = sent.get(key);
+      if (!before) {
+        const said = contentKey(asked.prompt);
+        sent.set(key, { key, said, at, taken: false, dropped: false });
+      } else if (!before.taken) before.dropped = false;
+    } else if (
+      message.method === "session/cancel" ||
+      // An agent started anew replays its history, and holds no prompt sent before.
+      update?.sessionUpdate === "replay_complete"
+    ) {
+      for (const one of sent.values()) one.dropped = true;
+    } else if (update?.sessionUpdate === "user_message") {
+      // The message names no prompt: it stands for one that says the same,
+      // rather one the agent still held than one dropped.
+      const said = contentKey(update.content);
+      const same = [...sent.values()].filter((one) => !one.taken && one.said === said);
+      const taken = same.find((one) => !one.dropped) ?? same[0];
+      if (taken) taken.taken = true;
+    }
+  });
+  return [...sent.values()];
+}
+
+function fateOf(key: string, log: Message[], queue: HeldPrompt[]): PromptFate {
+  const one = promptsIn(log).find((prompt) => prompt.key === key);
+  if (!one) return "lost";
+  if (one.dropped) return one.taken ? "told" : "lost";
+  // The message may stand for a prompt sent before this log: one still queued was not taken in.
+  const queued = queue.some((held) => contentKey(held.prompt) === one.said);
+  return one.taken && !queued ? "told" : "waiting";
+}
+
+function updateOf(message: Message): UpdateSessionNotification["update"] | undefined {
+  if (message.method !== "session/update") return undefined;
+  return (message.params as UpdateSessionNotification).update;
+}
+
+/** What `content` says, whatever order or optional fields its blocks are written with. */
+function contentKey(content: unknown): string {
+  if (!Array.isArray(content)) return "";
+  return JSON.stringify(
+    content.map((block: { type?: unknown; text?: unknown; uri?: unknown; data?: unknown }) => [
+      block.type,
+      block.text ?? block.uri ?? block.data ?? block,
+    ]),
+  );
 }
 
 function cancelledRequest(message: Message): string | number | undefined {

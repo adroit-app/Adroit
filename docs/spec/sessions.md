@@ -222,9 +222,13 @@ and keeps the draft; it never falls back to the current work.
 A start that supplies a base without asking for a new worktree is refused
 before creating a session.
 
-A prompt a window sent as its link failed is neither lost nor sent twice.
-Once the window links again, a prompt the session took stays in its
-conversation, and one it never took goes back into that window's prompt,
-ahead of what was being written there, or is sent again as it was sent when
-it holds more than text. A prompt the session's log no longer reaches back
-to is not given back, since whether it was taken cannot be told.
+A prompt not yet answered when its link failed, or when its conversation was
+closed or gave its place to another view, is neither lost nor sent twice.
+Once the window shows the conversation again, a prompt the session took
+stays in it, shown as sent or queued until the agent takes it in. One the
+session never took, or whose agent was cancelled or started anew before
+taking it in, goes back into that window's prompt, ahead of what was being
+written there, or is shown and sent again as it was sent when it holds more
+than text.
+A prompt the session's log no longer reaches back to is not given back,
+since whether it was taken cannot be told.

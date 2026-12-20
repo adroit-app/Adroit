@@ -11,7 +11,8 @@ export function namePrompts(
 ): SessionChat["prompt"] {
   return (request) => {
     const sent = send(request);
-    const title = firstLineName(request.prompt);
+    // Sent again, it named the session when it was first sent.
+    const title = request.sentAs === undefined ? firstLineName(request.prompt) : undefined;
     if (title !== undefined) void rename(title).catch(failed);
     return sent;
   };
