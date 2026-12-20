@@ -14,7 +14,9 @@ const REVISIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-
 
 const INSTRUCTIONS: &str = "You run in an Adroit session. These tools reach the machine's other \
 Adroit sessions: list them, start one with a prompt, prompt one, read what one said, or stop one. \
-Each is shown to the user in Adroit. For multi-step work, keep your plan and progress current \
+Each is shown to the user in Adroit. Do small work yourself and give larger work that continues \
+this conversation to your own subagents, but give work in a different context or another repository \
+to another session, in the folder it belongs to. For multi-step work, keep your plan and progress current \
 with timeline_tasks instead of a private to-do list; the user follows that timeline in Adroit. \
 Each time you update it, check that your session's name still says what the work is now, and \
 change it with rename_session when it does not.";
@@ -266,6 +268,33 @@ mod tests {
             .unwrap();
         let description = plan["description"].as_str().unwrap();
         assert!(description.contains("rename_session"), "{description}");
+    }
+
+    #[tokio::test]
+    async fn an_agent_is_told_to_give_work_in_another_context_a_session_of_its_own() {
+        let answers = exchange(
+            &Fake::default(),
+            &[
+                json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
+                json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            ],
+        )
+        .await;
+
+        let instructions = answers[0]["result"]["instructions"].as_str().unwrap();
+        let start = answers[1]["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "start_session")
+            .unwrap();
+        for told in [instructions, start["description"].as_str().unwrap()] {
+            assert!(
+                told.contains("a different context or another repository"),
+                "{told}"
+            );
+            assert!(told.contains("subagents"), "{told}");
+        }
     }
 
     #[tokio::test]

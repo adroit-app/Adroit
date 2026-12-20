@@ -107,12 +107,12 @@ pub fn tools() -> Value {
         },
         {
             "name": "start_session",
-            "description": "Start a new Adroit session and send it a first prompt. It works beside this one, listed in Adroit without opening in the user's window; it does not answer to you.",
+            "description": "Start a new Adroit session and send it a first prompt. Use it for work in a different context or another repository, even when it came up in your own work, unless a session is already on it; what continues your conversation belongs to you and your own subagents. It works beside this one, listed in Adroit without opening in the user's window; it does not answer to you. The prompt arrives as a work request from you, and the receipt reports whether it is taken up.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "prompt": {"type": "string", "description": "The first prompt."},
-                    "cwd": {"type": "string", "description": "The folder it works in; this session's when left out."},
+                    "cwd": {"type": "string", "description": "The folder it works in, the one the work belongs to; this session's when left out."},
                     "agent": {"type": "string", "description": "A configured profile id or adapter provider. Omitted selectors use the machine default, never the caller's account."},
                     "profile": {"type":"string", "description":"The configured profile id from models. Must match agent when both are named."},
                     "model": {"type":"string", "description":"An exact model value from that profile's native options in models. Confirmed before sending the first prompt."},
@@ -278,14 +278,15 @@ pub async fn call(
                 })
                 .await?;
             let id = &started.session;
-            adroit
-                .prompt(id, prompt)
+            let receipt = adroit
+                .request(id, prompt)
                 .await
                 .map_err(|e| format!("the session {id} started, but was not prompted: {e}"))?;
-            Ok(
-                json!({"id":id,"code":started.code,"name":started.name,"cwd":started.cwd})
-                    .to_string(),
-            )
+            let mut answer = json!({"id":id,"code":started.code,"name":started.name,"cwd":started.cwd,"taken_up":receipt.taken_up});
+            if let Some(note) = receipt.note {
+                answer["note"] = json!(note);
+            }
+            Ok(answer.to_string())
         }
         "send" => {
             let to = text(arguments, "to")?;
@@ -709,7 +710,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_started_session_returns_its_public_identity_and_actual_folder() {
+    async fn a_started_session_returns_its_identity_folder_and_whether_its_work_is_taken_up() {
         let fake = Fake::default();
         let started = run(
             &fake,
@@ -720,7 +721,7 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(
             started,
-            json!({"id":"new","code":"abcd","name":"Inspect retry","cwd":"/src/target"})
+            json!({"id":"new","code":"abcd","name":"Inspect retry","cwd":"/src/target","taken_up":false,"note":"information only"})
         );
     }
 
@@ -732,7 +733,7 @@ pub(crate) mod tests {
             *fake.asked.borrow(),
             [
                 "start /src/target default None profile=Some(\"work\") model=Some(\"provider/native-large\")",
-                "prompt new Work"
+                "request new Work"
             ]
         );
     }
@@ -774,9 +775,9 @@ pub(crate) mod tests {
             *fake.asked.borrow(),
             [
                 "start /src/me default None",
-                "prompt new Use the default",
+                "request new Use the default",
                 "start /src/me default None profile=Some(\"work\")",
-                "prompt new Use work"
+                "request new Use work"
             ]
         );
     }
@@ -789,7 +790,7 @@ pub(crate) mod tests {
             *fake.asked.borrow(),
             [
                 "start /src/project claude Some(\"retry-fix\") name=Some(\"Fix retry 日本語\") base=Some(\"main~2\")",
-                "prompt new Fix the retry"
+                "request new Fix the retry"
             ]
         );
     }
@@ -818,15 +819,15 @@ pub(crate) mod tests {
 
         assert_eq!(
             started,
-            json!({"id":"new","code":"abcd","name":null,"cwd":"/src/me"})
+            json!({"id":"new","code":"abcd","name":null,"cwd":"/src/me","taken_up":false,"note":"information only"})
         );
         assert_eq!(
             *fake.asked.borrow(),
             [
                 "start /src/me default Some(\"fix\")",
-                "prompt new Fix it",
+                "request new Fix it",
                 "start /elsewhere codex None",
-                "prompt new Go",
+                "request new Go",
             ]
         );
     }

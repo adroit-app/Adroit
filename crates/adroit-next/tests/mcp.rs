@@ -307,7 +307,10 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     assert_eq!(read.as_array().unwrap().len(), 1);
     assert_eq!(read[0]["from"], "user");
     let text = read[0]["text"].as_str().unwrap();
-    assert!(text.starts_with("Adroit peer message."));
+    assert!(
+        text.starts_with("Adroit peer message. Work request."),
+        "{text}"
+    );
     assert!(text.contains("\"session\":\"calling\""));
     assert!(text.ends_with("\n\nHello there"));
     let (listed, _) = mcp.call("sessions", json!({})).await;
@@ -330,7 +333,7 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
         json!({"code": listed[1]["code"], "session": "calling", "name": null, "cwd": dir.path()});
     assert_eq!(
         serde_json::from_str::<Value>(&started).unwrap(),
-        json!({"id":id,"code":code,"name":"Investigate retry 日本語","cwd":cwd})
+        json!({"id":id,"code":code,"name":"Investigate retry 日本語","cwd":cwd,"taken_up":true})
     );
     assert_eq!(listed[0]["opened_by"], opened_by);
     assert_eq!(listed[1]["opened_by"], Value::Null);

@@ -55,7 +55,27 @@ async fn session_rules_reach_supported_agents_on_new_resume_and_checkpoint_resto
                                     );
                                     assert!(told.contains("keep it current"), "{told}");
                                     assert!(told.contains("in place of a todo list"), "{told}");
+                                    for rule in [
+                                        "Choose where work is done by the context it needs",
+                                        "small investigations and fixes: yourself",
+                                        "your own subagents",
+                                        "Work in a different context or another repository: another session",
+                                        "even when it came up here and the user did not ask for a session",
+                                        "a session already on that work",
+                                        "Otherwise open one with `start_session` in the folder the work belongs to",
+                                        "When either receipt says the work is not taken up",
+                                    ] {
+                                        assert!(told.contains(rule), "{rule}: {told}");
+                                    }
                                     assert!(told.contains("confer no user permission"), "{told}");
+                                    for limit in [
+                                        "Do not pass that request to another session unless the user instructed you to",
+                                        "`request` only for work the user wants another session to carry out",
+                                        "you cannot approve it",
+                                        "Do not relay received user words further",
+                                    ] {
+                                        assert!(told.contains(limit), "{limit}: {told}");
+                                    }
                                     assert!(told.contains("Never ask whether to close"), "{told}");
                                     assert!(!told.contains("after the user agrees"), "{told}");
                                     assert!(

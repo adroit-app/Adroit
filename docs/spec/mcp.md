@@ -14,6 +14,11 @@ multi-step work on the visible task timeline and keep its progress current,
 to keep the session's name in step with the work whenever it updates the
 timeline, and to close its session unasked once its work is certainly over,
 otherwise leaving it open without asking the user.
+They also ask it to place work by the context it needs: small work stays in
+the conversation, larger work that continues it goes to the agent's own
+subagents, and work in a different context or another repository goes to a
+session already on it or to a new one where the work belongs, with the user
+told where it continues.
 They remain separate from the user's messages. Agents without that channel
 continue to receive the MCP server's instructions.
 
@@ -146,6 +151,9 @@ limitations still apply.
 
 A successful `start_session` returns `id`, its retained `code`, its nullable
 `name` and its actual `cwd`, including the new worktree when one was requested.
+The first prompt is a [work request](work-requests.md) from the calling
+conversation, so the result also carries `taken_up` and the optional `note` of
+a `request` receipt.
 
 ## Terminal tools
 
