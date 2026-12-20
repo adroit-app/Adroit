@@ -16,7 +16,8 @@ import type { AskServer } from "./server.ts";
 import type { Configured, SettingsReply } from "./settings.ts";
 import { appearancePage } from "./settings-appearance.ts";
 import { editorPage } from "./settings-editor.ts";
-import { type AskSettings, extensionFields } from "./settings-fields.ts";
+import { type ExtensionsParts, extensionPage, extensionsPage } from "./settings-extensions.ts";
+import type { AskSettings } from "./settings-fields.ts";
 import { generalPage } from "./settings-general.ts";
 import { machinesPage } from "./settings-machines.ts";
 import {
@@ -44,6 +45,8 @@ export interface SettingsParts {
   environment?: string;
   done?: () => void;
   ask: AskSettings;
+  /** Asks the app about the extensions it runs on its own computer, where it is the app. */
+  askApp?: AskSettings;
   profileAsk?: AskProfiles;
   profileKey?: string;
   openTerminal?: (terminal: Terminal) => void;
@@ -120,6 +123,8 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
   ]);
 
   let extensions: Configured[] = [];
+  let appExtensions: Configured[] | undefined = parts.askApp && [];
+  const named = () => [...extensions, ...(appExtensions ?? [])];
   let profiles: { ids: string[]; default: string | null } | undefined;
   let unread: string | undefined;
   const item = (entry: NavEntry) => {
@@ -156,6 +161,7 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
       shown,
       profiles,
       extensions,
+      ...(appExtensions ? { appExtensions } : {}),
       details: true,
     });
     nav.replaceChildren(
@@ -180,14 +186,23 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
       .catch((error: unknown): SettingsReply => refused(error));
     void listed.then((reply) => {
       if (!current()) return;
-      extensions =
-        reply.op === "listed" ? reply.extensions.filter((one) => one.settings.length > 0) : [];
+      extensions = runBy("machine", reply);
       unread =
         reply.op === "listed"
           ? undefined
           : reply.op === "refused"
             ? reply.reason
             : "The extensions' settings cannot be read";
+      drawNav();
+    });
+    const appListed = Promise.resolve()
+      .then((): SettingsReply | Promise<SettingsReply> =>
+        parts.askApp ? parts.askApp({ op: "list" }) : { op: "listed", extensions: [] },
+      )
+      .catch((error: unknown): SettingsReply => refused(error));
+    void appListed.then((reply) => {
+      if (!current() || !parts.askApp) return;
+      appExtensions = runBy("window", reply);
       drawNav();
     });
     const agents = shown === "agents" || shown.startsWith("agent:");
@@ -203,23 +218,25 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
           drawNav();
         })
         .catch((error: unknown) => console.debug("The profiles could not be listed", error));
-    return listed;
+    return { listed, appListed };
   };
   refreshers.set(frame, () => void read());
   drawNav();
-  const listed = read();
+  const lists = read();
 
   const measure = element("div", { className: "settings-measure" });
-  const title = element("h1", {}, settingsTitle(shown, extensions));
+  const title = element("h1", {}, settingsTitle(shown, named()));
   pane.replaceChildren(element("header", { className: "settings-pane-head" }, title), measure);
   const kept = keptWhere(shown, parts.machine, HERE);
   const body = page(
     shown,
     parts,
-    listed,
+    lists,
+    address,
+    read,
     (to) => {
       shown = to;
-      title.textContent = settingsTitle(shown, extensions);
+      title.textContent = settingsTitle(shown, named());
       history.replaceState(null, "", address(to));
       drawNav();
     },
@@ -229,15 +246,23 @@ export function settingsScreen(frame: Shell, place: SettingsPlace, parts: Settin
     ...(kept === undefined ? [] : [element("p", { className: "settings-kept" }, kept)]),
     ...body,
   );
-  void listed.then(() => {
-    if (frame.center.contains(title)) title.textContent = settingsTitle(shown, extensions);
+  void Promise.all([lists.listed, lists.appListed]).then(() => {
+    if (frame.center.contains(title)) title.textContent = settingsTitle(shown, named());
   });
+}
+
+/** What the machine and the app answered about their extensions. */
+interface Lists {
+  listed: Promise<SettingsReply>;
+  appListed: Promise<SettingsReply>;
 }
 
 function page(
   place: SettingsPlace,
   parts: SettingsParts,
-  listed: Promise<SettingsReply>,
+  { listed, appListed }: Lists,
+  address: (to: SettingsPlace) => string,
+  read: () => Lists,
   chose: (to: SettingsPlace) => void,
   changed: () => void,
 ): HTMLElement[] {
@@ -284,35 +309,71 @@ function page(
         listed.then((reply) =>
           // A machine that cannot say is not taken for one without extensions.
           reply.op === "listed" && reply.extensions.some((one) => one.sections !== undefined)
-            ? reply.extensions.flatMap((one) =>
-                (one.sections ?? []).map(({ id, title }) => ({
-                  component: sectionComponent(one.id, id),
-                  title,
-                })),
-              )
+            ? reply.extensions
+                .filter((one) => one.enabled !== false)
+                .flatMap((one) =>
+                  (one.sections ?? []).map(({ id, title }) => ({
+                    component: sectionComponent(one.id, id),
+                    title,
+                  })),
+                )
             : Promise.reject(new Error("the machine does not list them")),
         ),
       ),
     ];
   if (place === "keys") return [keysEditor()];
   if (place === "about") return aboutPage(parts.machine, parts.askServer, parts.appVersion);
-  const id = place.slice("extension:".length);
-  const body = element("div", { className: "settings-extension" }, note("Reading the settings…"));
-  void listed.then((reply) => {
-    if (reply.op !== "listed") {
+  const ofApp = place === "app-extensions" || place.startsWith("app-extension:");
+  const list: SettingsPlace = ofApp ? "app-extensions" : "extensions";
+  const body = element("div", { className: "settings-extension" }, note("Reading the extensions…"));
+  let latest: Promise<SettingsReply> | undefined;
+  const draw = (reading: Promise<SettingsReply>) => {
+    latest = reading;
+    void reading.then((reply) => {
+      // Answers may come out of order; only the last asked tells how it is now.
+      if (reading !== latest) return;
+      if (reply.op !== "listed") {
+        body.replaceChildren(
+          note(reply.op === "refused" ? reply.reason : "The extensions cannot be read"),
+        );
+        return;
+      }
+      const here = runBy(ofApp ? "window" : "machine", reply);
+      const extensions: ExtensionsParts = {
+        runs: ofApp ? "window" : "machine",
+        ask: ofApp ? (parts.askApp ?? parts.ask) : parts.ask,
+        on: ofApp ? "this computer" : parts.machine,
+        lead: ofApp
+          ? "What runs on the computer in front of you, for the files and sessions of every machine: the editors files open in."
+          : `What runs beside the work on ${parts.machine}, and is seen from every window of it.`,
+        href: (id) => address(ofApp ? `app-extension:${id}` : `extension:${id}`),
+        changed: () => {
+          const again = read();
+          draw(ofApp ? again.appListed : again.listed);
+        },
+      };
+      if (place === list) {
+        body.replaceChildren(...extensionsPage(here, extensions));
+        return;
+      }
+      const id = place.slice(place.indexOf(":") + 1);
+      const one = here.find((found) => found.id === id);
       body.replaceChildren(
-        note(reply.op === "refused" ? reply.reason : "The settings cannot be read"),
+        ...(one === undefined
+          ? [note("There is no extension by that name here")]
+          : extensionPage(one, address(list), extensions)),
       );
-      return;
-    }
-    const configured = reply.extensions.find((one) => one.id === id);
-    body.replaceChildren(
-      ...(configured === undefined
-        ? [note("No extension running here has settings by that name")]
-        : extensionFields(configured, parts.ask)),
-    );
-  });
+    });
+  };
+  draw(ofApp ? appListed : listed);
   return [body];
+}
+
+/** The extensions `reply` lists that run beside the work, or for the app. */
+function runBy(runs: "machine" | "window", reply: SettingsReply): Configured[] {
+  return reply.op === "listed"
+    ? reply.extensions.filter((one) => (one.runs ?? "machine") === runs)
+    : [];
 }
 
 function refused(error: unknown): SettingsReply {

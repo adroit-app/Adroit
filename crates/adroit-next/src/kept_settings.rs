@@ -104,22 +104,8 @@ impl KeepSettings for SettingsFile {
 
     fn keep(&self, extension: &str, key: &str, value: &Value) -> Result<(), String> {
         self.edit(|document| {
-            let shown = self.path.display();
-            let table = |item: &mut Item| -> Result<(), String> {
-                if item.is_none() {
-                    let mut made = Table::new();
-                    made.set_implicit(true);
-                    *item = Item::Table(made);
-                }
-                item.is_table_like()
-                    .then_some(())
-                    .ok_or_else(|| format!("{shown}: a setting's place holds something else"))
-            };
-            let extensions = &mut document["extensions"];
-            table(extensions)?;
-            let own = &mut extensions[extension];
-            table(own)?;
-            own[key] = Item::Value(toml_value(value)?);
+            let value = toml_value(value)?;
+            table_in(&mut extensions_in(document)?[extension])?[key] = Item::Value(value);
             Ok(())
         })
     }
@@ -265,6 +251,32 @@ impl adroit_server::requests::Preferences for SettingsFile {
 }
 
 impl SettingsFile {
+    /// Keeps `table` as the whole of the table of `extension`, in the place
+    /// of the one it has.
+    pub(crate) fn keep_extension(
+        &self,
+        extension: &str,
+        table: &toml::Table,
+    ) -> Result<(), String> {
+        let made: DocumentMut = toml::to_string(table)
+            .map_err(|error| error.to_string())?
+            .parse()
+            .map_err(|error: toml_edit::TomlError| error.to_string())?;
+        self.edit(|document| {
+            extensions_in(document)?[extension] = Item::Table(made.as_table().clone());
+            Ok(())
+        })
+    }
+
+    pub(crate) fn forget_extension(&self, extension: &str) -> Result<(), String> {
+        self.edit(|document| {
+            if let Some(extensions) = extensions_in(document)?.as_table_like_mut() {
+                extensions.remove(extension);
+            }
+            Ok(())
+        })
+    }
+
     pub(crate) fn edit(
         &self,
         update: impl FnOnce(&mut DocumentMut) -> Result<(), String>,
@@ -325,7 +337,6 @@ impl SettingsFile {
     }
 }
 
-/// The settings file's `[picker]` table, made when it has none.
 /// `program` as a table of the settings file.
 fn program_table(program: &adroit_protocol::extension::Program) -> Item {
     let mut table = Table::new();
@@ -337,6 +348,25 @@ fn program_table(program: &adroit_protocol::extension::Program) -> Item {
     }
     table["env"] = toml_edit::value(env);
     Item::Table(table)
+}
+
+/// The settings file's `extensions` table, made when it has none.
+fn extensions_in(document: &mut DocumentMut) -> Result<&mut Item, String> {
+    table_in(&mut document["extensions"])
+}
+
+/// `item` as a table, made when there is none.
+fn table_in(item: &mut Item) -> Result<&mut Item, String> {
+    if item.is_none() {
+        let mut made = Table::new();
+        made.set_implicit(true);
+        *item = Item::Table(made);
+    }
+    if item.is_table_like() {
+        Ok(item)
+    } else {
+        Err("a setting's place in the settings file holds something else".into())
+    }
 }
 
 fn set_delegation(document: &mut DocumentMut, key: Key, on: bool) -> Result<(), String> {

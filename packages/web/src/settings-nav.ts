@@ -19,13 +19,18 @@ export type SettingsPlace =
   | "keys"
   | "removed"
   | "about"
-  | `extension:${string}`;
+  | "extensions"
+  | `extension:${string}`
+  | "app-extensions"
+  | `app-extension:${string}`;
 
 const PAGES = [
   "general",
   "agents",
   "programs",
   "connections",
+  "extensions",
+  "app-extensions",
   "machines",
   "appearance",
   "window",
@@ -47,6 +52,8 @@ export function settingsPlace(hash: string): SettingsPlace | undefined {
   if (fixed !== undefined) return fixed;
   const agent = /^agents\/(.+)$/.exec(page)?.[1];
   if (agent !== undefined) return `agent:${decodeURIComponent(agent)}`;
+  const app = /^app-extension\/(.+)$/.exec(page)?.[1];
+  if (app !== undefined) return `app-extension:${decodeURIComponent(app)}`;
   const extension = /^extension\/(.+)$/.exec(page)?.[1];
   return extension === undefined ? undefined : `extension:${decodeURIComponent(extension)}`;
 }
@@ -57,6 +64,8 @@ export function settingsHref(place: SettingsPlace): string {
     return `#/settings/agents/${encodeURIComponent(place.slice("agent:".length))}`;
   if (place.startsWith("extension:"))
     return `#/settings/extension/${encodeURIComponent(place.slice("extension:".length))}`;
+  if (place.startsWith("app-extension:"))
+    return `#/settings/app-extension/${encodeURIComponent(place.slice("app-extension:".length))}`;
   return `#/settings/${place}`;
 }
 
@@ -83,10 +92,18 @@ export interface NavParts {
   shown: SettingsPlace;
   /** The machine's profiles, once read. */
   profiles?: { ids: readonly string[]; default: string | null };
-  /** The extensions running on the machine that have settings. */
-  extensions: readonly { id: string }[];
+  /** The extensions of the machine, run or not. */
+  extensions: readonly Named[];
+  /** Those the app runs on its own computer, where it is the app. */
+  appExtensions?: readonly Named[];
   /** Whether a page draws the Details panel's settings. */
   details: boolean;
+}
+
+/** An extension, by its id and what it calls itself. */
+export interface Named {
+  id: string;
+  name?: string;
 }
 
 export interface SettingsNav {
@@ -99,6 +116,8 @@ export const TITLES: Readonly<Record<(typeof PAGES)[number], string>> = {
   agents: "Agents",
   programs: "Programs",
   connections: "Accept connections",
+  extensions: "Extensions",
+  "app-extensions": "Extensions",
   machines: "Machines",
   appearance: "Appearance",
   window: "Window",
@@ -115,6 +134,8 @@ const ICONS: Readonly<Record<(typeof PAGES)[number], IconName>> = {
   agents: "message",
   programs: "terminal",
   connections: "users-group",
+  extensions: "puzzle",
+  "app-extensions": "puzzle",
   machines: "device-desktop",
   appearance: "sun-moon",
   window: "adjustments-horizontal",
@@ -156,13 +177,16 @@ export function settingsNav(parts: NavParts): SettingsNav {
           ...agents,
           page("programs"),
           page("connections"),
-          ...parts.extensions.map(
-            ({ id }): NavEntry => ({
-              place: `extension:${id}`,
-              label: extensionTitle(id),
-              icon: "puzzle",
-            }),
-          ),
+          page("extensions"),
+          ...(parts.shown === "extensions" || parts.shown.startsWith("extension:")
+            ? parts.extensions.map(
+                (one): NavEntry => ({
+                  place: `extension:${one.id}`,
+                  label: extensionName(one),
+                  sub: true,
+                }),
+              )
+            : []),
         ],
       },
       {
@@ -173,6 +197,16 @@ export function settingsNav(parts: NavParts): SettingsNav {
           page("window"),
           page("console"),
           page("editor"),
+          ...(parts.appExtensions === undefined ? [] : [page("app-extensions")]),
+          ...(parts.shown === "app-extensions" || parts.shown.startsWith("app-extension:")
+            ? (parts.appExtensions ?? []).map(
+                (one): NavEntry => ({
+                  place: `app-extension:${one.id}`,
+                  label: extensionName(one),
+                  sub: true,
+                }),
+              )
+            : []),
           ...(parts.details ? [page("details")] : []),
           page("keys"),
           page("removed"),
@@ -193,6 +227,11 @@ export function extensionTitle(id: string): string {
   return inWords(id.split(".").pop() ?? id);
 }
 
+/** What `one` calls itself, or what its id says it is called. */
+export function extensionName(one: Named): string {
+  return one.name ?? extensionTitle(one.id);
+}
+
 /** An id said in words. */
 export function inWords(id: string): string {
   const words = id.replace(/[-_]+/g, " ").trim();
@@ -200,11 +239,12 @@ export function inWords(id: string): string {
 }
 
 /** The title of `place`'s page. */
-export function settingsTitle(place: SettingsPlace, extensions: readonly { id: string }[]): string {
+export function settingsTitle(place: SettingsPlace, extensions: readonly Named[]): string {
   if (place.startsWith("agent:")) return place.slice("agent:".length);
-  if (place.startsWith("extension:")) {
-    const id = place.slice("extension:".length);
-    return extensions.some((one) => one.id === id) ? extensionTitle(id) : id;
+  if (/^(app-)?extension:/.test(place)) {
+    const id = place.slice(place.indexOf(":") + 1);
+    const known = extensions.find((one) => one.id === id);
+    return known === undefined ? id : extensionName(known);
   }
   return isPage(place) ? TITLES[place] : place;
 }
@@ -225,6 +265,7 @@ export function keptWhere(
     place === "general" ||
     place === "agents" ||
     place === "programs" ||
+    place === "extensions" ||
     place.startsWith("agent:") ||
     place.startsWith("extension:");
   return ofMachine

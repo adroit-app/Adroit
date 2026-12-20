@@ -19,6 +19,8 @@ use serde_json::Value;
 pub const GIT_MANIFEST: &str = r#"
 id = "adroit.git"
 version = "0.1.0"
+name = "Git"
+about = "Branches, changes and worktrees of Git repositories."
 runs = "machine"
 
 [engines]
@@ -36,6 +38,8 @@ kind = "vcs"
 pub const JJ_MANIFEST: &str = r#"
 id = "adroit.jj"
 version = "0.1.0"
+name = "Jujutsu"
+about = "Changes and workspaces of jj repositories."
 runs = "machine"
 
 [engines]

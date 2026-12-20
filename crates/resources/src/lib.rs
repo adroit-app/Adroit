@@ -13,6 +13,8 @@ use sysinfo::{Gpus, System};
 pub const MANIFEST: &str = r#"
 id = "adroit.resources"
 version = "0.1.0"
+name = "Resources"
+about = "Processor, graphics, memory and storage of the machine."
 runs = "machine"
 
 [engines]

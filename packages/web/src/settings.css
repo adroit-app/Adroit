@@ -383,3 +383,41 @@ input.switch:disabled {
 .dl-lead-phone {
   display: none;
 }
+
+/* An extension in the list: what it is called leads to its page. */
+.extension-row {
+  flex-wrap: nowrap;
+}
+.extension-mark {
+  flex: none;
+  color: var(--text-3);
+}
+.extension-name {
+  color: var(--text);
+  text-decoration: none;
+}
+.extension-name:hover {
+  text-decoration: underline;
+}
+.extension-row.off .extension-name {
+  color: var(--text-3);
+}
+.extension-open,
+.extension-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-3);
+  text-decoration: none;
+}
+.extension-back {
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+.extension-open:hover,
+.extension-back:hover {
+  color: var(--text);
+}
+.button.danger {
+  color: var(--fail);
+}

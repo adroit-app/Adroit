@@ -1,6 +1,7 @@
 # Run extensions as processes beside the machine or the desktop shell
 
-Status: Accepted
+Status: Accepted. Where a window extension runs is changed by
+20261220-run-the-desktop-app-s-extensions-from-its-computer-s-server.md.
 
 ## Context
 

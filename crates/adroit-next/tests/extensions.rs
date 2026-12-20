@@ -8,7 +8,11 @@ use std::process::{Child, Command};
 use std::time::Duration;
 
 use adroit_link::{Identity, byte_stream, connect, local};
-use adroit_protocol::extension::{ClientKind, Contribution, Subject, View};
+use adroit_protocol::editing::{EditingReply, EditingRequest};
+use adroit_protocol::extension::{
+    ClientKind, CommandReply, CommandRequest, Configured, Contribution, Runs, SettingsReply,
+    SettingsRequest, Subject, View,
+};
 use adroit_protocol::file::{FileReply, FileRequest};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
 use adroit_protocol::work::{
@@ -175,6 +179,174 @@ async fn an_extension_the_settings_turn_off_shows_nothing() {
 
     let nothing = tokio::time::timeout(Duration::from_secs(3), work.recv()).await;
     assert!(nothing.is_err(), "the window was told {nothing:?}");
+}
+
+async fn change(connection: &adroit_link::Connection, request: SettingsRequest) {
+    let reply: SettingsReply = ask(connection, "settings", &request).await;
+    assert_eq!(reply, SettingsReply::Set, "{request:?}");
+}
+
+/// The extension `id` as the settings list it, if they do.
+async fn listed(connection: &adroit_link::Connection, id: &str) -> Option<Configured> {
+    match ask(connection, "settings", &SettingsRequest::List).await {
+        SettingsReply::Listed { extensions } => extensions.into_iter().find(|one| one.id == id),
+        other => panic!("expected the extensions, got {other:?}"),
+    }
+}
+
+/// What `extension` next adds about what `work` looks at.
+async fn adds(work: &mut adroit_link::Stream, extension: &str) -> Vec<Contribution> {
+    loop {
+        for change in changes(work).await {
+            if let WorkChange::Added {
+                extension: of,
+                contributions,
+                ..
+            } = change
+                && of == extension
+            {
+                return contributions;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn one_turned_off_shows_nothing_until_it_is_turned_on_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let settings = dir.path().join("settings.toml");
+    let _server = serve(&state, &settings);
+    let connection = link(&state).await;
+    let mut work = connection.open("work").unwrap();
+    let sight = Sight {
+        subjects: [Subject::Machine].into(),
+        ..Sight::default()
+    };
+    work.send(serde_json::to_vec(&sight).unwrap())
+        .await
+        .unwrap();
+    let turn = |on| SettingsRequest::Enable {
+        extension: "adroit.resources".into(),
+        on,
+    };
+    assert!(!adds(&mut work, "adroit.resources").await.is_empty());
+
+    change(&connection, turn(false)).await;
+    while !adds(&mut work, "adroit.resources").await.is_empty() {}
+    let off = listed(&connection, "adroit.resources").await.unwrap();
+    assert!(!off.enabled && off.builtin, "{off:?}");
+    assert!(
+        std::fs::read_to_string(&settings)
+            .unwrap()
+            .contains("enabled = false")
+    );
+
+    change(&connection, turn(true)).await;
+    assert!(!adds(&mut work, "adroit.resources").await.is_empty());
+}
+
+#[tokio::test]
+async fn one_installed_from_a_folder_runs_at_once_and_ends_when_uninstalled() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let folder = dir.path().join("load");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(
+        folder.join("extension.toml"),
+        r#"
+id = "me.load"
+version = "1.0.0"
+name = "Load"
+runs = "machine"
+
+[engines]
+adroit = "^0.1"
+
+[entry]
+command = ["./missing"]
+"#,
+    )
+    .unwrap();
+    let _server = serve(&state, &dir.path().join("settings.toml"));
+    let connection = link(&state).await;
+    let from = folder.display().to_string();
+
+    let inspect = SettingsRequest::Inspect { from: from.clone() };
+    let SettingsReply::Inspected { extension } = ask(&connection, "settings", &inspect).await
+    else {
+        panic!("expected the extension");
+    };
+    assert_eq!(extension.name.as_deref(), Some("Load"));
+    assert_eq!(listed(&connection, "me.load").await, None);
+
+    change(&connection, SettingsRequest::Install { from }).await;
+    let problem = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let one = listed(&connection, "me.load").await.unwrap();
+            assert!(one.enabled && !one.builtin);
+            if let Some(problem) = one.problem {
+                return problem;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("it was run");
+    assert!(problem.contains("missing"), "{problem}");
+
+    let uninstall = SettingsRequest::Uninstall {
+        extension: "me.load".into(),
+    };
+    change(&connection, uninstall).await;
+    assert_eq!(listed(&connection, "me.load").await, None);
+}
+
+#[tokio::test]
+async fn an_editor_turned_off_is_offered_no_more() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let settings = dir.path().join("settings.toml");
+    std::fs::write(
+        &settings,
+        "[extensions.\"adroit.other-editor\"]\ncommand = \"/bin/cat\"\n",
+    )
+    .unwrap();
+    let _server = serve(&state, &settings);
+    let connection = link(&state).await;
+    let offered = async || match ask(&connection, "editing", &EditingRequest::Editors).await {
+        EditingReply::Editors { editors } => {
+            editors.iter().any(|one| one.id == "adroit.other-editor")
+        }
+        other => panic!("expected the editors, got {other:?}"),
+    };
+    let one = listed(&connection, "adroit.other-editor").await.unwrap();
+    assert_eq!(one.runs, Runs::Window);
+    assert!(offered().await);
+
+    let turn = |on| SettingsRequest::Enable {
+        extension: "adroit.other-editor".into(),
+        on,
+    };
+    change(&connection, turn(false)).await;
+    assert!(!offered().await);
+    change(&connection, turn(true)).await;
+    assert!(offered().await);
+
+    let missing = SettingsRequest::Set {
+        extension: "adroit.other-editor".into(),
+        key: "command".into(),
+        value: serde_json::json!("/nowhere/scribe"),
+    };
+    change(&connection, missing).await;
+    assert!(!offered().await);
+    let one = listed(&connection, "adroit.other-editor").await.unwrap();
+    assert!(
+        one.problem
+            .as_ref()
+            .is_some_and(|why| why.contains("/nowhere/scribe")),
+        "{one:?}"
+    );
 }
 
 #[test]
@@ -421,58 +593,64 @@ async fn a_worktree_is_made_of_the_repository_a_linked_folder_leads_to() {
     assert!(!reason.contains("no repository"), "{reason}");
 }
 
-/// A stand-in for `gh` in `bin`: the repository has one pull request open
-/// and no issue.
-fn fake_gh(bin: &Path) {
+/// A stand-in for `gh` in `bin`: the repository has one pull request open,
+/// called `title`, and no issue. It answers once `bin` holds no file `hold`.
+fn fake_gh(bin: &Path, title: &str) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(bin).unwrap();
-    let pull = r#"[{"number":12,"title":"Fix the login","url":"https://github.com/o/r/pull/12","author":{"login":"alice"},"isDraft":false,"createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-02T00:00:00Z","labels":[],"assignees":[],"headRefName":"fix","baseRefName":"main","additions":1,"deletions":1,"changedFiles":1,"reviewDecision":"","reviewRequests":[],"statusCheckRollup":[]}]"#;
+    let pull = r#"[{"number":12,"title":"TITLE","url":"https://github.com/o/r/pull/12","author":{"login":"alice"},"isDraft":false,"createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-02T00:00:00Z","labels":[],"assignees":[],"headRefName":"fix","baseRefName":"main","additions":1,"deletions":1,"changedFiles":1,"reviewDecision":"","reviewRequests":[],"statusCheckRollup":[]}]"#.replace("TITLE", title);
     let counts =
         r#"{"data":{"repository":{"pullRequests":{"totalCount":1},"issues":{"totalCount":0}}}}"#;
     let script = format!(
-        "#!/bin/sh\ncase \"$1 $2\" in\n  'api graphql') echo '{counts}' ;;\n  'pr list') echo '{pull}' ;;\n  'issue list') echo '[]' ;;\n  *) echo \"no $*\" >&2; exit 1 ;;\nesac\n"
+        "#!/bin/sh\nwhile [ -e '{}/hold' ]; do sleep 0.05; done\ncase \"$1 $2\" in\n  'api graphql') echo '{counts}' ;;\n  'pr list') echo '{pull}' ;;\n  'issue list') echo '[]' ;;\n  *) echo \"no $*\" >&2; exit 1 ;;\nesac\n",
+        bin.display()
     );
-    let gh = bin.join("gh");
-    std::fs::write(&gh, script).unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Put in place whole, as the one there may be running.
+    let made = bin.join("gh.new");
+    std::fs::write(&made, script).unwrap();
+    std::fs::set_permissions(&made, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::rename(&made, bin.join("gh")).unwrap();
 }
 
-#[tokio::test]
-async fn a_worktree_on_github_is_shown_what_is_open_there() {
-    let dir = tempfile::tempdir().unwrap();
-    let state = common::seeded(dir.path());
-    let bin = dir.path().join("bin");
-    fake_gh(&bin);
+/// A server whose `gh` is the one in `bin`, and a worktree on GitHub in
+/// `dir`.
+fn serve_with_gh(dir: &Path, state: &Path, bin: &Path) -> (Running, Subject) {
     let path = format!(
         "{}:{}",
         bin.display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let _server = Running(
+    let server = Running(
         Command::new(env!("CARGO_BIN_EXE_adroit-next"))
             .args(["serve", "--no-listen", "--no-listen-web", "--state"])
-            .arg(&state)
+            .arg(state)
             .arg("--settings")
-            .arg(dir.path().join("no-settings.toml"))
+            .arg(dir.join("no-settings.toml"))
             .env("PATH", path)
             .spawn()
             .unwrap(),
     );
-    let connection = link(&state).await;
-    let work = dir.path().join("work");
+    let work = dir.join("work");
     std::fs::create_dir_all(work.join("src")).unwrap();
     git(&work, &["init", "-q", "-b", "main"]);
     git(
         &work,
         &["remote", "add", "origin", "git@github.com:o/r.git"],
     );
-    let mut stream = connection.open("work").unwrap();
-
     let worktree = Subject::Worktree {
         path: work.join("src").display().to_string(),
     };
+    (server, worktree)
+}
+
+/// A work stream looking at `subject`.
+async fn looking_at(
+    connection: &adroit_link::Connection,
+    subject: &Subject,
+) -> adroit_link::Stream {
+    let stream = connection.open("work").unwrap();
     let sight = Sight {
-        subjects: [worktree.clone()].into(),
+        subjects: [subject.clone()].into(),
         ..Sight::default()
     };
     stream
@@ -480,23 +658,28 @@ async fn a_worktree_on_github_is_shown_what_is_open_there() {
         .await
         .unwrap();
 
-    let added = loop {
-        let told = changes(&mut stream).await;
+    stream
+}
+
+/// What the extension `named` adds next.
+async fn added_next(stream: &mut adroit_link::Stream, named: &str) -> Vec<Contribution> {
+    loop {
+        let told = changes(stream).await;
         if let Some(added) = told.into_iter().find_map(|change| match change {
             WorkChange::Added {
                 extension,
                 contributions,
                 ..
-            } if extension == "adroit.github" => Some(contributions),
+            } if extension == named => Some(contributions),
             _ => None,
         }) {
-            break added;
+            return added;
         }
-    };
-    let Some(Contribution::Status { text, .. }) = added.first() else {
-        panic!("{added:?}");
-    };
-    assert_eq!(text, "1 pull request, 0 issues on o/r");
+    }
+}
+
+/// The title of the first pull request `added` lists.
+fn first_pull(added: &[Contribution]) -> &str {
     let pulls = added.iter().find_map(|contribution| match contribution {
         Contribution::Details { id, view, .. } if id == "pulls" => Some(view),
         _ => None,
@@ -504,5 +687,118 @@ async fn a_worktree_on_github_is_shown_what_is_open_there() {
     let Some(View::Tree { items }) = pulls else {
         panic!("{added:?}");
     };
-    assert_eq!(items[0].label, "#12 Fix the login");
+    &items[0].label
+}
+
+#[tokio::test]
+async fn a_worktree_on_github_is_shown_what_is_open_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let bin = dir.path().join("bin");
+    fake_gh(&bin, "Fix the login");
+    let (_server, worktree) = serve_with_gh(dir.path(), &state, &bin);
+    let connection = link(&state).await;
+
+    let mut stream = looking_at(&connection, &worktree).await;
+
+    let added = added_next(&mut stream, "adroit.github").await;
+    let Some(Contribution::Status { text, .. }) = added.first() else {
+        panic!("{added:?}");
+    };
+    assert_eq!(text, "1 pull request, 0 issues on o/r");
+    assert_eq!(first_pull(&added), "#12 Fix the login");
+}
+
+/// Runs the command `refresh` of `extension` about `subject`, and its answer
+/// once `hold` is gone, having seen it give none before that.
+async fn refreshed_once_released(
+    connection: &adroit_link::Connection,
+    extension: &str,
+    subject: &Subject,
+    hold: &Path,
+) -> CommandReply {
+    let mut command = connection.open("command").unwrap();
+    let request = CommandRequest {
+        extension: extension.into(),
+        id: "refresh".into(),
+        subject: subject.clone(),
+        argument: serde_json::Value::Null,
+    };
+    command
+        .send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    let early = tokio::time::timeout(Duration::from_secs(1), command.recv()).await;
+    assert!(early.is_err(), "answered before it had read: {early:?}");
+    std::fs::remove_file(hold).unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(15), command.recv())
+        .await
+        .expect("an answer in time")
+        .unwrap()
+        .expect("the stream stays open");
+    serde_json::from_slice(&reply).unwrap()
+}
+
+const DONE: CommandReply = CommandReply::Done {
+    message: None,
+    view: None,
+    start: None,
+};
+
+#[tokio::test]
+async fn asking_github_again_is_answered_once_what_it_said_is_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let bin = dir.path().join("bin");
+    fake_gh(&bin, "Fix the login");
+    let (_server, worktree) = serve_with_gh(dir.path(), &state, &bin);
+    let connection = link(&state).await;
+    let mut stream = looking_at(&connection, &worktree).await;
+    added_next(&mut stream, "adroit.github").await;
+    let hold = bin.join("hold");
+    std::fs::write(&hold, "").unwrap();
+    fake_gh(&bin, "Fix the logout");
+
+    let reply = refreshed_once_released(&connection, "adroit.github", &worktree, &hold).await;
+
+    assert_eq!(reply, DONE);
+    let added = added_next(&mut stream, "adroit.github").await;
+    assert_eq!(first_pull(&added), "#12 Fix the logout");
+}
+
+#[tokio::test]
+async fn reading_the_usage_limits_again_is_answered_once_they_are_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let hold = dir.path().join("hold");
+    let program = dir.path().join("claude");
+    std::fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\nwhile [ -e '{}' ]; do sleep 0.05; done\nexit 1\n",
+            hold.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let settings = dir.path().join("settings.toml");
+    std::fs::write(
+        &settings,
+        format!(
+            "[[agents]]\nid = \"claude\"\nkind = \"claude\"\nprogram = \"{}\"\n",
+            program.display()
+        ),
+    )
+    .unwrap();
+    let _server = serve(&state, &settings);
+    let connection = link(&state).await;
+    let mut stream = looking_at(&connection, &Subject::Machine).await;
+    added_next(&mut stream, "adroit.usage-limits").await;
+    std::fs::write(&hold, "").unwrap();
+
+    let reply =
+        refreshed_once_released(&connection, "adroit.usage-limits", &Subject::Machine, &hold).await;
+
+    assert_eq!(reply, DONE);
 }

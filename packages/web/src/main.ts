@@ -161,7 +161,7 @@ import {
   withoutContinued,
   workedSessions,
 } from "./sessions.ts";
-import { askSettings } from "./settings.ts";
+import { askSettings, type SettingsReply, type SettingsRequest } from "./settings.ts";
 import {
   needsLink,
   refreshSettings,
@@ -1024,6 +1024,14 @@ async function main(): Promise<void> {
     editors = reply.op === "editors" ? reply.editors : [];
     return editors;
   };
+  // The settings are in a window of their own, where an editor may have been turned on or off.
+  if (desktop && !settingsWindow)
+    addEventListener("focus", () => {
+      if (places.get(home)?.link)
+        void listEditors().catch((error: unknown) =>
+          console.debug("The editors could not be listed", error),
+        );
+    });
   const carrying: CarryBack | undefined =
     desktop && !settingsWindow
       ? carryBack({
@@ -2016,7 +2024,18 @@ async function main(): Promise<void> {
               : Promise.resolve({ op: "refused", reason: `${place.name} is not linked` }),
           profileKey: place.key,
           machines: machinesHere,
-          ...(desktop ? { editors: listEditors, appVersion: getVersion } : {}),
+          ...(desktop
+            ? {
+                editors: listEditors,
+                appVersion: getVersion,
+                askApp: async (request: SettingsRequest): Promise<SettingsReply> => {
+                  const own = places.get(home);
+                  return own?.link
+                    ? askSettings(own.link.open("settings"), request)
+                    : { op: "refused", reason: "This computer is not linked" };
+                },
+              }
+            : {}),
           restored() {
             joinListed();
             listAgain();

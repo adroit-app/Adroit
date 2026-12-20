@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use adroit_protocol::extension::ClientKind;
+pub use adroit_protocol::extension::Runs;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -13,8 +14,9 @@ use crate::rpc::PROTOCOL;
 /// The prefix of the ids only Adroit's own extensions may take.
 pub const RESERVED: &str = "adroit.";
 /// The keys an extension's table in the settings file holds for the host:
-/// whether it is on, and where its manifest is.
-const OWN_KEYS: [&str; 2] = ["enabled", "manifest"];
+/// whether it is on, where its manifest is, and the repository it was
+/// installed from.
+const OWN_KEYS: [&str; 3] = ["enabled", "manifest", "from"];
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -22,6 +24,12 @@ pub struct Manifest {
     /// `publisher.name`, each part of lower-case letters, digits and `-`.
     pub id: String,
     pub version: Version,
+    /// What the user calls it; its id's own name when left out.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// What it does, in a sentence.
+    #[serde(default)]
+    pub about: Option<String>,
     pub engines: Engines,
     pub runs: Runs,
     /// The kinds of client its contributions are for; every kind when left
@@ -44,16 +52,6 @@ pub struct Manifest {
 pub struct Engines {
     /// The versions of the extension protocol it speaks.
     pub adroit: VersionReq,
-}
-
-/// Where an extension runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Runs {
-    /// Beside the server, on the machine the work runs on.
-    Machine,
-    /// Beside the desktop app's shell.
-    Window,
 }
 
 /// The command that runs it, and the commands that replace it on particular
@@ -219,6 +217,8 @@ pub enum ManifestError {
     Engine { id: String, wants: VersionReq },
     #[error("{0} declares no command to run it with")]
     NoCommand(String),
+    #[error("{0} runs for the desktop app, which shows nothing it adds: it can only provide")]
+    Shown(String),
     #[error("{id} declares {what} {name} twice")]
     Twice {
         id: String,
@@ -271,6 +271,14 @@ impl Manifest {
             return Err(ManifestError::NoCommand(id.clone()));
         }
         let contributes = &self.contributes;
+        let shows = [
+            &contributes.status,
+            &contributes.details,
+            &contributes.commands,
+        ];
+        if self.runs == Runs::Window && shows.iter().any(|declared| !declared.is_empty()) {
+            return Err(ManifestError::Shown(id.clone()));
+        }
         for (what, declared) in [
             ("the status", &contributes.status),
             ("the details", &contributes.details),
@@ -428,6 +436,8 @@ mod tests {
     const RESOURCES: &str = r#"
 id = "adroit.resources"
 version = "0.1.0"
+name = "Resources"
+about = "Processor, graphics, memory and storage of the machine."
 runs = "machine"
 clients = ["desktop", "web"]
 permissions = ["machine.resources"]
@@ -654,6 +664,19 @@ default = 5
             Manifest::parse(&text, true),
             Err(ManifestError::Unreadable(why)) if why.contains("the default of every is not a number")
         ));
+    }
+
+    #[test]
+    fn one_for_the_desktop_app_provides_and_adds_nothing_to_show() {
+        let window = with(RESOURCES, "runs = \"machine\"", "runs = \"window\"");
+        let shows = window.split("[[contributes.status]]").next().unwrap();
+        let provides = format!("{shows}\n[[contributes.providers]]\nkind = \"editor\"\n");
+
+        assert!(matches!(
+            Manifest::parse(&window, true),
+            Err(ManifestError::Shown(_))
+        ));
+        assert!(Manifest::parse(&provides, true).is_ok());
     }
 
     #[test]

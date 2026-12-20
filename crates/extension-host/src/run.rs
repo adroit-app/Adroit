@@ -33,7 +33,7 @@ const FIRST_WAIT: Duration = Duration::from_millis(200);
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
 /// How long an extension must have run for its next end to be waited on as
 /// if it were the first.
-const STEADY: Duration = Duration::from_secs(60);
+pub(crate) const STEADY: Duration = Duration::from_secs(60);
 
 /// An answer the core waits on.
 pub(crate) type Waiting = oneshot::Sender<Result<Value, RpcError>>;
@@ -62,8 +62,19 @@ pub(crate) async fn run(
     loop {
         let started = Instant::now();
         let ended = match Process::start(&manifest, &settings, &shared.env).await {
-            Ok(process) => process.serve(&manifest, &shared, &mut hears).await,
-            Err(_) => Ended::Failed,
+            Ok(process) => {
+                shared.runs_again(&manifest.id);
+                let ended = process.serve(&manifest, &shared, &mut hears).await;
+                if matches!(ended, Ended::Failed) {
+                    shared.ended(&manifest.id, "it ended by itself, and is run again");
+                }
+                ended
+            }
+            Err(error) => {
+                let program = &manifest.entry.command_on(std::env::consts::OS)[0];
+                shared.ended(&manifest.id, format!("{program} could not be run: {error}"));
+                Ended::Failed
+            }
         };
         shared.clear(&manifest.id);
         match ended {

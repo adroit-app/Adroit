@@ -23,7 +23,8 @@ The desktop app also offers the editors found on the computer it runs on:
 Neovim, Helix, Emacs and one whose command the user names, each
 [provided by an extension](extension.md). They run in a terminal there, with
 the user's own configuration, whichever machine the file is on. Which editor
-files open in is chosen in the settings; until then it is Monaco. Where
+files open in is chosen in the settings; until then it is Monaco. Each is
+turned on and off there among the app's extensions, whatever the machine. Where
 there are several, a file's menu offers the others.
 
 A file of another machine is opened as a copy, and each save is carried back to

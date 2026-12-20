@@ -90,6 +90,7 @@ export function addedView(
   /**
    * Runs what `act` asks while `button` waits, tells in `said` what it
    * answered, and shows the view it answered with, with a line of its own.
+   * A button drawn as an icon turns while it waits; any other says so in words.
    */
   const running = async (
     button: HTMLButtonElement,
@@ -99,7 +100,8 @@ export function addedView(
     said: HTMLElement,
   ) => {
     button.disabled = true;
-    said.textContent = `${title}…`;
+    button.ariaBusy = "true";
+    said.textContent = button.classList.contains("quiet") ? "" : `${title}…`;
     try {
       const reply = await act();
       if (reply.op === "done") {
@@ -115,6 +117,7 @@ export function addedView(
       said.textContent = error instanceof Error ? error.message : String(error);
     } finally {
       button.disabled = false;
+      button.ariaBusy = null;
     }
   };
   /** Runs what an item offers, telling in `said` what it answered. */
@@ -182,12 +185,13 @@ export function addedView(
         // A kept heading holds the buttons it was last given, which may be gone since.
         for (const kept of sectioned)
           for (const old of kept.querySelectorAll(".contributed-title > .contributed-command"))
-            old.remove();
+            if (!quiet.includes(old as HTMLElement)) old.remove();
         // Beside the extension's last meter, else on its first section's heading.
         const head =
           own.at(-1)?.querySelector(".meter-head") ??
           sectioned[0]?.querySelector(".contributed-title");
-        if (head) head.append(...quiet);
+        // One already there is left where it is, as moving it starts its turning over.
+        if (head) head.append(...quiet.filter((button) => button.parentElement !== head));
         else offered.push(...quiet);
         placed.push(...(head ? quiet : []));
         statuses.push(...own);
@@ -326,16 +330,17 @@ function branch(items: readonly TreeItem[], extension?: string, choose?: Choose)
         "li",
         { className: item.muted === true ? "contributed-row muted" : "contributed-row" },
         ...(item.icon === undefined ? [] : iconNamed(item.icon, ["contributed-icon"])),
-        label,
       );
+      const said = element("div", { className: "contributed-said" }, label);
+      row.append(said);
       for (const badge of item.badges ?? []) {
         const drawn = element("span", { className: "contributed-badge" }, badge.text);
         const color = badgeColor(badge.color);
         if (color !== undefined) drawn.style.setProperty("--badge", color);
-        row.append(drawn);
+        said.append(drawn);
       }
       if (item.text !== undefined)
-        row.append(element("span", { className: "contributed-quiet" }, item.text));
+        said.append(element("span", { className: "contributed-quiet" }, item.text));
       if (item.mark !== undefined)
         row.append(
           ...iconNamed(

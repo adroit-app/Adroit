@@ -327,6 +327,87 @@ try {
       `the machine footer must show its ${name} reading`,
     );
   }
+  await page.goto(`${base}?id=details-layout--open-on-git-hub&viewMode=story&globals=theme:light`);
+  const pulls = page.locator('[data-component="extension:adroit.github/pulls"]');
+  const again = pulls.getByRole("button", { name: "Ask GitHub again" });
+  await again.waitFor();
+  const placed = await pulls.evaluate((part) => {
+    const box = (selector: string) => {
+      const found = part.querySelector(selector);
+      if (!found) throw new Error(`Missing ${selector}`);
+      return found.getBoundingClientRect();
+    };
+    const [head, button] = [box(".details-part-head"), box(".contributed-command")];
+    return {
+      onHeading: button.top >= head.top && button.bottom <= head.bottom + 2,
+      fromRight: head.right - button.right,
+    };
+  });
+  assert.ok(
+    placed.onHeading && placed.fromRight >= 0 && placed.fromRight < 30,
+    `reading again must sit at the right of the heading: ${JSON.stringify(placed)}`,
+  );
+  await page.setViewportSize({ width: 1000, height: 700 });
+  const rows = await page.evaluate(() =>
+    [...document.querySelectorAll(".contributed-row:has(> .contributed-mark)")].map((row) => {
+      const box = (selector: string) => {
+        const found = row.querySelector(selector);
+        if (!found) throw new Error(`Missing ${selector}`);
+        return found.getBoundingClientRect();
+      };
+      const [label, mark] = [box(".contributed-label"), box(".contributed-mark svg")];
+      const loader = row.querySelector(".contributed-mark.icon-loader svg");
+      return {
+        wraps: box(".contributed-said").height > label.height * 1.5,
+        apart: Math.abs(mark.top + mark.height / 2 - (label.top + label.height / 2)),
+        fromRight: row.getBoundingClientRect().right - mark.right,
+        ...(loader ? { running: getComputedStyle(loader).animationName } : {}),
+      };
+    }),
+  );
+  assert.ok(
+    rows.some((row) => row.wraps),
+    "a row must be too long for one line for its mark to be put to the test",
+  );
+  for (const row of rows)
+    assert.ok(
+      row.apart <= 3 && row.fromRight <= 2,
+      `a mark must sit at the right of its row's first line: ${JSON.stringify(row)}`,
+    );
+  assert.deepEqual(
+    rows.flatMap((row) => row.running ?? []),
+    ["spin"],
+    "the mark of checks still running must turn",
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(
+    await page
+      .locator(".contributed-mark.icon-loader svg")
+      .first()
+      .evaluate((drawn) => getComputedStyle(drawn).animationName),
+    "none",
+    "nothing turns for one who asked for less motion",
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const turns = () =>
+    again.evaluate((button) => {
+      const drawn = button.querySelector("svg");
+      return drawn ? getComputedStyle(drawn).animationName : "no icon";
+    });
+  assert.equal(await turns(), "none", "nothing turns before it is asked");
+  const words = await pulls.textContent();
+  await again.click();
+  assert.equal(await turns(), "spin", "the icon must turn while GitHub is asked");
+  assert.equal(await pulls.textContent(), words, "asking must put no words in the list");
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path: "dist/shots/asking-github.png" });
+  await page.waitForFunction(
+    () => !document.querySelector(".contributed-command[aria-busy]"),
+    undefined,
+    { timeout: 10_000 },
+  );
+  assert.equal(await turns(), "none", "the icon must rest once it is answered");
+  assert.equal(await pulls.textContent(), words, "nothing must be left said once it is answered");
   console.log("Details layout checks passed");
 } finally {
   await browser.close();

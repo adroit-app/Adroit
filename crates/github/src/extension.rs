@@ -28,6 +28,8 @@ use crate::{
 pub const MANIFEST: &str = r#"
 id = "adroit.github"
 version = "0.1.0"
+name = "GitHub"
+about = "Pull requests and issues of a worktree's repository, read with gh."
 runs = "machine"
 permissions = ["vcs"]
 
@@ -94,6 +96,15 @@ struct Chosen {
     number: u64,
 }
 
+/// A worktree a window looks at.
+struct Reading {
+    task: JoinHandle<()>,
+    /// Which of the tasks started it is; one let go of may have told already.
+    turn: u64,
+    /// The requests to read it again, answered once it is read.
+    asked: Vec<Value>,
+}
+
 /// Serves its host on standard input and output until the host is done.
 pub async fn run() -> io::Result<()> {
     let (mut link, settings) = Link::stdio().await?;
@@ -105,38 +116,50 @@ pub async fn run() -> io::Result<()> {
         .map_or(5.0, |every| every.clamp(SHORTEST, LONGEST));
     let every = Duration::from_secs_f64(every * 60.0);
     let (told, mut read) = mpsc::unbounded_channel();
-    let mut reading: HashMap<Subject, JoinHandle<()>> = HashMap::new();
-    let start = |subject: &Subject, path: &str, link: &Link<_>| {
+    let mut reading: HashMap<Subject, Reading> = HashMap::new();
+    let mut turn = 0;
+    let mut start = |subject: &Subject, path: &str, link: &Link<_>, asked: Vec<Value>| {
+        turn += 1;
+        let turn = turn;
         let (replier, path, subject, told) = (
             link.replier(),
             path.to_string(),
             subject.clone(),
             told.clone(),
         );
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             loop {
                 let contributions = added(&replier, &path).await;
-                if told.send((subject.clone(), contributions)).is_err() {
+                if told.send((subject.clone(), turn, contributions)).is_err() {
                     return;
                 }
                 tokio::time::sleep(every).await;
             }
-        })
+        });
+        Reading { task, turn, asked }
     };
     loop {
         tokio::select! {
             event = link.next() => match event {
                 Event::Watch(subject) => {
                     if let Subject::Worktree { path } = &subject {
-                        let task = start(&subject, path, &link);
-                        if let Some(old) = reading.insert(subject, task) {
-                            old.abort();
-                        }
+                        let asked = match reading.remove(&subject) {
+                            Some(old) => {
+                                old.task.abort();
+                                old.asked
+                            }
+                            None => Vec::new(),
+                        };
+                        let started = start(&subject, path, &link, asked);
+                        reading.insert(subject, started);
                     }
                 }
                 Event::Unwatch(subject) => {
-                    if let Some(task) = reading.remove(&subject) {
-                        task.abort();
+                    if let Some(old) = reading.remove(&subject) {
+                        old.task.abort();
+                        for request in &old.asked {
+                            link.answer(request, Ok(Commanded::default())).await?;
+                        }
                     }
                 }
                 Event::Command { request, id, subject, argument } => {
@@ -146,17 +169,15 @@ pub async fn run() -> io::Result<()> {
                     };
                     match id.as_str() {
                         "refresh" => {
-                            if reading.contains_key(&subject) {
-                                let task = start(&subject, path, &link);
-                                if let Some(old) = reading.insert(subject.clone(), task) {
-                                    old.abort();
-                                }
-                            }
-                            let done = Commanded {
-                                message: Some("Asking GitHub again".into()),
-                                ..Commanded::default()
+                            let Some(old) = reading.remove(&subject) else {
+                                link.answer(&request, Ok(Commanded::default())).await?;
+                                continue;
                             };
-                            link.answer(&request, Ok(done)).await?;
+                            old.task.abort();
+                            let mut asked = old.asked;
+                            asked.push(request);
+                            let started = start(&subject, path, &link, asked);
+                            reading.insert(subject, started);
                         }
                         "open" => {
                             let replier = link.replier();
@@ -180,16 +201,22 @@ pub async fn run() -> io::Result<()> {
                     });
                 }
                 Event::Shutdown { request } => {
-                    for (_, task) in reading.drain() {
-                        task.abort();
+                    for (_, old) in reading.drain() {
+                        old.task.abort();
                     }
                     link.let_go(&request).await?;
                 }
                 Event::End => return Ok(()),
             },
-            Some((subject, contributions)) = read.recv() => {
-                if reading.contains_key(&subject) {
+            Some((subject, turn, contributions)) = read.recv() => {
+                if let Some(now) = reading.get_mut(&subject)
+                    && now.turn == turn
+                {
+                    let asked = std::mem::take(&mut now.asked);
                     link.update(subject, contributions).await?;
+                    for request in &asked {
+                        link.answer(request, Ok(Commanded::default())).await?;
+                    }
                 }
             }
         }
@@ -360,7 +387,7 @@ fn refresh() -> Contribution {
     Contribution::Command {
         id: "refresh".into(),
         title: None,
-        icon: None,
+        icon: Some("refresh".into()),
     }
 }
 
@@ -679,7 +706,9 @@ mod tests {
 
         let [
             Contribution::Status { text, .. },
-            Contribution::Command { id: refresh, .. },
+            Contribution::Command {
+                id: refresh, icon, ..
+            },
             Contribution::Details { view: pulls, .. },
             Contribution::Details { view: issues, .. },
         ] = added.as_slice()
@@ -688,6 +717,7 @@ mod tests {
         };
         assert_eq!(text, "1 pull request, 40 issues on o/r");
         assert_eq!(refresh, "refresh");
+        assert_eq!(icon.as_deref(), Some("refresh"));
         let View::Tree { items } = pulls else {
             panic!("{pulls:?}");
         };

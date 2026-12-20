@@ -2,6 +2,7 @@ import "@adroit-app/chat-ui";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { content } from "../src/content.ts";
 import type { Digest } from "../src/digest.ts";
+import type { RunCommand } from "../src/added-view.ts";
 import { element } from "../src/dom.ts";
 import { createLayout, openResource } from "../src/layout.ts";
 import type { PanelComponent } from "../src/panel.ts";
@@ -65,6 +66,7 @@ function fixture(
   hiddenMeters = false,
   components: PanelComponent[] = ["status", "timeline", "images"],
   held: Digest = digest,
+  run: RunCommand = async () => ({ op: "done" }),
 ): HTMLElement {
   const frame = shell();
   frame.element.dataset.detailsFixture = "true";
@@ -103,7 +105,7 @@ function fixture(
         openFile: () => {
           throw new Error("not opened");
         },
-        run: async () => ({ op: "done" }),
+        run: (_subject, ...command) => run(...command),
         show() {},
       });
       return { close: () => screen.close(), active: (on) => screen.active?.(on) };
@@ -131,6 +133,28 @@ export const ShortLists: StoryObj = {
 };
 export const OverviewWithNoLinks: StoryObj = {
   render: () => fixture(true, ["status", "links"]),
+};
+
+/** What is open on GitHub, read again by the icon on a heading, which takes a while. */
+export const OpenOnGitHub: StoryObj = {
+  render: () =>
+    fixture(
+      true,
+      ["extension:adroit.github/pulls", "extension:adroit.github/issues"],
+      digest,
+      (_extension, id) =>
+        new Promise((resolve) =>
+          setTimeout(
+            () =>
+              resolve(
+                id === "refresh"
+                  ? { op: "done" }
+                  : { op: "refused", reason: "This story opens nothing" },
+              ),
+            2500,
+          ),
+        ),
+    ),
 };
 
 const square = (color: string) => {

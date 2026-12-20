@@ -17,8 +17,9 @@ import type { Proposal } from "../src/relays.ts";
 import type { Policy } from "../src/requests.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import type { Session, WorkedFolder } from "../src/sessions.ts";
+import type { Configured } from "../src/settings.ts";
 import type { AskSettings } from "../src/settings-fields.ts";
-import { type SettingsPlace, settingsScreen } from "../src/settings-page.ts";
+import { type SettingsPlace, settingsPlace, settingsScreen } from "../src/settings-page.ts";
 import type { AskPairing, Peer } from "../src/settings-pairing.ts";
 import { type Shell, shell } from "../src/shell.ts";
 import { sidebar } from "../src/sidebar.ts";
@@ -1327,8 +1328,187 @@ export const SettingsKeysFile: StoryObj = {
     write('[tree]\n"Ctrl+n" = "cursor.down"\nj = "none"\n');
   },
 };
-export const SettingsOfAnExtension: StoryObj = {
-  render: () => settings("extension:adroit.resources"),
+/** What a machine or the app runs, turned on and off, installed and uninstalled as a real one would. */
+function extensionsOf(start: readonly Configured[]): AskSettings {
+  let kept = [...start];
+  const offered: Configured = {
+    id: "example.weather",
+    name: "Weather",
+    about: "The weather where the machine stands, beside its meters.",
+    version: "0.3.1",
+    permissions: ["agents"],
+    builtin: false,
+    from: "https://github.com/example/weather",
+    settings: [{ key: "place", title: "Place", type: "string", value: "Sapporo" }],
+  };
+  return async (request) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    switch (request.op) {
+      case "list":
+        return { op: "listed", extensions: kept };
+      case "enable":
+        kept = kept.map((one) =>
+          one.id === request.extension ? { ...one, enabled: request.on } : one,
+        );
+        return { op: "set" };
+      case "inspect":
+        return /^(https:\/\/|~?\/)/.test(request.from)
+          ? { op: "inspected", extension: { ...offered, from: request.from } }
+          : {
+              op: "refused",
+              reason: `${request.from} is neither a repository's address nor a folder`,
+            };
+      case "install":
+        kept = [...kept, { ...offered, from: request.from }];
+        return { op: "set" };
+      case "uninstall":
+        kept = kept.filter((one) => one.id !== request.extension);
+        return { op: "set" };
+      default:
+        return { op: "set" };
+    }
+  };
+}
+
+const minutes = {
+  key: "every",
+  title: "Minutes between readings",
+  type: "number",
+  value: 5,
+} as const;
+
+const MACHINE_EXTENSIONS: Configured[] = [
+  {
+    id: "example.disk",
+    name: "Disk",
+    about: "The largest folders of the machine.",
+    version: "1.2.0",
+    builtin: false,
+    from: "https://github.com/example/disk",
+    settings: [{ key: "hidden", title: "Count hidden folders", type: "boolean", value: true }],
+  },
+  {
+    id: "adroit.git",
+    name: "Git",
+    about: "Branches, changes and worktrees of Git repositories.",
+    version: "0.1.0",
+    settings: [],
+  },
+  {
+    id: "adroit.jj",
+    name: "Jujutsu",
+    about: "Changes and workspaces of jj repositories.",
+    version: "0.1.0",
+    enabled: false,
+    settings: [],
+  },
+  {
+    id: "adroit.github",
+    name: "GitHub",
+    about: "Pull requests and issues of a worktree's repository, read with gh.",
+    version: "0.1.0",
+    permissions: ["vcs"],
+    settings: [minutes],
+  },
+  {
+    id: "adroit.usage-limits",
+    name: "Usage limits",
+    about: "How much of the limits of the agents' accounts is used.",
+    version: "0.1.0",
+    permissions: ["agents"],
+    settings: [
+      { key: "claude", title: "Show Claude Code's limits", type: "boolean", value: true },
+      { key: "codex", title: "Show Codex's limits", type: "boolean", value: true },
+      minutes,
+    ],
+  },
+  {
+    id: "adroit.resources",
+    name: "Resources",
+    about: "Processor, graphics, memory and storage of the machine.",
+    version: "0.1.0",
+    settings: [
+      { key: "every", title: "Seconds between readings", type: "number", value: 5 },
+      { key: "unit", title: "Unit", type: "choice", of: ["GB", "GiB"], value: "GB" },
+    ],
+  },
+];
+
+const APP_EXTENSIONS: Configured[] = [
+  {
+    id: "adroit.neovim",
+    name: "Neovim",
+    about: "Opens files in nvim, with your own configuration.",
+    version: "0.1.0",
+    runs: "window",
+    settings: [],
+  },
+  {
+    id: "adroit.helix",
+    name: "Helix",
+    about: "Opens files in hx, with your own configuration.",
+    version: "0.1.0",
+    runs: "window",
+    problem: "hx is not installed on this computer",
+    settings: [],
+  },
+  {
+    id: "adroit.emacs",
+    name: "Emacs",
+    about: "Opens files in emacs, with your own configuration.",
+    version: "0.1.0",
+    runs: "window",
+    enabled: false,
+    settings: [],
+  },
+  {
+    id: "adroit.other-editor",
+    name: "Other editor",
+    about: "Opens files in any editor that runs in a terminal.",
+    version: "0.1.0",
+    runs: "window",
+    settings: [
+      {
+        key: "command",
+        title: "Command, run with the file after it",
+        type: "string",
+        value: "kak",
+      },
+    ],
+  },
+];
+
+/** The settings of the desktop app; its links lead between the pages within the story. */
+function extensionSettings(start: SettingsPlace): HTMLElement {
+  const frame = framed(undefined);
+  const parts = {
+    machine: "mac-studio",
+    ask: extensionsOf(MACHINE_EXTENSIONS),
+    askApp: extensionsOf(APP_EXTENSIONS),
+    editors: async () => [{ id: "adroit.neovim", name: "Neovim" }],
+  };
+  const follow = () => {
+    if (!frame.element.isConnected) return removeEventListener("hashchange", follow);
+    const place = settingsPlace(location.hash);
+    if (place !== undefined) settingsScreen(frame, place, parts);
+  };
+  addEventListener("hashchange", follow);
+  settingsScreen(frame, start, parts);
+  return frame.element;
+}
+
+export const SettingsExtensions: StoryObj = { render: () => extensionSettings("extensions") };
+export const SettingsExtensionBuiltIn: StoryObj = {
+  render: () => extensionSettings("extension:adroit.github"),
+};
+export const SettingsExtensionInstalled: StoryObj = {
+  render: () => extensionSettings("extension:example.disk"),
+};
+export const SettingsExtensionsOfTheApp: StoryObj = {
+  render: () => extensionSettings("app-extensions"),
+};
+export const SettingsOtherEditor: StoryObj = {
+  render: () => extensionSettings("app-extension:adroit.other-editor"),
 };
 
 function profileSettings(

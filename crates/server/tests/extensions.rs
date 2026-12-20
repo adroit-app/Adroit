@@ -6,6 +6,7 @@ use std::time::Duration;
 use adroit_extension::Manifest;
 use adroit_extension_host::Extension;
 use adroit_link::{Connection, Identity, byte_stream, connect, local};
+use adroit_protocol::editing::{EditingReply, EditingRequest};
 use adroit_protocol::extension::{ClientKind, CommandReply, CommandRequest, Contribution, Subject};
 use adroit_protocol::extension::{
     MachineChange, MachineSettings, PickerSettings, SettingKind, SettingShown, SettingsReply,
@@ -13,6 +14,7 @@ use adroit_protocol::extension::{
 };
 use adroit_protocol::work::{Sight, WorkChange, WorkMessage};
 use adroit_server::environments::Opening;
+use adroit_server::extensions::{KeepExtensions, Known};
 use adroit_server::serve::{Config, serve};
 use adroit_server::settings::KeepSettings;
 use serde_json::{Value, json};
@@ -127,6 +129,14 @@ async fn start(dir: &Path) -> Connection {
 }
 
 async fn start_keeping(dir: &Path, keep_settings: Option<Arc<dyn KeepSettings>>) -> Connection {
+    start_with(dir, keep_settings, None).await
+}
+
+async fn start_with(
+    dir: &Path,
+    keep_settings: Option<Arc<dyn KeepSettings>>,
+    keep_extensions: Option<Arc<dyn KeepExtensions>>,
+) -> Connection {
     let state = dir.join("state");
     tokio::spawn(serve(Config {
         default: Opening {
@@ -139,6 +149,7 @@ async fn start_keeping(dir: &Path, keep_settings: Option<Arc<dyn KeepSettings>>)
             max_entry: 1 << 20,
             sessions_kept: Duration::from_secs(60),
             extensions: vec![fake(&dir.join("log"))],
+            keep_extensions,
             keep_settings,
             places: None,
             requests: None,
@@ -282,16 +293,24 @@ async fn a_window_runs_a_command_an_extension_declares_and_is_told_how_it_went()
 }
 
 async fn settings(connection: &Connection, asked: &SettingsRequest) -> SettingsReply {
-    let mut stream = connection.open("settings").unwrap();
+    ask(connection, "settings", asked).await
+}
+
+async fn ask<T: serde::de::DeserializeOwned>(
+    connection: &Connection,
+    stream: &str,
+    asked: &impl serde::Serialize,
+) -> T {
+    let mut stream = connection.open(stream).unwrap();
     stream
         .send(serde_json::to_vec(asked).unwrap())
         .await
         .unwrap();
     let reply = tokio::time::timeout(Duration::from_secs(10), stream.recv())
         .await
-        .expect("the settings stream said nothing")
+        .expect("the stream said nothing")
         .unwrap()
-        .expect("the settings stream ended");
+        .expect("the stream ended");
     serde_json::from_slice(&reply).unwrap()
 }
 
@@ -325,11 +344,15 @@ async fn a_window_sees_an_extension_s_sections_and_settings_and_changes_one_whic
     let listed = |value| SettingsReply::Listed {
         extensions: vec![adroit_protocol::extension::Configured {
             id: "me.fake".into(),
+            version: Some("1.0.0".into()),
+            enabled: true,
+            builtin: true,
             settings: vec![unit(value)],
             sections: vec![adroit_protocol::extension::DeclaredSection {
                 id: "folders".into(),
                 title: "Largest folders".into(),
             }],
+            ..Default::default()
         }],
     };
     assert_eq!(before, listed(json!("GB")));
@@ -424,4 +447,86 @@ async fn no_themes_are_read_where_nothing_keeps_the_settings() {
     let read = settings(&connection, &SettingsRequest::Themes).await;
 
     assert!(matches!(read, SettingsReply::Refused { .. }));
+}
+
+/// A store of one extension that cannot be read the first time, and whose
+/// files cannot be deleted.
+struct Stubborn {
+    known: Mutex<Vec<Known>>,
+    read: Mutex<bool>,
+}
+
+impl KeepExtensions for Stubborn {
+    fn known(&self) -> Result<Vec<Known>, String> {
+        if !std::mem::replace(&mut *self.read.lock().unwrap(), true) {
+            return Err("the settings do not read".into());
+        }
+        Ok(self.known.lock().unwrap().clone())
+    }
+
+    fn turn(&self, _: &str, _: bool) -> Result<(), String> {
+        unreachable!("nothing is turned on or off")
+    }
+
+    fn inspect(&self, _: &str) -> Result<Known, String> {
+        unreachable!("nothing is inspected")
+    }
+
+    fn install(&self, _: &str) -> Result<Known, String> {
+        unreachable!("nothing is installed")
+    }
+
+    fn uninstall(&self, _: &str) -> Result<(), String> {
+        self.known.lock().unwrap().clear();
+        Err("its files could not be deleted".into())
+    }
+}
+
+fn stubborn(extension: Extension, read: bool) -> Arc<Stubborn> {
+    Arc::new(Stubborn {
+        known: Mutex::new(vec![Known {
+            id: extension.manifest.id.clone(),
+            extension: Some(extension),
+            enabled: true,
+            from: Some("/load".into()),
+            problem: None,
+        }]),
+        read: Mutex::new(read),
+    })
+}
+
+#[tokio::test]
+async fn one_uninstalled_ends_though_its_files_could_not_be_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = stubborn(fake(&dir.path().join("log")), true);
+    let connection = start_with(dir.path(), None, Some(store)).await;
+    let mut work = connection.open("work").unwrap();
+    let desktop = Sight {
+        subjects: [Subject::Machine].into(),
+        client: Some(ClientKind::new("desktop")),
+        ..Sight::default()
+    };
+    look(&mut work, &desktop).await;
+    assert_ne!(recv(&mut work).await, vec![added(vec![])]);
+
+    let uninstall = SettingsRequest::Uninstall {
+        extension: "me.fake".into(),
+    };
+    let said = settings(&connection, &uninstall).await;
+
+    assert!(matches!(said, SettingsReply::Refused { reason } if reason.contains("deleted")));
+    assert_eq!(recv(&mut work).await, vec![added(vec![])]);
+}
+
+#[tokio::test]
+async fn the_app_s_extensions_run_once_settings_that_did_not_read_do() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = stubborn(fake(&dir.path().join("log")), false);
+    let connection = start_with(dir.path(), None, Some(store)).await;
+
+    let unread: EditingReply = ask(&connection, "editing", &EditingRequest::Editors).await;
+    let read: EditingReply = ask(&connection, "editing", &EditingRequest::Editors).await;
+
+    assert!(matches!(unread, EditingReply::Refused { reason } if reason.contains("do not read")));
+    assert_eq!(read, EditingReply::Editors { editors: vec![] });
 }

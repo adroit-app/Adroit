@@ -527,6 +527,14 @@ button.list-row:hover {
 .state-glyph.fail {
   color: var(--fail);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .contributed-mark.icon-loader svg {
+    animation: spin 1.8s linear infinite;
+  }
+  .contributed-command.quiet[aria-busy="true"] svg {
+    animation: spin 1s linear infinite;
+  }
+}
 .state-glyph.run .icon-loader svg,
 .state-glyph.background .icon-loader svg,
 .state-glyph.start .icon-loader svg {
@@ -1661,20 +1669,34 @@ adroit-chat[hidden],
 .contributed-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2px 5px;
+}
+/* What the row says wraps within itself, so its icon and its mark stay on its first line. */
+.contributed-said {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 5px;
 }
 .contributed-row > .contributed-tree {
   flex-basis: 100%;
 }
-.contributed-row > .contributed-quiet {
+.contributed-said > .contributed-quiet {
   margin-left: 1px;
 }
 .contributed-row.muted > :not(.contributed-tree) {
   opacity: 0.6;
 }
+.contributed-icon,
+.contributed-mark {
+  display: inline-flex;
+  align-items: center;
+  height: 1lh;
+}
 .contributed-icon {
-  align-self: center;
   color: var(--text-3);
 }
 .contributed-badge {
@@ -1687,8 +1709,6 @@ adroit-chat[hidden],
   line-height: 16px;
 }
 .contributed-mark {
-  align-self: center;
-  margin-left: auto;
   color: var(--text-3);
 }
 .contributed-mark.ok {
@@ -2533,6 +2553,9 @@ dialog.image-preview adroit-image-viewer {
 .contributed-command.quiet:hover {
   background: var(--raised);
   color: var(--text);
+}
+.contributed-command.quiet[aria-busy="true"] {
+  opacity: 1;
 }
 .meter-head > .contributed-command.quiet {
   margin: -2px -4px -2px 0;

@@ -22,6 +22,8 @@ use tokio::time::MissedTickBehavior;
 pub const MANIFEST: &str = r#"
 id = "adroit.usage-limits"
 version = "0.1.0"
+name = "Usage limits"
+about = "How much of the limits of the agents' accounts is used."
 runs = "machine"
 permissions = ["agents"]
 
@@ -111,6 +113,9 @@ pub async fn run() -> io::Result<()> {
     let mut watched = HashSet::<Subject>::new();
     let mut latest: Option<Reading> = None;
     let mut reading = false;
+    // The requests to read again: those waiting for a reading to start, and
+    // those the one under way answers.
+    let (mut asked, mut answering) = (Vec::<Value>::new(), Vec::<Value>::new());
     loop {
         tokio::select! {
             event = link.next() => match event {
@@ -128,21 +133,25 @@ pub async fn run() -> io::Result<()> {
                 }
                 Event::Unwatch(subject) => {
                     watched.remove(&subject);
+                    if watched.is_empty() {
+                        for request in asked.drain(..) {
+                            link.answer(&request, Ok(Commanded::default())).await?;
+                        }
+                    }
                 }
                 Event::Command { request, id, subject, .. } => {
-                    let outcome = if id == "refresh" && subject == Subject::Machine {
-                        readings.reset_immediately();
-                        Ok(Commanded {
-                            message: Some("Reading the limits again".into()),
-                            ..Commanded::default()
-                        })
-                    } else {
-                        Err(RpcError {
+                    if id != "refresh" || subject != Subject::Machine {
+                        let refused = RpcError {
                             code: RpcError::METHOD_NOT_FOUND,
                             message: format!("no command {id} about that"),
-                        })
-                    };
-                    link.answer(&request, outcome).await?;
+                        };
+                        link.answer(&request, Err(refused)).await?;
+                    } else if watched.is_empty() {
+                        link.answer(&request, Ok(Commanded::default())).await?;
+                    } else {
+                        asked.push(request);
+                        readings.reset_immediately();
+                    }
                 }
                 Event::Shutdown { request } => link.let_go(&request).await?,
                 Event::Provide { request, provider, .. } => {
@@ -157,6 +166,7 @@ pub async fn run() -> io::Result<()> {
             },
             _ = readings.tick(), if !watched.is_empty() && !reading => {
                 reading = true;
+                answering.append(&mut asked);
                 let (host, settings, told) = (link.replier(), settings.clone(), told.clone());
                 tokio::spawn(async move {
                     // Asked afresh each time, so a profile added, changed or
@@ -185,6 +195,9 @@ pub async fn run() -> io::Result<()> {
                     link.update(subject.clone(), contributions(&read, subject)).await?;
                 }
                 latest = Some(read);
+                for request in answering.drain(..) {
+                    link.answer(&request, Ok(Commanded::default())).await?;
+                }
             }
         }
     }

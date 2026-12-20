@@ -20,6 +20,21 @@ export interface Configured {
   settings: SettingShown[];
   /** The sections it adds to the details of a worktree; left out by a server older than them. */
   sections?: { id: string; title: string }[];
+  /** What it is called and what it does, as its manifest says. */
+  name?: string;
+  about?: string;
+  version?: string;
+  /** Beside the work, as one left out does, or on the computer the desktop app runs on. */
+  runs?: "machine" | "window";
+  /** What it asks to reach of what Adroit mediates. */
+  permissions?: string[];
+  /** Whether it is run; one left out is. */
+  enabled?: boolean;
+  /** Whether it comes with Adroit, as one left out does, or was installed, and from where. */
+  builtin?: boolean;
+  from?: string;
+  /** Why it does not work though it is on. */
+  problem?: string;
 }
 
 /** How a terminal's program is started: its command, empty for Adroit's own choice, and its variables. */
@@ -59,6 +74,10 @@ export type MachineChange =
 export type SettingsRequest =
   | { op: "list" }
   | { op: "set"; extension: string; key: string; value: unknown }
+  | { op: "enable"; extension: string; on: boolean }
+  | { op: "inspect"; from: string }
+  | { op: "install"; from: string }
+  | { op: "uninstall"; extension: string }
   | { op: "machine" }
   | { op: "set_machine"; change: MachineChange }
   | { op: "themes" };
@@ -67,6 +86,7 @@ export type SettingsReply =
   | { op: "listed"; extensions: Configured[] }
   | { op: "machine"; settings: MachineSettings }
   | { op: "set" }
+  | { op: "inspected"; extension: Configured }
   | { op: "themes"; folder: string; themes: ThemeFile[] }
   | { op: "refused"; reason: string };
 

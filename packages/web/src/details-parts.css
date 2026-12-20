@@ -150,19 +150,9 @@
 }
 .details-part.headed .one-section .contributed-section > .contributed-title {
   position: absolute;
-  top: 6px;
+  top: 9px;
   right: 14px;
   margin: 0;
-  opacity: 0;
-}
-.details-part.headed:hover .one-section .contributed-section > .contributed-title,
-.details-part.headed .one-section .contributed-section > .contributed-title:focus-within {
-  opacity: 1;
-}
-@media (hover: none) {
-  .details-part.headed .one-section .contributed-section > .contributed-title {
-    opacity: 1;
-  }
 }
 .details-line.beside {
   flex: none;

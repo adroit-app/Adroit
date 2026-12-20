@@ -183,6 +183,7 @@ const WORKTREE_ADDED: Added[] = [
     subject: { kind: "worktree", path: ROOT },
     contributions: [
       { kind: "status", id: "open", title: "GitHub", text: "2 pull requests, 1 issue" },
+      { kind: "command", id: "refresh", title: "Ask GitHub again", icon: "refresh" },
       {
         kind: "details",
         id: "pulls",
@@ -203,9 +204,29 @@ const WORKTREE_ADDED: Added[] = [
               text: "bob · 2026-12-02 · draft",
               icon: "pull-request-draft",
               muted: true,
-              badges: [{ text: "ui", color: "#a2eeef" }],
+              badges: [
+                { text: "ui", color: "#a2eeef" },
+                { text: "needs design", color: "#d876e3" },
+                { text: "good first issue", color: "#7057ff" },
+              ],
               mark: { icon: "running", tone: "warn", title: "2 running" },
               command: { id: "open", argument: { listing: "pulls", number: 9 } },
+            },
+          ],
+        },
+      },
+      {
+        kind: "details",
+        id: "issues",
+        title: "Issues",
+        view: {
+          as: "tree",
+          items: [
+            {
+              label: "#7 The tree forgets what was folded",
+              text: "carol · 2026-12-05",
+              icon: "issue",
+              command: { id: "open", argument: { listing: "issues", number: 7 } },
             },
           ],
         },

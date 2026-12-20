@@ -34,7 +34,7 @@ use crate::environments::{Around, Environments, Held, Opening, Store, Told, Vari
 use crate::terminals::Terminals;
 use adroit_files::{Files, Part, Tickets};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
-use adroit_protocol::editing::EditingRequest;
+use adroit_protocol::editing::{EditingReply, EditingRequest};
 use adroit_protocol::environments::{DEFAULT, Environment, EnvironmentsRequest, opened_in};
 use adroit_protocol::extension::{CommandReply, CommandRequest, MachineSettings, SettingsRequest};
 use adroit_protocol::file::{FileReply, FileRequest};
@@ -250,7 +250,7 @@ pub(super) struct Shared {
     blobs: Blobs,
     files: Arc<Files>,
     tickets: Arc<Tickets>,
-    extensions: Arc<adroit_extension_host::Host>,
+    extensions: crate::extensions::Extensions,
     keep_settings: Option<Arc<dyn crate::settings::KeepSettings>>,
     profile_settings: Option<Arc<dyn crate::profiles::Store>>,
     places: Option<Arc<dyn crate::places::Source>>,
@@ -259,6 +259,7 @@ pub(super) struct Shared {
 impl Shared {
     pub(super) async fn repository_id(&self, path: &str) -> Result<Option<String>, String> {
         self.extensions
+            .machine
             .vcs_identity(path)
             .await
             .map_err(|error| error.to_string())
@@ -508,13 +509,14 @@ async fn open_shared(
         source.activate(&state).map_err(io::Error::other)?;
     }
     let variables: Arc<dyn Variables> = Arc::new(Told::new(id, opening.variables));
-    let extensions = Arc::new(adroit_extension_host::Host::start_on_machine(
+    let env = variables.read().map_err(io::Error::other)?;
+    let machine = Arc::new(adroit_extension_host::Host::start_on_machine(
         opening.extensions,
         Arc::new(crate::profiles::Told {
             source: opening.profile_source.clone(),
             fixed: opening.agents.clone(),
         }),
-        variables.read().map_err(io::Error::other)?,
+        env.clone(),
     ));
     let scratch = Arc::new(crate::scratch::Scratch::new(
         opening.scratch,
@@ -536,7 +538,7 @@ async fn open_shared(
             host: opening.host,
             agents: opening.agents,
             max_entry: opening.max_entry,
-            worktrees: Arc::new(crate::worktrees::Provided::new(extensions.clone())),
+            worktrees: Arc::new(crate::worktrees::Provided::new(machine.clone())),
             surroundings: Some(Arc::new(Around {
                 id: id.into(),
                 variables: variables.clone(),
@@ -557,7 +559,7 @@ async fn open_shared(
             home: std::env::home_dir(),
         }),
         tickets: Arc::default(),
-        extensions,
+        extensions: crate::extensions::Extensions::new(machine, env, opening.keep_extensions),
         keep_settings: opening.keep_settings,
         profile_settings: opening.profile_settings,
         places: opening.places,
@@ -765,14 +767,16 @@ async fn answer_in(stream: Stream, name: &str, shared: &Arc<Shared>, served: &Se
         "blob" => answer_blob(stream, &shared.blobs, &shared.tickets).await,
         "file" => answer_file(stream, shared).await,
         "host" => answer_once(stream, crate::host::answer).await,
-        "work" => adroit_work::serve(stream, &shared.extensions).await,
+        "work" => adroit_work::serve(stream, &shared.extensions.machine).await,
         "terminals" => answer_terminals(stream, &shared.terminals).await,
         "editing" => answer_editing(stream, shared).await,
         "settings" => {
             answer_once(stream, async |asked| {
                 let kept = shared.keep_settings.as_deref();
                 let machine = matches!(asked, SettingsRequest::SetMachine { .. });
-                let reply = crate::settings::answer(asked, &shared.extensions, kept);
+                let reply =
+                    crate::settings::answer(asked, &shared.extensions, &shared.terminals, kept)
+                        .await;
                 if machine {
                     served.announce_as_set();
                 }
@@ -782,7 +786,7 @@ async fn answer_in(stream: Stream, name: &str, shared: &Arc<Shared>, served: &Se
         }
         "command" => {
             answer_once(stream, async |asked: CommandRequest| {
-                let ran = shared.extensions.command(
+                let ran = shared.extensions.machine.command(
                     &asked.extension,
                     &asked.id,
                     &asked.subject,
@@ -1114,7 +1118,7 @@ async fn found(path: &str, extensions: &adroit_extension_host::Host) -> FileRepl
 async fn answer_file(mut stream: Stream, shared: &Shared) {
     let files = &shared.files;
     let tickets = &shared.tickets;
-    let extensions = shared.extensions.as_ref();
+    let extensions = shared.extensions.machine.as_ref();
     let places = &shared.places;
     let terminals = &shared.terminals;
     let Ok(Some(message)) = stream.recv().await else {
@@ -1384,13 +1388,12 @@ async fn answer_editing(mut stream: Stream, shared: &Shared) {
         watch(stream, || shared.copies.listed(&shared.terminals)).await;
         return;
     }
-    let reply = crate::editing::answer(
-        request,
-        &shared.copies,
-        &shared.extensions,
-        &shared.terminals,
-    )
-    .await;
+    let reply = match shared.extensions.window().await {
+        Ok(window) => {
+            crate::editing::answer(request, &shared.copies, window, &shared.terminals).await
+        }
+        Err(reason) => EditingReply::Refused { reason },
+    };
     send(&stream, &reply).await;
     stream.finish();
 }

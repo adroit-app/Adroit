@@ -81,7 +81,10 @@ describe("settingsNav", () => {
     const nav = settingsNav(parts());
 
     expect(labels(nav)).toEqual([
-      ["This machine: studio", ["General", "Agents", "Programs", "Accept connections"]],
+      [
+        "This machine: studio",
+        ["General", "Agents", "Programs", "Accept connections", "Extensions"],
+      ],
       [
         "All machines",
         [
@@ -111,15 +114,32 @@ describe("settingsNav", () => {
     expect(nav.groups[1]?.entries.map((entry) => entry.place)).not.toContain("details");
   });
 
-  it("lists each extension's page at the end of the machine's, by its title", () => {
-    const nav = settingsNav(
-      parts({ extensions: [{ id: "adroit.usage-limits" }, { id: "me.load" }] }),
-    );
+  it("gathers the machine's extensions under one entry, listed while it is open", () => {
+    const extensions = [{ id: "adroit.usage-limits" }, { id: "me.load", name: "Load average" }];
+    const closed = settingsNav(parts({ extensions }));
+    const open = settingsNav(parts({ extensions, shown: "extension:me.load" }));
 
-    expect(nav.groups[0]?.entries.slice(-2)).toEqual([
-      { place: "extension:adroit.usage-limits", label: "Usage limits", icon: "puzzle" },
-      { place: "extension:me.load", label: "Load", icon: "puzzle" },
+    expect(closed.groups[0]?.entries.at(-1)).toEqual({
+      place: "extensions",
+      label: "Extensions",
+      icon: "puzzle",
+    });
+    expect(open.groups[0]?.entries.slice(-2)).toEqual([
+      { place: "extension:adroit.usage-limits", label: "Usage limits", sub: true },
+      { place: "extension:me.load", label: "Load average", sub: true },
     ]);
+  });
+
+  it("lists the app's own extensions with what holds for every machine, only in the app", () => {
+    const places = (nav: ReturnType<typeof settingsNav>) =>
+      nav.groups[1]?.entries.map((entry) => entry.place);
+
+    expect(places(settingsNav(parts({})))).not.toContain("app-extensions");
+    expect(
+      places(
+        settingsNav(parts({ appExtensions: [{ id: "adroit.helix" }], shown: "app-extensions" })),
+      ),
+    ).toEqual(expect.arrayContaining(["app-extensions", "app-extension:adroit.helix"]));
   });
 
   it("lists each agent's profile under Agents while the agents are shown, the default marked", () => {
@@ -138,6 +158,7 @@ describe("settingsNav", () => {
       "Agents",
       "Programs",
       "Accept connections",
+      "Extensions",
     ]);
   });
 });

@@ -2,16 +2,17 @@
 //! it runs.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use adroit_extension::{Commanded, HostRequest, Manifest, RpcError};
 use adroit_protocol::extension::{ClientKind, Contribution, Subject};
 use serde_json::{Map, Value};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 use crate::added::{Added, cares_about, declared, for_client};
-use crate::run::{Told, run};
+use crate::run::{STEADY, Told, run};
 
 /// An extension the user turned on, with the settings the user gave it.
 #[derive(Clone, Debug)]
@@ -90,14 +91,17 @@ async fn ask(peer: &Peer, request: HostRequest) -> Result<Value, AskError> {
 /// The extensions a host runs, and what they add.
 pub struct Host {
     pub(crate) shared: Arc<Shared>,
-    running: Vec<Running>,
+    running: Mutex<Vec<Arc<Running>>>,
+    /// Held while one is started or stopped, so an extension is never run
+    /// twice at once.
+    changing: tokio::sync::Mutex<()>,
 }
 
 struct Running {
     peer: Peer,
     /// The settings it was last run with.
     settings: Mutex<Map<String, Value>>,
-    task: JoinHandle<()>,
+    task: Mutex<Option<JoinHandle<()>>>,
 }
 
 /// An extension a host runs, as the others' requests reach it.
@@ -107,11 +111,19 @@ pub(crate) struct Peer {
     pub(crate) told: mpsc::UnboundedSender<Told>,
 }
 
+/// Why an extension last stopped, and since when it runs again.
+struct Problem {
+    why: String,
+    running_since: Option<Instant>,
+}
+
 pub(crate) struct Shared {
     pub(crate) state: Mutex<State>,
     pub(crate) changes: broadcast::Sender<Added>,
-    /// Every extension the host runs, once all are started.
-    pub(crate) peers: OnceLock<Vec<Peer>>,
+    /// Every extension the host runs.
+    pub(crate) peers: Mutex<Vec<Peer>>,
+    /// Why each extension that cannot be run cannot.
+    problems: Mutex<BTreeMap<String, Problem>>,
     /// The machine's agents, for a host beside one.
     pub(crate) agents: Option<Arc<dyn Agents>>,
     /// The variables every extension runs with, over the host's own.
@@ -191,26 +203,44 @@ impl Shared {
         }
     }
 
-    fn peers(&self) -> &[Peer] {
-        self.peers.get().map_or(&[], Vec::as_slice)
+    /// `extension` ended, or could not be run, for `why`.
+    pub(crate) fn ended(&self, extension: &str, why: impl Into<String>) {
+        let mut problems = self.problems.lock().expect("the problems");
+        problems.insert(
+            extension.into(),
+            Problem {
+                why: why.into(),
+                running_since: None,
+            },
+        );
+    }
+
+    /// `extension` runs again; what stopped it is forgotten once it has run
+    /// for a while.
+    pub(crate) fn runs_again(&self, extension: &str) {
+        let mut problems = self.problems.lock().expect("the problems");
+        if let Some(problem) = problems.get_mut(extension) {
+            problem.running_since = Some(Instant::now());
+        }
+    }
+
+    fn peers(&self) -> Vec<Peer> {
+        self.peers.lock().expect("the peers").clone()
     }
 
     /// The extensions that provide `kind`, of the highest rank first, and
     /// in the order they were started among those of one rank.
     pub(crate) fn providers(&self, kind: &str) -> Vec<String> {
-        let mut providers: Vec<(i64, &str)> = self
+        let mut providers: Vec<(i64, String)> = self
             .peers()
             .iter()
             .filter_map(|peer| {
                 let provides = peer.manifest.provides(kind)?;
-                Some((provides.rank, peer.manifest.id.as_str()))
+                Some((provides.rank, peer.manifest.id.clone()))
             })
             .collect();
         providers.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
-        providers
-            .into_iter()
-            .map(|(_, id)| id.to_string())
-            .collect()
+        providers.into_iter().map(|(_, id)| id).collect()
     }
 
     /// Asks `extension` for `request`, in the terms of a provider of `kind`,
@@ -223,7 +253,7 @@ impl Shared {
     ) -> Result<Value, AskError> {
         let peer = self
             .peers()
-            .iter()
+            .into_iter()
             .find(|peer| peer.manifest.id == extension && peer.manifest.provides(kind).is_some())
             .ok_or_else(|| AskError::NotProvided {
                 extension: extension.into(),
@@ -233,7 +263,7 @@ impl Shared {
             provider: kind.into(),
             request,
         };
-        ask(peer, request).await
+        ask(&peer, request).await
     }
 
     pub(crate) fn watched(&self) -> Vec<Subject> {
@@ -258,6 +288,15 @@ impl Host {
         Self::started(extensions, Some(agents), env)
     }
 
+    /// Starts every extension in `extensions`, with the variables `env` set,
+    /// for a desktop app and beside no machine.
+    pub fn start_for_window(
+        extensions: impl IntoIterator<Item = Extension>,
+        env: Vec<(String, String)>,
+    ) -> Self {
+        Self::started(extensions, None, env)
+    }
+
     fn started(
         extensions: impl IntoIterator<Item = Extension>,
         agents: Option<Arc<dyn Agents>>,
@@ -266,39 +305,79 @@ impl Host {
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             changes: broadcast::channel(256).0,
-            peers: OnceLock::new(),
+            peers: Mutex::default(),
+            problems: Mutex::default(),
             agents,
             env,
         });
-        let starting: Vec<_> = extensions
-            .into_iter()
-            .map(|extension| {
-                let manifest = Arc::new(extension.manifest);
-                let (told, hears) = mpsc::unbounded_channel();
-                (Peer { manifest, told }, extension.settings, hears)
-            })
-            .collect();
+        let starting: Vec<_> = extensions.into_iter().map(Starting::new).collect();
         // Every peer is known before any starts, so that what the first
         // asks reaches the last.
-        let peers = starting.iter().map(|(peer, ..)| peer.clone()).collect();
-        let _ = shared.peers.set(peers);
+        *shared.peers.lock().expect("the peers") =
+            starting.iter().map(|one| one.peer.clone()).collect();
         let running = starting
             .into_iter()
-            .map(|(peer, settings, hears)| {
-                let task = tokio::spawn(run(
-                    peer.manifest.clone(),
-                    settings.clone(),
-                    shared.clone(),
-                    hears,
-                ));
-                Running {
-                    peer,
-                    settings: Mutex::new(settings),
-                    task,
-                }
-            })
+            .map(|one| Arc::new(one.run(&shared)))
             .collect();
-        Self { shared, running }
+        Self {
+            shared,
+            running: Mutex::new(running),
+            changing: tokio::sync::Mutex::default(),
+        }
+    }
+
+    /// Runs `extension` too, in place of the one by its id if one runs.
+    pub async fn add(&self, extension: Extension) {
+        let _changing = self.changing.lock().await;
+        self.stop(&extension.manifest.id).await;
+        let starting = Starting::new(extension);
+        self.shared
+            .peers
+            .lock()
+            .expect("the peers")
+            .push(starting.peer.clone());
+        // Counted among those running before it starts, so nothing watched
+        // meanwhile is kept from it.
+        let mut running = self.running.lock().expect("the running");
+        running.push(Arc::new(starting.run(&self.shared)));
+    }
+
+    /// Asks `extension` to end, takes away what it added, and waits until it
+    /// has ended. One that does not run is left so.
+    pub async fn remove(&self, extension: &str) {
+        let _changing = self.changing.lock().await;
+        self.stop(extension).await;
+    }
+
+    async fn stop(&self, extension: &str) {
+        self.shared
+            .peers
+            .lock()
+            .expect("the peers")
+            .retain(|peer| peer.manifest.id != extension);
+        let stopped = self.named(extension);
+        if let Some(stopped) = &stopped {
+            stopped.ended().await;
+        }
+        self.shared
+            .problems
+            .lock()
+            .expect("the problems")
+            .remove(extension);
+        self.running
+            .lock()
+            .expect("the running")
+            .retain(|one| one.peer.manifest.id != extension);
+    }
+
+    fn running(&self) -> Vec<Arc<Running>> {
+        self.running.lock().expect("the running").clone()
+    }
+
+    fn named(&self, extension: &str) -> Option<Arc<Running>> {
+        self.running()
+            .into_iter()
+            .find(|one| one.peer.manifest.id == extension)
     }
 
     /// One more window looks at `subject`.
@@ -332,7 +411,7 @@ impl Host {
             }
             state.watched.remove(subject);
             self.tell(subject, || Told::Unwatch(subject.clone()));
-            for running in &self.running {
+            for running in self.running() {
                 Shared::keep(
                     &mut state,
                     &self.shared.changes,
@@ -345,7 +424,7 @@ impl Host {
     }
 
     fn tell(&self, subject: &Subject, told: impl Fn() -> Told) {
-        for running in &self.running {
+        for running in self.running() {
             if cares_about(&running.peer.manifest, subject) {
                 let _ = running.peer.told.send(told());
             }
@@ -385,12 +464,8 @@ impl Host {
             icon: None,
         };
         let running = self
-            .running
-            .iter()
-            .find(|running| {
-                running.peer.manifest.id == extension
-                    && declared(&running.peer.manifest, subject, &offered).is_some()
-            })
+            .named(extension)
+            .filter(|running| declared(&running.peer.manifest, subject, &offered).is_some())
             .ok_or_else(|| AskError::NotDeclared {
                 extension: extension.into(),
                 command: id.into(),
@@ -410,9 +485,26 @@ impl Host {
         })
     }
 
+    pub fn runs(&self, extension: &str) -> bool {
+        self.named(extension).is_some()
+    }
+
+    /// Why `extension`, which it runs, cannot be, when it cannot.
+    pub fn problem(&self, extension: &str) -> Option<String> {
+        let problems = self.shared.problems.lock().expect("the problems");
+        problems
+            .get(extension)
+            .filter(|problem| {
+                problem
+                    .running_since
+                    .is_none_or(|since| since.elapsed() < STEADY)
+            })
+            .map(|problem| problem.why.clone())
+    }
+
     /// Each extension it runs, with the settings it was last run with.
     pub fn configured(&self) -> Vec<(Arc<Manifest>, Map<String, Value>)> {
-        self.running
+        self.running()
             .iter()
             .map(|running| {
                 let settings = running.settings.lock().expect("settings").clone();
@@ -433,9 +525,7 @@ impl Host {
         keep: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), SetError> {
         let running = self
-            .running
-            .iter()
-            .find(|running| running.peer.manifest.id == extension)
+            .named(extension)
             .ok_or_else(|| SetError::NotRunning(extension.into()))?;
         let mut settings = running.settings.lock().expect("settings");
         let mut given = settings.clone();
@@ -469,9 +559,7 @@ impl Host {
     /// What of `added` a window of the kind `client` is shown.
     pub fn for_client(&self, added: &Added, client: Option<&ClientKind>) -> Added {
         let contributions = self
-            .running
-            .iter()
-            .find(|running| running.peer.manifest.id == added.extension)
+            .named(&added.extension)
             .map(|running| {
                 for_client(
                     &running.peer.manifest,
@@ -488,21 +576,69 @@ impl Host {
     }
 
     /// Asks every extension to end, and waits until each has.
-    pub async fn shutdown(mut self) {
-        let running = std::mem::take(&mut self.running);
+    pub async fn shutdown(self) {
+        let running = self.running();
         for one in &running {
             let _ = one.peer.told.send(Told::Shutdown);
         }
-        for running in running {
-            let _ = running.task.await;
+        for one in running {
+            one.ended().await;
         }
     }
 }
 
 impl Drop for Host {
     fn drop(&mut self) {
-        for running in &self.running {
-            running.task.abort();
+        for running in self.running() {
+            if let Some(task) = running.task.lock().expect("its task").take() {
+                task.abort();
+            }
+        }
+    }
+}
+
+impl Running {
+    /// Asks it to end, and waits until it has.
+    async fn ended(&self) {
+        let _ = self.peer.told.send(Told::Shutdown);
+        let task = self.task.lock().expect("its task").take();
+        if let Some(task) = task {
+            let _ = task.await;
+        }
+    }
+}
+
+/// An extension the host knows and does not run yet.
+struct Starting {
+    peer: Peer,
+    settings: Map<String, Value>,
+    hears: mpsc::UnboundedReceiver<Told>,
+}
+
+impl Starting {
+    fn new(extension: Extension) -> Self {
+        let (told, hears) = mpsc::unbounded_channel();
+        Self {
+            peer: Peer {
+                manifest: Arc::new(extension.manifest),
+                told,
+            },
+            settings: extension.settings,
+            hears,
+        }
+    }
+
+    fn run(self, shared: &Arc<Shared>) -> Running {
+        let task = tokio::spawn(run(
+            self.peer.manifest.clone(),
+            self.settings.clone(),
+            shared.clone(),
+            self.hears,
+        ));
+        Running {
+            peer: self.peer,
+            settings: Mutex::new(self.settings),
+            task: Mutex::new(Some(task)),
         }
     }
 }

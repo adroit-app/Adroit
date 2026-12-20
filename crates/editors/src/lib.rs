@@ -13,7 +13,9 @@ use serde_json::{Map, Value};
 pub const NEOVIM_MANIFEST: &str = r#"
 id = "adroit.neovim"
 version = "0.1.0"
-runs = "machine"
+name = "Neovim"
+about = "Opens files in nvim, with your own configuration."
+runs = "window"
 
 [engines]
 adroit = "^0.1"
@@ -29,7 +31,9 @@ rank = 30
 pub const HELIX_MANIFEST: &str = r#"
 id = "adroit.helix"
 version = "0.1.0"
-runs = "machine"
+name = "Helix"
+about = "Opens files in hx, with your own configuration."
+runs = "window"
 
 [engines]
 adroit = "^0.1"
@@ -45,7 +49,9 @@ rank = 20
 pub const EMACS_MANIFEST: &str = r#"
 id = "adroit.emacs"
 version = "0.1.0"
-runs = "machine"
+name = "Emacs"
+about = "Opens files in emacs, with your own configuration."
+runs = "window"
 
 [engines]
 adroit = "^0.1"
@@ -62,7 +68,9 @@ rank = 10
 pub const OTHER_MANIFEST: &str = r#"
 id = "adroit.other-editor"
 version = "0.1.0"
-runs = "machine"
+name = "Other editor"
+about = "Opens files in any editor that runs in a terminal."
+runs = "window"
 
 [engines]
 adroit = "^0.1"

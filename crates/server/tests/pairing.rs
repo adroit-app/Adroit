@@ -36,6 +36,7 @@ async fn start_with_web(state: &Path) -> (SocketAddr, SocketAddr) {
             sessions_kept: std::time::Duration::from_secs(30 * 24 * 60 * 60),
             extensions: Vec::new(),
             keep_settings: None,
+            keep_extensions: None,
             places: None,
             requests: None,
             scratch: Some(state.join("scratch")),

@@ -245,7 +245,7 @@ pub struct ItemCommand {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum SettingsRequest {
-    /// The settings of each extension the machine runs.
+    /// Each extension the machine knows, whether it runs or not.
     List,
     /// Sets `key` of `extension` to `value`, keeps it in the settings file,
     /// and runs the extension again with it.
@@ -254,6 +254,17 @@ pub enum SettingsRequest {
         key: String,
         value: serde_json::Value,
     },
+    /// Runs `extension` from now on, or runs it no more.
+    Enable { extension: String, on: bool },
+    /// What the extension at `from` is: a repository's address, or a folder
+    /// on the machine.
+    Inspect { from: String },
+    /// Installs the extension at `from` and runs it; one by its id already
+    /// installed is replaced, its settings kept.
+    Install { from: String },
+    /// Runs `extension` no more and forgets its settings. One that comes
+    /// with Adroit is refused.
+    Uninstall { extension: String },
     /// The machine's own settings, as its settings file holds them.
     Machine,
     /// Keeps one of the machine's own settings in its settings file.
@@ -273,6 +284,9 @@ pub enum SettingsReply {
         settings: MachineSettings,
     },
     Set,
+    Inspected {
+        extension: Box<Configured>,
+    },
     Themes {
         /// Where the themes are kept, as the user would write it.
         folder: String,
@@ -353,10 +367,43 @@ pub enum MachineChange {
     DelegationRequests(bool),
 }
 
-/// An extension the machine runs, and its settings.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// Where an extension runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Runs {
+    /// Beside the server, on the machine the work runs on.
+    #[default]
+    Machine,
+    /// On the computer the desktop app runs on, for what it shows of every
+    /// machine.
+    Window,
+}
+
+/// An extension the machine knows, and its settings.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Configured {
     pub id: String,
+    /// What it is called and what it does, as its manifest says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub runs: Runs,
+    /// What it asks to reach of what the core mediates.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permissions: Vec<String>,
+    pub enabled: bool,
+    /// Whether it comes with Adroit.
+    pub builtin: bool,
+    /// Where one that does not was installed from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// Why it does not work though it is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
     pub settings: Vec<SettingShown>,
     /// The sections it adds to the details of a worktree.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -730,6 +777,8 @@ mod tests {
         round_trip(
             SettingsReply::Listed {
                 extensions: vec![Configured {
+                    enabled: true,
+                    builtin: true,
                     id: "me.load".into(),
                     settings: vec![SettingShown {
                         key: "unit".into(),
@@ -743,11 +792,64 @@ mod tests {
                         id: "top".into(),
                         title: "Busiest".into(),
                     }],
+                    ..Default::default()
                 }],
             },
-            json!({"op": "listed", "extensions": [{"id": "me.load", "settings": [
+            json!({"op": "listed", "extensions": [{"id": "me.load", "runs": "machine", "enabled": true, "builtin": true, "settings": [
                 {"key": "unit", "title": "Unit", "type": "choice", "of": ["GB", "GiB"], "value": "GB"}
             ], "sections": [{"id": "top", "title": "Busiest"}]}]}),
+        );
+    }
+
+    #[test]
+    fn an_extension_is_turned_on_and_off_looked_at_installed_and_uninstalled() {
+        let extension = || "me.load".to_string();
+        let from = || "https://example.com/load".to_string();
+        for (request, wire) in [
+            (
+                SettingsRequest::Enable {
+                    extension: extension(),
+                    on: false,
+                },
+                json!({"op": "enable", "extension": "me.load", "on": false}),
+            ),
+            (
+                SettingsRequest::Inspect { from: from() },
+                json!({"op": "inspect", "from": "https://example.com/load"}),
+            ),
+            (
+                SettingsRequest::Install { from: from() },
+                json!({"op": "install", "from": "https://example.com/load"}),
+            ),
+            (
+                SettingsRequest::Uninstall {
+                    extension: extension(),
+                },
+                json!({"op": "uninstall", "extension": "me.load"}),
+            ),
+        ] {
+            round_trip(request, wire);
+        }
+        round_trip(
+            SettingsReply::Inspected {
+                extension: Box::new(Configured {
+                    id: extension(),
+                    name: Some("Load".into()),
+                    about: Some("How busy it is.".into()),
+                    version: Some("1.2.0".into()),
+                    runs: Runs::Window,
+                    permissions: vec!["vcs".into()],
+                    enabled: true,
+                    from: Some(from()),
+                    problem: Some("me-load is not installed".into()),
+                    ..Default::default()
+                }),
+            },
+            json!({"op": "inspected", "extension": {"id": "me.load", "name": "Load",
+                "about": "How busy it is.", "version": "1.2.0", "runs": "window",
+                "permissions": ["vcs"], "enabled": true, "builtin": false,
+                "from": "https://example.com/load", "problem": "me-load is not installed",
+                "settings": []}}),
         );
     }
 

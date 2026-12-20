@@ -118,6 +118,12 @@ impl Store for EnvironmentFiles {
             places: Some(file.clone()),
             requests: Some(file.clone()),
             variables: Some(file.clone()),
+            keep_extensions: Some(Arc::new(crate::extensions::Installed {
+                file: file.clone(),
+                folder: folder.clone(),
+                program: self.program.clone(),
+                dir: state.join("extensions"),
+            })),
             keep_settings: Some(file),
         })
     }

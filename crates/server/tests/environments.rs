@@ -61,6 +61,7 @@ impl Store for Listed {
             sessions_kept: Duration::from_secs(60 * 60),
             extensions: Vec::new(),
             keep_settings: None,
+            keep_extensions: None,
             places: None,
             variables: Some(Arc::new(Set(vec![("ACCOUNT".into(), id.into())]))),
         })
@@ -120,6 +121,7 @@ async fn start(dir: &Path, listed: Listed) -> (PathBuf, Connection) {
             sessions_kept: Duration::from_secs(60 * 60),
             extensions: Vec::new(),
             keep_settings: None,
+            keep_extensions: None,
             places: None,
             requests: None,
             scratch: None,

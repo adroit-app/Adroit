@@ -33,12 +33,12 @@ clap = { version = "4.6.10", features = ["derive", "env"] }
 regex = "1.13.2"
 unicode-width = "0.2.3"
 serde.workspace = true
+tempfile.workspace = true
 toml = "1.2.3"
 toml_edit = "0.25.21"
 tokio.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
 adroit-term.workspace = true
 felis-client-core = { workspace = true, features = ["native"] }
 felis-protocol.workspace = true

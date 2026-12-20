@@ -16,19 +16,41 @@ not told of environments.
 
 - A **machine** extension runs beside the server, on the machine the work runs
   on. What it adds reaches every client of that machine.
-- A **window** extension runs beside the desktop app's shell. Browsers and
-  phones have none.
+- A **window** extension runs on the computer the desktop app runs on, for what
+  the app shows of every machine, from when the app first needs it. It is a
+  provider, and adds no meters, details or commands. Browsers and phones have
+  none.
 
 A host runs each extension the user has turned on as a process of its own.
 Adroit's own extensions are on unless their table in the settings file says
 `enabled = false`. Another runs once its table names its manifest, by a path
-from the settings file's folder; a machine refuses one that runs beside the
-desktop app. A program a manifest names by a relative path is taken from the
-manifest's folder.
+from the settings file's folder; one whose manifest cannot be used is not run,
+and keeps no other from running. A program a manifest names by a relative path
+is taken from the manifest's folder.
 
 An extension that ends by itself, or cannot be run, is run again after a
 wait that grows while it keeps failing; while it is down, what it added is
 taken away.
+
+## Turning extensions on and off, and installing them
+
+The settings list a machine's extensions, and in the desktop app the app's own
+apart from them. Turning one off ends it and takes away what it added;
+turning it on runs it again, with nothing restarted. One that is on and cannot
+run says why.
+
+An extension is installed from a folder on the machine, which stays the
+user's, or from a repository's address that `git` can clone without asking
+anything. Either holds `extension.toml` at its root, and what its `entry`
+runs, ready to run: nothing is built. Before it is installed, what it is and
+what it asks to reach are shown. Installing one again replaces it and keeps
+its settings. Uninstalling one ends it and forgets its settings, and deletes
+what was cloned, never the user's folder. Adroit's own can be turned off, not
+uninstalled.
+
+An extension runs as a program of the user's, able to do whatever the user
+can; `permissions` limit only what the core hands it.
+
 ## The manifest
 
 An extension comes with `extension.toml`. A host reads it before running the
@@ -38,6 +60,8 @@ does not know appears in.
 ```toml
 id = "me.load"                 # publisher.name
 version = "1.2.0"              # semver
+name = "Load"                  # optional; what the user calls it
+about = "How busy it is."      # optional; what it does, in a sentence
 runs = "machine"               # or "window"
 clients = ["desktop", "web"]   # optional; every kind of client when left out
 permissions = []               # optional
@@ -262,7 +286,9 @@ A command a window may run about the subject now:
 
 A window is told it with the `title` its manifest declares. It may name an
 `icon`, by the names a view uses, for a window to draw it as that icon alone,
-beside the extension's meter. Running it sends
+beside the extension's meter or on the heading of its section. A window shows
+it running until it is answered, so an extension answers once what it was
+asked is done, and needs no `message` to say that it began. Running it sends
 `command` to the extension about that subject; one its manifest does not
 declare for the subject's kind is refused, and one not answered within 60
 seconds is given up. An item's command is run the same way, with the item's
@@ -356,8 +382,8 @@ colocated repository is kept by both.
 
 ### Editors
 
-A machine provider of the kind `editor` offers an [editor](editors.md) that
-runs in a terminal. Every one is offered beside the others, in rank order. Its
+A provider of the kind `editor` offers an [editor](editors.md) that runs in a
+terminal, and is a window extension: editors are the app's computer's. Every one is offered beside the others, in rank order. Its
 requests name their `call`:
 
 | Call | Params | Answer |

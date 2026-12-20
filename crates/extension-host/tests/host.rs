@@ -199,6 +199,80 @@ async fn what_an_extension_adds_about_a_watched_subject_reaches_the_subscribers(
 }
 
 #[tokio::test]
+async fn an_extension_added_to_a_running_host_is_told_what_is_already_watched() {
+    let dir = Dir::new();
+    let host = Host::start([]);
+    let (_, mut changes) = host.subscribe();
+    host.watch(&Subject::Machine);
+
+    host.add(fake(&dir.at("log"), &[])).await;
+
+    let added = next(&mut changes).await;
+    assert_eq!(added.contributions, load());
+    assert_eq!(host.providers("echo"), ["me.fake"]);
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_extension_removed_ends_and_what_it_added_is_taken_away() {
+    let dir = Dir::new();
+    let host = Host::start([fake(&dir.at("log"), &[])]);
+    let (_, mut changes) = host.subscribe();
+    host.watch(&Subject::Machine);
+    assert_eq!(next(&mut changes).await.contributions, load());
+
+    host.remove("me.fake").await;
+
+    assert_eq!(next(&mut changes).await.contributions, []);
+    assert!(told(&dir.at("log")).iter().any(|line| line == "exit"));
+    assert_eq!(host.providers("echo"), Vec::<String>::new());
+    assert!(host.configured().is_empty());
+    let asked = host.provide("me.fake", "echo", json!({})).await;
+    assert!(matches!(asked, Err(AskError::NotProvided { .. })));
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn why_an_extension_cannot_be_run_is_told_until_it_is_removed() {
+    let dir = Dir::new();
+    let mut gone = fake(&dir.at("log"), &[]);
+    gone.manifest.entry.command = vec!["/nowhere/load".into()];
+    let host = Host::start([gone, fake_as("me.works", 0, &dir.at("works.log"), &[])]);
+
+    let problem = timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(problem) = host.problem("me.fake") {
+                return problem;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    assert!(problem.contains("/nowhere/load"), "{problem}");
+    assert_eq!(host.problem("me.works"), None);
+    host.remove("me.fake").await;
+    assert_eq!(host.problem("me.fake"), None);
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_extension_added_again_runs_once() {
+    let dir = Dir::new();
+    let host = Host::start([fake(&dir.at("first.log"), &[])]);
+    host.watch(&Subject::Machine);
+
+    host.add(fake(&dir.at("second.log"), &[])).await;
+
+    assert_eq!(host.configured().len(), 1);
+    assert_eq!(host.providers("echo"), ["me.fake"]);
+    let answer = host.provide("me.fake", "echo", json!({"n": 1})).await;
+    assert!(answer.is_ok(), "{answer:?}");
+    host.shutdown().await;
+}
+
+#[tokio::test]
 async fn only_what_is_declared_about_a_watched_subject_is_kept() {
     let dir = Dir::new();
     let host = Host::start([fake(&dir.at("log"), &["stray".into()])]);
@@ -246,6 +320,10 @@ async fn an_extension_that_ends_is_run_again_and_told_again_what_is_watched() {
     assert_eq!(next(&mut changes).await.contributions, load());
     assert_eq!(next(&mut changes).await.contributions, vec![]);
     assert_eq!(next(&mut changes).await.contributions, load());
+    assert!(
+        host.problem("me.fake")
+            .is_some_and(|why| why.contains("ended by itself"))
+    );
     host.shutdown().await;
     assert_eq!(
         told(&log),

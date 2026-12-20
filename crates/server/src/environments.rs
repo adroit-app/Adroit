@@ -66,6 +66,8 @@ pub struct Opening {
     pub sessions_kept: Duration,
     /// The extensions the user turned on, run beside the server.
     pub extensions: Vec<adroit_extension_host::Extension>,
+    /// What keeps which extensions there are, if anything does.
+    pub keep_extensions: Option<Arc<dyn crate::extensions::KeepExtensions>>,
     /// What keeps the settings a window changes, if anything does.
     pub keep_settings: Option<Arc<dyn crate::settings::KeepSettings>>,
     /// Reads the configured directory sources each time they are requested.
