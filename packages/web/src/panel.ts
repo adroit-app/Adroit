@@ -18,7 +18,6 @@ export const PANEL_COMPONENTS = [
   "changes",
   "timeline",
   "messages",
-  "added",
   "usage",
   "machine",
 ] as const;
@@ -154,13 +153,6 @@ const COMPONENTS: Readonly<Record<CoreComponent, ComponentInfo>> = {
     kind: "Between sessions",
     fills: false,
   },
-  added: {
-    title: "Other extensions",
-    icon: "puzzle",
-    about: "What extensions with no section placed in this panel add about the worktree.",
-    kind: "Code",
-    fills: false,
-  },
 };
 
 /** The sections of Adroit's own extensions, which stand in its layout before a machine is asked. */
@@ -282,17 +274,20 @@ const section = (id: string) => sectionComponent("adroit.github", id);
 
 const OVERVIEW: readonly PanelComponent[] = [
   "status",
-  "tasks",
+  "timeline",
   "changed",
   section("branch"),
   "running",
 ];
 
+/** What adroit.github adds about a worktree, as Adroit places it. */
+const GITHUB = ["branch", "pulls", "issues"].map(section);
+
 /** The tabs Adroit comes with that hold several components; every other holds the one it is named for. */
 const SEVERAL: Readonly<Record<string, readonly PanelComponent[]>> = {
   overview: OVERVIEW,
   chat: ["prompts", "links", "images"],
-  github: ["branch", "pulls", "issues"].map(section),
+  github: GITHUB,
 };
 
 /** The tabs Adroit comes with. */
@@ -305,7 +300,6 @@ const TABS: readonly { name: string; title: string; icon: IconName }[] = [
   { name: "timeline", title: "Timeline", icon: "list-check" },
   { name: "github", title: "GitHub", icon: "brand-github" },
   { name: "messages", title: "Messages", icon: "arrows-exchange" },
-  { name: "added", title: "Extensions", icon: "puzzle" },
 ];
 
 function shippedTab(
@@ -343,16 +337,24 @@ export function panelLayout(stored: string | null): PanelLayout {
     return arrangedBefore(tabs, "overview" in kept ? kept.overview : undefined);
   const ids = new Set<number>();
   const read: (Omit<PanelTab, "id"> & { id: number | undefined })[] = [];
+  const sections = sectionsFor(kept);
   for (const tab of tabs) {
     if (typeof tab !== "object" || tab === null) continue;
     const title = "title" in tab ? tab.title : undefined;
     if (typeof title !== "string") continue;
     const icon = "icon" in tab ? tab.icon : undefined;
-    const held = "components" in tab ? tab.components : undefined;
+    const was = "components" in tab ? tab.components : undefined;
+    const held = sections(was);
+    if (Array.isArray(was) && was.length > 0 && held.length === 0) continue;
     const components = placedList(held);
     // Adroit had a tab for each of what is one component now.
     const alone = components.length === 1 ? components[0]?.component : undefined;
     const took = TABS.find((one) => one.name === alone && one.name !== namedIn(held));
+    const github =
+      Array.isArray(was) && was.length === 1 && namedIn(was) === "added" && title === "Extensions"
+        ? TABS.find((one) => one.name === "github")
+        : undefined;
+    const now = github ?? (took && title.toLowerCase() === namedIn(held) ? took : undefined);
     if (
       took &&
       read.some((one) => one.components.length === 1 && one.components[0]?.component === alone)
@@ -361,19 +363,14 @@ export function panelLayout(stored: string | null): PanelLayout {
     const id = "id" in tab && Number.isSafeInteger(tab.id) ? Number(tab.id) : undefined;
     read.push({
       id: id === undefined || ids.has(id) ? undefined : id,
-      title: took && title.toLowerCase() === namedIn(held) ? took.title : title,
-      icon:
-        took && title.toLowerCase() === namedIn(held)
-          ? took.icon
-          : typeof icon === "string" && isIconName(icon)
-            ? icon
-            : null,
+      title: now?.title ?? title,
+      icon: now?.icon ?? (typeof icon === "string" && isIconName(icon) ? icon : null),
       components,
     });
     if (id !== undefined) ids.add(id);
   }
   if (read.length === 0) return defaultLayout();
-  const foot = placedList("foot" in kept ? kept.foot : undefined);
+  const foot = placedList(sections("foot" in kept ? kept.foot : undefined));
   const seen = new Set(
     [...read.flatMap((tab) => tab.components), ...foot].map((one) => one.component),
   );
@@ -399,8 +396,29 @@ function identified(
   });
 }
 
-/** What took the place of components a layout may have been kept with. */
-const RENAMED: Readonly<Record<string, CoreComponent>> = {
+/**
+ * Puts what adroit.github adds where `layout` was kept with a place for what
+ * extensions with nothing placed add, unless something of it is placed.
+ */
+function sectionsFor(layout: object): (list: unknown) => unknown[] {
+  const tabs: unknown[] = "tabs" in layout && Array.isArray(layout.tabs) ? layout.tabs : [];
+  const lists = tabs.map((tab) =>
+    typeof tab === "object" && tab !== null && "components" in tab ? tab.components : undefined,
+  );
+  const placed = [...lists, "foot" in layout ? layout.foot : undefined]
+    .flatMap((list): unknown[] => (Array.isArray(list) ? list : []))
+    .some((one) => GITHUB.some((each) => each === nameOf(one)));
+  return (list) =>
+    Array.isArray(list)
+      ? list.flatMap((one: unknown) =>
+          nameOf(one) !== "added" ? [one] : placed ? [] : [...GITHUB],
+        )
+      : [];
+}
+
+/** What took the place of components and tabs a layout may have been kept with. */
+const RENAMED: Readonly<Record<string, string>> = {
+  added: "github",
   facts: "status",
   processes: "activity",
   subagents: "activity",
@@ -414,12 +432,14 @@ function renamed(name: unknown): unknown {
   return (typeof name === "string" && RENAMED[name]) || name;
 }
 
+/** What a kept component was called when it was kept. */
+function nameOf(kept: unknown): unknown {
+  return typeof kept === "object" && kept !== null && "component" in kept ? kept.component : kept;
+}
+
 /** What the first of a kept list of components was called when it was kept. */
 function namedIn(kept: unknown): unknown {
-  const first: unknown = Array.isArray(kept) ? kept[0] : undefined;
-  return typeof first === "object" && first !== null && "component" in first
-    ? first.component
-    : first;
+  return nameOf(Array.isArray(kept) ? kept[0] : undefined);
 }
 
 function placedList(kept: unknown): Placed[] {
@@ -469,8 +489,7 @@ function arrangedBefore(tabs: unknown, overview: unknown): PanelLayout {
   return {
     tabs: shownNames(
       tabs,
-      // The arrangement is older than the sections: everything extensions add is in "added".
-      TABS.map((tab) => tab.name).filter((name) => name !== "github"),
+      TABS.map((tab) => tab.name),
     ).map((name, at) => shippedTab(name, at, parts)),
     foot: meterFoot(),
   };

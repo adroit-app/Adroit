@@ -371,7 +371,7 @@ function session(
     | "activity"
     | "files"
     | "changes"
-    | "added"
+    | "github"
     | "messages"
     | "imported"
     | "timeline",
@@ -550,17 +550,11 @@ export const SessionWithOverview: StoryObj = {
       "status",
       (part) => part.textContent?.includes("Branchfix-login") && part.textContent.includes("Opus"),
     );
-    const tasks = await partOf(
-      canvasElement,
-      "tasks",
-      (part) => titlesIn(part).length > 0 && titlesIn(part),
+    const plan = await partOf(canvasElement, "timeline", (part) =>
+      part.querySelector<HTMLElement>('.timeline-tree[data-id="goal"]'),
     );
-    expect(tasks).toEqual([
-      "Verify a server restart",
-      "Update the specification",
-      "Open a pull request",
-      "1 step done",
-    ]);
+    expect(plan.querySelector(".timeline-heading")?.textContent).toContain("1 of 4");
+    expect(plan.textContent).toContain("Verify a server restart");
     const changed = await partOf(
       canvasElement,
       "changed",
@@ -570,15 +564,6 @@ export const SessionWithOverview: StoryObj = {
     expect(changed.querySelector(".details-part-tally")?.textContent).toBe("+103−55");
     changed.querySelector<HTMLElement>(".detail-row")?.click();
     await partOf(canvasElement, "changed", (part) => part.querySelector(".detail-open pre.diff"));
-    canvasElement
-      .querySelector<HTMLElement>('.details-part[data-component="tasks"] .detail-row')
-      ?.click();
-    await waitFor(() =>
-      expect(canvasElement.querySelector(".panel-tab.active")?.getAttribute("title")).toBe(
-        "Timeline",
-      ),
-    );
-    canvasElement.querySelector<HTMLElement>('.panel-tab[title="Overview"]')?.click();
   },
 };
 
@@ -618,7 +603,7 @@ export const SessionWithLittleToTell: StoryObj = {
     );
     expect(tabs).not.toContain("Timeline");
     expect(tabs).not.toContain("Messages");
-    expect(canvasElement.querySelector('.details-part[data-component="tasks"]')).toBeNull();
+    expect(canvasElement.querySelector('.details-part[data-component="timeline"]')).toBeNull();
   },
 };
 
@@ -754,7 +739,7 @@ export const SessionInANamedTheme: StoryObj = {
 export const SessionWithFiles: StoryObj = { render: (_, context) => session("files", context) };
 export const SessionWithChanges: StoryObj = { render: (_, context) => session("changes", context) };
 export const SessionWithGitHub: StoryObj = {
-  render: (_, context) => session("added", context),
+  render: (_, context) => session("github", context),
   play: async ({ canvasElement }) => {
     const tab = await waitFor(() => {
       const found = canvasElement.querySelector<HTMLButtonElement>('.panel-tab[title="GitHub"]');
@@ -769,8 +754,6 @@ export const SessionWithGitHub: StoryObj = {
     // The fixture's GitHub adds pull requests and nothing of the branch or issues.
     if (heads.length > 1 || !body?.textContent?.includes("#12 Fix the login"))
       throw new Error(`the tab shows ${heads.join()}: ${body?.textContent}`);
-    if (canvasElement.querySelector('.panel-tab[title="Extensions"]'))
-      throw new Error("a tab of other extensions with none");
   },
 };
 export const SessionWithAFileOpen: StoryObj = {

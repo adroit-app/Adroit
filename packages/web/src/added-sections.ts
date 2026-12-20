@@ -25,9 +25,3 @@ export function onlySection(added: readonly Added[], component: SectionComponent
     }))
     .filter((one) => one.contributions.some((it) => it.kind === "details"));
 }
-
-/** What extensions with none of their sections among `placed` add. */
-export function unplaced(added: readonly Added[], placed: readonly string[]): Added[] {
-  const there = new Set(placed.map((one) => sectionOf(one)?.extension));
-  return added.filter((one) => !there.has(one.extension) && one.contributions.length > 0);
-}

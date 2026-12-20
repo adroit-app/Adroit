@@ -29,11 +29,10 @@ describe("defaultLayout", () => {
       "Timeline",
       "GitHub",
       "Messages",
-      "Extensions",
     ]);
     expect(names(layout.tabs[0]?.components ?? [])).toEqual([
       "status",
-      "tasks",
+      "timeline",
       "changed",
       "extension:adroit.github/branch",
       "running",
@@ -43,12 +42,10 @@ describe("defaultLayout", () => {
     expect(layout.foot).toEqual([place("usage"), place("machine")]);
   });
 
-  it("places every component Adroit has exactly once", () => {
+  it("places every component Adroit has, the plan whole rather than in short", () => {
     const layout = defaultLayout();
     const all = [...layout.tabs.flatMap((tab) => names(tab.components)), ...names(layout.foot)];
-    expect(all.filter((name) => !name.startsWith("extension:")).sort()).toEqual(
-      [...PANEL_COMPONENTS].sort(),
-    );
+    expect(PANEL_COMPONENTS.filter((name) => !all.includes(name))).toEqual(["tasks"]);
   });
 
   it("describes each component with a title, an icon and what it shows", () => {
@@ -224,8 +221,8 @@ describe("panelLayout", () => {
       "Activity",
       "Chat",
       "Timeline",
+      "GitHub",
       "Messages",
-      "Extensions",
     ]);
     expect(layout.tabs[0]).toEqual({
       id: 0,
@@ -235,7 +232,7 @@ describe("panelLayout", () => {
     });
     expect(names(layout.tabs[1]?.components ?? [])).toEqual([
       "running",
-      "tasks",
+      "timeline",
       "changed",
       "extension:adroit.github/branch",
     ]);
@@ -245,7 +242,10 @@ describe("panelLayout", () => {
   it("keeps the first tab of the arrangement kept before when it left them all out", () => {
     const layout = panelLayout(
       JSON.stringify({
-        tabs: ["overview", "chat", ...PANEL_COMPONENTS].map((name) => ({ name, shown: false })),
+        tabs: ["overview", "chat", "added", ...PANEL_COMPONENTS].map((name) => ({
+          name,
+          shown: false,
+        })),
         overview: [],
       }),
     );
@@ -315,6 +315,46 @@ describe("a layout kept with a tab for each of requests, relays and corresponden
   });
 });
 
+describe("a layout kept with a place for what other extensions add", () => {
+  const github = ["branch", "pulls", "issues"].map((id) => `extension:adroit.github/${id}`);
+  const kept = (foot: string[], ...tabs: [string, ...string[]][]) =>
+    panelLayout(
+      JSON.stringify({
+        version: 2,
+        tabs: tabs.map(([title, ...components], id) => ({ id, title, icon: "puzzle", components })),
+        foot,
+      }),
+    );
+  const read = (layout: PanelLayout) =>
+    layout.tabs.map((one) => [one.title, names(one.components)]);
+
+  it("has what GitHub adds in its place, its tab called so unless the user named it", () => {
+    const layout = kept([], ["Files", "files"], ["Extensions", "added"]);
+    expect(read(layout)).toEqual([
+      ["Files", ["files"]],
+      ["GitHub", github],
+    ]);
+    expect(layout.tabs[1]?.icon).toBe("brand-github");
+    expect(read(kept([], ["Mine", "added", "files"]))).toEqual([["Mine", [...github, "files"]]]);
+    expect(names(kept(["added"], ["Files", "files"]).foot)).toEqual(github);
+  });
+  it("loses it, and the tab it stood alone on, where something of GitHub is placed", () => {
+    const pulls = "extension:adroit.github/pulls";
+    expect(
+      read(kept([], ["Code", pulls], ["Extensions", "added"], ["Mine", "added", "files"])),
+    ).toEqual([
+      ["Code", [pulls]],
+      ["Mine", ["files"]],
+    ]);
+  });
+  it("shows no tab of GitHub if the arrangement before tabs could be made hid it", () => {
+    const layout = panelLayout(
+      JSON.stringify({ tabs: [{ name: "overview" }, { name: "added", shown: false }] }),
+    );
+    expect(titles(layout)).not.toContain("GitHub");
+  });
+});
+
 describe("shownLayout", () => {
   const has =
     (...missing: string[]) =>
@@ -331,7 +371,6 @@ describe("shownLayout", () => {
       "Changes",
       "Timeline",
       "GitHub",
-      "Extensions",
     ]);
     expect(names(shown.tabs[0]?.components ?? [])).not.toContain("running");
   });

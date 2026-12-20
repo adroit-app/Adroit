@@ -86,10 +86,10 @@ timeline, what GitHub holds for it and its messages with other sessions. The
 overview says first how the session stands: what it does and for how long, or
 what it waits on the user for, which leads to where that is answered in the
 conversation; once it rests, since when and what it answered. Its agent and
-model, branch and folder stand with it. Under that are the steps its plan has
-under way and next, the files it changed, the pull request of its branch and
-what runs. A part with nothing in it is not drawn, and the tabs of the timeline, of GitHub
-and of messages are there only once they hold something.
+model, branch and folder stand with it. Under that are its
+timeline, the files it changed, the pull request of its branch and what
+runs. A part with nothing in it is not drawn, and the tabs of the timeline,
+of GitHub and of messages are there only once they hold something.
 
 Changed files are those that differ from the branch the worktree goes back to,
 committed or not, each with the lines added and removed, and opening in place to
@@ -124,11 +124,10 @@ served on the session's machine opens only in a window that machine serves.
 Each section an extension adds about a worktree is a component of its own,
 listed under the extension's name with the sections the machine's extensions
 declare; one placed that the machine does not have is said to be missing
-there and kept. A section appears while the extension adds it. What an
-extension with none of its sections placed adds is shown by the component
-Other extensions, so that nothing added goes unseen. Previously fixed meters move into
-the foot when reading an older layout, without changing its tabs; removing
-them afterwards keeps them removed.
+there and kept. A section appears while the extension adds it, where it is
+placed. Previously fixed meters move into the foot when reading an older
+layout, without changing its tabs; removing them afterwards keeps them
+removed.
 
 The page and its conversations are drawn in a named theme of each kind,
 light and dark, chosen in the browser's settings among the themes Adroit

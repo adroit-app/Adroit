@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { onlySection, sectionsOf, unplaced } from "./added-sections.ts";
+import { onlySection, sectionsOf } from "./added-sections.ts";
 import type { Added, Contribution } from "./work.ts";
 
 const details = (id: string): Contribution => ({
@@ -37,12 +37,5 @@ describe("onlySection", () => {
   it("is nothing while the extension adds no such section, whatever it offers", () => {
     expect(onlySection([github, disk], "extension:adroit.github/branch")).toEqual([]);
     expect(onlySection([], "extension:adroit.github/pulls")).toEqual([]);
-  });
-});
-
-describe("unplaced", () => {
-  it("is what an extension with no section placed adds", () => {
-    expect(unplaced([github, disk], ["status", "extension:adroit.github/pulls"])).toEqual([disk]);
-    expect(unplaced([github, disk, added("me.empty")], ["status"])).toEqual([github, disk]);
   });
 });

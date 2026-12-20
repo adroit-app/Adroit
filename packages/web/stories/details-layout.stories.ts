@@ -127,7 +127,7 @@ function fixture(
 export const MixedInPane: StoryObj = { render: () => fixture() };
 export const HiddenMeters: StoryObj = { render: () => fixture(true) };
 export const ShortLists: StoryObj = {
-  render: () => fixture(true, ["prompts", "links", "running", "added", "images"]),
+  render: () => fixture(true, ["prompts", "links", "running", "images"]),
 };
 
 const square = (color: string) => {

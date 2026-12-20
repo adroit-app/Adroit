@@ -1,5 +1,5 @@
 // One section an extension adds about a session's worktree, as a component of
-// the details, and what is left of what extensions add.
+// the details.
 
 import { onlySection } from "./added-sections.ts";
 import { addedView, type RunCommand, type ShowView } from "./added-view.ts";
@@ -11,35 +11,18 @@ export interface AddedPart extends DetailView {
   update(added: readonly Added[]): void;
 }
 
-/** A part of the details drawing what `pick` takes of what extensions add. */
-export function addedPart(
-  label: string,
-  pick: (added: readonly Added[]) => Added[],
-  run: RunCommand,
-  show: ShowView,
-): AddedPart {
-  const view = addedView(label, run, show);
-  const element = view.element;
-  element.classList.add("in-details");
-  return {
-    element,
-    update: (added) => view.update(pick(added)),
-    show() {},
-    hide() {},
-  };
-}
-
 export function sectionPart(
   component: SectionComponent,
   run: RunCommand,
   show: ShowView,
 ): AddedPart {
-  const part = addedPart(
-    componentInfo(component).title,
-    (added) => onlySection(added, component),
-    run,
-    show,
-  );
-  part.element.classList.add("one-section");
-  return part;
+  const view = addedView(componentInfo(component).title, run, show);
+  const element = view.element;
+  element.classList.add("in-details", "one-section");
+  return {
+    element,
+    update: (added) => view.update(onlySection(added, component)),
+    show() {},
+    hide() {},
+  };
 }

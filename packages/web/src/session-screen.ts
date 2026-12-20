@@ -5,7 +5,7 @@
 import { imageFile, type SessionConfigOption, settingPicks } from "@adroit-app/chat-core";
 import type { ImageActions } from "@adroit-app/chat-ui";
 import { type ActivityReach, type ActivityView, activityView } from "./activity-view.ts";
-import { sectionsOf, unplaced } from "./added-sections.ts";
+import { sectionsOf } from "./added-sections.ts";
 import type { RunCommand, ShowView } from "./added-view.ts";
 import type { AskedPrompt } from "./asked-prompts.ts";
 import { BranchWatch } from "./branch-watch.ts";
@@ -16,7 +16,7 @@ import { type Details, type DetailView, details } from "./details.ts";
 import type { Digest } from "./digest.ts";
 import { element } from "./dom.ts";
 import { ExchangeWatch, type MessageSource } from "./exchange-watch.ts";
-import { type AddedPart, addedPart, sectionPart } from "./extension-section.ts";
+import { type AddedPart, sectionPart } from "./extension-section.ts";
 import type { CreateEntry } from "./file-creation.ts";
 import type { EntryOperations } from "./file-operations.ts";
 import { fileTree } from "./file-tree.ts";
@@ -29,7 +29,6 @@ import { type LinksView, linksView } from "./links-view.ts";
 import { machineStatus } from "./machine-status.ts";
 import { type FindPeer, messagesView } from "./messages-view.ts";
 import {
-  componentInfo,
   followKeptPanel,
   keptPanel,
   type PanelComponent,
@@ -423,8 +422,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     );
   };
   const followAdded = (on: boolean) => {
-    const wanted =
-      on && placedComponents().some((one) => one === "added" || sectionOf(one) !== undefined);
+    const wanted = on && placedComponents().some((one) => sectionOf(one) !== undefined);
     if (wanted === (addedWork !== undefined)) return;
     if (!wanted) {
       addedWork?.close();
@@ -462,13 +460,6 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   const branch = new BranchWatch(ownWatch(), cwd);
   const extensionPart = (component: PanelComponent): AddedPart | undefined => {
     const run = (...asked: Parameters<RunCommand>) => parts.run(worktree, ...asked);
-    if (component === "added")
-      return addedPart(
-        componentInfo(component).title,
-        (all) => unplaced(all, placedComponents()),
-        run,
-        parts.show,
-      );
     const section = sectionOf(component);
     return section === undefined
       ? undefined
@@ -585,7 +576,6 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     return missing(component);
   };
   const has = (component: PanelComponent) =>
-    (component !== "added" || unplaced(added, placedComponents()).length > 0) &&
     (sectionOf(component) === undefined || sectionsOf(added).some((one) => one === component)) &&
     (component !== "messages" ||
       (exchanged?.told.exchanges.length ?? 0) > 0 ||

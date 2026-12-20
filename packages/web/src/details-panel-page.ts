@@ -822,6 +822,7 @@ function specimen(component: PanelComponent, info: ComponentInfo): HTMLElement {
           element("span", { className: "session-status-since" }, "4m 12s"),
         ),
       );
+    case "timeline":
     case "tasks":
       return list(["Test the refresh path", "Open a pull request"]);
     case "changed":

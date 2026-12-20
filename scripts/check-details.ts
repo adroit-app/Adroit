@@ -180,7 +180,7 @@ try {
     };
   });
   console.log(JSON.stringify(room));
-  assert.equal(room.parts.length, 5);
+  assert.equal(room.parts.length, 4);
   for (const part of room.parts)
     assert.ok(part.empty < 40, `${part.component} must be only as tall as what it lists`);
   assert.ok(room.left > 100, "the room short lists leave must stay under the last of them");
