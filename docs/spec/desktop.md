@@ -49,8 +49,9 @@ start a session or a terminal in on that machine is chosen in the system's
 folder dialog; when the system cannot open it, the page's own chooser is shown
 instead, as it is for every other machine.
 
-A conversation's links open in the system's browser, and its files, when
-the session runs on the app's own machine, in the system's app for each.
+Every link that leads out of the window, in a conversation, the details or
+the settings, opens in the system's browser. A conversation's files, when the
+session runs on the app's own machine, open in the system's app for each.
 Images to attach are chosen in the system's file dialog, and an image the
 conversation shows can be opened, shown in Finder, shared and copied with
 the system, as [the Chat's requests of its host](chat-host.md) say.

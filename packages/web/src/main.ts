@@ -2,6 +2,7 @@
 // sessions, and those of every other machine the browser paired with, in a
 // tree beside the one chosen, as Adroit's window does.
 
+import { systemOpener } from "@adroit-app/chat-core/host";
 import "@adroit-app/chat-ui";
 import type { AdroitChat } from "@adroit-app/chat-ui";
 import {
@@ -120,6 +121,7 @@ import { followMenu } from "./menu.ts";
 import { nativeSession } from "./native-session.ts";
 import { NEOVIM_EVENT, neovimLink } from "./neovim-link.ts";
 import { Notifier } from "./notifier.ts";
+import { openLinksOutside } from "./outside-links.ts";
 import { bindKeys, type Row } from "./page-keys.ts";
 import { addressScreen, pairScreen } from "./pair-screen.ts";
 import { pairWhenAccepted } from "./pairing-attempt.ts";
@@ -242,6 +244,16 @@ if (desktop)
     void window.unminimize().then(() => window.setFocus());
     location.hash = on(place, `#/session/${encodeURIComponent(told.session)}`);
   }).catch((error: unknown) => console.debug("No notification can be chosen", error));
+if (desktop) {
+  const opener = systemOpener(shellHost(desktop));
+  openLinksOutside(document, location.origin, (url) => {
+    opener
+      .openLink(url)
+      .catch((error: unknown) =>
+        showView("The link could not be opened", element("p", {}, String(error))),
+      );
+  });
+}
 let homeName = machineName(location.hostname);
 // The page's one link to the desktop app's Neovim, made as the first prompt is written in it.
 let neovim: Promise<NeovimLink> | undefined;
