@@ -28,6 +28,10 @@ the same keys before it, a binding stepping through the same. A key held with
 Ctrl repeats only as it is bound. The mode chip says `REPEAT` meanwhile, and
 any other key ends it and does what it does.
 
+The keys that start a session or a terminal open it where the
+[content](content.md) says. Beside macOS, where the key every such chord holds
+includes Shift, a sequence opens it in a tab of its own.
+
 The bindings can be changed with a `keys.toml`, kept by the browser:
 
 ```toml

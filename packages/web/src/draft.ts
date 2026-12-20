@@ -123,6 +123,8 @@ export interface DraftScreen {
   resume(): void;
   /** Puts the keys on the prompt. */
   focus(): void;
+  /** The folder chosen to start in; empty for a scratch one. */
+  folder(): string;
   /** Whether it holds a prompt not yet sent, or is starting its session. */
   unsent(): boolean;
   close(): void;
@@ -632,6 +634,11 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
       else requestAnimationFrame(() => resume.focus());
     },
     focus,
+    folder() {
+      // A key can ask while the field still holds a path not yet taken.
+      takeTyped();
+      return cwd;
+    },
     unsent: () => starting > 0 || chat.draft.trim() !== "" || chat.attachments.length > 0,
     close() {
       letGo?.();

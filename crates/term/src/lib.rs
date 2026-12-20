@@ -8,6 +8,7 @@
 //! the window's, with felis's own client code.
 
 mod attach;
+mod cwd;
 mod error;
 mod host;
 mod id;

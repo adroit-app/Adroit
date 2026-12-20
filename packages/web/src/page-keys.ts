@@ -8,6 +8,7 @@ import { pageFirst } from "./key-order.ts";
 import { type Action, type Area, Keys, keyName } from "./keys.ts";
 import type { Restarted } from "./server.ts";
 import type { Shell } from "./shell.ts";
+import type { OpenWhere } from "./sidebar.ts";
 import { SAVE_EVENT } from "./text-editor.ts";
 
 /** The tree row the keys are on: a session, a folder to start terminals in, or neither. */
@@ -33,8 +34,8 @@ export interface KeyParts {
   waiting(step: 1 | -1): void;
   /** Starts drafting a new session. */
   draft(): void;
-  /** Starts drafting a new session in the folder of the tree row selected, or of what is shown. */
-  draftHere?(row: Row | undefined): void;
+  /** Starts drafting a new session, at `where`, in the folder of the tree row selected, or of what is shown. */
+  draftHere?(row: Row | undefined, where: OpenWhere): void;
   /** Starts drafting a new session that continues a kept conversation. */
   resume?(machine?: string): void;
   /** Opens the settings of the machine the window is on. */
@@ -42,8 +43,8 @@ export interface KeyParts {
   /** Opens the settings' page about Adroit. */
   about?(): void;
   rename?(id?: string, machine?: string): void;
-  /** Opens `command` in a terminal in the folder of the tree row selected, or of what is shown. */
-  terminal?(command: string[], row: Row | undefined): void;
+  /** Opens `command` in a terminal, at `where`, in the folder of the tree row selected, or of what is shown. */
+  terminal?(command: string[], row: Row | undefined, where: OpenWhere): void;
   /** Restarts, after asking, `what` on the machine `machine`, or else on the window's. */
   restart?(what: Restarted, machine: string | undefined): void;
   /** Whether the tree row selected, or else what is shown, is something to stop. */
@@ -114,7 +115,9 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       case "details.toggle":
         return frame.toggle("details");
       case "shell.open":
-        return parts.terminal?.([], selectedRow(frame));
+        return parts.terminal?.([], selectedRow(frame), "here");
+      case "shell.open_tab":
+        return parts.terminal?.([], selectedRow(frame), "tab");
       case "editor.save":
         deepActive()?.closest(".text-editor")?.dispatchEvent(new Event(SAVE_EVENT));
         return;
@@ -160,7 +163,9 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       case "session.new":
         return parts.draft();
       case "session.here":
-        return parts.draftHere?.(selectedRow(frame));
+        return parts.draftHere?.(selectedRow(frame), "here");
+      case "session.here_tab":
+        return parts.draftHere?.(selectedRow(frame), "tab");
       case "session.rename": {
         const active = deepActive();
         return parts.rename?.(

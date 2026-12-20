@@ -226,6 +226,13 @@ it("uses the physical digit for numbered tabs when Mod includes Shift", () => {
   );
 });
 
+it("tells a letter held with Command apart by Shift, whichever case the browser gives it", () => {
+  for (const key of ["t", "T"]) {
+    expect(keyName(press(key, { meta: true, shift: true }), true)).toBe("Mod+T");
+    expect(keyName(press(key, { meta: true }), true)).toBe("Mod+t");
+  }
+});
+
 it("keeps Control Shift Tab distinct from Mod on every platform", () => {
   for (const mac of [false, true])
     expect(keyName(press("Tab", { ctrl: true, shift: true }), mac)).toBe("Ctrl+Shift+Tab");
@@ -386,6 +393,22 @@ describe("sessions, terminals, editors and stopping", () => {
     for (const area of AREA_NAMES)
       expect(new Keys().press("Mod+Backspace", area)).toEqual({ run: "session.stop" });
     for (const key of ["$", "e", "R", "X"]) expect(new Keys().press(key, "tree")).toEqual({});
+  });
+
+  it("starts in a tab of its own with Shift, or by keys that need no Command", () => {
+    for (const area of AREA_NAMES) {
+      expect(new Keys().press("Mod+L", area)).toEqual({ run: "session.here_tab" });
+      expect(new Keys().press("Mod+T", area)).toEqual({ run: "shell.open_tab" });
+      for (const [key, run] of [
+        ["L", "session.here_tab"],
+        ["T", "shell.open_tab"],
+      ] as const) {
+        const keys = new Keys();
+        keys.press("Ctrl+q", area);
+        keys.press("g", area);
+        expect(keys.press(key, area)).toEqual({ run });
+      }
+    }
   });
 
   it("passes over an action there is no longer, keeping the file's other bindings", () => {

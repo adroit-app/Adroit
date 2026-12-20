@@ -325,7 +325,7 @@ async fn a_terminal_keeps_its_starting_place_across_cwd_changes_and_server_resta
             let listed = list(&connection).await;
             if let Some(terminal) = listed
                 .into_iter()
-                .find(|t| t.id == started.id && t.cwd.as_deref() == Some("file:///elsewhere"))
+                .find(|t| t.id == started.id && t.cwd.as_deref() == Some("/elsewhere"))
             {
                 break terminal;
             }
@@ -344,7 +344,7 @@ async fn a_terminal_keeps_its_starting_place_across_cwd_changes_and_server_resta
     let after = listed.iter().find(|t| t.id == started.id).unwrap();
     assert_eq!(after.workspace, started.workspace);
     assert_eq!(after.worktree, started.worktree);
-    assert_eq!(after.cwd.as_deref(), Some("file:///elsewhere"));
+    assert_eq!(after.cwd.as_deref(), Some("/elsewhere"));
 }
 
 /// The user's shell, once it is in front in its terminal.

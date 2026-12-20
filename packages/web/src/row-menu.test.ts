@@ -9,7 +9,7 @@ describe("what a tree row's menu offers", () => {
       { label: "Rename", action: "session.rename", apart: true },
       { label: "Copy name", copy: "Fix the bug" },
       { label: "New session here", start: true, apart: true },
-      { label: "Terminal here", action: "shell.open" },
+      { label: "Terminal here", action: "shell.open_tab" },
       { label: "Stop", action: "session.stop", apart: true },
     ]);
   });
@@ -25,13 +25,17 @@ describe("what a tree row's menu offers", () => {
     expect(entryAction({ label: "Rename", action: "session.rename" })).toBe("session.rename");
   });
 
+  it("names the keys that start in a tab, as it does", () => {
+    expect(entryAction({ label: "New session here", start: true })).toBe("session.here_tab");
+  });
+
   it("opens and copies a terminal, and starts beside it", () => {
     expect(rowEntries({ kind: "terminal", name: "zsh" })).toEqual([
       { label: "Open", open: "here" },
       { label: "Open in new tab", open: "tab" },
       { label: "Copy name", copy: "zsh", apart: true },
       { label: "New session here", start: true, apart: true },
-      { label: "Terminal here", action: "shell.open" },
+      { label: "Terminal here", action: "shell.open_tab" },
     ]);
   });
 

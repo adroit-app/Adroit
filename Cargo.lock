@@ -350,6 +350,7 @@ dependencies = [
  "felis-daemon",
  "felis-protocol",
  "felis-transport",
+ "libc",
  "tempfile",
  "tokio",
 ]

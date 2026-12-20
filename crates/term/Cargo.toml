@@ -12,6 +12,7 @@ felis-client-core = { workspace = true, features = ["native"] }
 felis-daemon.workspace = true
 felis-protocol.workspace = true
 felis-transport.workspace = true
+libc.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

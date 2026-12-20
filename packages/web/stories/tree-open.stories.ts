@@ -40,8 +40,8 @@ export const FromTheTree: StoryObj = {
           .join(" ");
       },
       async mount(resource, pane) {
-        if (resource.kind === "draft")
-          return draftScreen(pane, {
+        if (resource.kind === "draft") {
+          const draft = draftScreen(pane, {
             focus: false,
             machine: "fixture",
             agents: [{ id: "claude", label: "Claude Code" }],
@@ -50,6 +50,8 @@ export const FromTheTree: StoryObj = {
             choose: async () => null,
             start: async () => undefined,
           });
+          return { draft, unsent: () => draft.unsent(), close: () => draft.close() };
+        }
         const input = element("textarea", { ariaLabel: "Fixture input" });
         pane.center.append(input);
         return { close: () => input.remove(), focus: () => input.focus() };
@@ -65,7 +67,18 @@ export const FromTheTree: StoryObj = {
     all.list([tree]);
     frame.sidebar.append(all.element);
     tree.update(SESSIONS, undefined);
-    const run = bindKeys(frame, { waiting() {}, draft() {}, signal: bound.signal });
+    let started = 0;
+    const run = bindKeys(frame, {
+      waiting() {},
+      draft() {},
+      draftHere: (_, where) => fixture.open(session(`session-${++started}`), where),
+      terminal(_command, _row, where) {
+        const folder = fixture.view?.draft?.folder();
+        const id = `terminal-${++started}${folder === undefined ? "" : `@${folder}`}`;
+        fixture.open({ kind: "terminal", machine: "fixture", id }, where);
+      },
+      signal: bound.signal,
+    });
     bindRowMenu(frame.sidebar, { run }, bound.signal);
     fixture.open({ kind: "draft", machine: "fixture", id: "draft" });
     frame.element.append(shown);

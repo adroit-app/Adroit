@@ -21,6 +21,7 @@ export type Action =
   | "settings.open"
   | "about.open"
   | "shell.open"
+  | "shell.open_tab"
   | "editor.save"
   | "session.stop"
   | "session.forget"
@@ -60,6 +61,7 @@ export type Action =
   | "waiting.prev"
   | "session.new"
   | "session.here"
+  | "session.here_tab"
   | "session.rename"
   | "cursor.down"
   | "cursor.up"
@@ -126,6 +128,12 @@ const GLOBAL: Bindings = {
   "Ctrl+q n": "session.new",
   // A browser keeps Mod+t for its own tabs.
   "Ctrl+q T": "shell.open",
+  // Where Mod holds Shift itself, no chord tells Mod+T from Mod+t; these come
+  // first, as the keys named for the actions on every platform.
+  "Ctrl+q g L": "session.here_tab",
+  "Ctrl+q g T": "shell.open_tab",
+  "Mod+L": "session.here_tab",
+  "Mod+T": "shell.open_tab",
   "Mod+w": "tab.close",
   "Ctrl+q g Tab": "tab.last",
   "Ctrl+q g >": "tab.move_next",
@@ -366,7 +374,15 @@ export function keyName(pressed: Pressed, mac: boolean, prefixed = false): strin
   const digit = mod && /^Digit[0-9]$/.test(pressed.code ?? "") ? pressed.code?.slice(5) : undefined;
   // Off macOS Mod holds Shift, which turns a punctuation key into another.
   const punctuation = mod && !mac ? PUNCTUATION[pressed.code ?? ""] : undefined;
-  const key = digit ?? punctuation ?? (mod && !mac && character ? named.toLowerCase() : named);
+  // Browsers on macOS differ in whether a letter held with Command follows
+  // Shift, and Caps Lock turns it; off macOS Mod holds Shift itself.
+  const letter =
+    mod && character
+      ? mac && pressed.shiftKey
+        ? named.toUpperCase()
+        : named.toLowerCase()
+      : undefined;
+  const key = digit ?? punctuation ?? letter ?? named;
   return [...held, key].join("+");
 }
 
@@ -533,7 +549,9 @@ const DOES: Readonly<Record<Action, string>> = {
   "details.tab 9": "Show the details' ninth tab",
   "settings.open": "Open Settings",
   "about.open": "Open About in Settings",
-  "shell.open": "Open a terminal in the folder selected or shown",
+  "shell.open":
+    "Open a terminal in the folder selected or shown, in place of what the focused pane shows",
+  "shell.open_tab": "Open a terminal in the folder selected or shown, in a tab of its own",
   "editor.save": "Save the file written in Monaco",
   "session.stop":
     "Stop the session, keeping its conversation, or forget one already stopped, after asking; end the terminal or editor, asking first when something runs or is not saved in it, where pressing it again says yes",
@@ -587,7 +605,9 @@ const DOES: Readonly<Record<Action, string>> = {
   "waiting.next": "Show the next session that needs you: asking, failed or finished",
   "waiting.prev": "Show the previous session that needs you: asking, failed or finished",
   "session.new": "Draft a new session",
-  "session.here": "Draft a new session in the folder selected or shown",
+  "session.here":
+    "Draft a new session in the folder selected or shown, in place of what the focused pane shows",
+  "session.here_tab": "Draft a new session in the folder selected or shown, in a tab of its own",
   "session.rename": "Rename the session",
   "cursor.down": "Move to the next row",
   "cursor.up": "Move to the previous row",

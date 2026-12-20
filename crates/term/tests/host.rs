@@ -176,7 +176,7 @@ async fn the_starting_directory_stays_put_when_the_program_reports_a_new_cwd() {
             .await
             .unwrap()
             .iter()
-            .any(|t| t.id == started.id && t.cwd.as_deref() == Some("file:///elsewhere"))
+            .any(|t| t.id == started.id && t.cwd.as_deref() == Some("/elsewhere"))
     })
     .await;
     let listed = serving.host.terminals().await.unwrap();

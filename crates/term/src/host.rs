@@ -7,6 +7,7 @@ use felis_protocol::messages::{RequestedDims, ResolvedId, SessionInfo, SpawnArgs
 use tokio::net::UnixStream;
 
 use crate::attach::Attached;
+use crate::cwd::folder;
 use crate::error::{Error, Result};
 use crate::id::name_of;
 mod operations;
@@ -27,8 +28,8 @@ pub struct Terminal {
     pub id: u128,
     /// Opaque labels assigned atomically when the terminal was created.
     pub tags: Vec<String>,
-    /// Where its program works: where it last said it is, or else where it
-    /// started.
+    /// The folder its program works in: where it last said it is on this
+    /// machine, or else where it started.
     pub cwd: Option<String>,
     /// Where the program started, independently of later OSC 7 reports.
     pub started_in: Option<String>,
@@ -144,7 +145,11 @@ fn terminal(info: SessionInfo) -> Terminal {
     Terminal {
         id: info.id,
         tags: info.tags,
-        cwd: info.cwd.or_else(|| info.spawn_cwd.clone()),
+        cwd: info
+            .cwd
+            .as_deref()
+            .and_then(folder)
+            .or_else(|| info.spawn_cwd.clone()),
         started_in: info.spawn_cwd,
         title: info.title,
         foreground: info.foreground,

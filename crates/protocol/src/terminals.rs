@@ -116,7 +116,8 @@ pub struct Terminal {
     pub scratch: Option<crate::place::ScratchPlace>,
     /// What its `terminal/<id>` stream is named by.
     pub id: String,
-    /// Where its program works, as it last told, or else where it started.
+    /// The folder its program works in, as it last told, or else the one it
+    /// started in.
     pub cwd: Option<String>,
     /// The repository and worktree of the starting directory, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -144,14 +145,6 @@ pub struct Terminal {
     pub rows: u16,
 }
 
-/// The path in `folder`, which a program may tell as a `file://` URL.
-fn told(folder: &str) -> &str {
-    folder
-        .strip_prefix("file://")
-        .and_then(|rest| rest.find('/').map(|at| &rest[at..]))
-        .unwrap_or(folder)
-}
-
 /// The file an editor's terminal was opened for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Editing {
@@ -171,7 +164,7 @@ impl Terminal {
             && [&self.cwd, &self.worktree]
                 .into_iter()
                 .flatten()
-                .any(|folder| std::path::Path::new(told(folder)).starts_with(root))
+                .any(|folder| std::path::Path::new(folder).starts_with(root))
     }
 }
 
@@ -209,8 +202,6 @@ mod tests {
         terminal.cwd = Some("/src/adroit-wt/fix/web".into());
         assert!(terminal.works_in("/src/adroit-wt/fix"));
         assert!(!terminal.works_in("/src/adroit"));
-        terminal.cwd = Some("file://studio/src/adroit-wt/fix".into());
-        assert!(terminal.works_in("/src/adroit-wt/fix"));
         terminal.cwd = Some("/".into());
         terminal.worktree = Some("/src/adroit-wt/fix".into());
         assert!(terminal.works_in("/src/adroit-wt/fix"));

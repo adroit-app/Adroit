@@ -49,6 +49,10 @@ shown is selected either way. The focus moves to what was opened or selected,
 except after a touch, which would open the keyboard. What is started from the tree, and what the
 command picker finds, opens in a tab of its own.
 
+The keys that start a session or a terminal in the folder selected or shown
+open it in place of the focused pane's view, by the same rules, so that it
+lands in the pane the user is in; with Shift they open it in a tab of its own.
+
 Tabs, focused panes and split sizes are restored in the same browser for
 the paired machine. Layout storage holds references to resources, not their
 contents. Invalid stored layouts are ignored.

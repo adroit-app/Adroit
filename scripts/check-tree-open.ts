@@ -84,6 +84,34 @@ try {
   await row(a).click();
   await shows(`draft *${a}`, "a draft with only an image attached is kept");
 
+  await open();
+  await row(a).click();
+  await row(b).click({ modifiers: ["Shift"] });
+  const mac = await page.evaluate(() => /Mac/.test(navigator.userAgent));
+  const start = (letter: string) =>
+    page.keyboard.press(`${mac ? "Meta" : "Control+Shift"}+${letter}`);
+  await page.locator(".content-pane.focused textarea").focus();
+  await start("t");
+  await shows(`${a} *terminal-1`, "the keys for a terminal replace what the focused pane shows");
+  assert.equal(await focused(), "opened", "the keys for a terminal move the focus to it");
+  await start("l");
+  await shows(`${a} *session-2`, "the keys for a session replace what the focused pane shows");
+  if (mac) {
+    await page.keyboard.press("Meta+Shift+t");
+    await shows(`${a} session-2 *terminal-3`, "with Shift a terminal opens in a tab");
+    await page.keyboard.press("Meta+Shift+l");
+  } else {
+    for (const key of ["Control+q", "g", "Shift+T", "Control+q", "g", "Shift+L"])
+      await page.keyboard.press(key);
+  }
+  await shows(`${a} session-2 terminal-3 *session-4`, "with Shift a session opens in a tab");
+
+  await open();
+  const startsIn = page.getByLabel("Starts in");
+  await startsIn.fill("/elsewhere");
+  await start("t");
+  await shows("*terminal-1@/elsewhere", "a draft tells the folder typed in it since it opened");
+
   await page.goto(
     `${base}?id=tree-open--sessions-and-terminals&viewMode=story&globals=theme:light`,
   );

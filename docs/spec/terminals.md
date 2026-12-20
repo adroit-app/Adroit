@@ -27,6 +27,10 @@ is no longer listed, is grouped by the directory it started in, independently
 of later directory and title reports from its program. A terminal whose
 starting place is then unknown remains listed at the machine.
 
+A terminal's folder is the one its shell last reported, when that is on the
+machine itself; while the shell is logged in elsewhere, or reports none, it is
+the one the terminal started in. A terminal opened from it starts there.
+
 A terminal is listed by what it was opened for, in the words of whoever
 opened it: an agent names each terminal it starts, and one Adroit opens for a
 sign-in, a clone or an agent's own screen says so. The name stays until the

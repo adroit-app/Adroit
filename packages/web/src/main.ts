@@ -686,7 +686,7 @@ async function main(): Promise<void> {
   };
   // Set until the new session's draft is drawn to take the keys to its kept conversations.
   let resuming = false;
-  // The place a row of the tree asked to open, until the page has moved to it.
+  // The place a row of the tree or a key asked to open, until the page has moved to it.
   let opening: { hash: string; where: OpenWhere } | undefined;
   const contents = content(frame, {
     keep:
@@ -974,11 +974,32 @@ async function main(): Promise<void> {
       place.startedTerminals.add(terminal.id);
     place.terminals = [...place.terminals.filter((one) => one.id !== terminal.id), terminal];
   };
-  const showTerminal = (place: Place, terminal: Terminal, from: string, focus = true) => {
+  /**
+   * The folder chosen in the draft shown on `place`, empty for a scratch one;
+   * its address goes on naming the one it opened with.
+   */
+  const shownDraftFolder = (place: Place): string | undefined =>
+    contents.current?.machine === place.key ? contents.view?.draft?.folder() : undefined;
+  /** Moves the page to `address`, opened at `where`. */
+  const go = (address: string, where: OpenWhere) => {
+    if (location.hash === address) {
+      if (!choosingAView()) contents.focus();
+      return;
+    }
+    opening = { hash: address, where };
+    location.hash = address;
+  };
+  const showTerminal = (
+    place: Place,
+    terminal: Terminal,
+    from: string,
+    focus = true,
+    where: OpenWhere = "tab",
+  ) => {
     terminalStarted(place, terminal);
     drawTrees();
     if (focus && stillAt(from))
-      location.hash = on(place, `#/terminal/${encodeURIComponent(terminal.id)}`);
+      go(on(place, `#/terminal/${encodeURIComponent(terminal.id)}`), where);
   };
   /** Signing in to the account of the profile `agent` names on `place`. */
   const signInOn: SignInOn = (place, linked, agent, revision) =>
@@ -1002,6 +1023,7 @@ async function main(): Promise<void> {
     command: string[],
     focus: () => boolean = () => true,
     session?: string,
+    where: OpenWhere = "tab",
   ): Promise<void> => {
     const linked = place.link;
     if (!linked) throw new Error(`${place.name} is not linked`);
@@ -1022,7 +1044,7 @@ async function main(): Promise<void> {
     if (reply.op === "refused") throw new Error(reply.reason);
     if (reply.op !== "started")
       throw new Error("The machine did not answer with the started terminal");
-    if (place.link === linked) showTerminal(place, reply.terminal, from, focus());
+    if (place.link === linked) showTerminal(place, reply.terminal, from, focus(), where);
   };
   /** The editors of the app's computer, which only the app reaches. */
   let editors: readonly Editor[] = [];
@@ -1261,12 +1283,12 @@ async function main(): Promise<void> {
   frame.element.append(cloneNotices);
   let picker: ReturnType<typeof showPicker> | undefined;
   let pickerOperation = 0;
-  const scratchDraft = (place: Place) => {
+  const scratchDraft = (place: Place, where: OpenWhere = "tab") => {
     contents.each((resource, view) => {
       if (resource.kind === "draft" && resource.id === NEW && resource.machine === place.key)
         view.draft?.scratch();
     });
-    location.hash = on(place, newSessionHref());
+    go(on(place, newSessionHref()), where);
   };
   const resumeDraft = (place: Place) => {
     const fresh = on(place, newSessionHref());
@@ -1733,14 +1755,7 @@ async function main(): Promise<void> {
     );
     const tree = sidebar(Date.now, { name: listed.name }, () => scratchDraft(place), {
       at: (hash) => at(key, home, hash),
-      open(hash, where) {
-        if (location.hash === hash) {
-          if (!choosingAView()) contents.focus();
-          return;
-        }
-        opening = { hash, where };
-        location.hash = hash;
-      },
+      open: go,
       hideFolder(path) {
         const link = place.link;
         if (!link) {
@@ -2081,7 +2096,7 @@ async function main(): Promise<void> {
             draftOffers.set(id, offered);
             offered = undefined;
           }
-          contents.open({ kind: "draft", machine: place.key, id });
+          contents.open({ kind: "draft", machine: place.key, id }, where);
         }
       }
     } catch (error) {
@@ -2159,7 +2174,7 @@ async function main(): Promise<void> {
     },
     zoom: desktop ? zoomBy : undefined,
     draft: () => scratchDraft(current()),
-    draftHere(row) {
+    draftHere(row, where) {
       const place = (row?.machine && places.get(row.machine)) || current();
       const id = row === undefined ? shownId(place) : row.session;
       const terminal = row === undefined ? shownTerminal(place) : row.terminal;
@@ -2167,10 +2182,14 @@ async function main(): Promise<void> {
       const opened = place.terminals.find((one) => one.id === terminal);
       const cwd = (session ?? opened)?.scratch
         ? undefined
-        : (row?.cwd ?? session?.worktree ?? opened?.worktree ?? opened?.cwd);
+        : (row?.cwd ??
+          session?.worktree ??
+          opened?.worktree ??
+          opened?.cwd ??
+          (row === undefined ? shownDraftFolder(place) : undefined));
       // In no folder, or the scratch folder's empty one, it is a scratch session.
-      if (cwd) location.hash = on(place, newSessionHref(cwd));
-      else scratchDraft(place);
+      if (cwd) go(on(place, newSessionHref(cwd)), where);
+      else scratchDraft(place, where);
     },
     resume: (machine) => resumeDraft((machine && places.get(machine)) || current()),
     restart: (what, machine) =>
@@ -2197,7 +2216,7 @@ async function main(): Promise<void> {
       } else if (shownSession !== undefined) shownSession.rename();
       else pendingRename = target;
     },
-    terminal(command, row) {
+    terminal(command, row, where) {
       const place = (row?.machine && places.get(row.machine)) || current();
       const session = row === undefined ? shownId(place) : row.session;
       const terminal = row === undefined ? shownTerminal(place) : row.terminal;
@@ -2214,13 +2233,14 @@ async function main(): Promise<void> {
           ? row.cwd
           : (place.sessions.find((one) => one.id === session)?.cwd ??
             place.terminals.find((one) => one.id === terminal)?.cwd ??
+            (row === undefined ? shownDraftFolder(place) : undefined) ??
             null);
       const from =
         row === undefined
           ? (place.sessions.find((one) => one.id === session)?.code ??
             place.terminals.find((one) => one.id === terminal)?.session)
           : row.conversation;
-      openTerminal(place, cwd, command, undefined, from).catch((error: unknown) =>
+      openTerminal(place, cwd, command, undefined, from, where).catch((error: unknown) =>
         status.failed("The terminal could not be opened", error),
       );
     },

@@ -795,6 +795,11 @@ export function content(frame: Shell, parts: ContentParts) {
     get current(): Resource | undefined {
       return shown ? activePane(layout)?.resource : undefined;
     },
+    /** The view the pane selected holds, once drawn, while the content is in sight. */
+    get view(): ContentView | undefined {
+      const pane = shown ? activePane(layout) : undefined;
+      return pane && mounts.get(pane.id)?.view;
+    },
     get layout() {
       return layout;
     },

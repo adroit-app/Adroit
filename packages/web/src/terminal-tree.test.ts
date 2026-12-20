@@ -6,7 +6,7 @@ import { treeRows } from "./tree-rows.ts";
 const terminal: Terminal = {
   id: "term",
   title: "Neovim",
-  cwd: "file:///elsewhere",
+  cwd: "/elsewhere",
   workspace: "/repo",
   worktree: "/repo/topic",
   rows: 24,
