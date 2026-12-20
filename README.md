@@ -35,6 +35,24 @@ Routine bundles cover both Linux architectures. Release desktop bundles
 still include the signed macOS DMG. Darwin Nix builds are available through
 the native workflow.
 
+### Releasing
+
+Run the **Native verification** workflow on main first: pull requests do not
+build the macOS disk image. Then write the notes and publish a GitHub release
+with a new tag `vX.Y.Z` on main; a tag such as `v0.1.0-rc.1`, marked as a
+pre-release, tries the whole path out.
+
+The release workflow stamps that version over the manifests' `0.0.0`, bundles
+the desktop app for macOS (Apple silicon) and Linux (x86_64 and aarch64), and
+attaches the packages with their checksums once all of them are built. The
+release has no assets until then. Nothing is committed for a release: the tag
+is the only record of the version.
+
+The macOS app is signed by the identity "Adroit Release", from the secrets
+`MACOS_SIGNING_P12` (the certificate and its key, in base64) and
+`MACOS_SIGNING_PASSWORD` of the repository's environment `release`, which have
+to be there before the first release.
+
 The design lives in [docs/concept.md](docs/concept.md), the decisions behind it
 in [docs/adr/](docs/adr/), and the behaviour it promises in
 [docs/spec/](docs/spec/).
