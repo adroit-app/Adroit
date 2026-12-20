@@ -39,6 +39,29 @@ describe("keeping linked", () => {
     expect(lost).toEqual(["the server restarted"]);
   });
 
+  it("links no more once it is over", async () => {
+    const link = new FakeLink();
+    let over = false;
+    let tries = 0;
+    const kept = keepLinked<FakeLink>({
+      connect: async () => {
+        tries += 1;
+        return link;
+      },
+      linked: () => {},
+      lost: () => {},
+      wait: async () => {},
+      over: () => over,
+    });
+    await settle();
+
+    over = true;
+    link.drop("removed");
+    await kept;
+
+    expect(tries).toBe(1);
+  });
+
   it("tries again, waiting longer each time up to a bound, until it links", async () => {
     let tries = 0;
     const waits: number[] = [];

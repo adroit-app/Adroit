@@ -79,6 +79,18 @@ pub struct Waiting {
 pub struct Peer {
     pub client: String,
     pub name: String,
+    /// When it paired, in milliseconds since the Unix epoch, if that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paired_ms: Option<u64>,
+    /// When it last was linked, as `paired_ms` is written, if that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_ms: Option<u64>,
+    /// Whether it is linked now.
+    #[serde(default)]
+    pub linked: bool,
+    /// Whether it is the device that asks.
+    #[serde(default)]
+    pub yours: bool,
 }
 
 #[cfg(test)]
@@ -177,9 +189,14 @@ mod tests {
                 peers: vec![Peer {
                     client: "ab12".into(),
                     name: "iPhone".into(),
+                    paired_ms: Some(1),
+                    linked_ms: Some(2),
+                    linked: true,
+                    yours: false,
                 }],
             },
-            json!({"op": "peers", "peers": [{"client": "ab12", "name": "iPhone"}]}),
+            json!({"op": "peers", "peers": [{"client": "ab12", "name": "iPhone",
+                "paired_ms": 1, "linked_ms": 2, "linked": true, "yours": false}]}),
         );
     }
 

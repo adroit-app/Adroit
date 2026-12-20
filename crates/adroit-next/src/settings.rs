@@ -25,6 +25,8 @@
 //!
 //! [link]
 //! max_queued = 8388608
+//! # Whether the server tells the local network it is there.
+//! announce = true
 //!
 //! # The variables set for everything that runs in the environment.
 //! [env]
@@ -291,14 +293,22 @@ pub struct LinkSettings {
     /// waits for it to read.
     #[serde(default = "max_queued")]
     pub max_queued: usize,
+    /// Announce the server on the local network, for apps there to offer it.
+    #[serde(default = "announce")]
+    pub announce: bool,
 }
 
 impl Default for LinkSettings {
     fn default() -> Self {
         Self {
             max_queued: max_queued(),
+            announce: announce(),
         }
     }
+}
+
+fn announce() -> bool {
+    true
 }
 
 fn max_queued() -> usize {
@@ -654,6 +664,17 @@ mod tests {
             load(&dir.path().join("none.toml")).unwrap().link.max_queued,
             adroit_link::Limits::default().queued
         );
+    }
+
+    #[test]
+    fn the_server_is_announced_unless_the_file_turns_it_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        assert!(load(&path).unwrap().link.announce);
+        std::fs::write(&path, "[link]\nmax_queued = 65536\n").unwrap();
+        assert!(load(&path).unwrap().link.announce);
+        std::fs::write(&path, "[link]\nannounce = false\n").unwrap();
+        assert!(!load(&path).unwrap().link.announce);
     }
 
     #[test]

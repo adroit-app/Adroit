@@ -23,6 +23,9 @@ jobs:
         # Adroit targets macOS and Linux; Windows is not a target.
         os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # Whole debug information fills the runner's disk.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7.0.1
         with:

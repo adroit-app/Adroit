@@ -240,8 +240,17 @@
 .settings-row-control .settings-mono {
   font-size: 12px;
 }
+/* A pairing code, as large and as spaced as the device shows it. */
 .settings-text.settings-code {
-  width: 96px;
+  width: 124px;
+  font-family: var(--mono);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+  text-align: center;
+}
+.settings-row-control .settings-text.settings-code {
+  font-size: 16px;
 }
 /* A setting that is on or off, drawn as the switch macOS draws. */
 input.switch {

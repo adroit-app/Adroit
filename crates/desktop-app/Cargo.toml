@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 adroit-chat = { workspace = true, features = ["window"] }
 adroit-desktop = { path = "../desktop" }
+adroit-link = { workspace = true, features = ["native"] }
 serde_json.workspace = true
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-notification = "2.8.1"

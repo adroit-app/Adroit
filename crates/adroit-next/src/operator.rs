@@ -24,8 +24,8 @@ pub(crate) async fn link(state: &Path) -> Result<Connection, String> {
         .map_err(|e| format!("no server listens on {}: {e}", socket.display()))?;
     let server = local::server_in(state).map_err(|e| e.to_string())?;
     let (read, write) = byte_stream(stream);
-    // A key of its own each time: the server registers this user's clients
-    // with no pairing, so nothing needs to be kept.
+    // A key of its own each time: the server admits this user's clients with
+    // no pairing and keeps none of their keys.
     connect(read, write, &Identity::generate(), server)
         .await
         .map_err(|e| e.to_string())

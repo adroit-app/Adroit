@@ -52,10 +52,26 @@ A client that wants `link` reads one message before anything else:
 
 A server admits a client whose key has paired. On its own machine it also
 admits a client of its own user, which it learns from its socket's peer
-credentials, and records that client's key with no pairing. A client on the
+credentials, with no pairing, and does not record its key. A client on the
 same machine finds the server's fingerprint in `server.json`, in a state folder
 that only the server's user can read: `{"fingerprint":"<64 hex digits>"}`, and
 links through the socket `link.sock` beside it.
+
+## Being found
+
+A server that accepts TCP links from other machines may announce itself on
+the local network with DNS-SD over multicast DNS, as a service of the type
+`_adroit-link._tcp` in `local`. Its SRV and address records say where it
+accepts them, and its TXT record holds:
+
+| Key | Value |
+| --- | --- |
+| `key` | the server's fingerprint |
+| `name` | what its machine calls itself, which may be left out |
+
+Anyone on the network can announce anything, so a client takes only where to
+connect from it: it pairs with the code, and links only to the fingerprint it
+holds. A record without a fingerprint in `key` is ignored.
 
 ## Streams
 

@@ -25,6 +25,9 @@ export interface EveryEnvironment {
   /** Finds a session or a folder to work in. */
   find?(): void;
   addEnvironment?(): void;
+  addMachine?(): void;
+  /** Shows the machines listed, and what is listed of each. */
+  machines?(): void;
   /** Closes, after asking, what `closes` names in each environment. */
   closeAll?(closes: ReadonlyMap<Sidebar, Closable>): void;
   /** Where the parts hidden are kept; without it they last as long as the page. */
@@ -97,7 +100,7 @@ export function sidebarFrame(does: EveryEnvironment): SidebarFrame {
   });
   const choices = (): Choice[] => {
     const closable = new Map(listed.map((one) => [one, one.closable()]));
-    const { find, addEnvironment, closeAll } = does;
+    const { find, addEnvironment, addMachine, machines, closeAll } = does;
     const found = keysOf("picker.open");
     const fold = (open: boolean) => {
       for (const one of listed) one.fold(open);
@@ -116,6 +119,8 @@ export function sidebarFrame(does: EveryEnvironment): SidebarFrame {
       ...(addEnvironment
         ? [{ label: "Add environment…", icon: "plus" as const, run: addEnvironment }]
         : []),
+      ...(addMachine ? [{ label: "Add machine…", icon: "plus" as const, run: addMachine }] : []),
+      ...(machines ? [{ label: "Machines…", icon: "device-desktop" as const, run: machines }] : []),
       ...(closeAll
         ? closings(every([...closable.values()])).map(({ label, icon, closes }, at) => ({
             label,

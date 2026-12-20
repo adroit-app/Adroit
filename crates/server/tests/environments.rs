@@ -129,6 +129,7 @@ async fn start(dir: &Path, listed: Listed) -> (PathBuf, Connection) {
         terminal_host: vec![],
         link: Default::default(),
         tcp: None,
+        announce: None,
         web: None,
         page: None,
         service: false,

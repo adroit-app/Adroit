@@ -1,5 +1,5 @@
 // The machine's General settings: what keeps it awake, whether it serves the
-// web page, where scratch sessions run, and what the picker offers. Each change is kept in the machine's
+// web page and announces itself, where scratch sessions run, and what the picker offers. Each change is kept in the machine's
 // settings file as soon as it is made.
 
 import { element } from "./dom.ts";
@@ -30,8 +30,8 @@ export function scratchByDefault(id = DEFAULT): string {
   return `~/.local/share/adroit-next/${own}scratch`;
 }
 
-/** Whether the settings of the environment `id` say if the page is served: the machine reads it from the default one's alone. */
-export function offersPage(id = DEFAULT): boolean {
+/** Whether the settings of the environment `id` say if the page is served and the machine announced: the machine reads them from the default one's alone. */
+export function offersServing(id = DEFAULT): boolean {
   return id === DEFAULT;
 }
 
@@ -93,6 +93,13 @@ function rows(
     });
   });
 
+  const announceSaid = saidLine();
+  const announce = toggle(now.announce ?? false, (on) => {
+    void keep({ key: "announce", value: on }, announce, announceSaid, () => {
+      announce.checked = !on;
+    });
+  });
+
   const scratchSaid = saidLine();
   let scratchKept = now.scratch_dir;
   const scratch = textField({
@@ -143,7 +150,7 @@ function rows(
         },
         awake,
       ),
-      ...(offersPage(environment)
+      ...(offersServing(environment)
         ? [
             settingRow(
               {
@@ -153,6 +160,18 @@ function rows(
               },
               page,
             ),
+            ...(now.announce === undefined
+              ? []
+              : [
+                  settingRow(
+                    {
+                      label: "Announce on the local network",
+                      hint: `Adroit's apps there offer ${machine} as a machine to add, and find it again when its address changes. Anyone on the network can see its name and its key's fingerprint; pairing still takes a code. Takes effect at once.`,
+                      said: announceSaid,
+                    },
+                    announce,
+                  ),
+                ]),
           ]
         : []),
     ),

@@ -5,7 +5,7 @@
 //! carries any number of named streams ([`mux`]). A server admits a client
 //! whose key it knows ([`admit`]); one it does not know yet pairs with a short
 //! code ([`pair`]), and on the server's own machine a client of the same user
-//! is registered without one ([`local`]).
+//! is admitted without one ([`local`]).
 
 pub mod admit;
 #[cfg(feature = "native")]
@@ -15,6 +15,8 @@ mod key;
 #[cfg(feature = "native")]
 pub mod local;
 pub mod mux;
+#[cfg(feature = "native")]
+pub mod nearby;
 pub mod noise;
 pub mod pair;
 #[cfg(feature = "native")]

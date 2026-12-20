@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { folderLines, offersPage, scratchByDefault } from "./settings-general.ts";
+import { folderLines, offersServing, scratchByDefault } from "./settings-general.ts";
 
 describe("folderLines", () => {
   it("reads one folder a line, blank lines and the space around each left out", () => {
@@ -17,6 +17,10 @@ it("offers an environment its own scratch folder, and the default one the machin
   expect(scratchByDefault("work")).toBe("~/.local/share/adroit-next/environments/work/scratch");
 });
 
-it("offers serving the page only where the machine reads it, in its default environment", () => {
-  expect([offersPage(), offersPage("default"), offersPage("work")]).toEqual([true, true, false]);
+it("offers serving the page and announcing the machine only where the machine reads them, in its default environment", () => {
+  expect([offersServing(), offersServing("default"), offersServing("work")]).toEqual([
+    true,
+    true,
+    false,
+  ]);
 });

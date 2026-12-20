@@ -14,13 +14,15 @@
 //!   run from;
 //! - `e/<id>/`, what each environment but the default one keeps of its own.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use adroit_link::nearby::{self, Announced};
 use adroit_link::{
-    Accepted, Connection, Identity, Limits, MAX_WIRE, Origin, PeerFile, Peers, Server, Stream,
-    WireRead, WireWrite, byte_stream, local, web_socket,
+    Accepted, Connection, Fingerprint, Identity, Limits, MAX_WIRE, Origin, PeerFile, Peers, Server,
+    Stream, WireRead, WireWrite, byte_stream, local, web_socket,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -34,7 +36,7 @@ use adroit_files::{Files, Part, Tickets};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::editing::EditingRequest;
 use adroit_protocol::environments::{DEFAULT, Environment, EnvironmentsRequest, opened_in};
-use adroit_protocol::extension::{CommandReply, CommandRequest};
+use adroit_protocol::extension::{CommandReply, CommandRequest, MachineSettings, SettingsRequest};
 use adroit_protocol::file::{FileReply, FileRequest};
 use adroit_protocol::server::{ServerReply, ServerRequest};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
@@ -97,6 +99,10 @@ pub struct Config {
     pub link: Limits,
     /// Where paired devices link, if anywhere.
     pub tcp: Option<std::net::TcpListener>,
+    /// The machine's name to announce the server under on the local network,
+    /// where paired devices link, while the default environment's settings
+    /// say so; never without one.
+    pub announce: Option<String>,
     /// Where paired browsers link over WebSocket, if anywhere, and where the
     /// page is served.
     pub web: Option<std::net::TcpListener>,
@@ -112,6 +118,10 @@ pub struct Config {
 pub(super) struct Served {
     pub(super) server: Server,
     peers: Arc<PeerFile>,
+    /// What the server announces itself as, if it ever does.
+    announces: Option<Announces>,
+    /// How many links each paired device holds now.
+    linked: Mutex<BTreeMap<Fingerprint, usize>>,
     pub(super) environments: Arc<Environments>,
     /// Keeps the list of environments, if anything does.
     pub(super) store: Option<Arc<dyn Store>>,
@@ -129,20 +139,99 @@ pub(super) struct Served {
     closing: tokio::sync::watch::Sender<bool>,
 }
 
+/// The server's announcement on the local network, while it is made.
+struct Announces {
+    name: String,
+    listens: std::net::SocketAddr,
+    made: Mutex<Option<Announced>>,
+}
+
 impl Served {
+    /// The machine's own settings, read afresh from the default environment.
+    fn machine_settings(&self) -> Option<MachineSettings> {
+        let (shared, _) = self.environments.get(DEFAULT).ok()?;
+        shared.keep_settings.as_ref()?.machine().ok()
+    }
+
+    /// Announces the server on the local network, or withdraws that, as the
+    /// machine's settings say now.
+    fn announce_as_set(&self) {
+        let Some(announces) = &self.announces else {
+            return;
+        };
+        // Held while the settings are read, so of two changes the later one stays.
+        let mut made = announces.made.lock().unwrap();
+        // Settings that do not read change nothing.
+        let Some(settings) = self.machine_settings() else {
+            return;
+        };
+        if !settings.announce {
+            *made = None;
+        } else if made.is_none() {
+            let server = self.server.identity().fingerprint();
+            // A device can still be given the address.
+            *made = nearby::announce(&server, &announces.name, announces.listens).unwrap_or_else(
+                |error| {
+                    eprintln!("the server is not announced on the network: {error}");
+                    None
+                },
+            );
+        }
+    }
+
+    fn withdraw(&self) {
+        if let Some(announces) = &self.announces {
+            *announces.made.lock().unwrap() = None;
+        }
+    }
+
     /// Whether `page` can be opened now: one built into the program only while
     /// the default environment's settings, read afresh, say so.
     fn opens(&self, page: &crate::page::Page) -> bool {
         match page {
             crate::page::Page::Folder(_) => true,
             crate::page::Page::Built(_) => self
-                .environments
-                .get(DEFAULT)
-                .ok()
-                .and_then(|(shared, _)| shared.keep_settings.clone())
-                .and_then(|settings| settings.machine().ok())
+                .machine_settings()
                 .is_some_and(|settings| settings.serve_page),
         }
+    }
+}
+
+/// A paired device's link, counted among those it holds for as long as it is
+/// routed.
+struct DeviceLink {
+    served: Arc<Served>,
+    client: Fingerprint,
+}
+
+impl DeviceLink {
+    fn hold(served: Arc<Served>, client: Fingerprint) -> Self {
+        *served.linked.lock().unwrap().entry(client).or_default() += 1;
+        let link = Self { served, client };
+        link.keep();
+        link
+    }
+
+    /// Keeps that the device is linked now.
+    fn keep(&self) {
+        if let Err(error) = self.served.peers.linked(&self.client) {
+            eprintln!("when {} linked was not kept: {error}", self.client);
+        }
+    }
+}
+
+impl Drop for DeviceLink {
+    fn drop(&mut self) {
+        let mut linked = self.served.linked.lock().unwrap();
+        if let Some(links) = linked.get_mut(&self.client) {
+            *links -= 1;
+            if *links == 0 {
+                linked.remove(&self.client);
+            }
+        }
+        drop(linked);
+        // It was linked until now, however long ago it linked.
+        self.keep();
     }
 }
 
@@ -243,9 +332,19 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
     let agent = UnixListener::from_std(agent)?;
     let tcp = config.tcp.map(listener).transpose()?;
     let web = config.web.map(listener).transpose()?;
+    let announces = match (config.announce, &tcp) {
+        (Some(name), Some(tcp)) => Some(Announces {
+            name,
+            listens: tcp.local_addr()?,
+            made: Mutex::default(),
+        }),
+        _ => None,
+    };
     let served = Arc::new(Served {
         server: Server::new(identity, peers.clone()).with_limits(config.link),
         peers,
+        announces,
+        linked: Mutex::default(),
         environments: Arc::default(),
         store: config.environments,
         terminal_host: Arc::new(crate::terminals::HostProgram::new(
@@ -277,6 +376,7 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
         served.environments.hold(held);
     }
     sweep_hosts(&served).await?;
+    served.announce_as_set();
     let local = {
         let served = served.clone();
         async move {
@@ -363,6 +463,7 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
     // The listeners went with the select above, so a client that relinks
     // on seeing its link close is refused and tries again, rather than
     // left in a listener's backlog to be reset when the listener goes.
+    ending.withdraw();
     ending.closing.send_replace(true);
     // Each link gives its peer that long to take what it was sent.
     let _ = tokio::time::timeout(adroit_link::CLOSING * 2, ending.closing.closed()).await;
@@ -528,13 +629,16 @@ async fn admit<R: WireRead, W: WireWrite>(served: Arc<Served>, read: R, write: W
     // A link that paired has done what it came for; the device links again
     // with its key.
     if let Ok(Accepted::Link(connection)) = served.server.accept(read, write, origin).await {
-        route(connection, served).await;
+        let device = (origin != Origin::SameUser)
+            .then(|| DeviceLink::hold(served.clone(), connection.remote()));
+        route(connection, served, device.as_ref().map(|one| one.client)).await;
     }
 }
 
 /// Answers every stream the client opens on `connection`, until it closes
-/// or its device is forgotten.
-async fn route(mut connection: Connection, served: Arc<Served>) {
+/// or its device is forgotten; `device` is the one it is of, unless it is of
+/// the server's own user.
+async fn route(mut connection: Connection, served: Arc<Served>, device: Option<Fingerprint>) {
     let mut forgotten = served.forgotten.subscribe();
     // A device forgotten since it was admitted is cut at once.
     forgotten.mark_changed();
@@ -549,12 +653,12 @@ async fn route(mut connection: Connection, served: Arc<Served>) {
             stream = connection.accept() => {
                 let Some(stream) = stream else { return };
                 let served = served.clone();
-                tokio::spawn(async move { answer(stream, &served).await });
+                tokio::spawn(async move { answer(stream, &served, device).await });
             }
             Ok(()) = forgotten.changed() => {
                 // Dropping the connection closes the link and every stream
                 // on it.
-                if !served.peers.knows(&connection.remote()) {
+                if device.is_some_and(|device| !served.peers.knows(&device)) {
                     return;
                 }
             }
@@ -562,14 +666,20 @@ async fn route(mut connection: Connection, served: Arc<Served>) {
     }
 }
 
-async fn answer(stream: Stream, served: &Arc<Served>) {
+async fn answer(stream: Stream, served: &Arc<Served>, device: Option<Fingerprint>) {
     match stream.name() {
         "server" => answer_server(stream, served).await,
         // Only authenticated windows reach this router; agents have a separate entrance.
         "pairing" => {
             answer_once(stream, async |request| {
-                let reply =
-                    crate::pairing::answer(served.server.pairing(), &served.peers, request).await;
+                let reply = crate::pairing::answer(
+                    served.server.pairing(),
+                    &served.peers,
+                    device,
+                    |client| served.linked.lock().unwrap().contains_key(client),
+                    request,
+                )
+                .await;
                 served.forgotten.send_replace(());
                 reply
             })
@@ -660,7 +770,12 @@ async fn answer_in(stream: Stream, name: &str, shared: &Arc<Shared>, served: &Se
         "settings" => {
             answer_once(stream, async |asked| {
                 let kept = shared.keep_settings.as_deref();
-                crate::settings::answer(asked, &shared.extensions, kept)
+                let machine = matches!(asked, SettingsRequest::SetMachine { .. });
+                let reply = crate::settings::answer(asked, &shared.extensions, kept);
+                if machine {
+                    served.announce_as_set();
+                }
+                reply
             })
             .await;
         }

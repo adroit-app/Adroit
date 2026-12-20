@@ -43,12 +43,12 @@ export default scenario("one-window-lists-and-drives-every-paired-machine", {
       ).stdout.trim();
       expect(seed).toMatch(/^[a-f0-9]{32}$/);
 
-      await b.page.getByRole("button", { name: "Add a machine" }).click();
+      await b.page.getByRole("button", { name: "Add machine…" }).click();
       await b.page.locator(".view-dialog input").fill(`http://localhost:${port}`);
       await b.page.getByRole("button", { name: "Pair", exact: true }).click();
+      const pair = d.start(["pair", "--state", other]);
       const code = (await b.page.locator(".view-dialog .code").textContent())?.trim() ?? "";
       expect(code).toMatch(/^\d{3}-\d{3}$/);
-      const pair = d.start(["pair", "--state", other]);
       await d.until(async () =>
         String((pair as typeof pair & { output?: string }).output).includes("asks to pair"),
       );
@@ -69,12 +69,36 @@ export default scenario("one-window-lists-and-drives-every-paired-machine", {
       await b.page.locator(".sidebar .list-row.environment").nth(1).waitFor({ timeout: 15000 });
       await row.waitFor({ timeout: 15000 });
 
-      await b.page.getByRole("button", { name: "Rename this machine", exact: true }).click();
+      await b.page.goto(`${new URL("/", b.page.url()).href}#/settings/machines`);
+      await b.page.getByRole("button", { name: "Rename…" }).click();
       await b.page.locator(".view-dialog input").fill("build box");
       await b.page.getByRole("button", { name: "Rename", exact: true }).click();
       await b.page
         .locator(".sidebar .list-row.environment", { hasText: "build box" })
         .waitFor({ timeout: 15000 });
+
+      await b.page.locator(".sidebar-add", { hasText: "Add environment…" }).click();
+      const asks = b.page.locator(".view-dialog");
+      await asks.getByRole("radio", { name: "build box" }).check();
+      await asks.getByLabel("New environment").fill("Work");
+      await d.capture("daemon-machines-adding-an-environment");
+      await asks.getByRole("button", { name: "Add", exact: true }).click();
+      await b.page.waitForURL(/#\/on\/[0-9a-f]{64}@work\/new/);
+
+      await b.page.goto(`${new URL("/", b.page.url()).href}#/settings/machines`);
+      const shown = b.page.getByLabel("Show Work of build box in the tree");
+      await shown.waitFor({ timeout: 15000 });
+      expect(await shown.isChecked()).toBe(true);
+      await d.capture("daemon-machines-settings");
+      await shown.uncheck();
+      const headings = b.page.locator(".sidebar .list-row.environment");
+      await d.until(async () => (await headings.count()) === 2);
+
+      await b.page.goto(`${new URL("/", b.page.url()).href}#/settings/connections`);
+      await b.page.getByText("(this device)").waitFor({ timeout: 15000 });
+      // Commands on the machine itself link to its server, and are no paired device.
+      expect(await b.page.getByRole("button", { name: "Forget" }).count()).toBe(1);
+      await d.capture("daemon-machines-paired-devices");
 
       await d.run(["terminal", "stop", "--state", other, seed]);
       second.kill("SIGTERM");
@@ -93,5 +117,6 @@ export default scenario("one-window-lists-and-drives-every-paired-machine", {
       expect(d.evidence.terminalsAfterCleanup).toBe("");
       expect(d.evidence.ownedAfterCleanup).toHaveLength(0);
     },
+    { timeout: 120000 },
   )
   .build();

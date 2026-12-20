@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use adroit_link::{
     Connection, Fingerprint, Identity, PairingCode, byte_stream, connect, device_identity, local,
-    pair, reach, with_port,
+    machine_name, nearby::Found, pair, reach, with_port,
 };
 use tokio::net::UnixStream;
 
@@ -42,85 +42,88 @@ pub async fn home_server(state: &Path) -> Result<String, String> {
 
 /// Links to the server with the key `server` on another machine, at `address`,
 /// as the device this computer paired with it as. The key is the one in
-/// `state`, which the command line links with too.
-pub async fn link_machine(state: &Path, address: &str, server: &str) -> Result<Connection, String> {
+/// `state`, which the command line links with too. A machine that is not at
+/// `address` is looked for among those `heard` on the network now, as its
+/// address there can change.
+pub async fn link_machine(
+    state: &Path,
+    address: &str,
+    server: &str,
+    heard: impl FnOnce() -> Vec<Found>,
+) -> Result<Connection, String> {
     let server: Fingerprint = server.parse().map_err(|e| format!("{e}"))?;
     let identity = device_identity(state)?;
     let address = with_port(address);
-    let stream = reach(&address)
+    let mut failed = match link_at(&address, &identity, server).await {
+        Ok(link) => return Ok(link),
+        Err(failed) => failed,
+    };
+    let elsewhere = heard()
+        .into_iter()
+        .filter(|one| one.server == server)
+        .flat_map(|one| one.addresses)
+        .filter(|one| *one != address);
+    for address in elsewhere {
+        // Whatever answers there is admitted by its key alone, as at `address`.
+        match link_at(&address, &identity, server).await {
+            Ok(link) => return Ok(link),
+            Err(why) => failed = format!("{failed}; heard at {address}: {why}"),
+        }
+    }
+    Err(failed)
+}
+
+async fn link_at(
+    address: &str,
+    identity: &Identity,
+    server: Fingerprint,
+) -> Result<Connection, String> {
+    let stream = reach(address)
         .await
         .map_err(|e| format!("cannot reach {address}: {e}"))?;
     let (read, write) = byte_stream(stream);
-    connect(read, write, &identity, server)
+    connect(read, write, identity, server)
         .await
         .map_err(|e| e.to_string())
 }
 
 /// Asks the machine at `address` once to pair with this computer, calling
 /// `queued` when its user can type `code` there, and gives its server's key.
+/// One of those `heard` that is not reached at that address is asked at its
+/// others.
 pub async fn pair_machine(
     state: &Path,
     address: &str,
     code: &str,
+    heard: impl FnOnce() -> Vec<Found>,
     queued: impl FnOnce(),
 ) -> Result<String, String> {
     let code: PairingCode = code.parse().map_err(|e| format!("{e}"))?;
     let identity = device_identity(state)?;
     let address = with_port(address);
-    let stream = reach(&address)
-        .await
-        .map_err(|e| format!("cannot reach {address}: {e}"))?;
+    let stream = match reach(&address).await {
+        Ok(stream) => stream,
+        Err(e) => {
+            let others = heard()
+                .into_iter()
+                .filter(|one| one.addresses.contains(&address))
+                .flat_map(|one| one.addresses)
+                .filter(|one| *one != address);
+            let mut reached = None;
+            for other in others {
+                if let Ok(stream) = reach(&other).await {
+                    reached = Some(stream);
+                    break;
+                }
+            }
+            reached.ok_or_else(|| format!("cannot reach {address}: {e}"))?
+        }
+    };
     let (read, write) = byte_stream(stream);
-    pair(read, write, &identity, &host_name(), &code, queued)
+    pair(read, write, &identity, &machine_name(), &code, queued)
         .await
         .map(|server| server.to_string())
         .map_err(|e| e.to_string())
-}
-
-/// What this machine calls itself: the computer name on macOS, elsewhere its
-/// host name before any domain.
-pub fn host_name() -> String {
-    computer_name()
-        .or_else(|| {
-            let mut name = [0u8; 256];
-            // SAFETY: the buffer is as long as the length given.
-            let done = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } == 0;
-            let end = name.iter().position(|b| *b == 0).unwrap_or(name.len());
-            done.then(|| host_label(&String::from_utf8_lossy(&name[..end])))
-                .flatten()
-        })
-        .unwrap_or_else(|| "This computer".into())
-}
-
-/// The name macOS shows for the computer in its settings, which its host
-/// name need not resemble.
-#[cfg(target_os = "macos")]
-fn computer_name() -> Option<String> {
-    let out = std::process::Command::new("/usr/sbin/scutil")
-        .args(["--get", "ComputerName"])
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| shown_name(&String::from_utf8_lossy(&out.stdout)))
-        .flatten()
-}
-
-#[cfg(not(target_os = "macos"))]
-fn computer_name() -> Option<String> {
-    None
-}
-
-/// A host name's first label, as a name to show.
-fn host_label(host: &str) -> Option<String> {
-    shown_name(host.split('.').next()?)
-}
-
-/// `name` without the characters that cannot be shown, if anything is left.
-fn shown_name(name: &str) -> Option<String> {
-    let name: String = name.chars().filter(|c| !c.is_control()).collect();
-    let name = name.trim();
-    (!name.is_empty()).then(|| name.to_string())
 }
 
 /// The state folder of this machine's server, as the server finds it: under
@@ -288,21 +291,6 @@ mod tests {
         );
         assert_eq!(program_on("nvim", &path(&[&none, &plain])), None);
         assert_eq!(program_on("nvim", ""), None);
-    }
-
-    #[test]
-    fn a_name_keeps_only_what_can_be_shown() {
-        assert_eq!(shown_name("R9X\u{5}\n"), Some("R9X".into()));
-        assert_eq!(shown_name("  My Mac  "), Some("My Mac".into()));
-        assert_eq!(shown_name("\u{5}"), None);
-        assert_eq!(shown_name(""), None);
-    }
-
-    #[test]
-    fn a_host_name_is_named_by_its_first_label() {
-        assert_eq!(host_label("build.tail.ts.net"), Some("build".into()));
-        assert_eq!(host_label("R9X\u{5}"), Some("R9X".into()));
-        assert_eq!(host_label(".local"), None);
     }
 
     #[test]

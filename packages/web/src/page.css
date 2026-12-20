@@ -642,10 +642,6 @@ div.list-row[role="button"]:hover {
 .list-row.file {
   font-size: 12.5px;
 }
-.list-row.add-environment {
-  margin-top: 6px;
-  color: var(--text-3);
-}
 .sidebar-divider {
   height: 1px;
   background: var(--line);
@@ -1932,6 +1928,70 @@ dialog.view-dialog:has(> .dialog-form) {
   color: var(--text-3);
   font-size: 12px;
   line-height: 1.45;
+}
+/* What a dialog offers to choose from, one to a row. */
+.dialog-choices {
+  display: grid;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.dialog-choices > .dialog-hint {
+  padding: 8px 10px;
+}
+.dialog-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 34px;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+}
+.dialog-choice + .dialog-choice {
+  border-top: 1px solid var(--line);
+}
+.dialog-choice.off,
+.dialog-choice:disabled {
+  color: var(--text-4);
+}
+:is(label, button).dialog-choice:not(.off, :disabled) {
+  cursor: pointer;
+}
+:is(label, button).dialog-choice:not(.off, :disabled):hover {
+  background: var(--raised);
+}
+.dialog-choice > input {
+  flex: none;
+  margin: 0;
+}
+.dialog-choice-name {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dialog-choice-note,
+.dialog-choice-act {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dialog-choice-act {
+  color: var(--run);
 }
 .dialog-told {
   display: grid;
@@ -3898,9 +3958,12 @@ body.pointer-dragging {
 }
 .sidebar-foot {
   flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
   padding: 6px 8px;
 }
-.sidebar-add-machine {
+.sidebar-add {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -3914,7 +3977,7 @@ body.pointer-dragging {
   font-size: 12px;
   cursor: pointer;
 }
-.sidebar-add-machine:hover {
+.sidebar-add:hover {
   background: var(--raised);
   color: var(--text);
 }

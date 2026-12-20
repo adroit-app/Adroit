@@ -14,7 +14,10 @@ address of the machine's page is taken too, for its host alone; the machine
 need not serve a page. The app pairs and links with the key this computer's
 [command line](command-line.md) uses, kept in the state folder and never given
 to the page, so the machine lists both as one device, and forgetting it there
-ends both. The machines the app lists are its own: one added in the command
+ends both. The app offers the machines it hears
+[on the local network](machines.md#finding-machines-on-the-network), and when
+a machine it lists no longer answers at its address, links to it where it is
+heard instead. The machines the app lists are its own: one added in the command
 line or in a browser is not listed in it, nor the other way round.
 
 New Window in the Session menu opens another window on the same machine. Each

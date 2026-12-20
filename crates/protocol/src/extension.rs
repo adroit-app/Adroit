@@ -308,6 +308,9 @@ pub struct MachineSettings {
     /// Whether the machine serves the browser page built into its server.
     #[serde(default)]
     pub serve_page: bool,
+    /// Whether the server announces itself on the local network.
+    #[serde(default)]
+    pub announce: bool,
 }
 
 /// How a terminal's program is started: its command, empty for Adroit's own
@@ -340,6 +343,7 @@ pub enum MachineChange {
     Shell(Program),
     Neovim(Program),
     ServePage(bool),
+    Announce(bool),
 }
 
 /// An extension the machine runs, and its settings.
@@ -744,6 +748,7 @@ mod tests {
                     },
                     neovim: Program::default(),
                     serve_page: true,
+                    announce: true,
                 },
             },
             json!({"op": "machine", "settings": {
@@ -753,11 +758,16 @@ mod tests {
                 "shell": {"command": ["fish", "-l"], "env": {"LANG": "C.UTF-8"}},
                 "neovim": {"command": [], "env": {}},
                 "serve_page": true,
+                "announce": true,
             }}),
         );
         round_trip(
             MachineChange::ServePage(true),
             json!({"key": "serve_page", "value": true}),
+        );
+        round_trip(
+            MachineChange::Announce(false),
+            json!({"key": "announce", "value": false}),
         );
         round_trip(
             SettingsRequest::SetMachine {

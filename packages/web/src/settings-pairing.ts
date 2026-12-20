@@ -4,6 +4,8 @@
 // can manage devices; agents cannot.
 
 import { element } from "./dom.ts";
+import { byUse, keepDrawn, usedWhen } from "./paired-devices.ts";
+import { codeField } from "./pairing-code.ts";
 import {
   action,
   said as saidLine,
@@ -21,6 +23,13 @@ export interface Waiting {
 export interface Peer {
   client: string;
   name: string;
+  /** When it paired and when it last was linked, in milliseconds since the Unix epoch, where known. */
+  paired_ms?: number;
+  linked_ms?: number;
+  /** Whether it is linked now. */
+  linked?: boolean;
+  /** Whether it is the device that asks. */
+  yours?: boolean;
 }
 
 export type PairingRequest =
@@ -45,7 +54,7 @@ export type AskPairing = (request: PairingRequest) => Promise<PairingReply>;
 
 /** How long pairing stays open once allowed. */
 const OPEN_SECONDS = 10 * 60;
-/** How often the waiting requests are read while pairing is open. */
+/** How often the waiting requests and the paired devices are read while the page is shown. */
 const POLL_MS = 2000;
 
 /** What to tell of a reply that was not what was asked for, or of a stream the machine would not take. */
@@ -106,8 +115,20 @@ export function pairingPage(machine: string, ask: AskPairing): HTMLElement {
     drawEmpty();
   };
 
-  const drawPeers = async (read?: PairingReply) => {
-    const reply = read ?? (await asking(ask, { op: "peers" }));
+  // Reads the paired devices again, once they were first drawn.
+  let refreshPeers = () => {};
+  const peersTell = (reply: PairingReply | Error) =>
+    reply instanceof Error || reply.op !== "peers"
+      ? pairingProblem(reply, machine)
+      : JSON.stringify(
+          byUse(reply.peers).map((peer) => [
+            peer.client,
+            peer.name,
+            peer.yours,
+            usedWhen(peer, Date.now()),
+          ]),
+        );
+  const drawPeers = (reply: PairingReply | Error) => {
     if (reply instanceof Error || reply.op !== "peers") {
       peersGroup.replaceChildren(settingsNote(pairingProblem(reply, machine)));
       return;
@@ -117,7 +138,7 @@ export function pairingPage(machine: string, ask: AskPairing): HTMLElement {
         "Paired devices",
         ...(reply.peers.length === 0
           ? [settingRow({ label: "None yet" })]
-          : reply.peers.map((peer) => {
+          : byUse(reply.peers).map((peer) => {
               const forgetSaid = saidLine();
               const forget = action("x", "Forget", () => {
                 forget.disabled = true;
@@ -128,14 +149,21 @@ export function pairingPage(machine: string, ask: AskPairing): HTMLElement {
                     forgetSaid.textContent = pairingProblem(done, machine);
                     return;
                   }
-                  void drawPeers();
+                  refreshPeers();
                 });
               });
               forget.title = `Forget ${peer.name}; it must pair again to link`;
-              return settingRow(
-                { label: peer.name, hint: `Key ${short(peer.client)}`, said: forgetSaid },
+              const row = settingRow(
+                {
+                  label: peer.yours ? `${peer.name} (this device)` : peer.name,
+                  hint: usedWhen(peer, Date.now()),
+                  said: forgetSaid,
+                },
                 forget,
               );
+              // Two devices can tell the same name; the key tells them apart.
+              row.title = `Key ${peer.client}`;
+              return row;
             })),
       ),
     );
@@ -143,26 +171,20 @@ export function pairingPage(machine: string, ask: AskPairing): HTMLElement {
 
   const requestRow = (request: Waiting): HTMLElement => {
     const rowSaid = saidLine();
-    const code = element("input", {
-      type: "text",
-      className: "settings-text settings-mono settings-code",
-      placeholder: "Code",
-      spellcheck: false,
-      autocomplete: "off",
-      autocapitalize: "off",
-      inputMode: "numeric",
-      ariaLabel: `Code shown on ${request.name}`,
+    const code = codeField(`Code shown on ${request.name}`, (whole) => {
+      pair.disabled = !whole;
     });
-    const controls = () => [code, pair, refuse];
+    const controls = () => [code.element, pair, refuse];
     const pair = action("check", "Pair", () => {
-      if (approving.has(request.id)) return;
+      const typed = code.code();
+      if (typed === undefined || approving.has(request.id)) return;
       approving.add(request.id);
       for (const one of controls()) one.disabled = true;
       const at = generation;
-      void asking(ask, { op: "approve", id: request.id, code: code.value }).then((reply) => {
+      void asking(ask, { op: "approve", id: request.id, code: typed }).then((reply) => {
         approving.delete(request.id);
         const paired = !(reply instanceof Error) && reply.op === "paired";
-        if (paired) void drawPeers();
+        if (paired) refreshPeers();
         if (at !== generation) return;
         if (!paired) {
           dropRow(request.id);
@@ -179,7 +201,8 @@ export function pairingPage(machine: string, ask: AskPairing): HTMLElement {
         );
       });
     });
-    code.addEventListener("keydown", (event) => {
+    pair.disabled = true;
+    code.element.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.isComposing) pair.click();
     });
     const refuse = action("x", "Refuse", () => {
@@ -305,7 +328,12 @@ export function pairingPage(machine: string, ask: AskPairing): HTMLElement {
     }
     drawPair();
     body.replaceChildren(pairGroup, peersGroup);
-    void drawPeers(reply);
+    refreshPeers = keepDrawn<PairingReply | Error>(reply, POLL_MS, {
+      read: () => asking(ask, { op: "peers" }),
+      tells: peersTell,
+      draw: drawPeers,
+      shown: () => body.isConnected,
+    });
   });
   return body;
 }

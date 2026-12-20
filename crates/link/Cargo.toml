@@ -11,7 +11,7 @@ publish = false
 default = ["native"]
 # What only a native build has: Unix sockets and TCP, WebSocket servers, the
 # files a server keeps, and serving pairing.
-native = ["dep:tempfile", "dep:tokio-tungstenite", "dep:libc", "dep:socket2", "tokio/net", "tokio/rt-multi-thread"]
+native = ["dep:tempfile", "dep:tokio-tungstenite", "dep:libc", "dep:mdns-sd", "dep:socket2", "tokio/net", "tokio/rt-multi-thread"]
 
 [dependencies]
 futures-util.workspace = true
@@ -19,6 +19,7 @@ getrandom.workspace = true
 hex.workspace = true
 hkdf.workspace = true
 hmac.workspace = true
+mdns-sd = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

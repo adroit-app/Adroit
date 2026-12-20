@@ -78,9 +78,73 @@ pub async fn reach(address: impl AsRef<str>) -> io::Result<TcpStream> {
     Ok(stream)
 }
 
+/// What this machine calls itself: the computer name on macOS, elsewhere its
+/// host name before any domain.
+#[cfg(unix)]
+pub fn machine_name() -> String {
+    computer_name()
+        .or_else(|| {
+            let mut name = [0u8; 256];
+            // SAFETY: the buffer is as long as the length given.
+            let done = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } == 0;
+            let end = name.iter().position(|b| *b == 0).unwrap_or(name.len());
+            done.then(|| host_label(&String::from_utf8_lossy(&name[..end])))
+                .flatten()
+        })
+        .unwrap_or_else(|| "This computer".into())
+}
+
+/// The name macOS shows for the computer in its settings, which its host
+/// name need not resemble.
+#[cfg(target_os = "macos")]
+fn computer_name() -> Option<String> {
+    let out = std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| shown_name(&String::from_utf8_lossy(&out.stdout)))
+        .flatten()
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn computer_name() -> Option<String> {
+    None
+}
+
+/// A host name's first label, as a name to show.
+#[cfg(unix)]
+fn host_label(host: &str) -> Option<String> {
+    shown_name(host.split('.').next()?)
+}
+
+/// `name` without the characters that cannot be shown, if anything is left.
+pub(crate) fn shown_name(name: &str) -> Option<String> {
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_keeps_only_what_can_be_shown() {
+        assert_eq!(shown_name("R9X\u{5}\n"), Some("R9X".into()));
+        assert_eq!(shown_name("  My Mac  "), Some("My Mac".into()));
+        assert_eq!(shown_name("\u{5}"), None);
+        assert_eq!(shown_name(""), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_host_name_is_named_by_its_first_label() {
+        assert_eq!(host_label("build.tail.ts.net"), Some("build".into()));
+        assert_eq!(host_label("R9X\u{5}"), Some("R9X".into()));
+        assert_eq!(host_label(".local"), None);
+    }
 
     #[cfg(unix)]
     #[test]

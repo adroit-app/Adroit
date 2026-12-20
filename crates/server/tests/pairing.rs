@@ -45,6 +45,7 @@ async fn start_with_web(state: &Path) -> (SocketAddr, SocketAddr) {
         terminal_host: vec![],
         link: Default::default(),
         tcp: Some(tcp),
+        announce: None,
         web: Some(web),
         page: None,
         service: false,
@@ -187,11 +188,30 @@ async fn a_device_the_user_approves_links_over_tcp_until_it_is_forgotten() {
     let PairingReply::Peers { peers } = pairing(&operator, PairingRequest::Peers).await else {
         panic!("expected the peers");
     };
-    assert!(
-        peers
-            .iter()
-            .any(|peer| peer.client == device.fingerprint().to_string() && peer.name == "phone")
-    );
+    // The operator's own link is no device.
+    let [phone] = &peers[..] else {
+        panic!("expected the phone alone: {peers:?}");
+    };
+    assert_eq!(phone.client, device.fingerprint().to_string());
+    assert_eq!(phone.name, "phone");
+    assert!(phone.linked && !phone.yours);
+    assert!(phone.paired_ms.is_some() && phone.linked_ms >= phone.paired_ms);
+    let PairingReply::Peers { peers } = pairing(&linked, PairingRequest::Peers).await else {
+        panic!("expected the peers");
+    };
+    assert!(peers[0].yours);
+
+    drop(linked);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match pairing(&operator, PairingRequest::Peers).await {
+                PairingReply::Peers { peers } if !peers[0].linked => break,
+                _ => tokio::time::sleep(Duration::from_millis(20)).await,
+            }
+        }
+    })
+    .await
+    .expect("a device that went is no longer linked");
 
     assert_eq!(
         pairing(

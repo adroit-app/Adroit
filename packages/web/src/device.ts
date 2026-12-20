@@ -65,3 +65,25 @@ function fromHex(hex: string): Uint8Array {
 export function pairingCode(hash: string): string | undefined {
   return /^#pair=(\d{6})$/.exec(hash)?.[1];
 }
+
+/** What a machine is told the device whose browser is `agent` is called. */
+export function deviceCalled(agent: string): string {
+  const on = [
+    [/iPhone/, "iPhone"],
+    [/iPad/, "iPad"],
+    [/Android/, "Android"],
+    [/Macintosh/, "macOS"],
+    [/Windows/, "Windows"],
+    [/Linux/, "Linux"],
+  ] as const;
+  const system = on.find(([told]) => told.test(agent))?.[1];
+  // Each names those it descends from after itself; an app's own web view names none.
+  const browsers = [
+    [/Edg|EdgiOS/, "Edge"],
+    [/Firefox|FxiOS/, "Firefox"],
+    [/Chrome|CriOS/, "Chrome"],
+    [/Safari/, "Safari"],
+  ] as const;
+  const browser = browsers.find(([told]) => told.test(agent))?.[1] ?? "Adroit";
+  return system === undefined ? browser : `${browser} on ${system}`;
+}

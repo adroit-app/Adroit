@@ -40,6 +40,7 @@ import {
   ROOT,
   SESSIONS,
 } from "./machine.ts";
+import { machinesHere } from "./machines.ts";
 
 const meta: Meta = { title: "Page" };
 export default meta;
@@ -698,6 +699,7 @@ const ASK_SETTINGS: AskSettings = async (request) =>
           shell: { command: [], env: {} },
           neovim: { command: [], env: {} },
           serve_page: true,
+          announce: true,
         },
       }
     : request.op === "set_machine" && request.change.key === "scratch_dir"
@@ -923,7 +925,25 @@ export const SettingsAbout: StoryObj = { render: () => settings("about") };
 /** A machine that pairs the device asking only when given the code it shows. */
 function askPairing(): AskPairing {
   let open = false;
-  let peers: Peer[] = [{ client: "b7e1c94d0a2f6e3b5c8d", name: "MacBook Air" }];
+  const now = Date.now();
+  const days = (count: number) => now - count * 24 * 60 * 60 * 1000;
+  let peers: Peer[] = [
+    {
+      client: "b7e1c94d0a2f6e3b5c8d",
+      name: "MacBook Air",
+      paired_ms: days(40),
+      linked_ms: days(3),
+    },
+    {
+      client: "c81d22f0b9a7e6d5c4b3",
+      name: "Safari on macOS",
+      paired_ms: days(12),
+      linked_ms: now,
+      linked: true,
+      yours: true,
+    },
+    { client: "0a9b8c7d6e5f4a3b2c1d", name: "iPhone" },
+  ];
   let waiting = [{ id: 3, name: "iPhone", client: "4f0a91e2c3d4b5a6e7f8" }];
   return async (request) => {
     switch (request.op) {
@@ -944,7 +964,8 @@ function askPairing(): AskPairing {
           return { op: "refused", reason: "the codes did not match" };
         const asked = waiting.find((one) => one.id === request.id);
         waiting = [];
-        if (asked) peers = [...peers, { client: asked.client, name: asked.name }];
+        if (asked)
+          peers = [...peers, { client: asked.client, name: asked.name, paired_ms: Date.now() }];
         open = false;
         return { op: "paired", client: asked?.client ?? "" };
       }
@@ -972,7 +993,9 @@ function connections(ask: AskPairing) {
 
 const labelled = (root: HTMLElement, label: string) =>
   waitFor(() => {
-    const found = [...root.querySelectorAll("button")].find((one) => one.textContent === label);
+    const found = [...root.querySelectorAll("button")].find(
+      (one) => one.textContent?.trim() === label,
+    );
     if (!found) throw new Error(`no ${label} button yet`);
     return found;
   });
@@ -989,8 +1012,12 @@ export const SettingsConnections: StoryObj = {
       if (!field) throw new Error("no request yet");
       return field;
     });
+    const pair = await labelled(canvasElement, "Pair");
+    expect(pair.disabled).toBe(true);
     code.value = "000 000";
-    (await labelled(canvasElement, "Pair")).click();
+    code.dispatchEvent(new Event("input"));
+    expect(code.value).toBe("000-000");
+    pair.click();
     await waitFor(() =>
       expect(canvasElement.querySelector(".settings-said.wrong")?.textContent).toBe(
         "Not paired with iPhone: the codes did not match. If it still asks, it shows a new code.",
@@ -1011,13 +1038,23 @@ export const SettingsConnectionsPaired: StoryObj = {
       if (!field) throw new Error("no request yet");
       return field;
     });
-    code.value = "123-456";
-    (await labelled(canvasElement, "Pair")).click();
+    const pair = await labelled(canvasElement, "Pair");
+    expect(pair.disabled).toBe(true);
+    code.value = "123456";
+    code.dispatchEvent(new Event("input"));
+    expect(code.value).toBe("123-456");
+    pair.click();
     await waitFor(() => expect(canvasElement.textContent).toContain("Paired iPhone."));
     await waitFor(() =>
       expect(
         [...canvasElement.querySelectorAll(".settings-row-name")].map((one) => one.textContent),
-      ).toEqual(["Allow pairing", "MacBook Air", "iPhone"]),
+      ).toEqual([
+        "Allow pairing",
+        "Safari on macOS (this device)",
+        "MacBook Air",
+        "iPhone",
+        "iPhone",
+      ]),
     );
   },
 };
@@ -1036,6 +1073,30 @@ export const SettingsConnectionsElsewhere: StoryObj = {
     );
   },
 };
+/** Every machine listed, which of its environments the tree shows, and one heard on the network. */
+export const SettingsMachines: StoryObj = {
+  render: () => settings("machines", { machines: machinesHere() }),
+  play: async ({ canvasElement }) => {
+    const shown = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLInputElement>(
+        '[aria-label="Show Nightly of build box in the tree"]',
+      );
+      if (!found) throw new Error("the environment left out is not listed");
+      return found;
+    });
+    expect(shown.checked).toBe(false);
+    shown.click();
+    await waitFor(() =>
+      expect(
+        canvasElement.querySelector<HTMLInputElement>(
+          '[aria-label="Show Nightly of build box in the tree"]',
+        )?.checked,
+      ).toBe(true),
+    );
+    await waitFor(() => expect(canvasElement.textContent).toContain("Living room Mac"));
+  },
+};
+
 /** Settings' keys over a keys.toml, forgotten again when the story is left. */
 function keysWith(text: string): StoryObj {
   return {

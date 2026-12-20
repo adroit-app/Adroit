@@ -88,6 +88,7 @@ impl KeepSettings for Kept {
             shell: Default::default(),
             neovim: Default::default(),
             serve_page: false,
+            announce: false,
         })
     }
 
@@ -137,6 +138,7 @@ async fn start_keeping(dir: &Path, keep_settings: Option<Arc<dyn KeepSettings>>)
         terminal_host: vec![],
         link: Default::default(),
         tcp: None,
+        announce: None,
         web: None,
         page: None,
         service: false,

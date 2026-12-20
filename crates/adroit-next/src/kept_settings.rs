@@ -136,6 +136,7 @@ impl KeepSettings for SettingsFile {
             shell: settings.shell,
             neovim: settings.neovim,
             serve_page: settings.serve_page,
+            announce: settings.link.announce,
         })
     }
 
@@ -153,6 +154,7 @@ impl KeepSettings for SettingsFile {
             }
             MachineChange::KeepAwake(_)
             | MachineChange::ServePage(_)
+            | MachineChange::Announce(_)
             | MachineChange::PickerGhq(_)
             | MachineChange::Shell(_)
             | MachineChange::Neovim(_) => {}
@@ -161,15 +163,18 @@ impl KeepSettings for SettingsFile {
             match change {
                 MachineChange::KeepAwake(on) => document["keep_awake"] = toml_edit::value(*on),
                 MachineChange::ServePage(on) => document["serve_page"] = toml_edit::value(*on),
+                MachineChange::Announce(on) => {
+                    table_of(document, "link")?["announce"] = toml_edit::value(*on);
+                }
                 MachineChange::ScratchDir(dir) => {
                     document["scratch_dir"] = toml_edit::value(dir.trim());
                 }
                 MachineChange::PickerGhq(on) => {
-                    picker_table(document)?["ghq"] = toml_edit::value(*on)
+                    table_of(document, "picker")?["ghq"] = toml_edit::value(*on)
                 }
                 MachineChange::PickerRoots(roots) => {
                     let roots: toml_edit::Array = roots.iter().map(|root| root.trim()).collect();
-                    picker_table(document)?["roots"] = toml_edit::value(roots);
+                    table_of(document, "picker")?["roots"] = toml_edit::value(roots);
                 }
                 MachineChange::Shell(program) => document["shell"] = program_table(program),
                 MachineChange::Neovim(program) => document["neovim"] = program_table(program),
@@ -334,15 +339,15 @@ fn program_table(program: &adroit_protocol::extension::Program) -> Item {
     Item::Table(table)
 }
 
-fn picker_table(document: &mut DocumentMut) -> Result<&mut Item, String> {
-    let picker = &mut document["picker"];
-    if picker.is_none() {
-        *picker = Item::Table(Table::new());
+fn table_of<'a>(document: &'a mut DocumentMut, name: &str) -> Result<&'a mut Item, String> {
+    let table = &mut document[name];
+    if table.is_none() {
+        *table = Item::Table(Table::new());
     }
-    if picker.is_table_like() {
-        Ok(picker)
+    if table.is_table_like() {
+        Ok(table)
     } else {
-        Err("picker in the settings file is not a table".into())
+        Err(format!("{name} in the settings file is not a table"))
     }
 }
 
@@ -581,7 +586,7 @@ mod tests {
         let written = file.machine().unwrap();
 
         assert!(missing.keep_awake && missing.picker.ghq && missing.scratch_dir.is_empty());
-        assert!(!missing.serve_page);
+        assert!(!missing.serve_page && missing.announce);
         assert_eq!(written.scratch_dir, "~/scratch");
         assert_eq!(written.picker.roots, ["~/src"]);
         assert!(written.keep_awake && written.picker.ghq);
@@ -601,6 +606,7 @@ mod tests {
             .unwrap();
         file.keep_machine(&MachineChange::PickerGhq(false)).unwrap();
         file.keep_machine(&MachineChange::ServePage(true)).unwrap();
+        file.keep_machine(&MachineChange::Announce(false)).unwrap();
         file.keep_machine(&MachineChange::PickerRoots(vec![
             "~/src".into(),
             "/work".into(),
@@ -610,7 +616,7 @@ mod tests {
         let after = std::fs::read_to_string(&path).unwrap();
         assert!(after.starts_with("# mine\n"), "{after}");
         let read = file.machine().unwrap();
-        assert!(!read.keep_awake && !read.picker.ghq && read.serve_page);
+        assert!(!read.keep_awake && !read.picker.ghq && read.serve_page && !read.announce);
         assert_eq!(read.scratch_dir, "~/scratch");
         assert_eq!(read.picker.roots, ["~/src", "/work"]);
     }

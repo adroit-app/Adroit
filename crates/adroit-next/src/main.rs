@@ -1304,6 +1304,7 @@ fn run(command: Command) -> Result<(), String> {
                             queued: link.max_queued,
                         },
                         tcp,
+                        announce: Some(adroit_link::machine_name()),
                         web,
                         page: page
                             .map(Page::Folder)

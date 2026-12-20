@@ -15,9 +15,9 @@ const REFUSED: u8 = 2;
 /// Where a link came from, as its transport tells the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
-    /// This machine's socket, from a process of the server's own user. Its
-    /// key is registered with no pairing, since that user could read the
-    /// server's keys anyway.
+    /// This machine's socket, from a process of the server's own user. It is
+    /// admitted with no pairing, since that user could read the server's keys
+    /// anyway, and its key is not kept: it admits nothing from elsewhere.
     SameUser,
     /// Anywhere else: only a client that paired is admitted.
     Elsewhere,
@@ -30,10 +30,6 @@ pub enum Accepted {
     /// The link asked to pair, and paired this client.
     Paired(Fingerprint),
 }
-
-#[cfg(feature = "native")]
-/// The name a client of the server's own user is recorded under.
-pub const SAME_USER: &str = "this machine";
 
 #[cfg(feature = "native")]
 /// A server's side of every link.
@@ -82,15 +78,12 @@ impl Server {
             Want::Pair => Ok(Accepted::Paired(self.pairing.serve(secure).await?)),
             Want::Link => {
                 let client = secure.remote;
-                if !self.peers.knows(&client) {
-                    if origin != Origin::SameUser {
-                        let mut refusal = vec![REFUSED];
-                        refusal.extend_from_slice(b"this key has not paired");
-                        let _ = secure.write.send(&refusal).await;
-                        let _ = secure.write.close().await;
-                        return Err(Error::Refused("this key has not paired".into()).into());
-                    }
-                    self.peers.enroll(client, SAME_USER)?;
+                if origin != Origin::SameUser && !self.peers.knows(&client) {
+                    let mut refusal = vec![REFUSED];
+                    refusal.extend_from_slice(b"this key has not paired");
+                    let _ = secure.write.send(&refusal).await;
+                    let _ = secure.write.close().await;
+                    return Err(Error::Refused("this key has not paired".into()).into());
                 }
                 secure.write.send(&[WELCOME]).await?;
                 Ok(Accepted::Link(Connection::with_limits(

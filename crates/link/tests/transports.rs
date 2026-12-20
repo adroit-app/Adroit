@@ -59,11 +59,8 @@ async fn a_client_of_the_same_user_on_the_local_socket_links_with_no_pairing() {
     let (read, write) = byte_stream(tokio::net::UnixStream::connect(&path).await.unwrap());
     let connection = connect(read, write, &client, known).await.unwrap();
     round_trip(&connection).await;
-    assert!(peers.knows(&client.fingerprint()));
-    assert_eq!(
-        peers.list()[&client.fingerprint()].name,
-        adroit_link::SAME_USER
-    );
+    // Nothing is kept of it: each such client brings a key of its own.
+    assert!(peers.list().is_empty());
     drop(connection);
     serving.await.unwrap();
 }

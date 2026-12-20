@@ -38,7 +38,7 @@ import { conversationOpening } from "./conversation-opening.ts";
 import { settleCopy } from "./copy-dialog.ts";
 import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
 import { noticeExtra, tappedNotice } from "./desktop-notice.ts";
-import { type Device, loadDevice, pairingCode, saveDevice } from "./device.ts";
+import { type Device, deviceCalled, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { ConversationWatch } from "./digest.ts";
 import { element } from "./dom.ts";
 import { draftPlace, draftScreen } from "./draft.ts";
@@ -65,7 +65,9 @@ import {
   listedHere,
   machineOf,
   NAMES,
+  named,
   nameHere,
+  showEnvironment,
   toldLast,
 } from "./environments.ts";
 import { watchEnvironments } from "./environments-watch.ts";
@@ -84,11 +86,13 @@ import { KnownOptions } from "./known-options.ts";
 import { panes, type Resource, resourceKey } from "./layout.ts";
 import { keepLinked } from "./linked.ts";
 import {
-  addMachinePrompt,
+  addPrompts,
   askDialog,
   deleteAsked,
   environmentDialog,
   hideAsked,
+  type MachineAdding,
+  machineDialog,
   removeDialog,
   renameDialog,
 } from "./machine-add.ts";
@@ -107,6 +111,7 @@ import {
   renameMachine,
   routed,
 } from "./machines.ts";
+import { heldEnvironments, type MachinesHere, type NearbyMachine } from "./machines-here.ts";
 import { keptMarkdownImages, markdownPolicy } from "./markdown-images.ts";
 import { followMenu } from "./menu.ts";
 import { nativeSession } from "./native-session.ts";
@@ -155,6 +160,7 @@ import { askSettings } from "./settings.ts";
 import {
   refreshSettings,
   type SettingsPlace,
+  settingsHref,
   settingsPlace,
   settingsScreen,
 } from "./settings-page.ts";
@@ -263,6 +269,10 @@ const NEW = "#/new";
 
 /** One machine in this window: its one link, and the environments it holds. */
 interface Held {
+  /** Why it is not linked, while it is not. */
+  unlinked?: string;
+  /** Set once the window lists it no more. */
+  gone?: boolean;
   /** The fingerprint of the machine's key. */
   server: string;
   name: string;
@@ -1310,7 +1320,13 @@ async function main(): Promise<void> {
   const everyEnvironment = sidebarFrame({
     find: () => pick(current()),
     storage: localStorage,
-    addEnvironment: () => changeEnvironment(current(), "add"),
+    addEnvironment: () => addEnvironmentTo(current().machine.server),
+    addMachine: () => machineDialog(addingMachine(), machinesHere),
+    machines: () => {
+      const shown = on(current(), "#/settings/machines");
+      if (desktop) openSettingsWindow(desktop, shown, current().name);
+      else location.hash = shown;
+    },
     closeAll(closes) {
       const closing = everyPlace().flatMap((place) => {
         const held = closes.get(place.tree);
@@ -1323,10 +1339,21 @@ async function main(): Promise<void> {
     },
   });
   const trees = everyEnvironment.element;
-  /** Lists, in place, each machine the browser's list holds that the window does not. */
+  /** Lists the machines the browser's list holds, as it names them, and no others. */
   const joinListed = () => {
-    for (const machine of loadMachines(localStorage))
-      if (!machines.has(machine.server)) join(machine);
+    const kept = loadMachines(localStorage);
+    for (const machine of kept) {
+      const held = machines.get(machine.server);
+      if (!held) {
+        void conversationCache.allowMachine(machine.server);
+        join(machine);
+      } else if (!held.home) {
+        held.url = machine.address;
+        if (held.name !== machine.name) called(held, machine.name);
+      }
+    }
+    for (const held of [...machines.values()])
+      if (!held.home && kept.every((one) => one.server !== held.server)) drop(held);
   };
   /** Draws the Removed settings again, where they are shown, as what they list changed. */
   const showRemoved = () => {
@@ -1335,7 +1362,7 @@ async function main(): Promise<void> {
   const listAgain = () => {
     for (const machine of machines.values()) list(machine);
   };
-  // A machine restored, or paired with, in another window of this browser is listed here too.
+  // A machine added, renamed or removed in another window of this browser is so here too.
   addEventListener("storage", (event) => {
     if (event.key === MACHINES) joinListed();
     if (event.key === HIDDEN || event.key === NAMES) listAgain();
@@ -1357,7 +1384,7 @@ async function main(): Promise<void> {
     if (target && trees.contains(target)) select(target);
     else if (!(target && frame.details.parentElement?.contains(target))) select(null);
   });
-  const adding = addMachinePrompt({
+  const addingMachine = (added?: (server: string) => void): MachineAdding => ({
     ...(desktop ? addingByShell(desktop) : addingByPage(device.secret)),
     added(machine) {
       if (machine.server === home) {
@@ -1378,9 +1405,69 @@ async function main(): Promise<void> {
       const kept = machines.get(machine.server);
       if (kept) kept.url = machine.address;
       else join(machine);
+      showRemoved();
+      added?.(machine.server);
     },
   });
-  frame.sidebar.append(trees, adding.element);
+  const followers = new Set<() => void>();
+  const tellFollowers = () => {
+    for (const follower of followers) follower();
+  };
+  const held = (server: string, act: (machine: Held) => void) => {
+    const machine = machines.get(server);
+    if (machine) act(machine);
+  };
+  const machinesHere: MachinesHere = {
+    list: () =>
+      [...machines.values()].map((machine) => ({
+        server: machine.server,
+        name: machine.name,
+        home: machine.home,
+        ...(machine.home ? {} : { address: machine.url }),
+        ...(machine.link ? {} : { unlinked: machine.unlinked ?? "linking" }),
+        environments: heldEnvironments(localStorage, machine.server, machine.told),
+      })),
+    watch(changed) {
+      followers.add(changed);
+      return () => followers.delete(changed);
+    },
+    ...(desktop ? { nearby: () => desktop<NearbyMachine[]>("nearby_machines") } : {}),
+    addMachine: (found, added) => machineDialog(addingMachine(added), machinesHere, found),
+    addEnvironment: (server) => addEnvironmentTo(server ?? current().machine.server),
+    async makeEnvironment(server, id, name) {
+      const machine = machines.get(server);
+      if (!machine) return "The machine is no longer listed";
+      return askEnvironments(machine, { op: "add", id, name });
+    },
+    showEnvironment: (server, id, shown) =>
+      held(server, (machine) => {
+        const one = machine.told.find((told) => told.id === id);
+        if (shown) showEnvironment(localStorage, server, id);
+        else if (one)
+          hideEnvironment(localStorage, {
+            server,
+            id,
+            name: named(localStorage, server, one),
+            machine: machine.name,
+          });
+        list(machine);
+        showRemoved();
+      }),
+    rename: (server) => held(server, renameOn),
+    remove: (server) => held(server, removeOn),
+  };
+  const addEnvironmentTo = (server: string) =>
+    environmentDialog(machinesHere, server, (on, id) => {
+      // The settings window shows only settings, and lists the new one there.
+      if (!settingsWindow) location.hash = at(environmentKey(on, id), home, newSessionHref());
+    });
+  frame.sidebar.append(
+    trees,
+    addPrompts({
+      environment: () => addEnvironmentTo(current().machine.server),
+      machine: () => machineDialog(addingMachine(), machinesHere),
+    }),
+  );
   const drawRestarting = () =>
     frame.restarting(
       [...machines.values()].filter((machine) => machine.restarting).map((machine) => machine.name),
@@ -1455,25 +1542,42 @@ async function main(): Promise<void> {
       linked: (made) => linkedMachine(machine, made),
       lost: (reason) => lostMachine(machine, reason),
       failed: (reason) => {
+        machine.unlinked = reason;
         for (const place of machine.places) place.tree.linked(place.problem ?? reason);
+        tellFollowers();
       },
       wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      over: () => machine.gone === true,
     });
+  };
+  const called = (machine: Held, name: string) => {
+    machine.name = name;
+    drawRestarting();
+    list(machine);
   };
   const renameOn = (machine: Held) =>
     renameDialog(machine.name, (name) => {
       renameMachine(localStorage, machine.server, name);
-      machine.name = name;
-      drawRestarting();
-      list(machine);
+      called(machine, name);
     });
+  /** Takes a machine the browser lists no more out of the window, with every view and link of it. */
+  const drop = (machine: Held) => {
+    machine.gone = true;
+    machines.delete(machine.server);
+    machine.link?.close();
+    lostMachine(machine, "removed");
+    for (const place of machine.places) leave(place);
+    machine.places = [];
+    listTrees();
+    showDetails();
+    drawTrees();
+    drawRestarting();
+    tellFollowers();
+  };
   const removeOn = (machine: Held) =>
     removeDialog(machine.name, () => {
       removeMachine(localStorage, machine.server);
-      // Every view and link of it goes with the page it was in.
-      void Promise.all(
-        machine.places.map((place) => conversationCache.removeMachine(place.key)),
-      ).finally(() => location.replace(location.pathname + location.search));
+      drop(machine);
     });
   /** Puts an environment of `machine` in the window. */
   const enter = (machine: Held, listed: Listed): Place => {
@@ -1574,23 +1678,24 @@ async function main(): Promise<void> {
     lost(place, "removed");
     if (selected === place) selected = undefined;
     const shown = hereKey() === place.key;
+    // The settings stay open on what is left, as most are not of one environment alone.
+    const settings = settingsPlace(here().hash);
+    const left = settings === undefined ? "#/" : settingsHref(settings);
     places.delete(place.key);
     place.details.remove();
     void conversationCache.removeMachine(place.key);
     contents.prune((one) => one.machine !== place.key);
     if (shown) {
-      history.replaceState(null, "", at(place.machine.server, home, "#/"));
+      history.replaceState(
+        null,
+        "",
+        place.machine.gone ? left : at(place.machine.server, home, left),
+      );
       void route();
     }
   };
   const listTrees = () => {
-    const listed = everyPlace();
-    const last = listed.at(-1);
-    for (const place of listed)
-      place.tree.offerEnvironment(
-        place === last ? () => changeEnvironment(place, "add") : undefined,
-      );
-    everyEnvironment.list(listed.map((place) => place.tree));
+    everyEnvironment.list(everyPlace().map((place) => place.tree));
   };
   /** Lists `machine`'s environments as it told them and this browser keeps them. */
   const list = (machine: Held) => {
@@ -1623,6 +1728,7 @@ async function main(): Promise<void> {
     for (const place of before) if (!machine.places.includes(place)) leave(place);
     showDetails();
     drawTrees();
+    tellFollowers();
   };
   const tellEnvironments = (machine: Held, told: Environment[]) => {
     machine.told = told;
@@ -1659,16 +1765,7 @@ async function main(): Promise<void> {
     const { server } = machine;
     switch (change) {
       case "add":
-        environmentDialog(
-          machine.name,
-          machine.told.map((one) => one.id),
-          async (added, name) => {
-            const refused = await askEnvironments(machine, { op: "add", id: added, name });
-            if (refused === undefined)
-              location.hash = at(environmentKey(server, added), home, newSessionHref());
-            return refused;
-          },
-        );
+        addEnvironmentTo(server);
         break;
       case "rename":
         renameDialog(heading, (name) => {
@@ -1765,7 +1862,8 @@ async function main(): Promise<void> {
         contents.open({ kind: "edit", machine: place.key, path: edit }, where, !choosingAView);
       } else if (settings !== undefined) {
         contents.hide();
-        if (!place.link) {
+        // The machines are the window's own, and one that does not link is looked into there.
+        if (!place.link && settings !== "machines") {
           frame.center.replaceChildren(
             element(
               "div",
@@ -1802,6 +1900,7 @@ async function main(): Promise<void> {
               ? askProfiles(place.link.open("profiles"), request)
               : Promise.resolve({ op: "refused", reason: `${place.name} is not linked` }),
           profileKey: place.key,
+          machines: machinesHere,
           ...(desktop ? { editors: listEditors } : {}),
           restored() {
             joinListed();
@@ -1993,7 +2092,14 @@ async function main(): Promise<void> {
   });
   if (desktop) keysChanged = followMenu(desktop, runAction);
   const linkedMachine = (machine: Held, made: Link) => {
+    // Removed while it was linking.
+    if (machine.gone) {
+      made.close();
+      return;
+    }
     machine.link = made;
+    machine.unlinked = undefined;
+    tellFollowers();
     machine.restarting = false;
     drawRestarting();
     machine.pairingNotices?.close();
@@ -2141,6 +2247,8 @@ async function main(): Promise<void> {
   };
   const lostMachine = (machine: Held, reason: string) => {
     machine.link = undefined;
+    machine.unlinked = reason;
+    tellFollowers();
     machine.watch?.close();
     machine.watch = undefined;
     machine.serverNotice?.close();
@@ -2231,12 +2339,7 @@ async function desktopHome(shell: Invoke): Promise<string> {
   }
 }
 
-/** What a machine is told this page's device is called. */
-function pageDevice(): string {
-  return navigator.userAgent.includes("iPhone") ? "iPhone" : "browser";
-}
-
-type Adding = Omit<Parameters<typeof addMachinePrompt>[0], "added">;
+type Adding = Omit<MachineAdding, "added">;
 
 /** Adding a machine by the page's own key, over the WebSocket beside that machine's page. */
 function addingByPage(secret: Uint8Array): Adding {
@@ -2250,7 +2353,8 @@ function addingByPage(secret: Uint8Array): Adding {
       const address = linkAddress(typed);
       return address === undefined ? undefined : { address, name: new URL(address).hostname };
     },
-    pair: (address, code, queued) => pair(address, secret, pageDevice(), code, queued),
+    pair: (address, code, queued) =>
+      pair(address, secret, deviceCalled(navigator.userAgent), code, queued),
   };
 }
 
@@ -2277,7 +2381,7 @@ function addingByShell(shell: Invoke): Adding {
  */
 async function pairDevice(given: string | undefined): Promise<Device> {
   const secret = generateSecret();
-  const name = pageDevice();
+  const name = deviceCalled(navigator.userAgent);
   let problem: string | undefined;
   for (;;) {
     if (!served) {

@@ -1,6 +1,7 @@
 # Register the server's own user without pairing
 
-Status: Accepted
+Status: Superseded by
+20261220-admit-the-server-s-own-user-without-recording-a-key.md
 
 ## Context
 

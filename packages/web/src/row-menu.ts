@@ -79,13 +79,13 @@ const MACHINE: readonly Entry[] = [
 
 // The default environment stays, so only another is taken away.
 const ENVIRONMENTS: Readonly<Record<Held, readonly Entry[]>> = {
-  only: [{ label: "Add an environment…", environment: "add", apart: true }],
+  only: [{ label: "Add environment…", environment: "add", apart: true }],
   default: [
-    { label: "Add an environment…", environment: "add", apart: true },
+    { label: "Add environment…", environment: "add", apart: true },
     { label: "Rename environment…", environment: "rename" },
   ],
   other: [
-    { label: "Add an environment…", environment: "add", apart: true },
+    { label: "Add environment…", environment: "add", apart: true },
     { label: "Rename environment…", environment: "rename" },
     { label: "Remove environment…", environment: "remove" },
     { label: "Delete environment…", environment: "delete" },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadDevice, pairingCode, saveDevice } from "./device.ts";
+import { deviceCalled, loadDevice, pairingCode, saveDevice } from "./device.ts";
 
 class MemoryStorage {
   readonly items = new Map<string, string>();
@@ -57,5 +57,38 @@ describe("a device paired from a page no machine served", () => {
     };
     saveDevice(storage, device);
     expect(loadDevice(storage)).toEqual(device);
+  });
+});
+
+describe("deviceCalled", () => {
+  it("names the browser and what it runs on, so several devices can be told apart", () => {
+    const safari = "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0";
+    for (const [agent, called] of [
+      [
+        `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${safari} Safari/605.1.15`,
+        "Safari on macOS",
+      ],
+      [
+        `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) ${safari} Mobile/15E148 Safari/604.1`,
+        "Safari on iPhone",
+      ],
+      [
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+        "Adroit on iPhone",
+      ],
+      [
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+        "Chrome on Linux",
+      ],
+      [
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0",
+        "Edge on Windows",
+      ],
+      [
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0",
+        "Firefox on Windows",
+      ],
+    ] as const)
+      expect(deviceCalled(agent)).toBe(called);
   });
 });

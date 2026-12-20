@@ -16,18 +16,21 @@ export interface Linking<Link extends Closable> {
   /** Told why a try to link failed, before the next. */
   failed?(reason: string): void;
   wait(ms: number): Promise<void>;
+  /** Whether the link is wanted no more; asked before each try. */
+  over?(): boolean;
 }
 
 /** The first wait before trying again, doubled each time up to `LONGEST`. */
 const FIRST = 500;
 const LONGEST = 5000;
 
-/** Links, and links again each time the link closes, for as long as the page lives. */
-export async function keepLinked<Link extends Closable>(linking: Linking<Link>): Promise<never> {
+/** Links, and links again each time the link closes, until it is over. */
+export async function keepLinked<Link extends Closable>(linking: Linking<Link>): Promise<void> {
   for (;;) {
     let wait = FIRST;
     let link: Link;
     for (;;) {
+      if (linking.over?.()) return;
       try {
         link = await linking.connect();
         break;

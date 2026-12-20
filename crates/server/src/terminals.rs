@@ -846,6 +846,7 @@ mod tests {
             shell: program(&["fish", "-l"], &[("LANG", "C.UTF-8")]),
             neovim: program(&["nvim", "--clean"], &[("NVIM_APPNAME", "work")]),
             serve_page: false,
+            announce: false,
         };
 
         assert_eq!(
@@ -877,6 +878,7 @@ mod tests {
             shell: Program::default(),
             neovim: Program::default(),
             serve_page: false,
+            announce: false,
         };
 
         assert_eq!(launched(Vec::new(), Some(&unset)), (Vec::new(), Vec::new()));

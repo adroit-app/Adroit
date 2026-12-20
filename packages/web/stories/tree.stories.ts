@@ -1,8 +1,9 @@
+import { init } from "@next-adroit/link";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { closeAsked } from "../src/close-all.ts";
 import { element } from "../src/dom.ts";
 import { forgetAsked } from "../src/forget.ts";
-import { askDialog, environmentDialog } from "../src/machine-add.ts";
+import { addPrompts, askDialog, environmentDialog, machineDialog } from "../src/machine-add.ts";
 import { bindKeys, type Row } from "../src/page-keys.ts";
 import { openFolderLabel } from "../src/row-menu.ts";
 import { bindRowMenu } from "../src/row-menu-dom.ts";
@@ -14,6 +15,7 @@ import type { Terminal } from "../src/terminals.ts";
 import type { Folder } from "../src/work.ts";
 import { deleteWorktreeAsked } from "../src/worktree-delete.ts";
 import { NOW } from "./machine.ts";
+import { BUILD, machinesHere, STUDIO } from "./machines.ts";
 
 const meta: Meta = { title: "Tree" };
 export default meta;
@@ -140,13 +142,21 @@ function page(width: number, names: readonly string[], storage?: Storage) {
     ...(storage ? { storage } : {}),
     find: () => log("Find a session or folder"),
     addEnvironment: () => log("Add an environment"),
+    addMachine: () => log("Add a machine"),
+    machines: () => log("Show the machines"),
     closeAll: (closes) =>
       askDialog(closeAsked("every environment", every([...closes.values()])), () =>
         log(`Closed in ${[...closes.keys()].map((one) => environments.get(one)).join(", ")}`),
       ),
   });
   const trees = all.element;
-  frame.sidebar.append(trees);
+  frame.sidebar.append(
+    trees,
+    addPrompts({
+      environment: () => log("Add an environment"),
+      machine: () => log("Add a machine"),
+    }),
+  );
   frame.center.append(told);
   let sessions = SESSIONS;
   const on = (id: string | undefined) => sessions.find((one) => one.id === (id ?? "k7f3"));
@@ -202,7 +212,6 @@ function page(width: number, names: readonly string[], storage?: Storage) {
   draw();
   for (const one of made)
     one.places(one === first ? PLACES : { scratch: SCRATCH, files: new Map() });
-  made.at(-1)?.offerEnvironment(() => log("Add an environment"));
   return { frame, trees };
 }
 
@@ -262,7 +271,7 @@ export const FileMenu: StoryObj = {
   },
 };
 
-/** Every workspace folded: what runs in each, then Scratch and adding an environment. */
+/** Every workspace folded: what runs in each, then Scratch. */
 export const Folded: StoryObj = {
   render: () => {
     const { frame, trees } = page(420, ["workstation"]);
@@ -338,7 +347,7 @@ export const EveryEnvironmentMenu: StoryObj = {
   },
 };
 
-/** Environments under one another: the last offers another. */
+/** Environments under one another, and what adds to them below. */
 export const SeveralEnvironments: StoryObj = {
   render: () => page(420, ["Default", "Work"]).frame.element,
 };
@@ -347,14 +356,70 @@ export const SeveralEnvironments: StoryObj = {
 export const AddingAnEnvironment: StoryObj = {
   render: () => page(420, ["workstation"]).frame.element,
   play: async () => {
-    environmentDialog("workstation", ["work"], async () => undefined);
+    environmentDialog(machinesHere(), STUDIO, () => {});
     const form = document.querySelector<HTMLFormElement>("dialog[open] .dialog-form");
-    const [name, id] = form?.querySelectorAll("input") ?? [];
+    const [name, id] = form?.querySelectorAll<HTMLInputElement>(".field-input") ?? [];
     if (!form || !name || !id) throw new Error("the dialog asks for no name and id");
     name.value = "Work";
     name.dispatchEvent(new Event("input"));
     if (id.value !== "work") throw new Error(`the id offered is ${id.value}`);
     form.requestSubmit();
     if (!form.querySelector(".problem")) throw new Error("an id taken was not refused");
+  },
+};
+
+/** An environment another machine holds already, which the tree leaves out, added to it. */
+export const AddingAnotherMachinesEnvironment: StoryObj = {
+  render: () => page(420, ["workstation"]).frame.element,
+  play: async () => {
+    const here = machinesHere();
+    environmentDialog(here, STUDIO, () => {});
+    const form = document.querySelector<HTMLFormElement>("dialog[open] .dialog-form");
+    form?.querySelector<HTMLInputElement>(`input[value="${BUILD}"]`)?.click();
+    const offered = [...(form?.querySelectorAll<HTMLElement>("button.dialog-choice") ?? [])].find(
+      (one) => one.textContent?.trim().startsWith("Nightly"),
+    );
+    if (!offered) throw new Error("the other machine's environment is not offered");
+    if (form?.querySelector(`input[value="${"c".repeat(64)}"]:not(:disabled)`))
+      throw new Error("a machine that is not linked can be chosen");
+  },
+};
+
+/** Adding a machine heard on the network, its code shown once it is chosen. */
+export const AddingAMachine: StoryObj = {
+  render: () => page(420, ["workstation"]).frame.element,
+  play: async () => {
+    await init();
+    const asked: string[] = [];
+    machineDialog(
+      {
+        asks: {
+          example: "studio.local",
+          hint: "The machine's host name or IP address, on your network or Tailscale.",
+          wrong: "Give the machine's host name or IP address.",
+        },
+        read: () => undefined,
+        pair: (address, _code, queued) => {
+          asked.push(address);
+          queued();
+          return new Promise(() => {});
+        },
+        added: () => {},
+      },
+      machinesHere(),
+    );
+    const offered = () => [
+      ...document.querySelectorAll<HTMLButtonElement>("dialog[open] button.dialog-choice"),
+    ];
+    for (let tries = 0; offered().length === 0 && tries < 100; tries += 1)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    const [found, ...others] = offered();
+    // The window's own machine is heard too, and is not offered.
+    if (!found?.textContent?.trim().startsWith("Living room Mac") || others.length > 0)
+      throw new Error("not the one machine that is not listed yet is offered");
+    found.click();
+    if (asked.join() !== "192.168.1.31:7413") throw new Error(`asked to pair: ${asked.join()}`);
+    if (!/^\d{3}-\d{3}$/.test(document.querySelector("dialog[open] .code")?.textContent ?? ""))
+      throw new Error("no code is shown");
   },
 };

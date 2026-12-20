@@ -3,12 +3,14 @@
 //! with the links it holds.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use adroit_chat::bridge::UiError;
 use adroit_chat::host::{Request as HostRequest, Services};
 use adroit_desktop::carry::Carrier;
-use serde_json::Value;
+use adroit_link::nearby::{Found, Nearby};
+use serde_json::{Value, json};
 use tauri::State;
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, WebviewWindowBuilder, Window, WindowEvent};
@@ -38,30 +40,81 @@ async fn link_home(
     carrier.hold(life, link)
 }
 
+/// The machines heard on the local network, listened for from the first time
+/// any are wanted: the system may ask the user to allow it.
+#[derive(Default)]
+struct Heard(std::sync::Mutex<Option<Arc<Nearby>>>);
+
+impl Heard {
+    fn listen(&self) -> Result<Arc<Nearby>, String> {
+        let mut heard = self.0.lock().unwrap();
+        match &*heard {
+            Some(nearby) => Ok(nearby.clone()),
+            None => Ok(heard.insert(Arc::new(Nearby::listen()?)).clone()),
+        }
+    }
+
+    /// Those heard so far, none when none can be.
+    fn found(&self) -> Vec<Found> {
+        match self.listen() {
+            Ok(nearby) => nearby.found(),
+            Err(e) => {
+                eprintln!("adroit-next-desktop: no machine is heard on the network: {e}");
+                Vec::new()
+            }
+        }
+    }
+}
+
+/// The machines announcing themselves on the local network, heard so far.
+#[tauri::command]
+fn nearby_machines(heard: State<'_, Heard>) -> Result<Vec<Value>, String> {
+    Ok(heard
+        .listen()?
+        .found()
+        .into_iter()
+        .map(|one| {
+            json!({
+                "server": one.server.to_string(),
+                "name": one.name,
+                "address": one.addresses[0],
+            })
+        })
+        .collect())
+}
+
 #[tauri::command]
 async fn link_machine(
     window: Window,
     carrier: State<'_, Carrier>,
     home: State<'_, Home>,
+    heard: State<'_, Heard>,
     address: String,
     server: String,
 ) -> Result<u64, String> {
     let life = carrier.life(window.label());
-    let link = adroit_desktop::link_machine(&home.0, &address, &server).await?;
+    let link = adroit_desktop::link_machine(&home.0, &address, &server, || heard.found()).await?;
     carrier.hold(life, link)
 }
 
 #[tauri::command]
 async fn pair_machine(
     home: State<'_, Home>,
+    heard: State<'_, Heard>,
     address: String,
     code: String,
     queued: Channel<()>,
 ) -> Result<String, String> {
-    adroit_desktop::pair_machine(&home.0, &address, &code, || {
-        // Only a window that has closed cannot be told.
-        let _ = queued.send(());
-    })
+    adroit_desktop::pair_machine(
+        &home.0,
+        &address,
+        &code,
+        || heard.found(),
+        || {
+            // Only a window that has closed cannot be told.
+            let _ = queued.send(());
+        },
+    )
     .await
 }
 
@@ -72,7 +125,7 @@ async fn home_server(home: State<'_, Home>) -> Result<String, String> {
 
 #[tauri::command]
 fn home_name() -> String {
-    adroit_desktop::host_name()
+    adroit_link::machine_name()
 }
 
 /// Starts this machine's server as the user's service, at the user's asking.
@@ -228,6 +281,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .manage(Carrier::default())
         .manage(home)
+        .manage(Heard::default())
         .manage(settings_window::Place::default())
         .manage(menu_bar::PageKeys::default())
         .manage(menu_bar::LastFront::default())
@@ -268,6 +322,7 @@ fn main() {
             link_home,
             link_machine,
             pair_machine,
+            nearby_machines,
             link_closed,
             link_free,
             stream_open,

@@ -8,7 +8,15 @@ use adroit_protocol::pairing::{PairingReply, PairingRequest, Peer, Waiting};
 /// The longest pairing stays open for one request.
 pub const LONGEST: Duration = Duration::from_secs(60 * 60);
 
-pub async fn answer(pairing: &Pairing, peers: &PeerFile, request: PairingRequest) -> PairingReply {
+/// Answers `request`, from the paired device `asker` unless the server's own
+/// user asks; `linked` says which devices are linked now.
+pub async fn answer(
+    pairing: &Pairing,
+    peers: &PeerFile,
+    asker: Option<Fingerprint>,
+    linked: impl Fn(&Fingerprint) -> bool,
+    request: PairingRequest,
+) -> PairingReply {
     let refused = |reason: String| PairingReply::Refused { reason };
     match request {
         PairingRequest::Open { seconds } => {
@@ -73,6 +81,10 @@ pub async fn answer(pairing: &Pairing, peers: &PeerFile, request: PairingRequest
                 .map(|(client, peer)| Peer {
                     client: client.to_string(),
                     name: peer.name,
+                    paired_ms: peer.paired_ms,
+                    linked_ms: peer.linked_ms,
+                    linked: linked(&client),
+                    yours: asker == Some(client),
                 })
                 .collect(),
         },

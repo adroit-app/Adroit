@@ -36,6 +36,7 @@ impl KeepSettings for Serving {
             shell: Default::default(),
             neovim: Default::default(),
             serve_page: self.0.load(Ordering::SeqCst),
+            announce: false,
         })
     }
 
@@ -81,6 +82,7 @@ async fn start_with(
         terminal_host: vec![],
         link: Default::default(),
         tcp: None,
+        announce: None,
         web: Some(web),
         page,
         service: false,

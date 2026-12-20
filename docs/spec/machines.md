@@ -25,17 +25,23 @@ there, never over the local network's plain HTTP.
 Adding a machine asks for the address of that machine's page, which it serves
 over HTTPS (`tailscale serve` in front of its server); the page's own machine
 may be given as a `localhost` address. The [desktop app](desktop.md)
-asks for the machine's host name or IP address instead. Until the machine accepts pairing
-requests, the window asks the user to allow pairing in an already connected
-Adroit or with `adroit-next pair` on the machine. Once its request is waiting,
+asks for the machine's host name or IP address instead, and offers the
+machines it hears on the local network, whose address need not be typed.
+Until the machine accepts pairing requests, the window asks the user to allow
+pairing in an already connected Adroit or with `adroit-next pair` on the
+machine. Once its request is waiting,
 it shows the code to type in that connected Adroit or on the machine, and
 lists the machine once it has paired. Pairing
 again with a machine already listed keeps it, at the address given.
 
 The Accept connections settings allow pairing for a while, show each device
 that asks, pair one when the code it shows is typed or refuse it, and list
-the devices paired, each of which can be forgotten so that it must pair again
-to link. An already paired client can do this too; an agent connection cannot.
+the devices paired: what each calls itself, when it paired, whether it is
+linked now or else when it last was, and which one the window is on. One that
+paired or linked before the machine kept those times shows none. Each can be
+forgotten, so that it must pair again to link. Only devices that paired are
+listed: the desktop app and the command line reach their own machine without
+pairing. An already paired client can do this too; an agent connection cannot.
 Active connected windows notify the user when a device asks to pair, even
 when pairing is closed. Allowing requests and approving a device are separate
 actions: notification never pairs a device by itself.
@@ -46,7 +52,29 @@ it waits for the code, or when the machine cannot be reached, it can be told
 another address. Adding its own machine again, at a new address, moves it
 there.
 
+## Finding machines on the network
+
+A server that links devices over the network announces itself on the local
+one, with its machine's name, so that a [desktop app](desktop.md) there can
+offer it. The announcement admits nobody: the machine is still paired with by
+its code. A browser cannot hear announcements, and is given the address.
+
+The General settings switch the announcement, which is on by default; a change
+there takes effect at once. The machine's settings file keeps it, and is read
+for it when the server starts:
+
+```toml
+[link]
+announce = false
+```
+
+A server that listens for its own machine alone is never announced.
+
 ## Keeping the list
+
+The Machines settings show every machine the window lists, whether each is
+linked, and each one's [environments](environments.md), with which of them the
+tree shows. Machines are added, renamed and removed there too.
 
 The list is kept in the browser, for the address the page was opened at, and
 comes back when the page is opened again there. Each machine's heading tells

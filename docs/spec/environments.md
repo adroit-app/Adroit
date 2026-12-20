@@ -39,16 +39,20 @@ and say which it is. Sessions waiting on the user are told of from every
 environment.
 
 A window lists every environment of each machine it lists, and one added
-anywhere appears in all of them. Environments are added below the last one
-in the tree, or from the context menu of a heading of the machine they are for. A new one starts with no sessions
+anywhere appears in all of them. Environments are added from below the tree,
+from the context menu of a heading of the machine they are for, or from the
+[Machines settings](machines.md#keeping-the-list). Adding one asks which
+machine it is on, any that the window lists, or one to add first, and offers
+those already there that the tree leaves out. A new one starts with no sessions
 and the settings a new machine has; no profile or login is copied to it.
 
 Renaming one from its heading names it in this browser or app. The name last
 given anywhere is what the machine offers windows that gave it none.
 
 Removing one from its heading, after asking, takes it out of this browser's or
-app's windows alone: its sessions go on, and the settings' list of what was
-removed restores it. The default environment is always listed.
+app's windows alone: its sessions go on, and it is listed again once restored
+from the settings' list of what was removed, or added again from its machine.
+The default environment is always listed.
 
 Deleting one, after asking, is for every window: its sessions' history, its
 correspondence and its settings go from the machine. It is refused while a

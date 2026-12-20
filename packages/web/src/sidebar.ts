@@ -49,8 +49,6 @@ export interface Sidebar {
   ): void;
   /** Draws what the machine told of its folders. */
   places(places: Places): void;
-  /** Offers to add an environment below the last row; none stops offering it. */
-  offerEnvironment(add?: () => void): void;
   error(reason?: string): void;
   /** Says whether the machine is linked; why not, when it is not. */
   linked(reason?: string): void;
@@ -185,7 +183,6 @@ export function sidebar(
   let shownTerminal: string | undefined;
   let folders: readonly WorkedFolder[] = [];
   let places: Places = {};
-  let addEnvironment: (() => void) | undefined;
   let words = "";
   let hidden: ReadonlySet<Part> = new Set();
   const filtering = () => words.trim() !== "";
@@ -241,7 +238,6 @@ export function sidebar(
           filtering() ? "No work matches" : "No work yet",
         ),
       );
-    if (addEnvironment && !filtering()) made.push(environmentOffer(addEnvironment));
     // Every row is drawn afresh, so the one with the focus is found again by its key.
     const active = document.activeElement;
     const focusedIn = active instanceof HTMLElement && inbox.contains(active) ? inbox : rows;
@@ -298,10 +294,6 @@ export function sidebar(
     },
     places(told) {
       places = told;
-      draw();
-    },
-    offerEnvironment(add) {
-      addEnvironment = add;
       draw();
     },
     update(listed, current, listedTerminals = [], currentTerminal, worked = []) {
@@ -617,19 +609,6 @@ function countOf(mark: IconName, count: number, title: string): HTMLElement {
 
 function counts(drawn: readonly HTMLElement[]): HTMLElement[] {
   return drawn.length === 0 ? [] : [element("span", { className: "running-counts" }, ...drawn)];
-}
-
-/** The row below the last workspace that adds an environment. */
-function environmentOffer(add: () => void): HTMLElement {
-  const offer = element(
-    "button",
-    { type: "button", className: "list-row add-environment" },
-    mark("plus", 13),
-    element("span", { className: "list-row-name" }, "Add environment…"),
-  );
-  offer.dataset.key = "add-environment";
-  offer.addEventListener("click", add);
-  return offer;
 }
 
 function indent(row: HTMLElement, depth: number): void {

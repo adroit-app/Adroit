@@ -8,6 +8,7 @@ import { element } from "./dom.ts";
 import type { Editor } from "./editors.ts";
 import { icon } from "./icons.ts";
 import { keysEditor } from "./keys-editor.ts";
+import type { MachinesHere } from "./machines-here.ts";
 import { forgetPanel, keepPanel, keptPanel } from "./panel.ts";
 import type { AskProfiles } from "./profiles.ts";
 import { profilesView } from "./profiles-view.ts";
@@ -17,6 +18,7 @@ import { appearancePage } from "./settings-appearance.ts";
 import { editorPage } from "./settings-editor.ts";
 import { type AskSettings, extensionFields } from "./settings-fields.ts";
 import { generalPage } from "./settings-general.ts";
+import { machinesPage } from "./settings-machines.ts";
 import {
   keptWhere,
   type NavEntry,
@@ -33,7 +35,7 @@ import type { Shell } from "./shell.ts";
 import type { Terminal } from "./terminals.ts";
 import "./settings.css";
 
-export { type SettingsPlace, settingsPlace } from "./settings-nav.ts";
+export { type SettingsPlace, settingsHref, settingsPlace } from "./settings-nav.ts";
 
 export interface SettingsParts {
   /** What the machine, or the environment the settings are of, is called. */
@@ -49,6 +51,8 @@ export interface SettingsParts {
   askServer?: AskServer;
   /** Asks the machine to pair devices, and forget them. */
   askPairing?: AskPairing;
+  /** The machines the window lists. */
+  machines?: MachinesHere;
   /** The editors of the computer the app runs on, where it is the app. */
   editors?: () => Promise<readonly Editor[]>;
   /** A removed machine or environment was listed again. */
@@ -243,6 +247,10 @@ function page(
         parts.askPairing ??
           (async () => ({ op: "refused", reason: "This machine has no pairing connection" })),
       ),
+    ];
+  if (place === "machines")
+    return [
+      parts.machines ? machinesPage(parts.machines) : note("This window lists one machine only"),
     ];
   if (place === "removed") return [removedPage(localStorage, parts.restored ?? (() => {}))];
   if (place === "agents" || place.startsWith("agent:"))

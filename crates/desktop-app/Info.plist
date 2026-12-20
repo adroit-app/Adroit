@@ -3,6 +3,10 @@
 <plist version="1.0">
 <dict>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Links to the machines you add on your network.</string>
+  <string>Finds the machines on your network to add, and links to those you added.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_adroit-link._tcp</string>
+  </array>
 </dict>
 </plist>
