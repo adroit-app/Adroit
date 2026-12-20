@@ -371,10 +371,14 @@ impl Terminals {
     }
 
     /// Every terminal the host keeps, in the order they started; none when no
-    /// host runs.
+    /// host runs. One that runs but does not answer is an error, as its
+    /// terminals still run.
     pub async fn list(&self) -> Result<Vec<Terminal>, String> {
         let host = self.host();
         if !host.answers().await {
+            if host.listens().await {
+                return Err("the terminal host does not answer".into());
+            }
             self.places.lock().await.clear();
             return Ok(Vec::new());
         }
@@ -1068,6 +1072,16 @@ mod tests {
 
         assert_eq!(terminals.list().await.unwrap(), vec![]);
         assert_eq!(terminals.running_host().await, None);
+    }
+
+    #[tokio::test]
+    async fn a_host_that_does_not_answer_is_not_taken_for_one_without_terminals() {
+        let (terminals, _dir) = terminals(vec![]);
+        let _silent = tokio::net::UnixListener::bind(terminals.host().socket()).unwrap();
+
+        let refusal = terminals.list().await.unwrap_err();
+
+        assert!(refusal.contains("does not answer"), "{refusal}");
     }
 
     #[tokio::test]

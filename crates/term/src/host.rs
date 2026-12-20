@@ -1,8 +1,10 @@
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use felis_client_core::{AttachIntent, Connection, Offer, connect};
 use felis_protocol::messages::{RequestedDims, ResolvedId, SessionInfo, SpawnArgs, StopMode};
+use tokio::net::UnixStream;
 
 use crate::attach::Attached;
 use crate::error::{Error, Result};
@@ -70,6 +72,15 @@ impl Host {
         tokio::time::timeout(Duration::from_secs(1), self.ops())
             .await
             .is_ok_and(|ops| ops.is_ok())
+    }
+
+    /// Whether a host is at the socket at all, though it may not answer.
+    pub async fn listens(&self) -> bool {
+        match tokio::time::timeout(Duration::from_secs(1), UnixStream::connect(&self.socket)).await
+        {
+            Ok(Err(e)) => !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused),
+            Ok(Ok(_)) | Err(_) => true,
+        }
     }
 
     /// Every terminal the host holds, in the order they started.

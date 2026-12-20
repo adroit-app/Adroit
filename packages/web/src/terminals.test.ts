@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   keepTerminals,
+  ledTo,
   type Terminal,
   terminalId,
   terminalName,
+  terminalsOver,
   watchTerminals,
 } from "./terminals.ts";
 
@@ -151,5 +153,44 @@ describe("the machine's kept terminals", () => {
     reply({ op: "terminals", terminals: [terminal] });
     expect(await watch.ended).toBeNull();
     expect(seen).toBe(false);
+  });
+});
+
+describe("the terminals shown that are over", () => {
+  it("are those whose program ended and those the machine no longer lists", () => {
+    const listed = [
+      { ...terminal, id: "running" },
+      { ...terminal, id: "ended", running: false },
+    ];
+    expect(terminalsOver(["running", "ended", "gone"], listed, new Set())).toEqual([
+      "ended",
+      "gone",
+    ]);
+  });
+  it("are not one just started, which a list made before leaves out, until it ends", () => {
+    const started = new Set(["new"]);
+    expect(terminalsOver(["new"], [], started)).toEqual([]);
+    expect(terminalsOver(["new"], [{ ...terminal, id: "new", running: false }], started)).toEqual([
+      "new",
+    ]);
+  });
+});
+
+describe("where a view closed on its own leads", () => {
+  const closedTo = new Map([
+    ["#/terminal/a", "#/terminal/b"],
+    ["#/terminal/b", "#/session/s"],
+  ]);
+  it("is through every view that closed after it", () => {
+    expect(ledTo(closedTo, "#/terminal/a", "#/terminal/a")).toBe(true);
+    expect(ledTo(closedTo, "#/terminal/a", "#/session/s")).toBe(true);
+    expect(ledTo(closedTo, "#/terminal/a", "#/session/other")).toBe(false);
+  });
+  it("ends where closings lead back to one another", () => {
+    const round = new Map([
+      ["a", "b"],
+      ["b", "a"],
+    ]);
+    expect(ledTo(round, "a", "c")).toBe(false);
   });
 });

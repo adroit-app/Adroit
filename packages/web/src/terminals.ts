@@ -50,6 +50,33 @@ export function terminalName(terminal: Terminal): string {
   return terminal.name?.trim() || terminal.title?.trim() || terminal.program?.trim() || "Terminal";
 }
 
+/**
+ * Those of the terminals `shown` that are over, as the machine lists them.
+ * `started` are those this page started that no list has held yet: a list made
+ * before one started leaves it out.
+ */
+export function terminalsOver(
+  shown: readonly string[],
+  listed: readonly Terminal[],
+  started: ReadonlySet<string>,
+): string[] {
+  return shown.filter((id) => {
+    const one = listed.find((terminal) => terminal.id === id);
+    return one ? !one.running : !started.has(id);
+  });
+}
+
+/** Whether views closed on their own lead from the address `from` to `to`, each to the next as `closedTo` tells. */
+export function ledTo(closedTo: ReadonlyMap<string, string>, from: string, to: string): boolean {
+  const passed = new Set<string>();
+  for (let at: string | undefined = from; at !== undefined; at = closedTo.get(at)) {
+    if (at === to) return true;
+    if (passed.has(at)) return false;
+    passed.add(at);
+  }
+  return false;
+}
+
 export function watchTerminals(
   stream: JsonChannel,
   seen: (terminals: Terminal[]) => void,

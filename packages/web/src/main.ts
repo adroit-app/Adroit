@@ -183,11 +183,13 @@ import { completing, completions, recentFolders } from "./start-folders.ts";
 import { status } from "./status-line.ts";
 import {
   keepTerminals,
+  ledTo,
   type Terminal,
   type TerminalsReply,
   type TerminalsWatch,
   terminalId,
   terminalName,
+  terminalsOver,
 } from "./terminals.ts";
 import { textEditor } from "./text-editor.ts";
 import { applyFont, applyTheme, chatTheme, keptTheme, themeKind } from "./theme.ts";
@@ -327,6 +329,8 @@ interface Place {
   /** Whether the machine has listed its sessions since the page opened. */
   listed?: boolean;
   terminals: Terminal[];
+  /** The terminals started from this page that the machine has yet to list. */
+  startedTerminals: Set<string>;
   tree: Sidebar;
   details: ReturnType<typeof machineView>;
   relayNotices?: ReturnType<typeof relayReview>;
@@ -828,6 +832,7 @@ async function main(): Promise<void> {
             if (reply.op === "refused") throw new Error(reply.reason);
             if (reply.op !== "stopped")
               throw new Error("The machine did not confirm that the terminal stopped");
+            terminalOver(place.key, resource.id);
           },
           focused,
           () => noteTerminalInput(linked, resource.id),
@@ -930,10 +935,26 @@ async function main(): Promise<void> {
   addEventListener("resize", markShownRead);
   frame.element.addEventListener("contentvisibilitychange", markShownRead);
 
-  const showTerminal = (place: Place, terminal: Terminal, from: string, focus = true) => {
+  /** The address each terminal closed as it ended gave way to, by its own. */
+  const closedTo = new Map<string, string>();
+  /** Whether the user went nowhere from `address`, though a terminal there may have closed. */
+  const stillAt = (address: string) => ledTo(closedTo, address, location.hash);
+  /** Closes the views of the terminal `id` of the place `machine`, which ended. */
+  const terminalOver = (machine: string, id: string) => {
+    const left = location.hash;
+    contents.ended({ kind: "terminal", machine, id });
+    if (location.hash !== left) closedTo.set(left, location.hash);
+  };
+  /** Takes `terminal` in as started from this page, before the machine lists it. */
+  const terminalStarted = (place: Place, terminal: Terminal) => {
+    if (!place.terminals.some((one) => one.id === terminal.id))
+      place.startedTerminals.add(terminal.id);
     place.terminals = [...place.terminals.filter((one) => one.id !== terminal.id), terminal];
+  };
+  const showTerminal = (place: Place, terminal: Terminal, from: string, focus = true) => {
+    terminalStarted(place, terminal);
     drawTrees();
-    if (focus && location.hash === from)
+    if (focus && stillAt(from))
       location.hash = on(place, `#/terminal/${encodeURIComponent(terminal.id)}`);
   };
   /** Signing in to the account of the profile `agent` names on `place`. */
@@ -1069,7 +1090,7 @@ async function main(): Promise<void> {
     );
     if (reply.op !== "opened" || !host) throw new Error("The editor was not opened");
     const { terminal } = reply;
-    host.terminals = [...host.terminals.filter((one) => one.id !== terminal.id), terminal];
+    terminalStarted(host, terminal);
     show({ kind: "terminal", machine: host.key, id: terminal.id });
   };
   /** The terminal or editor of the tree row `row` of `place`, or else the one shown, while it runs. */
@@ -1114,6 +1135,7 @@ async function main(): Promise<void> {
       if (!link) throw new Error("its machine is not linked");
       const reply = await link.ask<TerminalsReply>("terminals", { op, id });
       if (reply.op === "refused") throw new Error(reply.reason);
+      if (reply.op === "stopped") terminalOver(host, id);
       return reply;
     };
     return endings.press({
@@ -1262,10 +1284,7 @@ async function main(): Promise<void> {
         const from = location.hash;
         const cwd = await scratchDirectory(linked, true);
         const active = () =>
-          current() &&
-          place.link === linked &&
-          operation === pickerOperation &&
-          location.hash === from;
+          current() && place.link === linked && operation === pickerOperation && stillAt(from);
         if (!active()) return;
         await openTerminal(place, cwd, command, active);
       },
@@ -1284,7 +1303,7 @@ async function main(): Promise<void> {
             current() &&
             operation === pickerOperation &&
             place.link === linked &&
-            location.hash === from
+            stillAt(from)
           ) {
             if (command === null) location.hash = on(place, newSessionHref(reply.path));
             else
@@ -1339,7 +1358,7 @@ async function main(): Promise<void> {
               permitted &&
               operation === pickerOperation &&
               place.link === linked &&
-              location.hash === href &&
+              stillAt(href) &&
               !document.querySelector("dialog[open]")
             ) {
               if (command === null) location.hash = on(place, newSessionHref(status.path));
@@ -1740,6 +1759,7 @@ async function main(): Promise<void> {
       sessions: [],
       folders: [],
       terminals: [],
+      startedTerminals: new Set(),
       sight: { folders: [], worktrees: [] },
       worktrees: new Map(),
       files: new Map(),
@@ -2283,11 +2303,19 @@ async function main(): Promise<void> {
       viewer,
     );
     place.terminalWatch?.close();
+    // A list asked for from here on holds what started before it.
+    place.startedTerminals.clear();
     place.tree.error();
     place.terminalWatch = keepTerminals(
       () => made.open("terminals"),
       (listed) => {
         place.terminals = listed;
+        for (const { id } of listed) place.startedTerminals.delete(id);
+        const shown = contents
+          .resources()
+          .flatMap((one) => (one.kind === "terminal" && one.machine === place.key ? [one.id] : []));
+        for (const id of terminalsOver(shown, listed, place.startedTerminals))
+          terminalOver(place.key, id);
         drawTrees();
         contents.each((resource, view) => {
           if (resource.kind !== "terminal" || resource.machine !== place.key) return;

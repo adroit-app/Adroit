@@ -271,6 +271,46 @@ export const TerminalInWindow: StoryObj = {
     return frame.element;
   },
 };
+/** A terminal opened over a prompt, over once `fixture-terminal-over` is told. */
+export const TerminalEnding: StoryObj = {
+  beforeEach: () => () => listing?.abort(),
+  render: () => {
+    listing?.abort();
+    listing = new AbortController();
+    const { signal } = listing;
+    const frame = shell();
+    const running = { id: "t", title: "zsh", cwd: "~/repo", running: true, cols: 80, rows: 24 };
+    const terminal: Resource = { kind: "terminal", machine: "fixture", id: running.id };
+    const fixture = content(frame, {
+      key: "fixture.ending",
+      label: (resource) => (resource.kind === "terminal" ? "zsh" : "Prompt"),
+      selected() {},
+      async mount(resource, pane) {
+        if (resource.kind !== "terminal") {
+          const input = element("textarea", { ariaLabel: "Fixture prompt" });
+          pane.center.append(input);
+          return { close: () => input.remove(), focus: () => input.focus() };
+        }
+        const { terminalScreen } = await import("../src/terminal-screen.ts");
+        const screen = terminalScreen(
+          pane,
+          "fixture",
+          running,
+          { recv: () => new Promise(() => {}), send: async () => {}, close() {} },
+          async () => {},
+        );
+        return { close: () => screen.close(), focus: () => screen.focus() };
+      },
+    });
+    addEventListener("fixture-terminal-over", () => fixture.ended(terminal), { signal });
+    const search = element("input", { ariaLabel: "Fixture search" });
+    frame.sidebar.append(search);
+    fixture.open({ kind: "draft", machine: "fixture", id: "draft" });
+    setTimeout(() => fixture.open(terminal), 0);
+    return frame.element;
+  },
+};
+let listing: AbortController | undefined;
 const overflowing = [
   "New session",
   "/Users/me/notebook/records/memos/01m9m14zrb-a-long-memo.md",

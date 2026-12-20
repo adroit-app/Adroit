@@ -897,6 +897,24 @@ export function content(frame: Shell, parts: ContentParts) {
       const pruned = pruneLayout(layout, keep);
       if (pruned !== layout) update(pruned, true);
     },
+    /** What every pane of every tab shows, drawn yet or not. */
+    resources(): Resource[] {
+      return layout.tabs.flatMap((tab) => panes(tab.root)).map(({ resource }) => resource);
+    },
+    /** Closes every pane showing `resource`, which is over; only a focus it held moves on. */
+    ended(resource: Resource) {
+      const key = resourceKey(resource);
+      const active = activePane(layout);
+      const focus = document.activeElement;
+      const held =
+        focus === null || focus === document.body
+          ? active !== undefined && resourceKey(active.resource) === key
+          : [...mounts.values()].some(
+              (one) => resourceKey(one.pane.resource) === key && one.element.contains(focus),
+            );
+      const pruned = pruneLayout(layout, (one) => resourceKey(one) !== key);
+      if (pruned !== layout) update(pruned, held);
+    },
     equalize() {
       if (narrow.matches) return;
       update(equalize(layout));

@@ -4,6 +4,13 @@ A machine keeps terminal programs in its terminal host. Closing a view or
 restarting the server leaves the program running. Opening the terminal
 again attaches to its current screen. Stopping it ends the program.
 
+A terminal whose program ends, by itself or stopped, closes its views in
+every window, and a tab left with nothing else closes with them. What was
+shown before it is shown again, and takes the focus only when the terminal
+held it. While the terminal host does not answer, its terminals are taken to
+run still. A failed clone waits for Enter before it ends, so that why it failed
+can be read.
+
 Restarting the terminal host, which a window asks of its machine, ends every
 terminal there and starts the host again on the program the machine's server
 runs, so terminals started after it run there. The terminal host is shared by

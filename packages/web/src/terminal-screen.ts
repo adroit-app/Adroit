@@ -59,7 +59,6 @@ export function terminalScreen(
   frame.describes(true);
   let closed = false;
   let stopping = false;
-  let stopped = false;
   const tell = (message: string, failed = false) => {
     status.textContent = message;
     status.hidden = false;
@@ -71,11 +70,11 @@ export function terminalScreen(
     });
   };
   const update = (current: Terminal) => {
-    terminal = stopped ? { ...current, running: false } : current;
+    terminal = current;
     name.textContent = terminalName(terminal);
     cwd.textContent = terminal.cwd ?? "";
     cwd.title = terminal.cwd ?? "";
-    stopButton.disabled = stopping || stopped || !terminal.running;
+    stopButton.disabled = stopping;
     frame.winbar?.({
       mark: icon("terminal", 13),
       name: terminalName(terminal),
@@ -111,7 +110,7 @@ export function terminalScreen(
     ]);
     const facts = element("dl", { className: "terminal-facts" });
     for (const [key, value] of [
-      ["State", terminal.running ? "Running" : "Ended"],
+      ["State", "Running"],
       ["Title", terminal.title],
       ["Program", terminal.program],
       ["Folder", terminal.cwd],
@@ -128,24 +127,17 @@ export function terminalScreen(
       element("div", { className: "details-title" }, icon("terminal", 14), "Terminal"),
       facts,
     );
-    if (!terminal.running && !stopping && !stopped) tell("Program ended");
   };
   const stopTerminal = async () => {
     stopping = true;
     stopButton.disabled = true;
     try {
       await stop();
-      stopped = true;
-      view.close();
-      if (!closed) {
-        update({ ...terminal, running: false });
-        tell("Terminal stopped");
-      }
     } catch (error) {
       if (!closed) tell(error instanceof Error ? error.message : String(error), true);
     } finally {
       stopping = false;
-      if (!closed) stopButton.disabled = stopped || !terminal.running;
+      stopButton.disabled = false;
     }
   };
   stopButton.addEventListener("click", () => void stopTerminal());
@@ -155,8 +147,7 @@ export function terminalScreen(
     })
     .catch(() => {});
   void view.done.then((reason) => {
-    if (closed || stopping || stopped) return;
-    stopButton.disabled = !terminal.running;
+    if (closed || stopping) return;
     tell(reason ?? "Terminal view ended", reason !== undefined);
   });
   update(terminal);

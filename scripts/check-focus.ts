@@ -159,6 +159,33 @@ try {
   assert.equal(await cursor.isVisible(), true, "the terminal typed in shows its cursor");
   await page.locator(".live-clear").focus();
   assert.equal(await cursor.isVisible(), false, "a terminal without the focus shows no cursor");
+
+  const terminal = page.locator(".terminal-screen");
+  const prompt = page.getByLabel("Fixture prompt");
+  const over = () => page.evaluate(() => dispatchEvent(new Event("fixture-terminal-over")));
+  const openTerminal = async () => {
+    await page.goto(`${base}?id=content--terminal-ending&viewMode=story&globals=theme:light`);
+    await terminal.locator(".term-view").waitFor();
+  };
+  await openTerminal();
+  await terminal.locator("textarea").first().focus();
+  await over();
+  assert.equal(await terminal.count(), 0, "a terminal closes once its program ends");
+  assert.equal(await page.getByRole("tab").count(), 1, "its tab goes with it");
+  assert.equal(
+    await prompt.evaluate((one) => one === document.activeElement),
+    true,
+    "the keys go on to the view shown in its place",
+  );
+  await openTerminal();
+  await page.getByLabel("Fixture search").focus();
+  await over();
+  assert.equal(await terminal.count(), 0);
+  assert.equal(
+    await page.getByLabel("Fixture search").evaluate((one) => one === document.activeElement),
+    true,
+    "a terminal ending elsewhere leaves the focus where the user types",
+  );
   console.log("Focused area and published Neovim mode checks passed");
 } finally {
   await browser.close();
