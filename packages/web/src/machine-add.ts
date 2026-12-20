@@ -467,9 +467,15 @@ export function askDialog(
     );
   }
   answerByKeys(document, go, cancel, answered.signal);
-  cancel.addEventListener("click", () => shown.close());
-  go.addEventListener("click", () => {
+  // The close event comes in a later task: until then this question's keys
+  // would answer another asked meanwhile.
+  const close = () => {
+    answered.abort();
     shown.close();
+  };
+  cancel.addEventListener("click", close);
+  go.addEventListener("click", () => {
+    close();
     done();
   });
 }

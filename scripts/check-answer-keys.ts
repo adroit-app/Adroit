@@ -102,6 +102,27 @@ try {
   await page.keyboard.press("Escape");
   await asked.waitFor({ state: "detached" });
 
+  // The dialog's close event comes in a later task than its answer.
+  await page.getByLabel("terminal").focus();
+  await page.keyboard.press("Control+x");
+  await asked.waitFor();
+  const atOnce = await page.evaluate(async () => {
+    const told = document.querySelector("output") as HTMLOutputElement;
+    const press = () =>
+      (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "x", ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+    press();
+    for (let at = 0; at < 10; at++) await Promise.resolve();
+    told.textContent = "";
+    press();
+    for (let at = 0; at < 10; at++) await Promise.resolve();
+    return { told: told.textContent, asking: document.querySelectorAll("dialog[open]").length };
+  });
+  assert.deepEqual(atOnce, { told: "", asking: 1 }, "keys after an answer ask anew");
+  await page.keyboard.press("Escape");
+  await asked.waitFor({ state: "detached" });
+
   await page.goto(`${base}?id=content--ended-together&viewMode=story&globals=theme:light`);
   await asked.waitFor();
   await stop();
