@@ -225,6 +225,10 @@ the programs they run are found and its settings are read. It runs the
 program as it was called, so a link a package manager moves on an update
 runs the updated one.
 
+What sessions and terminals run under the service is not held back as
+background work: a build there gets the share of the machine it would get
+from a terminal.
+
 Restarting or disabling the service stops the server alone: sessions and
 terminals go on, and the server finds them again when it starts. `restart`
 is what runs an updated program. `disable` removes the service; `status`

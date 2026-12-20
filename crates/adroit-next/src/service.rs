@@ -89,6 +89,8 @@ fn launchd(plan: &Plan) -> Unit {
         .collect();
     // launchd stops the agent's whole process group with it, which would take
     // the session hosts and the terminal host with the server.
+    // It also holds back an agent of no stated type, and with it all its
+    // sessions run: builds wait while processors are idle.
     let text = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
@@ -112,6 +114,8 @@ fn launchd(plan: &Plan) -> Unit {
 \t<true/>\n\
 \t<key>AbandonProcessGroup</key>\n\
 \t<true/>\n\
+\t<key>ProcessType</key>\n\
+\t<string>Interactive</string>\n\
 \t<key>StandardErrorPath</key>\n\
 \t<string>{log}</string>\n\
 </dict>\n\
@@ -402,6 +406,15 @@ mod tests {
         assert!(
             unit.text
                 .contains("<key>WorkingDirectory</key>\n\t<string>/work/my repo</string>")
+        );
+    }
+
+    #[test]
+    fn launchd_holds_back_neither_the_server_nor_what_its_sessions_run() {
+        let unit = unit(&plan(Path::new("/Users/u")), Platform::Launchd);
+        assert!(
+            unit.text
+                .contains("<key>ProcessType</key>\n\t<string>Interactive</string>")
         );
     }
 
