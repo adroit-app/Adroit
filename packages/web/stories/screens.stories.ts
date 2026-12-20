@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { viewed } from "../src/added-view.ts";
 import { showContextMenu } from "../src/context-menu.ts";
 import { chooseFolder } from "../src/folder-dialog.ts";
-import { keyList } from "../src/key-list.ts";
+import { showKeyList } from "../src/key-list.ts";
 import { pairScreen } from "../src/pair-screen.ts";
 import { rowEntries } from "../src/row-menu.ts";
 import { showView } from "../src/view-dialog.ts";
@@ -16,7 +16,7 @@ export const PairingFromItsAddress: StoryObj = { render: () => pairScreen(undefi
 
 export const KeyList: StoryObj = {
   render: () => {
-    showView("Keys", keyList());
+    showKeyList("content");
     return document.createElement("div");
   },
 };

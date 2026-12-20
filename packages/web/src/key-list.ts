@@ -2,7 +2,7 @@
 // columns, the area the focus is in first.
 
 import { element } from "./dom.ts";
-import { type HelpGroup, helpGroups } from "./key-help.ts";
+import { type HelpGroup, type HelpRow, helpGroups, helpTopics } from "./key-help.ts";
 import { type Area, boundKeys, pressable } from "./keys.ts";
 import { MAC, shownKey } from "./shell.ts";
 import { showView } from "./view-dialog.ts";
@@ -38,9 +38,7 @@ export function keyList(area?: Area): HTMLElement {
 }
 
 function group(shown: HelpGroup): HTMLElement {
-  return element(
-    "section",
-    { className: `keys-help-group${shown.here ? " here" : ""}` },
+  const head = [
     element(
       "div",
       { className: "keys-help-head" },
@@ -48,26 +46,50 @@ function group(shown: HelpGroup): HTMLElement {
       ...(shown.here ? [element("span", { className: "keys-help-here" }, "Here")] : []),
     ),
     element("div", { className: "keys-help-hint" }, shown.hint),
-    ...shown.rows.map((row) =>
-      element(
-        "div",
-        {
-          className: `keys-help-row${row.changed ? " changed" : ""}`,
-          title: row.changed ? `${row.action}, bound by keys.toml` : row.action,
-        },
-        element("span", { className: "keys-help-label" }, row.does),
+  ];
+  return element(
+    "section",
+    { className: `keys-help-group${shown.here ? " here" : ""}` },
+    ...helpTopics(shown).flatMap((topic, at) => {
+      const [first, ...rest] = topic.rows.map(row);
+      return [
+        // One box, as WebKit does not keep a heading with what follows it by `break-after`.
         element(
-          "span",
-          { className: "keys-help-keys" },
-          ...row.keys.map((keys) =>
-            element(
-              "span",
-              { className: "keys-help-seq" },
-              ...keys.split(" ").map((key) => element("kbd", {}, shownKey(key))),
-            ),
-          ),
+          "div",
+          { className: "keys-help-start" },
+          ...(at === 0 ? head : []),
+          ...(topic.title === undefined
+            ? []
+            : [element("div", { className: "keys-help-topic" }, topic.title)]),
+          ...(first === undefined ? [] : [first]),
         ),
-      ),
+        ...rest,
+      ];
+    }),
+  );
+}
+
+function row(shown: HelpRow): HTMLElement {
+  return element(
+    "div",
+    {
+      className: `keys-help-row${shown.changed ? " changed" : ""}`,
+      title: shown.changed ? `${shown.action}, bound by keys.toml` : shown.action,
+    },
+    element("span", { className: "keys-help-label" }, shown.does),
+    element(
+      "span",
+      { className: "keys-help-keys" },
+      ...shown.keys.map(sequence),
+      ...(shown.through === undefined ? [] : ["–", sequence(shown.through)]),
     ),
+  );
+}
+
+function sequence(keys: string): HTMLElement {
+  return element(
+    "span",
+    { className: "keys-help-seq" },
+    ...keys.split(" ").map((key) => element("kbd", {}, shownKey(key))),
   );
 }

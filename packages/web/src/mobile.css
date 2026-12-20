@@ -260,9 +260,6 @@
   :root .context-key {
     display: none;
   }
-  :root .keys-help-group {
-    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
-  }
   :root .keys-help-row {
     font-size: 14px;
   }

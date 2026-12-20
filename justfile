@@ -87,6 +87,7 @@ stamp-check:
 details-check: playwright-pin storybook-build
     bun scripts/check-details.ts
     bun scripts/check-focus.ts
+    bun scripts/check-key-list.ts
     bun scripts/check-tree-open.ts
     bun scripts/check-answer-keys.ts
     bun scripts/check-settings-editor.ts

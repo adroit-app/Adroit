@@ -1,27 +1,27 @@
 .view-dialog.keys-help-dialog {
-  width: min(1600px, calc(100% - 32px));
+  width: min(1240px, calc(100% - 32px));
   max-width: none;
-  height: calc(100% - 32px);
-  max-height: none;
+  max-height: calc(100% - 32px);
 }
 .keys-help-dialog .view-body {
-  flex: 1;
   min-height: 0;
   overflow-y: auto;
 }
 .keys-help-columns {
-  columns: 400px;
-  column-gap: 28px;
-  column-rule: 1px dashed var(--line-strong);
+  columns: 3 340px;
+  column-gap: 32px;
+  column-rule: 1px solid var(--line);
 }
 .keys-help-group {
-  padding: 4px 0 16px;
-  display: grid;
-  grid-template-columns: minmax(200px, 1fr) minmax(0, max-content);
+  padding-bottom: 14px;
+}
+/* Rows are blocks of the columns themselves: WebKit cuts a row of a grid in
+   two where a column ends, whatever its `break-inside`. */
+.keys-help-start,
+.keys-help-row {
+  break-inside: avoid;
 }
 .keys-help-head {
-  break-after: avoid-column;
-  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -29,7 +29,8 @@
 }
 .keys-help-title {
   color: var(--text);
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
 }
 .keys-help-group.here .keys-help-title {
   color: var(--wait);
@@ -42,28 +43,31 @@
   padding: 1px 6px;
 }
 .keys-help-hint {
-  break-after: avoid-column;
-  grid-column: 1 / -1;
   color: var(--text-3);
   font-size: 11.5px;
+  line-height: 1.4;
   margin-bottom: 6px;
 }
+.keys-help-topic {
+  padding: 6px 0 3px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
 .keys-help-row {
-  break-inside: avoid-column;
-  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: subgrid;
+  grid-template-columns: minmax(0, 1fr) fit-content(55%);
   align-items: start;
-  padding: 3px 0;
-  border-radius: 6px;
+  padding: 1px 0;
+  border-top: 1px solid var(--line);
   font-size: 12.5px;
 }
 .keys-help-row:hover {
   background: var(--select);
 }
 .keys-help-label {
-  padding: 0 12px 0 6px;
-  line-height: 22px;
+  padding: 2px 12px 2px 6px;
+  line-height: 18px;
   overflow-wrap: anywhere;
 }
 .keys-help-row.changed .keys-help-label::after {
@@ -79,16 +83,19 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 4px 6px;
+  align-items: center;
+  gap: 4px 10px;
   padding-right: 6px;
+  color: var(--text-3);
 }
 .keys-help-seq {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   height: 22px;
-  padding: 0 3px;
-  border-radius: 5px;
-  background: var(--ground);
   white-space: nowrap;
+}
+.keys-help-seq kbd {
+  font-size: 11.5px;
+  color: var(--text);
 }
