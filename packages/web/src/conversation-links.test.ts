@@ -48,6 +48,13 @@ describe("finding the links of a conversation", () => {
       expect(urls(said)).toEqual([]);
     },
   );
+  it.each([
+    '<svg xmlns="http://www.w3.org/2000/svg"><a href="https://example.com/a"/></svg>',
+    "<svg xmlns:xlink='http://www.w3.org/1999/xlink'/> https://example.com/a",
+    String.raw`{"icon": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"} https://example.com/a`,
+  ])("takes the namespace in %s for no link", (said) => {
+    expect(urls(said)).toEqual(["https://example.com/a"]);
+  });
   it("keeps a path in Japanese that Markdown holds", () => {
     expect(read([agent("a", "[猫](https://ja.wikipedia.org/wiki/ネコ)")])).toMatchObject([
       { title: "猫", where: "ja.wikipedia.org/wiki/ネコ" },

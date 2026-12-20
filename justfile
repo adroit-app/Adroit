@@ -83,6 +83,10 @@ shots *stories: playwright-pin storybook-build
 stamp-check:
     tmp=$(mktemp -d) && cp Cargo.toml Cargo.lock "$tmp" && perl scripts/stamp-version.pl 0.0.0-ci "$tmp"
 
+# Fail when a story cannot be drawn or its play fails, in either theme.
+stories-check *stories: playwright-pin storybook-build
+    bun scripts/check-stories.ts {{ stories }}
+
 # Check the Details panel's geometry in a real browser, without a server.
 details-check: playwright-pin storybook-build
     bun scripts/check-details.ts
@@ -121,7 +125,7 @@ ios *args: page
         sh -c 'test -d gen/apple || bun x tauri ios init --ci; bun x tauri ios build --target aarch64 --ci {{ args }}'
 
 # Everything CI runs.
-ci: install fmt-check lint typecheck test details-check stamp-check
+ci: install fmt-check lint typecheck test details-check stories-check stamp-check
 
 # Browser cdylibs and the iOS app are built for their own targets, not macOS.
 darwin: page

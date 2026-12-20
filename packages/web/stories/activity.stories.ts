@@ -5,6 +5,7 @@ import { workOf } from "../src/activity.ts";
 import { activityView } from "../src/activity-view.ts";
 import { element } from "../src/dom.ts";
 import type { ProcessSource, SessionProcess, StopHow } from "../src/processes.ts";
+import { pressRowAct } from "./row-act.ts";
 
 const meta: Meta = { title: "Activity" };
 export default meta;
@@ -187,7 +188,7 @@ const row = (within: HTMLElement, title: string) =>
     (one) => one.querySelector(".detail-title")?.textContent === title,
   ) as HTMLElement;
 const press = (within: HTMLElement, title: string) =>
-  userEvent.click(within.querySelector(`[title="${title}"]`) as HTMLElement);
+  pressRowAct(within.querySelector(`[title="${title}"]`) as HTMLElement);
 const titles = (within: HTMLElement) =>
   [...within.querySelectorAll(".detail-title")].map((one) => one.textContent);
 

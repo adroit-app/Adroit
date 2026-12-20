@@ -155,6 +155,8 @@ const MARKDOWN =
 // Ends where an address may not go on, and at what is not ASCII: Japanese
 // follows an address with no space between.
 const BARE = /(?:https?:\/\/|(?<![\w.@/-])www\.)[\w\-.~:/?#[\]@!$&'()*+,;=%]+/gi;
+/** What an XML namespace is told by: an address nothing leads to. */
+const NAMESPACE = /\bxmlns(?::[\w.-]+)?\s*=\s*\\?(["'])[^"'\\]*\\?\1/gi;
 const NUMBERED = /(?<![\w./-])([\w.-]+\/[\w.-]+)#(\d+)\b/g;
 
 function inText(text: string): Found[] {
@@ -169,7 +171,9 @@ function inText(text: string): Found[] {
       found.push({ ...make(match), at });
       return " ".repeat(String(args[0]).length);
     });
-  const left = take(MARKDOWN, ([, title = "", url = ""]) => ({ url, title }))(text);
+  const left = take(MARKDOWN, ([, title = "", url = ""]) => ({ url, title }))(
+    text.replace(NAMESPACE, " "),
+  );
   const rest = take(BARE, ([url]) => ({ url: ended(url ?? ""), title: null }))(left);
   take(NUMBERED, ([, repository, number]) => ({
     url: `https://github.com/${repository}/issues/${number}`,

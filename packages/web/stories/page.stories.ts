@@ -277,9 +277,9 @@ export const IssueStart: StoryObj = {
     return frame.element;
   },
   play: async (context) => {
-    const text = context.canvasElement.querySelector<HTMLTextAreaElement>(".draft-input");
-    if (!text?.value.startsWith("Resolve #7: Login token expires early"))
-      throw new Error(`the prompt reads ${text?.value}`);
+    const draft = context.canvasElement.querySelector("adroit-chat")?.draft;
+    if (!draft?.startsWith("Resolve #7: Login token expires early"))
+      throw new Error(`the prompt reads ${draft}`);
   },
 };
 
@@ -692,7 +692,7 @@ export const SessionWithConversationLists: StoryObj = {
     const listed = (component: string) =>
       [
         ...canvasElement.querySelectorAll(
-          `.details-part[data-component="${component}"] .detail-title`,
+          `.details-scroll:not([hidden]) .details-part[data-component="${component}"] .detail-title`,
         ),
       ].map((one) => one.textContent);
     await waitFor(() => {
@@ -828,8 +828,12 @@ export const SessionWithGitHub: StoryObj = {
     const heads = [...(body?.querySelectorAll(".details-part-title") ?? [])].map(
       (one) => one.textContent,
     );
-    // The fixture's GitHub adds pull requests and nothing of the branch or issues.
-    if (heads.length > 1 || !body?.textContent?.includes("#12 Fix the login"))
+    // The fixture's GitHub adds pull requests and issues, and nothing of the branch.
+    if (
+      heads.join() !== "Pull requests,Issues" ||
+      !body?.textContent?.includes("#12 Fix the login") ||
+      !body.textContent.includes("#7 The tree forgets what was folded")
+    )
       throw new Error(`the tab shows ${heads.join()}: ${body?.textContent}`);
   },
 };
@@ -1362,7 +1366,7 @@ export const SettingsKeys: StoryObj = {
     const chips = [...(row?.querySelectorAll(".chip-key") ?? [])].map((one) =>
       one.textContent?.trim(),
     );
-    if (chips.join() !== "Ctrl+n,ArrowDownTree") throw new Error(`the chips are ${chips.join()}`);
+    if (chips.join() !== "Ctrl+n,↓Tree") throw new Error(`the chips are ${chips.join()}`);
     if (!row?.querySelector(".binding-mark")) throw new Error("cursor.down is not marked changed");
   },
 };

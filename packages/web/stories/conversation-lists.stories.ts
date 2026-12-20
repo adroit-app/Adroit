@@ -10,6 +10,7 @@ import { linksView } from "../src/links-view.ts";
 import { keepMarkdownImages, keptMarkdownImages } from "../src/markdown-images.ts";
 import { promptsView } from "../src/prompts-view.ts";
 import { shell } from "../src/shell.ts";
+import { pressRowAct } from "./row-act.ts";
 
 const meta: Meta = { title: "Conversation lists" };
 export default meta;
@@ -192,10 +193,8 @@ export const Prompts: StoryObj = {
     expect(says(canvasElement, "Try")).toContain("you stopped it after 40s");
     expect(row(canvasElement, "Users").ariaCurrent).toBe("true");
     expect(row(canvasElement, "Users").textContent).toContain("2 files");
-    await userEvent.click(
-      within(row(canvasElement, "Users")).getByTitle("Show in the conversation"),
-    );
-    await userEvent.click(within(row(canvasElement, "Users")).getByTitle("Edit and send again"));
+    await pressRowAct(within(row(canvasElement, "Users")).getByTitle("Show in the conversation"));
+    await pressRowAct(within(row(canvasElement, "Users")).getByTitle("Edit and send again"));
     expect(calls(canvasElement)).toEqual(["show refresh", "edit refresh"]);
   },
 };
@@ -305,7 +304,7 @@ export const Links: StoryObj = {
       "acme/app #97",
       "datatracker.ietf.org/doc/html/rfc6749",
     ]);
-    await userEvent.click(
+    await pressRowAct(
       within(row(canvasElement, "datatracker")).getByTitle("Show in the conversation"),
     );
     expect(calls(canvasElement)).toEqual(["show refresh"]);
