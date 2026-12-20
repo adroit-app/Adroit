@@ -88,8 +88,8 @@ overview says first how the session stands: what it does and for how long, or
 what it waits on the user for, which leads to where that is answered in the
 conversation; once it rests, since when and what it answered. Its agent and
 model, branch and folder stand with it. Under that are its
-timeline, the files it changed, the pull request of its branch and what
-runs. A part with nothing in it is not drawn, and the tabs of the timeline,
+timeline, the files it changed, the pull request of its branch, what runs
+and the links of its conversation. A part with nothing in it is not drawn, and the tabs of the timeline,
 of GitHub and of messages are there only once they hold something.
 
 Changed files are those that differ from the branch the worktree goes back to,

@@ -157,6 +157,13 @@ try {
     );
   }
   const base = pathToFileURL(resolve("dist/storybook/iframe.html"));
+  await page.goto(`${base}?id=details-layout--overview-with-no-links&viewMode=story`);
+  await page.locator('.details-part[data-component="status"] .session-status').waitFor();
+  assert.equal(
+    await page.locator('.details-part[data-component="links"]').isVisible(),
+    false,
+    "an overview must leave a list of no links out",
+  );
   await page.goto(`${base}?id=details-layout--short-lists&viewMode=story`);
   for (const text of ["Nothing asked yet", "No links yet"]) await page.getByText(text).waitFor();
   await page.locator(".details-list-thumb").waitFor();

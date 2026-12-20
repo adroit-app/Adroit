@@ -107,6 +107,7 @@ export function linksView(
 
   const draw = () => {
     panel.dataset.count = String(links.length);
+    panel.classList.toggle("none", links.length === 0);
     controls.hidden = links.length < MANY;
     if (!shown) return;
     const found = controls.hidden ? links : links.filter(wanted);

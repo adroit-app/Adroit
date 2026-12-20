@@ -129,6 +129,9 @@ export const HiddenMeters: StoryObj = { render: () => fixture(true) };
 export const ShortLists: StoryObj = {
   render: () => fixture(true, ["prompts", "links", "running", "images"]),
 };
+export const OverviewWithNoLinks: StoryObj = {
+  render: () => fixture(true, ["status", "links"]),
+};
 
 const square = (color: string) => {
   const canvas = element("canvas", { width: 320, height: 200 });

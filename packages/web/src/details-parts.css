@@ -124,6 +124,12 @@
 .details-part:has(> .details-part-body > .details-overview > .details-lists:empty:only-child) {
   display: none;
 }
+/* In an overview, which says how the session stands, so does a list of no links;
+   in a tab of lists it says that there are none. */
+.details-scroll:has(.details-part[data-component="status"])
+  .details-part:has(> .details-part-body > .links.none) {
+  display: none;
+}
 /* What extensions add, as a component among the others. */
 .details-part-body > .contributed.in-details {
   max-height: none;

@@ -541,7 +541,7 @@ function partOf<T>(
 const titlesIn = (part: HTMLElement) =>
   [...part.querySelectorAll(".detail-title")].map((one) => one.textContent);
 
-/** What a session does now, how far it is, what it changed and what runs, with nothing empty between. */
+/** What a session does now, how far it is, what it changed, what runs and where it leads, with nothing empty between. */
 export const SessionWithOverview: StoryObj = {
   render: (_, context) => session("overview", context),
   play: async ({ canvasElement }) => {
@@ -564,6 +564,9 @@ export const SessionWithOverview: StoryObj = {
     expect(changed.querySelector(".details-part-tally")?.textContent).toBe("+103−55");
     changed.querySelector<HTMLElement>(".detail-row")?.click();
     await partOf(canvasElement, "changed", (part) => part.querySelector(".detail-open pre.diff"));
+    await partOf(canvasElement, "links", (part) =>
+      titlesIn(part).includes("github.com/EdenEast/nightfox.nvim"),
+    );
   },
 };
 

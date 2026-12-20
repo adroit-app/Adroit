@@ -278,6 +278,7 @@ const OVERVIEW: readonly PanelComponent[] = [
   "changed",
   section("branch"),
   "running",
+  "links",
 ];
 
 /** What adroit.github adds about a worktree, as Adroit places it. */

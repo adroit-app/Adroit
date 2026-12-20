@@ -36,6 +36,7 @@ describe("defaultLayout", () => {
       "changed",
       "extension:adroit.github/branch",
       "running",
+      "links",
     ]);
     expect(names(layout.tabs[2]?.components ?? [])).toEqual(["prompts", "links", "images"]);
     expect(layout.tabs.every((tab) => tab.icon !== null)).toBe(true);
@@ -231,6 +232,7 @@ describe("panelLayout", () => {
       components: [place("changes")],
     });
     expect(names(layout.tabs[1]?.components ?? [])).toEqual([
+      "links",
       "running",
       "timeline",
       "changed",
