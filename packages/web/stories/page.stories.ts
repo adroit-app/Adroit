@@ -1,6 +1,6 @@
 import type { SessionConfigOption } from "@adroit-app/chat-core";
 import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vite";
-import { expect, waitFor } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import type { ImportedRecord, Message } from "../src/correspondence.ts";
 import { ConversationWatch } from "../src/digest.ts";
 import { draftScreen } from "../src/draft.ts";
@@ -15,6 +15,7 @@ import type { AskProfiles, ProfileCatalog } from "../src/profiles.ts";
 import { relayReview } from "../src/relay-review.ts";
 import type { Proposal } from "../src/relays.ts";
 import type { Policy } from "../src/requests.ts";
+import { bindRowMenu } from "../src/row-menu-dom.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import type { Session, WorkedFolder } from "../src/sessions.ts";
 import type { Configured } from "../src/settings.ts";
@@ -55,11 +56,12 @@ function framed(
   title?: string,
   extra: Partial<Session> = {},
   folders: readonly WorkedFolder[] = [],
+  hideFolder: (path: string) => void = () => {},
 ) {
   const frame = shell();
   const tree = sidebar(() => NOW, { name: "mac-studio" }, undefined, {
     at: (hash) => hash,
-    hideFolder() {},
+    hideFolder,
   });
   const all = sidebarFrame({});
   all.list([tree]);
@@ -301,12 +303,21 @@ export const IssueStart: StoryObj = {
   },
 };
 
+const FORGOTTEN = "/Users/me/src/arto";
+const hideFolder = fn<(path: string) => void>();
+
 /** A start whose agent is signed out, beside a project whose sessions were all forgotten. */
 export const SignedOutStart: StoryObj = {
   render: () => {
-    const frame = framed(undefined, false, undefined, {}, [
-      { path: "/Users/me/src/arto", workspace: "/Users/me/src/arto", agent: "claude", started: 1 },
-    ]);
+    const frame = framed(
+      undefined,
+      false,
+      undefined,
+      {},
+      [{ path: FORGOTTEN, workspace: FORGOTTEN, agent: "claude", started: 1 }],
+      hideFolder,
+    );
+    bindRowMenu(frame.sidebar, { run() {} });
     draftScreen(frame, {
       focus: false,
       machine: "mac-studio",
@@ -332,7 +343,13 @@ export const SignedOutStart: StoryObj = {
     await waitFor(() => expect(chat.controller).toBeTruthy());
     chat.controller?.send([{ type: "text", text: "Fix the login" }]);
     await waitFor(() => expect(chat.controller?.state.signIn).toBeTruthy());
-    expect(canvasElement.querySelector('[title="Remove from the tree"]')).toBeTruthy();
+    canvasElement
+      .querySelector<HTMLElement>(`[data-key="workspace:${CSS.escape(FORGOTTEN)}"] [title="More"]`)
+      ?.click();
+    const menu = document.querySelector<HTMLElement>(".context-menu");
+    if (!menu) throw new Error("the project's row shows no menu");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remove from the tree" }));
+    expect(hideFolder.mock.calls).toEqual([[FORGOTTEN]]);
   },
 };
 
