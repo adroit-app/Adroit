@@ -3,8 +3,10 @@
 //! suggests where to pair or link: a machine is trusted by its key alone.
 
 use std::collections::{BTreeMap, HashMap};
-use std::net::{IpAddr, SocketAddr};
+use std::io;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use mdns_sd::{IfKind, ServiceDaemon, ServiceEvent, ServiceInfo};
 
@@ -17,8 +19,104 @@ const KEY: &str = "key";
 /// The most bytes of a name announced: a TXT string holds 255 with its key.
 const LONGEST_NAME: usize = 200;
 
+/// How often to try whether the network is still withheld.
+const TRY_AGAIN: Duration = Duration::from_secs(2);
+
+/// How long to wait for what speaks multicast DNS to end.
+const LONGEST_END: Duration = Duration::from_secs(2);
+
+/// What speaks multicast DNS, until this is dropped.
+struct Daemon(ServiceDaemon);
+
+impl Daemon {
+    fn new() -> Result<Self, String> {
+        ServiceDaemon::new().map(Self).map_err(|e| e.to_string())
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        // Told to those listening, so they stop listing at once what it
+        // announced. Waited for, since told after the same is announced anew
+        // it would withdraw that.
+        if let Ok(ended) = self.0.shutdown() {
+            let _ = ended.recv_timeout(LONGEST_END);
+        }
+    }
+}
+
+/// Whether macOS withholds the local network from this program. It does until
+/// the user allows the program, which it asks of them on the first try.
+fn withheld() -> bool {
+    // A message that neither asks nor tells anything.
+    let empty = [0; 12];
+    UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
+        .and_then(|socket| socket.send_to(&empty, (Ipv4Addr::new(224, 0, 0, 251), 5353)))
+        // Any other failure, as of a machine with no network yet, is left to
+        // the daemon, which follows the machine's networks.
+        .is_err_and(|error| error.kind() == io::ErrorKind::HostUnreachable)
+}
+
+/// What `make` makes once the network is no longer withheld. Not before:
+/// macOS leaves the sockets opened before the user allowed the program deaf,
+/// and what they announced would have to be withdrawn, which hides the same
+/// announced again from those listening.
+struct OnceAllowed<T>(Arc<Mutex<Held<T>>>);
+
+struct Held<T> {
+    made: Option<T>,
+    /// Whether nobody holds it any more, so that none is made.
+    dropped: bool,
+}
+
+impl<T: Send + 'static> OnceAllowed<T> {
+    fn new(
+        make: impl Fn() -> Result<T, String> + Send + 'static,
+        withheld: impl Fn() -> bool + Send + 'static,
+        every: Duration,
+    ) -> Result<Self, String> {
+        let waits = withheld();
+        let held = Arc::new(Mutex::new(Held {
+            made: if waits { None } else { Some(make()?) },
+            dropped: false,
+        }));
+        if waits {
+            let kept = Arc::downgrade(&held);
+            std::thread::Builder::new()
+                .name("nearby-waits".into())
+                .spawn(move || {
+                    loop {
+                        std::thread::sleep(every);
+                        let Some(held) = kept.upgrade() else { return };
+                        if withheld() {
+                            continue;
+                        }
+                        let mut held = held.lock().unwrap();
+                        if held.dropped {
+                            return;
+                        }
+                        if let Ok(made) = make() {
+                            held.made = Some(made);
+                            return;
+                        }
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(Self(held))
+    }
+}
+
+impl<T> Drop for OnceAllowed<T> {
+    fn drop(&mut self) {
+        let mut held = self.0.lock().unwrap();
+        held.dropped = true;
+        held.made = None;
+    }
+}
+
 /// A server's announcement, withdrawn when this is dropped.
-pub struct Announced(ServiceDaemon);
+pub struct Announced(#[expect(dead_code, reason = "held to be dropped")] OnceAllowed<Daemon>);
 
 /// Announces on the local network that the server with the key `server`, on
 /// the machine called `name`, links devices at `listens`. A server that
@@ -31,28 +129,23 @@ pub fn announce(
     if listens.ip().is_loopback() {
         return Ok(None);
     }
-    let daemon = ServiceDaemon::new().map_err(|e| e.to_string())?;
-    let announced = Announced(daemon);
-    // No other machine hears it there.
-    let mut left_out = vec![IfKind::LoopbackV4, IfKind::LoopbackV6];
-    if listens.is_ipv4() {
-        // Nothing answers at the machine's IPv6 addresses.
-        left_out.push(IfKind::IPv6);
-    }
-    announced
-        .0
-        .disable_interface(left_out)
-        .map_err(|e| e.to_string())?;
     let info = service(server, name, listens)?;
-    announced.0.register(info).map_err(|e| e.to_string())?;
-    Ok(Some(announced))
-}
-
-impl Drop for Announced {
-    fn drop(&mut self) {
-        // Told to those listening, so they stop listing it at once.
-        let _ = self.0.shutdown();
-    }
+    let make = move || {
+        let daemon = Daemon::new()?;
+        // No other machine hears it there.
+        let mut left_out = vec![IfKind::LoopbackV4, IfKind::LoopbackV6];
+        if listens.is_ipv4() {
+            // Nothing answers at the machine's IPv6 addresses.
+            left_out.push(IfKind::IPv6);
+        }
+        daemon
+            .0
+            .disable_interface(left_out)
+            .map_err(|e| e.to_string())?;
+        daemon.0.register(info.clone()).map_err(|e| e.to_string())?;
+        Ok(daemon)
+    };
+    OnceAllowed::new(make, withheld, TRY_AGAIN).map(|made| Some(Announced(made)))
 }
 
 fn service(server: &Fingerprint, name: &str, listens: SocketAddr) -> Result<ServiceInfo, String> {
@@ -99,26 +192,33 @@ pub struct Found {
 /// The servers heard on the local network, listened for until this is
 /// dropped.
 pub struct Nearby {
-    daemon: ServiceDaemon,
+    _daemon: OnceAllowed<Daemon>,
     heard: Arc<Mutex<BTreeMap<String, Found>>>,
 }
 
 impl Nearby {
     pub fn listen() -> Result<Self, String> {
-        let daemon = ServiceDaemon::new().map_err(|e| e.to_string())?;
-        let events = daemon.browse(SERVICE).map_err(|e| e.to_string())?;
         let heard = Arc::new(Mutex::new(BTreeMap::new()));
         let hears = heard.clone();
-        std::thread::Builder::new()
-            .name("nearby".into())
-            .spawn(move || {
-                // Ends with the daemon.
-                while let Ok(event) = events.recv() {
-                    hear(&mut hears.lock().unwrap(), event);
-                }
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(Self { daemon, heard })
+        let make = move || {
+            let daemon = Daemon::new()?;
+            let events = daemon.0.browse(SERVICE).map_err(|e| e.to_string())?;
+            let hears = hears.clone();
+            std::thread::Builder::new()
+                .name("nearby".into())
+                .spawn(move || {
+                    // Ends with the daemon.
+                    while let Ok(event) = events.recv() {
+                        hear(&mut hears.lock().unwrap(), event);
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+            Ok(daemon)
+        };
+        Ok(Self {
+            _daemon: OnceAllowed::new(make, withheld, TRY_AGAIN)?,
+            heard,
+        })
     }
 
     /// Those heard so far and not withdrawn, by name.
@@ -126,12 +226,6 @@ impl Nearby {
         let mut found: Vec<Found> = self.heard.lock().unwrap().values().cloned().collect();
         found.sort_by(|a, b| (&a.name, a.server).cmp(&(&b.name, b.server)));
         found
-    }
-}
-
-impl Drop for Nearby {
-    fn drop(&mut self) {
-        let _ = self.daemon.shutdown();
     }
 }
 
@@ -192,8 +286,129 @@ fn read(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
     use super::*;
     use crate::Identity;
+
+    const SOON: Duration = Duration::from_millis(5);
+
+    /// What is made of a network withheld until `allowed` is set, counted in
+    /// `made` while it is held.
+    struct Made(Arc<AtomicUsize>);
+
+    impl Drop for Made {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    struct Network {
+        allowed: Arc<AtomicBool>,
+        makes: Arc<AtomicUsize>,
+        held: Arc<AtomicUsize>,
+    }
+
+    impl Network {
+        fn new(allowed: bool) -> Self {
+            Self {
+                allowed: Arc::new(AtomicBool::new(allowed)),
+                makes: Arc::default(),
+                held: Arc::default(),
+            }
+        }
+
+        fn make(&self) -> impl Fn() -> Result<Made, String> + Send + 'static {
+            let (makes, held) = (self.makes.clone(), self.held.clone());
+            move || {
+                makes.fetch_add(1, Ordering::SeqCst);
+                held.fetch_add(1, Ordering::SeqCst);
+                Ok(Made(held.clone()))
+            }
+        }
+
+        fn made(&self) -> OnceAllowed<Made> {
+            let allowed = self.allowed.clone();
+            OnceAllowed::new(self.make(), move || !allowed.load(Ordering::SeqCst), SOON).unwrap()
+        }
+
+        /// How many were made, and how many of them are held.
+        fn counts(&self) -> (usize, usize) {
+            (
+                self.makes.load(Ordering::SeqCst),
+                self.held.load(Ordering::SeqCst),
+            )
+        }
+    }
+
+    fn until(what: impl Fn() -> bool) {
+        let began = std::time::Instant::now();
+        while !what() {
+            assert!(began.elapsed() < Duration::from_secs(10), "never came");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn nothing_is_made_until_the_network_is_allowed_and_then_once() {
+        let network = Network::new(false);
+        let made = network.made();
+        std::thread::sleep(SOON * 10);
+        assert_eq!(network.counts(), (0, 0));
+
+        network.allowed.store(true, Ordering::SeqCst);
+        until(|| network.counts() == (1, 1));
+        std::thread::sleep(SOON * 10);
+        assert_eq!(network.counts(), (1, 1));
+
+        drop(made);
+        assert_eq!(network.counts(), (1, 0));
+    }
+
+    #[test]
+    fn it_is_made_at_once_on_a_network_already_allowed() {
+        let network = Network::new(true);
+        let _made = network.made();
+        assert_eq!(network.counts(), (1, 1));
+        std::thread::sleep(SOON * 10);
+        assert_eq!(network.counts(), (1, 1));
+    }
+
+    #[test]
+    fn what_is_dropped_just_as_the_network_is_allowed_is_not_made() {
+        let network = Network::new(false);
+        let tries = Arc::new(AtomicUsize::new(0));
+        let owner: Arc<Mutex<Option<OnceAllowed<Made>>>> = Arc::default();
+        let (tried, owned) = (tries.clone(), owner.clone());
+        let made = OnceAllowed::new(
+            network.make(),
+            move || {
+                // The second try is allowed, its owner gone meanwhile.
+                let allowed = tried.load(Ordering::SeqCst) > 0;
+                if allowed {
+                    until(|| owned.lock().unwrap().take().is_some());
+                }
+                tried.fetch_add(1, Ordering::SeqCst);
+                !allowed
+            },
+            SOON,
+        );
+        *owner.lock().unwrap() = Some(made.unwrap());
+        until(|| tries.load(Ordering::SeqCst) == 2);
+        std::thread::sleep(SOON * 10);
+
+        assert_eq!(network.counts(), (0, 0));
+    }
+
+    #[test]
+    fn what_was_dropped_is_not_made() {
+        let network = Network::new(false);
+        drop(network.made());
+        network.allowed.store(true, Ordering::SeqCst);
+        std::thread::sleep(SOON * 10);
+
+        assert_eq!(network.counts(), (0, 0));
+    }
 
     fn heard(key: &str, name: Option<&str>, addresses: &[&str]) -> Option<Found> {
         let addresses: Vec<IpAddr> = addresses.iter().map(|one| one.parse().unwrap()).collect();
