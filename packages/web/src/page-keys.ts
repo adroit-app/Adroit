@@ -39,6 +39,8 @@ export interface KeyParts {
   resume?(machine?: string): void;
   /** Opens the settings of the machine the window is on. */
   settings?(): void;
+  /** Opens the settings' page about Adroit. */
+  about?(): void;
   rename?(id?: string, machine?: string): void;
   /** Opens `command` in a terminal in the folder of the tree row selected, or of what is shown. */
   terminal?(command: string[], row: Row | undefined): void;
@@ -134,6 +136,8 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         if (parts.settings) return parts.settings();
         location.hash = "#/settings";
         return;
+      case "about.open":
+        return parts.about?.();
       case "picker.open":
         return parts.picker?.();
       case "window.left":

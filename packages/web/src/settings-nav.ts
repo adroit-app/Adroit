@@ -209,6 +209,11 @@ export function settingsTitle(place: SettingsPlace, extensions: readonly { id: s
   return isPage(place) ? TITLES[place] : place;
 }
 
+/** Whether `place` shows nothing until its machine is linked. */
+export function needsLink(place: SettingsPlace): boolean {
+  return place !== "machines" && place !== "about";
+}
+
 /** Where `place`'s settings are kept, as its page says; nothing for a page that keeps none. */
 export function keptWhere(
   place: SettingsPlace,

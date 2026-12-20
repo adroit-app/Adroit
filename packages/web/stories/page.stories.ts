@@ -1036,6 +1036,13 @@ export const SettingsEditorOfTheApp: StoryObj = {
 };
 export const SettingsWindow: StoryObj = { render: () => settings("window") };
 export const SettingsAbout: StoryObj = { render: () => settings("about") };
+export const SettingsAboutOfTheApp: StoryObj = {
+  render: () =>
+    settings("about", {
+      appVersion: async () => "0.2.0",
+      askServer: async () => ({ op: "about", version: "0.1.0", service: true }),
+    }),
+};
 
 /** A machine that pairs the device asking only when given the code it shows. */
 function askPairing(): AskPairing {

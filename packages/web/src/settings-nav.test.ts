@@ -3,6 +3,7 @@ import {
   extensionTitle,
   keptWhere,
   type NavParts,
+  needsLink,
   settingsHref,
   settingsNav,
   settingsPlace,
@@ -18,6 +19,13 @@ const parts = (over: Partial<NavParts> = {}): NavParts => ({
 
 const labels = (nav: ReturnType<typeof settingsNav>) =>
   nav.groups.map((group) => [group.heading, group.entries.map((entry) => entry.label)]);
+
+it("shows the window's machines and what Adroit is without a linked machine, and no other page", () => {
+  expect(needsLink("machines")).toBe(false);
+  expect(needsLink("about")).toBe(false);
+  expect(needsLink("general")).toBe(true);
+  expect(needsLink("agent:claude")).toBe(true);
+});
 
 describe("settingsPlace", () => {
   it("opens on the machine's General page when an address names no page", () => {

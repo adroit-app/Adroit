@@ -16,6 +16,7 @@ import "./mobile.css";
 import { linkBlobs, sessionChat } from "@next-adroit/chat";
 import { connect, generateCode, generateSecret, init, type Link, pair } from "@next-adroit/link";
 import { type Invoke, linkHome, linkMachine } from "@next-adroit/link/shell";
+import { getVersion } from "@tauri-apps/api/app";
 import { addPluginListener, Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -160,6 +161,7 @@ import {
 } from "./sessions.ts";
 import { askSettings } from "./settings.ts";
 import {
+  needsLink,
   refreshSettings,
   type SettingsPlace,
   settingsHref,
@@ -1962,8 +1964,7 @@ async function main(): Promise<void> {
         contents.open({ kind: "edit", machine: place.key, path: edit }, where, !choosingAView());
       } else if (settings !== undefined) {
         contents.hide();
-        // The machines are the window's own, and one that does not link is looked into there.
-        if (!place.link && settings !== "machines") {
+        if (!place.link && needsLink(settings)) {
           frame.center.replaceChildren(
             element(
               "div",
@@ -1976,8 +1977,10 @@ async function main(): Promise<void> {
           return;
         }
         // Linked again, the page shown keeps what it holds unsaved; only its list is read again.
+        // About holds nothing, and tells the server it is linked to now.
         if (
           relinked &&
+          settings !== "about" &&
           settingsOf === place.key &&
           settingsShown === settings &&
           frame.center.querySelector(".settings-page")
@@ -2001,7 +2004,7 @@ async function main(): Promise<void> {
               : Promise.resolve({ op: "refused", reason: `${place.name} is not linked` }),
           profileKey: place.key,
           machines: machinesHere,
-          ...(desktop ? { editors: listEditors } : {}),
+          ...(desktop ? { editors: listEditors, appVersion: getVersion } : {}),
           restored() {
             joinListed();
             listAgain();
@@ -2130,6 +2133,12 @@ async function main(): Promise<void> {
       if (settingsWindow) return;
       if (desktop) openSettingsWindow(desktop, on(place, "#/settings"), place.name);
       else location.hash = on(place, "#/settings");
+    },
+    about: () => {
+      const place = current();
+      const shown = on(place, "#/settings/about");
+      if (desktop && !settingsWindow) openSettingsWindow(desktop, shown, place.name);
+      else location.hash = shown;
     },
     rename(id, machine) {
       const place = (machine && places.get(machine)) || current();

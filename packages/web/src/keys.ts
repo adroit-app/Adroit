@@ -19,6 +19,7 @@ export type Action =
   | "details.toggle"
   | `details.tab ${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
   | "settings.open"
+  | "about.open"
   | "shell.open"
   | "editor.save"
   | "session.stop"
@@ -531,6 +532,7 @@ const DOES: Readonly<Record<Action, string>> = {
   "details.tab 8": "Show the details' eighth tab",
   "details.tab 9": "Show the details' ninth tab",
   "settings.open": "Open Settings",
+  "about.open": "Open About in Settings",
   "shell.open": "Open a terminal in the folder selected or shown",
   "editor.save": "Save the file written in Monaco",
   "session.stop":

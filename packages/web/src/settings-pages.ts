@@ -128,11 +128,46 @@ export function consolePage(): HTMLElement[] {
   ];
 }
 
-export function aboutPage(machine: string, ask: AskServer | undefined): HTMLElement[] {
-  const version = element("p", { className: "about-version" }, "adroit-next");
+/** What runs, the app apart from the server on `machine`: the two can differ. */
+export function versionLines(
+  machine: string,
+  app: string | undefined,
+  server: string | undefined,
+): string[] {
+  if (app === undefined)
+    return [server === undefined ? "adroit-next" : `adroit-next ${server} on ${machine}`];
+  return [
+    `adroit-next ${app}`,
+    ...(server === undefined ? [] : [`Server ${server} on ${machine}`]),
+  ];
+}
+
+export function aboutPage(
+  machine: string,
+  ask: AskServer | undefined,
+  appVersion: (() => Promise<string>) | undefined,
+): HTMLElement[] {
+  const versions = element("div");
+  let app: string | undefined;
+  let server: string | undefined;
+  const draw = () =>
+    versions.replaceChildren(
+      ...versionLines(machine, app, server).map((line) =>
+        element("p", { className: "about-version" }, line),
+      ),
+    );
+  draw();
+  void appVersion?.()
+    .then((version) => {
+      app = version;
+      draw();
+    })
+    .catch((error: unknown) => console.debug("The app did not say its version", error));
   void ask?.({ op: "about" })
     .then((reply) => {
-      if (reply.op === "about") version.textContent = `adroit-next ${reply.version} on ${machine}`;
+      if (reply.op !== "about") return;
+      server = reply.version;
+      draw();
     })
     .catch((error: unknown) => console.debug("The server did not say its version", error));
   return [
@@ -140,7 +175,7 @@ export function aboutPage(machine: string, ask: AskServer | undefined): HTMLElem
       "div",
       { className: "about" },
       element("h1", { className: "about-name" }, "Adroit"),
-      version,
+      versions,
       element(
         "p",
         { className: "about-tagline" },

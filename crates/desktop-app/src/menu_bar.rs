@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use tauri::menu::{AboutMetadata, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, State, WebviewWindow, Wry};
 
 use crate::settings_window;
@@ -34,7 +34,6 @@ pub enum Item {
 /// The platform's own items.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Native {
-    About,
     Services,
     Hide,
     HideOthers,
@@ -88,7 +87,7 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
     use Item::{Native as N, Separator as Sep};
     let app = if mac {
         vec![
-            N(Native::About),
+            page("about.open", "About Adroit"),
             page("settings.open", "Settings…"),
             page("server.restart", "Restart Server…"),
             page("terminal_host.restart", "Restart Terminal Host…"),
@@ -103,7 +102,7 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
         ]
     } else {
         vec![
-            N(Native::About),
+            page("about.open", "About Adroit"),
             page("settings.open", "Settings…"),
             page("server.restart", "Restart Server…"),
             page("terminal_host.restart", "Restart Terminal Host…"),
@@ -365,16 +364,6 @@ fn made(
         }
         Item::Separator => Box::new(PredefinedMenuItem::separator(app)?),
         Item::Native(native) => Box::new(match native {
-            Native::About => PredefinedMenuItem::about(
-                app,
-                Some("About adroit-next"),
-                Some(AboutMetadata {
-                    name: Some("adroit-next".into()),
-                    version: Some(app.package_info().version.to_string()),
-                    license: Some("MIT".into()),
-                    ..Default::default()
-                }),
-            )?,
             Native::Services => PredefinedMenuItem::services(app, None)?,
             Native::Hide => PredefinedMenuItem::hide(app, None)?,
             Native::HideOthers => PredefinedMenuItem::hide_others(app, None)?,
@@ -506,7 +495,13 @@ pub fn work_window(app: &AppHandle) -> Option<WebviewWindow> {
 fn settings_acts(action: &str) -> bool {
     matches!(
         action,
-        "settings.open" | "tab.close" | "keys.help" | "zoom.in" | "zoom.out" | "zoom.reset"
+        "settings.open"
+            | "about.open"
+            | "tab.close"
+            | "keys.help"
+            | "zoom.in"
+            | "zoom.out"
+            | "zoom.reset"
     )
 }
 
@@ -552,16 +547,17 @@ mod tests {
     }
 
     #[test]
-    fn settings_follows_about_in_the_app_menu() {
-        let app = &menus(true)[0].items;
-        assert_eq!(app[0], Item::Native(Native::About));
-        assert!(matches!(
-            app[1],
-            Item::Page {
-                action: "settings.open",
-                ..
-            }
-        ));
+    fn the_app_menu_starts_with_the_page_s_about_and_settings() {
+        for mac in [true, false] {
+            let app = &menus(mac)[0].items;
+            assert_eq!(
+                app[..2],
+                [
+                    page("about.open", "About Adroit"),
+                    page("settings.open", "Settings…"),
+                ]
+            );
+        }
     }
 
     #[test]
@@ -658,6 +654,7 @@ mod tests {
     fn the_settings_window_does_only_what_it_has_itself() {
         assert!(settings_acts("tab.close"));
         assert!(settings_acts("keys.help"));
+        assert!(settings_acts("about.open"));
         assert!(!settings_acts("tree.toggle"));
         assert!(!settings_acts("session.new"));
     }

@@ -489,6 +489,7 @@ describe("an action named from elsewhere", () => {
   it("is one when the page has it, and not otherwise", () => {
     expect(isAction("prompt.leave")).toBe(true);
     expect(isAction("window.next")).toBe(true);
+    expect(isAction("about.open")).toBe(true);
     expect(isAction("prompt.dance")).toBe(false);
     expect(isAction("toString")).toBe(false);
   });

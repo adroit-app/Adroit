@@ -35,7 +35,7 @@ import type { Shell } from "./shell.ts";
 import type { Terminal } from "./terminals.ts";
 import "./settings.css";
 
-export { type SettingsPlace, settingsHref, settingsPlace } from "./settings-nav.ts";
+export { needsLink, type SettingsPlace, settingsHref, settingsPlace } from "./settings-nav.ts";
 
 export interface SettingsParts {
   /** What the machine, or the environment the settings are of, is called. */
@@ -49,6 +49,8 @@ export interface SettingsParts {
   openTerminal?: (terminal: Terminal) => void;
   /** Asks the machine's server about itself. */
   askServer?: AskServer;
+  /** The version of the app showing the page, where it is the app. */
+  appVersion?: () => Promise<string>;
   /** Asks the machine to pair devices, and forget them. */
   askPairing?: AskPairing;
   /** The machines the window lists. */
@@ -293,7 +295,7 @@ function page(
       ),
     ];
   if (place === "keys") return [keysEditor()];
-  if (place === "about") return aboutPage(parts.machine, parts.askServer);
+  if (place === "about") return aboutPage(parts.machine, parts.askServer, parts.appVersion);
   const id = place.slice("extension:".length);
   const body = element("div", { className: "settings-extension" }, note("Reading the settings…"));
   void listed.then((reply) => {
