@@ -73,21 +73,7 @@ impl Registry {
         let inherited = from.and_then(|from| self.sessions.get(from));
         let code = match remembered.or(existing).or(inherited) {
             Some(code) => code.clone(),
-            None => {
-                let mut fresh = None;
-                for _ in 0..1024 {
-                    let bytes = Sha256::digest(uuid::Uuid::now_v7().as_bytes());
-                    let code: String = bytes[..4]
-                        .iter()
-                        .map(|byte| ALPHABET[usize::from(*byte) % ALPHABET.len()] as char)
-                        .collect();
-                    if !self.codes.contains_key(&code) {
-                        fresh = Some(code);
-                        break;
-                    }
-                }
-                fresh.ok_or_else(|| io::Error::other("no session code is left to give"))?
-            }
+            None => self.fresh(|_| Ok(false))?,
         };
         let mut changed = existing != Some(&code);
         if changed {
@@ -106,7 +92,148 @@ impl Registry {
         }
         Ok((code, changed))
     }
+
+    /// A code never given here that `taken` does not claim either.
+    fn fresh(&self, taken: impl Fn(&str) -> io::Result<bool>) -> io::Result<String> {
+        for _ in 0..1024 {
+            let bytes = Sha256::digest(uuid::Uuid::now_v7().as_bytes());
+            let code: String = bytes[..4]
+                .iter()
+                .map(|byte| ALPHABET[usize::from(*byte) % ALPHABET.len()] as char)
+                .collect();
+            if !self.codes.contains_key(&code) && !taken(&code)? {
+                return Ok(code);
+            }
+        }
+        Err(io::Error::other("no session code is left to give"))
+    }
+
+    fn keys_of(&self, code: &str) -> Vec<String> {
+        self.conversations
+            .iter()
+            .filter(|(_, given)| *given == code)
+            .map(|(key, _)| key.clone())
+            .collect()
+    }
 }
+
+/// What a conversation moving from one sessions folder to another goes on
+/// under there.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Carried {
+    /// Its code where it comes from.
+    pub(crate) code: String,
+    /// Its code where it goes, reserved there.
+    pub(crate) to: String,
+    /// The keys its agent's own records are known by.
+    pub(crate) keys: Vec<String>,
+    /// Whether a later session of it went on where it goes, whose plan is
+    /// kept there and which its code goes on naming.
+    #[serde(default)]
+    pub(crate) behind: bool,
+}
+
+/// Reserves in `to` the code the conversation `code` of `from` goes on
+/// under there: the one `to` gave the same agent record before, else its
+/// own unless `to` gave that already or `taken` claims it, else a fresh one.
+/// `latest` is the last of its sessions to have started that moves.
+pub(crate) fn reserve(
+    from: &Path,
+    to: &Path,
+    code: &str,
+    taken: impl Fn(&str) -> io::Result<bool>,
+    latest: &str,
+) -> io::Result<Carried> {
+    let keys = {
+        let _lock = lock(from)?;
+        read(from)?.keys_of(code)
+    };
+    let _lock = lock(to)?;
+    let mut registry = read(to)?;
+    let known = keys
+        .iter()
+        .find_map(|key| registry.conversations.get(key))
+        .cloned();
+    let carried = match known {
+        Some(known) => known,
+        None if !registry.codes.contains_key(code) && !taken(code)? => code.to_string(),
+        None => registry.fresh(&taken)?,
+    };
+    // Session ids sort as the sessions started.
+    let behind = registry
+        .codes
+        .get(&carried)
+        .and_then(|ids| ids.iter().max())
+        .is_some_and(|newest| newest.as_str() > latest);
+    if !registry.codes.contains_key(&carried) {
+        registry.codes.insert(carried.clone(), Vec::new());
+        write(to, &registry)?;
+    }
+    Ok(Carried {
+        code: code.into(),
+        to: carried,
+        keys,
+        behind,
+    })
+}
+
+/// Keeps in `dir` that the session `id` arrived in the conversation
+/// `carried` names, in its place among those there by when it started.
+pub(crate) fn take_in(dir: &Path, id: &str, carried: &Carried) -> io::Result<()> {
+    let _lock = lock(dir)?;
+    let mut registry = read(dir)?;
+    let mut changed = false;
+    if registry.sessions.get(id) != Some(&carried.to) {
+        if let Some(previous) = registry.sessions.insert(id.into(), carried.to.clone())
+            && let Some(ids) = registry.codes.get_mut(&previous)
+        {
+            ids.retain(|known| known != id);
+        }
+        changed = true;
+    }
+    let ids = registry.codes.entry(carried.to.clone()).or_default();
+    if !ids.iter().any(|known| known == id) {
+        let at = ids.partition_point(|known| known.as_str() < id);
+        ids.insert(at, id.into());
+        changed = true;
+    }
+    for key in &carried.keys {
+        changed |= registry
+            .conversations
+            .insert(key.clone(), carried.to.clone())
+            .as_ref()
+            != Some(&carried.to);
+    }
+    if changed {
+        write(dir, &registry)?;
+    }
+    Ok(())
+}
+
+/// Lets the session `id` of the conversation `carried` go from `dir`; its
+/// code stays kept, so it is never given here again.
+pub(crate) fn let_go(dir: &Path, id: &str, carried: &Carried) -> io::Result<()> {
+    let _lock = lock(dir)?;
+    let mut registry = read(dir)?;
+    let mut changed = false;
+    if let Some(code) = registry.sessions.remove(id) {
+        if let Some(ids) = registry.codes.get_mut(&code) {
+            ids.retain(|known| known != id);
+        }
+        changed = true;
+    }
+    for key in &carried.keys {
+        if registry.conversations.get(key) == Some(&carried.code) {
+            registry.conversations.remove(key);
+            changed = true;
+        }
+    }
+    if changed {
+        write(dir, &registry)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn assign(dir: &Path, id: &str, from: Option<&str>) -> io::Result<String> {
     assign_record(dir, id, from, None)
 }

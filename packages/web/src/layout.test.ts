@@ -15,6 +15,7 @@ import {
   mergeTabs,
   movePane,
   movePaneToEdge,
+  moveSession,
   moveTab,
   neighbour,
   onlyPane,
@@ -431,4 +432,33 @@ describe("a file opened from a session's details", () => {
     expect(describedBy({ kind: "file", machine: "local", path: "/src/a.ts" })).toBeUndefined();
     expect(describedBy(session)).toBeUndefined();
   });
+});
+
+it("shows a session from the environment it moved to, wherever it was shown, and nothing else", () => {
+  const moved: Resource = { kind: "session", machine: "m", id: "s1" };
+  const stays: Resource = { kind: "session", machine: "m", id: "s2" };
+  const terminal: Resource = { kind: "terminal", machine: "m", id: "s1" };
+  const layout = openResource(
+    splitPane(
+      openResource(createLayout(), moved, { tab: "t1", pane: "p1" }),
+      "p1",
+      "columns",
+      { split: "s", pane: "p2" },
+      stays,
+    ),
+    terminal,
+    { tab: "t2", pane: "p3" },
+  );
+
+  const next = moveSession(layout, "m", "m@work", "s1");
+
+  expect(
+    next.tabs.flatMap((tab) => panes(tab.root)).map((pane) => [pane.id, pane.resource]),
+  ).toEqual([
+    ["p1", { ...moved, machine: "m@work" }],
+    ["p2", stays],
+    ["p3", terminal],
+  ]);
+  expect(next.active).toBe(layout.active);
+  expect(moveSession(next, "m", "m@work", "s1")).toBe(next);
 });

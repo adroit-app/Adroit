@@ -48,6 +48,7 @@ pub(crate) async fn run(
     let environments = match serde_json::from_slice(&reply).map_err(|e| e.to_string())? {
         EnvironmentsReply::Environments { environments } => environments,
         EnvironmentsReply::Refused { reason } => return Err(reason),
+        EnvironmentsReply::Moved { .. } => return Err("the server answered with a move".into()),
     };
     if !listing {
         return Ok(());

@@ -1710,3 +1710,119 @@ async fn a_sleeping_host_waits_for_the_relay_to_drain_before_committing_its_mark
     assert_eq!(saved.session, "fake-1");
     assert_eq!(saved.through, parked["last"].as_u64().unwrap());
 }
+
+#[tokio::test]
+async fn a_quiescent_host_sleeps_when_asked_though_it_would_never_sleep_on_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "checkpoint");
+    args(&mut config).push("idle".into());
+    config.hibernate = false;
+    config.checkpoint_after = None;
+    config.instance = Some("test-launch".into());
+    let socket = config.socket.clone();
+    let marker = config.log.with_extension("sleeping.json");
+    let host = tokio::spawn(run(config));
+    let mut relay = Client::connect(&socket).await;
+    relay
+        .control(json!({"op":"host_attach","version":1,"fence":true,"handoff":true}))
+        .await;
+    assert_eq!(relay.private().await["op"], "host_attached");
+    let mut asker = Client::connect(&socket).await;
+    asker.idle_after(0).await;
+
+    asker.control(json!({"op":"host_sleep"})).await;
+
+    let paused = relay.private().await;
+    assert_eq!(paused["op"], "host_pause");
+    relay
+        .control(json!({"op":"host_fence","epoch":paused["epoch"]}))
+        .await;
+    let parked = relay.private().await;
+    assert_eq!(parked["op"], "host_park");
+    relay
+        .control(json!({"op":"host_parked","epoch":paused["epoch"]}))
+        .await;
+    assert_eq!(asker.private().await, json!({"op":"host_slept"}));
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), host)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+        adroit_session_host::run::End::Sleeping
+    );
+    let saved: adroit_protocol::session::host::Sleeping =
+        serde_json::from_slice(&std::fs::read(marker).unwrap()).unwrap();
+    assert_eq!(saved.instance, "test-launch");
+    assert_eq!(saved.through, parked["last"].as_u64().unwrap());
+}
+
+#[tokio::test]
+async fn asking_a_host_to_sleep_is_refused_while_its_agent_waits_on_an_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "checkpoint");
+    args(&mut config).push("idle".into());
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut client = Client::connect(&socket).await;
+    client.send(SessionRequest::Subscribe { from: 1 }).await;
+    client
+        .send(SessionRequest::Acp {
+            acp: json!({"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{}}),
+        })
+        .await;
+    loop {
+        if let SessionReply::Entry(entry) = client.next().await
+            && entry.acp["method"] == "session/request_permission"
+        {
+            break;
+        }
+    }
+
+    client.control(json!({"op":"host_sleep"})).await;
+
+    let refused = loop {
+        let line = tokio::time::timeout(Duration::from_secs(5), client.lines.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        if let Some(control) = line.strip_prefix('\u{1e}') {
+            break serde_json::from_str::<Value>(control).unwrap();
+        }
+    };
+    assert_eq!(refused["op"], "host_sleep_refused");
+    assert!(
+        refused["reason"].as_str().unwrap().contains("answer"),
+        "{refused}"
+    );
+    client.send(SessionRequest::Stop).await;
+    assert_eq!(
+        host.await.unwrap().unwrap(),
+        adroit_session_host::run::End::Ended
+    );
+}
+
+#[tokio::test]
+async fn asking_a_host_to_sleep_is_refused_while_its_agent_works_or_cannot_keep_its_place() {
+    for (modes, said) in [
+        (&["checkpoint"][..], "working"),
+        (&["idle"][..], "keep its place"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = config(dir.path());
+        args(&mut config).extend(modes.iter().map(|mode| mode.to_string()));
+        let socket = config.socket.clone();
+        let host = tokio::spawn(run(config));
+        let mut asker = Client::connect(&socket).await;
+        asker.control(json!({"op":"host_sleep"})).await;
+        let refused = asker.private().await;
+        assert_eq!(refused["op"], "host_sleep_refused", "{modes:?}");
+        assert!(
+            refused["reason"].as_str().unwrap().contains(said),
+            "{modes:?}: {refused}"
+        );
+        asker.send(SessionRequest::Stop).await;
+        host.await.unwrap().unwrap();
+    }
+}

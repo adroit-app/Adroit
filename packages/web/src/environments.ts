@@ -24,11 +24,20 @@ export type EnvironmentsRequest =
   | { op: "watch" }
   | { op: "add"; id: string; name?: string }
   | { op: "rename"; id: string; name: string }
-  | { op: "delete"; id: string };
+  | { op: "delete"; id: string }
+  | { op: "move_workspace"; from: string; to: string; path: string };
 
 export type EnvironmentsReply =
   | { op: "environments"; environments: Environment[] }
+  | { op: "moved"; sessions: MovedSession[] }
   | { op: "refused"; reason: string };
+
+/** A session that went with a moved workspace; `was` is its code before, when it got another. */
+export interface MovedSession {
+  id: string;
+  code?: string;
+  was?: string;
+}
 
 /** An environment as this browser lists it. */
 export interface Listed {

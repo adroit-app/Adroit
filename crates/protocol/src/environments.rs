@@ -33,13 +33,41 @@ pub enum EnvironmentsRequest {
     Delete {
         id: String,
     },
+    /// Moves the workspace at `path`, and every session in it, from the
+    /// environment `from` to the environment `to` of the same machine.
+    MoveWorkspace {
+        from: String,
+        to: String,
+        path: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum EnvironmentsReply {
-    Environments { environments: Vec<Environment> },
-    Refused { reason: String },
+    Environments {
+        environments: Vec<Environment>,
+    },
+    /// What a workspace's move took along.
+    Moved {
+        sessions: Vec<MovedSession>,
+    },
+    Refused {
+        reason: String,
+    },
+}
+
+/// A session a workspace's move took to another environment.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MovedSession {
+    pub id: String,
+    /// Its conversation's code in the environment it is in now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// The code it had before, when the environment it moved to had given
+    /// that one to another conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +170,42 @@ mod tests {
             })
             .unwrap(),
             json!({"op": "environments", "environments": [{"id": "work", "name": "Work"}]})
+        );
+    }
+
+    #[test]
+    fn a_client_moves_a_workspace_and_is_told_what_went_with_it() {
+        assert_eq!(
+            serde_json::from_value::<EnvironmentsRequest>(
+                json!({"op": "move_workspace", "from": "default", "to": "work", "path": "/src/app"})
+            )
+            .unwrap(),
+            EnvironmentsRequest::MoveWorkspace {
+                from: "default".into(),
+                to: "work".into(),
+                path: "/src/app".into()
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(EnvironmentsReply::Moved {
+                sessions: vec![
+                    MovedSession {
+                        id: "a1".into(),
+                        code: Some("k2m4".into()),
+                        was: None
+                    },
+                    MovedSession {
+                        id: "b2".into(),
+                        code: Some("p7q9".into()),
+                        was: Some("k2m4".into())
+                    }
+                ]
+            })
+            .unwrap(),
+            json!({"op": "moved", "sessions": [
+                {"id": "a1", "code": "k2m4"},
+                {"id": "b2", "code": "p7q9", "was": "k2m4"}
+            ]})
         );
     }
 }

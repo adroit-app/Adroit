@@ -11,7 +11,7 @@ use std::time::Duration;
 use adroit_chat::Agent;
 use adroit_link::Fingerprint;
 use adroit_protocol::environments::{
-    DEFAULT, Environment, EnvironmentsReply, EnvironmentsRequest, check_id,
+    DEFAULT, Environment, EnvironmentsReply, EnvironmentsRequest, MovedSession, check_id,
 };
 use adroit_sessions::sessions::{Sessions, in_use, runs_in};
 use adroit_sessions::surroundings::Surroundings;
@@ -265,6 +265,13 @@ impl Environments {
         }
     }
 
+    fn name_of(&self, id: &str) -> Option<String> {
+        let held = self.held.read().expect("the environments");
+        held.iter()
+            .find(|one| one.id == id)
+            .map(|one| one.name.clone())
+    }
+
     fn holds(&self, id: &str) -> bool {
         let held = self.held.read().expect("the environments");
         held.iter().any(|one| one.id == id)
@@ -288,6 +295,12 @@ pub(crate) async fn answer(
         EnvironmentsRequest::Add { id, name } => add(served, &id, name.as_deref()).await,
         EnvironmentsRequest::Rename { id, name } => rename(served, &id, &name).await,
         EnvironmentsRequest::Delete { id } => delete(served, &id).await,
+        EnvironmentsRequest::MoveWorkspace { from, to, path } => {
+            return match move_workspace(served, &from, &to, &path).await {
+                Ok(sessions) => EnvironmentsReply::Moved { sessions },
+                Err(reason) => EnvironmentsReply::Refused { reason },
+            };
+        }
     };
     match changed {
         Ok(()) => served.environments.listed(),
@@ -389,6 +402,28 @@ async fn delete(served: &Arc<Served>, id: &str) -> Result<(), String> {
     .map_err(|error| {
         format!("the environment is off the list, but not all it kept could be deleted: {error}")
     })
+}
+
+/// Moves the workspace at `path` from the environment `from` to `to`, with
+/// every session in it, and says what went along.
+async fn move_workspace(
+    served: &Arc<Served>,
+    from: &str,
+    to: &str,
+    path: &str,
+) -> Result<Vec<MovedSession>, String> {
+    if from == to {
+        return Err("the workspace is in that environment already".into());
+    }
+    // Held throughout, so that neither environment is deleted under the move.
+    let _changing = served.environments.changing.lock().await;
+    let (source, _) = served.environments.get(from)?;
+    let (target, _) = served.environments.get(to)?;
+    let name = served.environments.name_of(to).unwrap_or_else(|| to.into());
+    source
+        .sessions
+        .move_workspace(&target.sessions, path, name)
+        .await
 }
 
 /// Whether nothing runs in `folder`, which every environment reaches, or

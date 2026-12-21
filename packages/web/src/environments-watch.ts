@@ -19,7 +19,7 @@ export function watchEnvironments(
       for (;;) {
         const reply = await stream.recvJson<EnvironmentsReply>();
         if (closed || reply === undefined || reply.op === "refused") return;
-        seen(reply.environments);
+        if (reply.op === "environments") seen(reply.environments);
       }
     } catch (error) {
       if (!closed) console.debug("The machine's environments are not followed", error);

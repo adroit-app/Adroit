@@ -329,6 +329,7 @@ version = "0.0.0"
 dependencies = [
  "acp-adapter",
  "adroit-chat",
+ "adroit-delegation",
  "adroit-files",
  "adroit-link",
  "adroit-processes",

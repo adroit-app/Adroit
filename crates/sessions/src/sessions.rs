@@ -34,6 +34,7 @@ mod native;
 mod processes;
 mod profiles;
 pub use profiles::*;
+mod moving;
 mod sleeping;
 pub use native::{NativeHandoff, run_native_tui};
 
@@ -43,6 +44,27 @@ const START: Duration = Duration::from_secs(10);
 /// How long a released session's host has to name its agent's session and
 /// stop.
 const RELEASE: Duration = Duration::from_secs(10);
+
+/// Every file of a session, `<id>.<suffix>`, beside its images folder.
+const FILES: &[&str] = &[
+    "json",
+    "sock",
+    "jsonl",
+    "host.json",
+    "opening.json",
+    "checkpoint.json",
+    "sleeping.json",
+    "waking.json",
+    "lease",
+    "name.json",
+    "name.lock",
+    "seen.json",
+    "native-terminal.json",
+    "err",
+];
+
+/// The suffix of a session's images folder, `<id>.blobs`.
+const BLOBS: &str = "blobs";
 
 /// How long a host has to tell whether its agent waits.
 const STATUS: Duration = Duration::from_secs(1);
@@ -648,6 +670,9 @@ impl Sessions {
         launch: Option<&Agent>,
         options: Initial<'_>,
     ) -> Result<Session, Refusal> {
+        // Held from before what it starts from is read, so a move out of this
+        // folder never takes that away from under it.
+        let moves = self.moves_lock(false).await?;
         if let Some(meta) = options.meta {
             crate::startup::metadata_bytes(meta)?;
         }
@@ -751,6 +776,9 @@ impl Sessions {
                             );
                         }
                         drop(guard);
+                        // Waking takes the session's own lock, which a move takes before
+                        // this one; held on, the two would wait for each other.
+                        drop(moves);
                         return self.wake_or_refuse(&record.id).await;
                     }
                 }
@@ -1450,6 +1478,7 @@ impl Sessions {
             if sleeping::retained(&self.dir, &record).is_some()
                 || status.is_some()
                 || !gone(&self.socket(&record.id))
+                || moving::journaled(&self.dir, &record.id)
                 || native::keeps_source(&self.dir, &record.id)?
                 || !self.idle_for(&record.id, idle)
             {
@@ -1526,22 +1555,14 @@ impl Sessions {
         if status.is_some() || !gone(&self.socket(&record.id)) {
             return Err("it still runs; end it first".into());
         }
-        // A host spawned but not yet listening, or about to be, runs all the
-        // same.
-        let starting = now().saturating_sub(record.host_started.unwrap_or(record.started))
-            < record.start_timeout_ms.unwrap_or(START.as_millis() as u64);
-        // A pid another process took up since is no host of this session.
-        let host_runs = match (record.pid, record.pid_identity.as_deref()) {
-            (Some(pid), Some(saved)) => crate::process::identity(pid)
-                .map_or_else(|_| group_runs(pid), |identity| identity == saved),
-            (Some(pid), None) => group_runs(pid),
-            (None, _) => starting,
-        };
-        if host_runs {
+        if host_may_run(record) {
             return Err("it is still starting or its host still runs".into());
         }
         if sleeping::retained(&self.dir, record).is_some() {
             return Err("it sleeps, to be woken again; end it first".into());
+        }
+        if moving::journaled(&self.dir, &record.id) {
+            return Err("it is moving to another environment".into());
         }
         if native::keeps_source(&self.dir, &record.id).map_err(|error| error.to_string())? {
             return Err("its conversation goes on in its agent's own interface".into());
@@ -1603,29 +1624,28 @@ impl Sessions {
 
     /// Removes every file of the session `id`, its images too.
     fn forget(&self, id: &str) {
-        for ext in [
-            "json",
-            "sock",
-            "jsonl",
-            "host.json",
-            "opening.json",
-            "checkpoint.json",
-            "sleeping.json",
-            "waking.json",
-            "lease",
-            "name.json",
-            "name.lock",
-            "seen.json",
-            "native-terminal.json",
-            "err",
-        ] {
+        for ext in FILES {
             let _ = std::fs::remove_file(self.dir.join(format!("{id}.{ext}")));
         }
-        let _ = std::fs::remove_dir_all(self.dir.join(format!("{id}.blobs")));
+        let _ = std::fs::remove_dir_all(self.dir.join(format!("{id}.{BLOBS}")));
     }
 
     fn socket(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{id}.sock"))
+    }
+}
+
+/// Whether the host of `record`, which no longer listens, may run all the
+/// same: spawned but not yet listening, or about to be.
+fn host_may_run(record: &Record) -> bool {
+    let starting = now().saturating_sub(record.host_started.unwrap_or(record.started))
+        < record.start_timeout_ms.unwrap_or(START.as_millis() as u64);
+    // A pid another process took up since is no host of this session.
+    match (record.pid, record.pid_identity.as_deref()) {
+        (Some(pid), Some(saved)) => crate::process::identity(pid)
+            .map_or_else(|_| group_runs(pid), |identity| identity == saved),
+        (Some(pid), None) => group_runs(pid),
+        (None, _) => starting,
     }
 }
 
@@ -2199,7 +2219,7 @@ mod tests {
 
     use super::*;
 
-    fn fake_host() -> Vec<String> {
+    pub(super) fn fake_host() -> Vec<String> {
         let script: PathBuf = [env!("CARGO_MANIFEST_DIR"), "tests", "fake-host.pl"]
             .iter()
             .collect();
@@ -2244,10 +2264,10 @@ mod tests {
     }
 
     /// An environment whose neighbours and variables a test gives.
-    struct Around {
-        claims: PathBuf,
-        others: Vec<(String, Sessions)>,
-        variables: Vec<(String, String)>,
+    pub(super) struct Around {
+        pub(super) claims: PathBuf,
+        pub(super) others: Vec<(String, Sessions)>,
+        pub(super) variables: Vec<(String, String)>,
     }
 
     impl crate::surroundings::Surroundings for Around {
@@ -2622,7 +2642,7 @@ mod tests {
         assert!(sessions.dir.join(format!("{}.json", session.id)).exists());
     }
 
-    fn workspace(dir: &TempDir) -> String {
+    pub(super) fn workspace(dir: &TempDir) -> String {
         let workspace = dir.path().join("workspace");
         std::fs::create_dir_all(&workspace).unwrap();
         workspace.display().to_string()
@@ -3214,7 +3234,7 @@ mod tests {
         assert!(!retained.released);
     }
 
-    async fn parked(sessions: &Sessions, old: &Session) -> Record {
+    pub(super) async fn parked(sessions: &Sessions, old: &Session) -> Record {
         sessions.end(&old.id, false).await.unwrap();
         let path = sessions.dir.join(format!("{}.json", old.id));
         let mut record: Record = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();

@@ -28,6 +28,8 @@ struct Listed {
     others: Mutex<Vec<Environment>>,
     /// The ids of those whose settings do not read.
     unreadable: Vec<String>,
+    /// The ids of those that set up no profile.
+    unprofiled: Vec<String>,
 }
 
 fn environment(id: &str, name: &str) -> Environment {
@@ -56,7 +58,11 @@ impl Store for Listed {
             requests: None,
             scratch: None,
             host: fake_host(),
-            agents: agents(),
+            agents: if self.unprofiled.iter().any(|one| one == id) {
+                Default::default()
+            } else {
+                agents()
+            },
             max_entry: 4096,
             sessions_kept: Duration::from_secs(60 * 60),
             extensions: Vec::new(),
@@ -291,6 +297,7 @@ async fn a_worktree_is_kept_for_what_an_unreadable_environment_left_running_in_i
     let listed = Listed {
         others: Mutex::new(vec![environment("work", "Work")]),
         unreadable: vec!["work".into()],
+        ..Listed::default()
     };
     let worktree = dir.path().join("fix").display().to_string();
     let _running = left_running(&sessions_in(&dir.path().join("state"), "work"), &worktree);
@@ -430,6 +437,7 @@ async fn one_whose_settings_do_not_read_is_deleted_once_nothing_runs_in_it() {
             environment("never", "Never opened"),
         ]),
         unreadable: vec!["work".into(), "never".into()],
+        ..Listed::default()
     };
     let state = dir.path().join("state");
     let running = left_running(&sessions_in(&state, "work"), "/");
@@ -455,6 +463,7 @@ async fn one_whose_settings_do_not_read_says_why_while_the_others_work() {
             environment("play", "Play"),
         ]),
         unreadable: vec!["work".into()],
+        ..Listed::default()
     };
     let (_, connection) = start(dir.path(), listed).await;
 
@@ -535,4 +544,95 @@ async fn an_agent_s_tools_reach_only_its_own_environment() {
         let opened = ask::<serde_json::Value>(&agent, stream, serde_json::json!({})).await;
         assert!(matches!(opened, Err(Error::Reset(_))), "{stream}");
     }
+}
+
+async fn moved(connection: &Connection, from: &str, to: &str, path: &Path) -> EnvironmentsReply {
+    let request = EnvironmentsRequest::MoveWorkspace {
+        from: from.into(),
+        to: to.into(),
+        path: path.display().to_string(),
+    };
+    change(connection, request).await
+}
+
+#[tokio::test]
+async fn a_moved_workspace_s_sessions_are_listed_only_in_the_environment_it_went_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, connection) = start(dir.path(), Listed::default()).await;
+    add(&connection, "work").await;
+    let app = dir.path().join("app");
+    std::fs::create_dir(&app).unwrap();
+    let home = started(&connection, "sessions", &app).await;
+    let elsewhere = started(&connection, "sessions", dir.path()).await;
+
+    let reply = moved(&connection, "default", "work", &app).await;
+
+    let EnvironmentsReply::Moved { sessions: carried } = reply else {
+        panic!("expected the move, got {reply:?}");
+    };
+    assert_eq!(carried.len(), 1);
+    assert_eq!(carried[0].id, home.id);
+    assert_eq!(carried[0].code, home.code);
+    assert_eq!(
+        sessions(&connection, "sessions").await,
+        [elsewhere.id.as_str()]
+    );
+    assert_eq!(
+        sessions(&connection, "@work/sessions").await,
+        [home.id.as_str()]
+    );
+    let told = sessions_in(&state, "work").join(format!("{}.sock.account", home.id));
+    assert_eq!(std::fs::read_to_string(told).unwrap(), "work");
+}
+
+#[tokio::test]
+async fn a_move_to_an_environment_without_the_session_s_profile_is_refused_and_moves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let listed = Listed {
+        unprofiled: vec!["work".into()],
+        ..Listed::default()
+    };
+    let (_, connection) = start(dir.path(), listed).await;
+    add(&connection, "work").await;
+    let home = started(&connection, "sessions", dir.path()).await;
+
+    let reason = refusal(moved(&connection, "default", "work", dir.path()).await);
+
+    assert!(reason.contains("no profile claude"), "{reason}");
+    assert_eq!(sessions(&connection, "sessions").await, [home.id.as_str()]);
+    assert!(sessions(&connection, "@work/sessions").await.is_empty());
+}
+
+#[tokio::test]
+async fn a_session_s_own_connection_cannot_move_a_workspace() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, connection) = start(dir.path(), Listed::default()).await;
+    add(&connection, "work").await;
+    let home = started(&connection, "sessions", dir.path()).await;
+    let identity = Identity::generate();
+    let record = sessions_in(&state, "default").join(format!("{}.json", home.id));
+    let mut kept: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+    kept["mcp_secret"] = identity
+        .secret()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>()
+        .into();
+    std::fs::write(&record, kept.to_string()).unwrap();
+    let agent = link(&state, "agent.sock", &identity).await.unwrap();
+
+    let asked = ask::<EnvironmentsReply>(
+        &agent,
+        "environments",
+        EnvironmentsRequest::MoveWorkspace {
+            from: "default".into(),
+            to: "work".into(),
+            path: dir.path().display().to_string(),
+        },
+    )
+    .await;
+
+    assert!(matches!(asked, Err(Error::Reset(_))), "{asked:?}");
+    assert_eq!(sessions(&connection, "sessions").await, [home.id.as_str()]);
 }

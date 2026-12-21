@@ -168,6 +168,30 @@ export class ConversationCache {
     });
   }
 
+  /** A conversation that moved keeps its copy, unless one is kept where it went. */
+  async move(from: string, to: string, session: string): Promise<void> {
+    await this.#allow(keyOf(to, session));
+    const replay = await this.get(from, session);
+    if (replay && (await this.get(to, session)) === undefined) await this.put(to, session, replay);
+    await this.remove(from, session);
+  }
+
+  /** Lets `key` be kept again, as a conversation moved back to where it was is. */
+  async #allow(key: string): Promise<void> {
+    this.#removed.delete(key);
+    const db = await this.#database();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction("gone", "readwrite");
+        tx.oncomplete = tx.onabort = tx.onerror = () => resolve();
+        tx.objectStore("gone").delete(key);
+      } catch {
+        resolve();
+      }
+    });
+  }
+
   async remove(machine: string, session: string): Promise<void> {
     const key = keyOf(machine, session);
     this.#removed.add(key);

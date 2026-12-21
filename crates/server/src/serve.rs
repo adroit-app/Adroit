@@ -564,6 +564,10 @@ async fn open_shared(
         profile_settings: opening.profile_settings,
         places: opening.places,
     });
+    // Before the sweep, which would otherwise find a session half moved.
+    if let Err(error) = shared.sessions.finish_moves() {
+        eprintln!("a workspace's move out of the environment {id} could not be finished: {error}");
+    }
     let kept = opening.sessions_kept;
     sweep_sessions(&shared.sessions, kept).await;
     let sweeping = tokio::spawn({
