@@ -1,5 +1,6 @@
 import { init } from "@adroit/link";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, userEvent, within } from "storybook/test";
 import { closeAsked } from "../src/close-all.ts";
 import { element } from "../src/dom.ts";
 import { forgetAsked } from "../src/forget.ts";
@@ -112,12 +113,14 @@ const PLACES: Places = {
   ]),
 };
 
-function tree(name: string, log: (text: string) => void) {
+function tree(name: string, log: (text: string) => void, others: readonly string[] = []) {
   rememberAgentLabels({ op: "agents", agents: ["claude"], labels: { claude: "Claude Code" } });
   return sidebar(() => NOW, { name }, undefined, {
     at: (hash) => hash,
     open: (hash) => log(`Show ${hash}`),
     hideFolder: (path) => log(`Remove ${path}`),
+    elsewhere: () => others.map((one) => ({ key: one, name: one })),
+    moveFolder: (path, to) => log(`Move ${path} to ${to}`),
     closeAll: (folder, closes) =>
       askDialog(closeAsked(folder, closes), () => log(`Closed ${JSON.stringify(closes)}`)),
     deleteWorktree: (path, called, closes) =>
@@ -136,7 +139,8 @@ function page(width: number, names: readonly string[], storage?: Storage) {
   const log = (text: string) => {
     told.textContent = text;
   };
-  const environments = new Map(names.map((name) => [tree(name, log), name]));
+  const others = (name: string) => names.filter((one) => one !== name);
+  const environments = new Map(names.map((name) => [tree(name, log, others(name)), name]));
   const made = [...environments.keys()];
   const all = sidebarFrame({
     ...(storage ? { storage } : {}),
@@ -345,6 +349,26 @@ export const EveryEnvironmentMenu: StoryObj = {
 /** Environments under one another, and what adds to them below. */
 export const SeveralEnvironments: StoryObj = {
   render: () => page(420, ["Default", "Work"]).frame.element,
+};
+
+/** A workspace moved to another environment of its machine from its menu, sessions and all. */
+export const MovingAWorkspace: StoryObj = {
+  render: () => page(420, ["Default", "Work", "Personal"]).frame.element,
+  play: async ({ canvasElement }) => {
+    canvasElement
+      .querySelector<HTMLElement>(`[data-key="workspace:${CSS.escape(APP)}"] [title="More"]`)
+      ?.click();
+    const menu = document.querySelector<HTMLElement>(".context-menu");
+    if (!menu) throw new Error("the workspace's row shows no menu");
+    const offered = within(menu)
+      .queryAllByRole("menuitem", { name: /^Move to / })
+      .map((one) => one.textContent?.trim());
+    expect(offered).toEqual(["Move to Work", "Move to Personal"]);
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Move to Personal" }));
+    expect(canvasElement.querySelector(".center-content")?.textContent).toBe(
+      `Move ${APP} to Personal`,
+    );
+  },
 };
 
 /** Adding an environment under an id its machine has already. */

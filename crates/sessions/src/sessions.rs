@@ -353,12 +353,14 @@ impl Sessions {
                 Ok((id, earlier)) => SessionsReply::Forgotten { id, earlier },
                 Err(reason) => SessionsReply::Refused { reason },
             },
-            SessionsRequest::HideFolder { path } => match crate::folders::hide(&self.dir, &path) {
-                Ok(()) => SessionsReply::FolderHidden { path },
-                Err(error) => SessionsReply::Refused {
-                    reason: format!("the folder could not be taken out of the tree: {error}"),
-                },
-            },
+            SessionsRequest::HideFolder { path } => {
+                match crate::folders::hide(&self.dir, &path, now()) {
+                    Ok(()) => SessionsReply::FolderHidden { path },
+                    Err(error) => SessionsReply::Refused {
+                        reason: format!("the folder could not be taken out of the tree: {error}"),
+                    },
+                }
+            }
             SessionsRequest::AddFolder { path } => match self.add_folder(&path) {
                 Ok(path) => SessionsReply::FolderAdded { path },
                 Err(reason) => SessionsReply::Refused { reason },
@@ -845,7 +847,7 @@ impl Sessions {
             let _ = self.end(&record.id, false).await;
             return Err(format!("the session code could not be kept: {error}").into());
         }
-        self.remember(&record);
+        self.remember(&record, true);
         let status = status(&self.socket(&record.id)).await;
         let code =
             crate::codes::lookup(&self.dir, &record.id).map_err(|error| error.to_string())?;
@@ -1453,7 +1455,7 @@ impl Sessions {
             {
                 continue;
             }
-            self.remember(&record);
+            self.remember(&record, false);
             self.forget(&record.id);
             removed.push(record.id);
         }
@@ -1509,12 +1511,12 @@ impl Sessions {
                 && (earlier.started, &earlier.id) < (record.started, &record.id)
                 && self.forgettable(earlier, status.as_ref()).is_ok()
             {
-                self.remember(earlier);
+                self.remember(earlier, false);
                 self.forget(&earlier.id);
                 gone_with_it.push(earlier.id.clone());
             }
         }
-        self.remember(&record);
+        self.remember(&record, false);
         self.forget(&record.id);
         Ok((record.id, gone_with_it))
     }
@@ -1583,13 +1585,19 @@ impl Sessions {
     /// Keeps the folder `record` worked in to start in again. Kept as it
     /// starts, as a worktree gone later no longer says whose it was, and as
     /// it is forgotten, for one started before folders were kept.
-    fn remember(&self, record: &Record) {
+    fn remember(&self, record: &Record, starts: bool) {
         let scratch = self
             .groups()
             .is_some_and(|groups| groups.place(Path::new(&record.cwd)).is_some());
         if !scratch {
             // Only an offer is lost, which must not fail what the user asked.
-            let _ = crate::folders::remember(&self.dir, &record.cwd, &record.agent, record.started);
+            let _ = crate::folders::remember(
+                &self.dir,
+                &record.cwd,
+                &record.agent,
+                record.started,
+                starts,
+            );
         }
     }
 

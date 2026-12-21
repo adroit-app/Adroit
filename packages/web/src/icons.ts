@@ -49,6 +49,7 @@ import folder from "@tabler/icons/outline/folder.svg?raw";
 import folderMinus from "@tabler/icons/outline/folder-minus.svg?raw";
 import folderOpen from "@tabler/icons/outline/folder-open.svg?raw";
 import folderPlus from "@tabler/icons/outline/folder-plus.svg?raw";
+import folderShare from "@tabler/icons/outline/folder-share.svg?raw";
 import gauge from "@tabler/icons/outline/gauge.svg?raw";
 import gitBranch from "@tabler/icons/outline/git-branch.svg?raw";
 import gitCommit from "@tabler/icons/outline/git-commit.svg?raw";
@@ -136,6 +137,7 @@ const SVGS = {
   "code-off": codeOff,
   "folder-minus": folderMinus,
   "folder-plus": folderPlus,
+  "folder-share": folderShare,
   trash,
   "eye-off": eyeOff,
   "player-stop": playerStop,

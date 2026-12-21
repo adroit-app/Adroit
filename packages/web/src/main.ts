@@ -60,6 +60,7 @@ import {
   type Environment,
   type EnvironmentsReply,
   type EnvironmentsRequest,
+  distinctNames,
   environmentKey,
   forgetGone,
   HIDDEN,
@@ -1272,6 +1273,17 @@ async function main(): Promise<void> {
     // With nothing in it yet, it would rest folded.
     if (reply.op === "folder_added") place.tree.unfold(reply.path);
   };
+  // Added to the other first, so that a refusal there leaves the workspace where it was.
+  const moveWorkspace = async (from: Place, path: string, to: Place) => {
+    if (!to.link) throw new Error(`${to.name} is not linked`);
+    if (!from.link) throw new Error(`${from.name} is not linked`);
+    const added = await to.link.ask<SessionsReply>("sessions", { op: "add_folder", path });
+    if (added.op === "refused") throw new Error(added.reason);
+    const hidden = await from.link.ask<SessionsReply>("sessions", { op: "hide_folder", path });
+    if (hidden.op === "refused") throw new Error(hidden.reason);
+    if (added.op === "folder_added") to.tree.unfold(added.path);
+    status.say(`Moved ${baseName(path)} to ${to.name}`);
+  };
   const cloneNotices = element("div", { className: "clone-notices" });
   frame.element.append(cloneNotices);
   let picker: ReturnType<typeof showPicker> | undefined;
@@ -1746,6 +1758,19 @@ async function main(): Promise<void> {
           },
           (error: unknown) => status.failed("The folder was not removed", error),
         );
+      },
+      elsewhere() {
+        const others = machine.places.filter((one) => one !== place && !one.problem);
+        const names = distinctNames(others.map((one) => ({ id: one.id, name: one.heading })));
+        return others.map((one, at) => ({ key: one.key, name: names[at] ?? one.heading }));
+      },
+      moveFolder(path, to) {
+        const other = machine.places.find((one) => one.key === to);
+        void (
+          other
+            ? moveWorkspace(place, path, other)
+            : Promise.reject(new Error("the environment is no longer listed"))
+        ).catch((error: unknown) => status.failed(`${baseName(path)} was not moved`, error));
       },
       addWorkspace: () =>
         void addWorkspaceTo(place).catch((error: unknown) =>

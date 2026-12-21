@@ -45,8 +45,15 @@ fn change(dir: &Path, change: impl FnOnce(&mut Vec<WorkedFolder>)) -> io::Result
 }
 
 /// Keeps the folder a session of `agent`, started at `started`, worked in as
-/// `cwd`. Its workspace is in the tree again when it had been taken out.
-pub(crate) fn remember(dir: &Path, cwd: &str, agent: &str, started: u64) -> io::Result<()> {
+/// `cwd`. Its workspace is in the tree again when it had been taken out and
+/// the session `starts`; one forgotten leaves it where the user put it.
+pub(crate) fn remember(
+    dir: &Path,
+    cwd: &str,
+    agent: &str,
+    started: u64,
+    starts: bool,
+) -> io::Result<()> {
     let place = crate::workspace::place(Path::new(cwd));
     let workspace = place.workspace.display().to_string();
     let path = if place.worktree == place.workspace {
@@ -55,9 +62,13 @@ pub(crate) fn remember(dir: &Path, cwd: &str, agent: &str, started: u64) -> io::
         workspace.clone()
     };
     change(dir, |folders| {
+        let hidden = !starts
+            && folders
+                .iter()
+                .any(|folder| folder.workspace == workspace && folder.hidden);
         for folder in folders.iter_mut() {
             if folder.workspace == workspace {
-                folder.hidden = false;
+                folder.hidden = hidden;
             }
         }
         match folders.iter_mut().find(|folder| folder.path == path) {
@@ -72,7 +83,7 @@ pub(crate) fn remember(dir: &Path, cwd: &str, agent: &str, started: u64) -> io::
                 workspace,
                 agent: agent.into(),
                 started,
-                hidden: false,
+                hidden,
             }),
         }
     })
@@ -103,13 +114,26 @@ pub(crate) fn add(dir: &Path, cwd: &Path, now: u64) -> io::Result<String> {
     Ok(workspace)
 }
 
-/// Takes the workspace `workspace` out of the tree.
-pub(crate) fn hide(dir: &Path, workspace: &str) -> io::Result<()> {
+/// Takes the workspace `workspace` out of the tree, and keeps it out while
+/// the sessions there, those started before folders were kept too, are
+/// forgotten.
+pub(crate) fn hide(dir: &Path, workspace: &str, now: u64) -> io::Result<()> {
     change(dir, |folders| {
-        for folder in folders {
+        let mut kept = false;
+        for folder in folders.iter_mut() {
             if folder.workspace == workspace {
                 folder.hidden = true;
+                kept = true;
             }
+        }
+        if !kept {
+            folders.push(WorkedFolder {
+                path: workspace.into(),
+                workspace: workspace.into(),
+                agent: String::new(),
+                started: now,
+                hidden: true,
+            });
         }
     })
 }
@@ -170,9 +194,9 @@ mod tests {
     #[test]
     fn each_folder_is_kept_once_the_latest_started_in_first() {
         let machine = machine();
-        remember(&machine.kept, &machine.repo(), "claude", 1).unwrap();
-        remember(&machine.kept, &machine.at("api"), "claude", 2).unwrap();
-        remember(&machine.kept, &machine.repo(), "codex", 3).unwrap();
+        remember(&machine.kept, &machine.repo(), "claude", 1, true).unwrap();
+        remember(&machine.kept, &machine.at("api"), "claude", 2, true).unwrap();
+        remember(&machine.kept, &machine.repo(), "codex", 3, true).unwrap();
 
         assert_eq!(machine.paths(), [machine.repo(), machine.at("api")]);
         let listed = list(&machine.kept).unwrap();
@@ -183,8 +207,8 @@ mod tests {
     #[test]
     fn an_older_session_does_not_take_a_folder_back_in_time() {
         let machine = machine();
-        remember(&machine.kept, &machine.repo(), "codex", 3).unwrap();
-        remember(&machine.kept, &machine.repo(), "claude", 1).unwrap();
+        remember(&machine.kept, &machine.repo(), "codex", 3, true).unwrap();
+        remember(&machine.kept, &machine.repo(), "claude", 1, true).unwrap();
 
         let listed = list(&machine.kept).unwrap();
         assert_eq!((listed[0].agent.as_str(), listed[0].started), ("codex", 3));
@@ -201,7 +225,7 @@ mod tests {
         )
         .unwrap();
 
-        remember(&machine.kept, outside.to_str().unwrap(), "claude", 1).unwrap();
+        remember(&machine.kept, outside.to_str().unwrap(), "claude", 1, true).unwrap();
 
         assert_eq!(machine.paths(), [machine.repo()]);
     }
@@ -209,8 +233,8 @@ mod tests {
     #[test]
     fn a_workspace_taken_out_of_the_tree_is_kept_and_returns_with_the_next_session() {
         let machine = machine();
-        remember(&machine.kept, &machine.repo(), "claude", 1).unwrap();
-        remember(&machine.kept, &machine.at("api"), "claude", 2).unwrap();
+        remember(&machine.kept, &machine.repo(), "claude", 1, true).unwrap();
+        remember(&machine.kept, &machine.at("api"), "claude", 2, true).unwrap();
         let hidden = || {
             let listed = list(&machine.kept).unwrap();
             listed
@@ -219,11 +243,36 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        hide(&machine.kept, &machine.repo()).unwrap();
+        hide(&machine.kept, &machine.repo(), 0).unwrap();
         assert_eq!(hidden(), [true, true]);
 
-        remember(&machine.kept, &machine.repo(), "claude", 3).unwrap();
+        remember(&machine.kept, &machine.repo(), "claude", 3, true).unwrap();
         assert_eq!(hidden(), [false, false]);
+    }
+
+    #[test]
+    fn a_workspace_taken_out_of_the_tree_stays_out_as_its_sessions_are_forgotten() {
+        let machine = machine();
+        remember(&machine.kept, &machine.repo(), "claude", 1, true).unwrap();
+        hide(&machine.kept, &machine.repo(), 0).unwrap();
+
+        remember(&machine.kept, &machine.repo(), "claude", 1, false).unwrap();
+        remember(&machine.kept, &machine.at("api"), "claude", 2, false).unwrap();
+
+        let listed = list(&machine.kept).unwrap();
+        assert!(listed.iter().all(|folder| folder.hidden), "{listed:?}");
+    }
+
+    #[test]
+    fn a_workspace_no_folder_was_kept_for_stays_out_once_taken_out() {
+        let machine = machine();
+        hide(&machine.kept, &machine.repo(), 0).unwrap();
+
+        remember(&machine.kept, &machine.repo(), "claude", 1, false).unwrap();
+
+        let listed = list(&machine.kept).unwrap();
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        assert!(listed[0].hidden);
     }
 
     #[test]
@@ -235,7 +284,7 @@ mod tests {
         assert_eq!(listed()[0].path, machine.repo());
         assert_eq!((listed()[0].agent.as_str(), listed()[0].started), ("", 5));
 
-        hide(&machine.kept, &machine.repo()).unwrap();
+        hide(&machine.kept, &machine.repo(), 0).unwrap();
         add(&machine.kept, &machine.repo, 6).unwrap();
 
         assert_eq!(listed().len(), 1);
@@ -245,11 +294,11 @@ mod tests {
     #[test]
     fn a_folder_that_is_gone_stands_for_its_workspace_until_it_is_back() {
         let machine = machine();
-        remember(&machine.kept, &machine.at("api"), "claude", 1).unwrap();
+        remember(&machine.kept, &machine.at("api"), "claude", 1, true).unwrap();
 
         std::fs::remove_dir(machine.at("api")).unwrap();
         assert_eq!(machine.paths(), [machine.repo()]);
-        remember(&machine.kept, &machine.repo(), "claude", 2).unwrap();
+        remember(&machine.kept, &machine.repo(), "claude", 2, true).unwrap();
         assert_eq!(machine.paths(), [machine.repo()]);
 
         std::fs::create_dir(machine.at("api")).unwrap();
@@ -259,7 +308,7 @@ mod tests {
     #[test]
     fn a_workspace_that_is_gone_is_not_offered_until_it_is_back() {
         let machine = machine();
-        remember(&machine.kept, &machine.repo(), "claude", 1).unwrap();
+        remember(&machine.kept, &machine.repo(), "claude", 1, true).unwrap();
         let elsewhere = machine.kept.with_file_name("elsewhere");
 
         std::fs::rename(&machine.repo, &elsewhere).unwrap();
@@ -275,11 +324,31 @@ mod tests {
         for n in 0..=MOST {
             let path = machine.at(&format!("f{n}"));
             std::fs::create_dir(&path).unwrap();
-            remember(&machine.kept, &path, "claude", n as u64 + 1).unwrap();
+            remember(&machine.kept, &path, "claude", n as u64 + 1, true).unwrap();
         }
 
         let paths = machine.paths();
         assert_eq!(paths.len(), MOST);
         assert!(!paths.contains(&machine.at("f0")));
+    }
+
+    #[test]
+    fn a_workspace_taken_out_with_the_most_kept_already_stays_out() {
+        let machine = machine();
+        for n in 0..MOST {
+            let path = machine.at(&format!("f{n}"));
+            std::fs::create_dir(&path).unwrap();
+            remember(&machine.kept, &path, "claude", n as u64 + 10, true).unwrap();
+        }
+        let other = machine.kept.with_file_name("other");
+        std::fs::create_dir(&other).unwrap();
+        let other = other.display().to_string();
+
+        hide(&machine.kept, &other, MOST as u64 + 10).unwrap();
+        remember(&machine.kept, &other, "claude", 5, false).unwrap();
+
+        let listed = list(&machine.kept).unwrap();
+        let kept = listed.iter().find(|folder| folder.workspace == other);
+        assert!(kept.is_some_and(|folder| folder.hidden), "{kept:?}");
     }
 }

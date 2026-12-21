@@ -188,3 +188,17 @@ function read(storage: DeviceStorage, key: string): unknown {
     return null;
   }
 }
+
+/**
+ * What each of `environments` is called beside the others: with its id where
+ * another is called alike, or every one with its id where that is still not
+ * enough, as no id holds a space or a parenthesis.
+ */
+export function distinctNames(environments: readonly { id: string; name: string }[]): string[] {
+  const names = environments.map(({ id, name }) =>
+    environments.some((other) => other.id !== id && other.name === name) ? `${name} (${id})` : name,
+  );
+  return new Set(names).size === names.length
+    ? names
+    : environments.map(({ id, name }) => `${name} (${id})`);
+}
