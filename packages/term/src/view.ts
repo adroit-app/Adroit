@@ -121,6 +121,7 @@ export class TerminalView {
     this.#closed = true;
     this.#events.abort();
     this.#input.disabled = true;
+    this.element.dataset.focused = "false";
     this.#history.disabled = true;
     clearTimeout(this.#commitTimer);
     this.#observer?.disconnect();

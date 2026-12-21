@@ -64,6 +64,16 @@ try {
     await input.focus();
     await drawn(true, `when typed in again after its tab was left (${move})`);
   }
+
+  // An ended terminal stays on screen, and nothing is typed into it.
+  await input.focus();
+  await drawn(true, "before it ends");
+  await page.evaluate(() => {
+    const view = document.querySelector(".term-view") as HTMLElement;
+    (document.querySelector(".live-detach") as HTMLButtonElement).click();
+    document.body.append(view);
+  });
+  await drawn(false, "once it has ended");
   console.log("Terminal cursor checks passed");
 } finally {
   await browser.close();
