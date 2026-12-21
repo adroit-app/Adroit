@@ -432,11 +432,21 @@ pub async fn run(config: Config) -> io::Result<End> {
         let mut native: Option<native::Native> = None;
         let mut epoch = 0u64;
         let mut retained = None;
+        // Who asked for the sleep being prepared; until it ends, the host
+        // parks as though it hibernated.
+        let mut asked_to_sleep: Option<ClientId> = None;
         let mut ticks = tokio::time::interval(std::time::Duration::from_millis(100));
         loop {
+            if preparing.is_none()
+                && let Some(asker) = asked_to_sleep.take()
+            {
+                private(&mut clients, asker, host::Reply::SleepRefused {
+                    reason: "the session cannot sleep now: it was given input or did not settle in time".into(),
+                })?;
+            }
             let event = tokio::select! {
                 event = inbox.recv() => match event { Some(event) => event, None => break },
-                _ = ticks.tick(), if (config.checkpoint_after.is_some() && checkpoints) || native.is_some() || hub.has_queued() || hub.correspondence() => Event::Tick,
+                _ = ticks.tick(), if (config.checkpoint_after.is_some() && checkpoints) || native.is_some() || asked_to_sleep.is_some() || hub.has_queued() || hub.correspondence() => Event::Tick,
             };
             if matches!(event, Event::Tick) {
                 hub.refresh_inbox(now())?;
@@ -467,6 +477,10 @@ pub async fn run(config: Config) -> io::Result<End> {
                 Event::Gone(client) => {
                     clients.remove(&client);
                     managed.remove(&client);
+                    if asked_to_sleep == Some(client) {
+                        asked_to_sleep = None;
+                        resume_input(&mut preparing, &mut clients)?;
+                    }
                     if native.as_ref().is_some_and(|native| native.owner == client) {
                         native::cancel(&mut native, &mut clients, None)?;
                     } else if let Some(native) = &mut native {
@@ -520,6 +534,50 @@ pub async fn run(config: Config) -> io::Result<End> {
                     native = Some(preparation);
                     continue;
                 }
+                Event::Control(client, host::Request::Sleep) => {
+                    if managed.contains_key(&client) {
+                        clients.remove(&client);
+                        managed.remove(&client);
+                        hub.disconnect(client);
+                        continue;
+                    }
+                    let refusal = if !checkpoints {
+                        Some("its agent cannot keep its place while asleep")
+                    } else if native.is_some() {
+                        Some("it is being continued in a terminal")
+                    } else if asked_to_sleep.is_some() {
+                        Some("it is already going to sleep")
+                    } else if let Some(reason) = hub.sleep_refusal() {
+                        Some(reason)
+                    } else if backlog.load(Ordering::Acquire) != 0 {
+                        Some("its agent has not yet taken all its input")
+                    } else if clients.keys().any(|other| managed.get(other).is_some_and(|relay| !relay.fence || !relay.handoff)) {
+                        Some("a connection that cannot follow it to sleep is open")
+                    } else {
+                        None
+                    };
+                    if let Some(reason) = refusal {
+                        private(&mut clients, client, host::Reply::SleepRefused { reason: format!("the session cannot sleep now: {reason}") })?;
+                        continue;
+                    }
+                    resume_input(&mut preparing, &mut clients)?;
+                    idle.input();
+                    epoch = epoch.checked_add(1).ok_or_else(|| io::Error::other("too many input boundaries"))?;
+                    let instant = std::time::Instant::now();
+                    let mut preparation = crate::idle::Preparing::new(epoch, instant + std::time::Duration::from_secs(15));
+                    for other in clients.keys().copied().filter(|other| *other != client).collect::<Vec<_>>() {
+                        // A connection that is no relay understands no pause, and
+                        // is waited for until it leaves.
+                        preparation.fences.join(other);
+                        if managed.contains_key(&other) {
+                            preparation.paused.insert(other);
+                            private(&mut clients, other, host::Reply::Pause { epoch })?;
+                        }
+                    }
+                    preparing = Some(preparation);
+                    asked_to_sleep = Some(client);
+                    continue;
+                }
                 Event::Control(client, host::Request::CommitNativeTui { epoch: boundary }) => {
                     let instant = std::time::Instant::now();
                     // The backlog is not asked: once ready it can hold only our
@@ -570,7 +628,7 @@ pub async fn run(config: Config) -> io::Result<End> {
                     if preparing.as_ref().is_some_and(|preparation| preparation.parking) {
                         resume_input(&mut preparing, &mut clients)?;
                     } else if let Some(preparation) = &mut preparing {
-                        if fence && (!config.hibernate || handoff) {
+                        if fence && (!(config.hibernate || asked_to_sleep.is_some()) || handoff) {
                             preparation.paused.insert(client);
                             private(&mut clients, client, host::Reply::Pause { epoch: preparation.fences.epoch })?;
                         } else {
@@ -724,6 +782,14 @@ pub async fn run(config: Config) -> io::Result<End> {
                                 let mut activity = hub.activity();
                                 activity.state = adroit_protocol::sessions::SessionState::Sleeping;
                                 let _ = crate::metadata::remember_activity(&metadata, &activity);
+                                if let Some(asker) = asked_to_sleep {
+                                    private(&mut clients, asker, host::Reply::Slept)?;
+                                    if let Some(outbox) = clients.get(&asker) {
+                                        // The marker is written: the sleep holds whether or not
+                                        // the asker reads this.
+                                        let _ = outbox.drain().await;
+                                    }
+                                }
                                 return Ok(End::Sleeping);
                             }
                             idle.input();
@@ -740,10 +806,10 @@ pub async fn run(config: Config) -> io::Result<End> {
                             if let Ok(saved) = saved
                                 && hub.sync().and_then(|()| saved.write(&checkpoint_path)).is_ok() {
                                 retained = Some(hub.position());
-                                if config.hibernate {
+                                if config.hibernate || asked_to_sleep.is_some() {
                                     preparation.parking = true;
                                     preparation.fences = crate::idle::Fences::new(preparation.fences.epoch, instant + std::time::Duration::from_secs(10));
-                                    for &client in clients.keys() {
+                                    for &client in clients.keys().filter(|client| Some(**client) != asked_to_sleep) {
                                         preparation.fences.join(client);
                                     }
                                     for &client in &preparation.paused {

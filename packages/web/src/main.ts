@@ -57,10 +57,10 @@ import {
 import { Endings } from "./ending.ts";
 import {
   DEFAULT,
+  distinctNames,
   type Environment,
   type EnvironmentsReply,
   type EnvironmentsRequest,
-  distinctNames,
   environmentKey,
   forgetGone,
   HIDDEN,
@@ -88,7 +88,7 @@ import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
 import type { Action, Area } from "./keys.ts";
 import { KnownOptions } from "./known-options.ts";
-import { describedBy, panes, type Resource, resourceKey } from "./layout.ts";
+import { describedBy, moveSession, panes, type Resource, resourceKey } from "./layout.ts";
 import { keepLinked } from "./linked.ts";
 import {
   addPrompts,
@@ -146,6 +146,7 @@ import {
   serverBehind,
 } from "./server.ts";
 import { serverNotice } from "./server-notice.ts";
+import { movedAway, type SessionMove, SessionMoves } from "./session-moves.ts";
 import { namePrompts } from "./session-names.ts";
 import { readTarget } from "./session-reading.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
@@ -265,6 +266,8 @@ let neovim: Promise<NeovimLink> | undefined;
 let runAction: (action: Action) => void = () => {};
 takeKept(localStorage);
 const promptDrafts = new PromptDrafts(localStorage);
+// A session moved with its workspace leaves one environment's list and joins another's.
+const sessionMoves = new SessionMoves();
 const knownOptions = new KnownOptions(localStorage);
 // Per window: another window's prompt on its way is not this one's to give back.
 const unsettled = new UnsettledPrompts(sessionStorage);
@@ -1273,16 +1276,42 @@ async function main(): Promise<void> {
     // With nothing in it yet, it would rest folded.
     if (reply.op === "folder_added") place.tree.unfold(reply.path);
   };
-  // Added to the other first, so that a refusal there leaves the workspace where it was.
+  // The machine moves the workspace's sessions with it, or refuses and moves nothing.
   const moveWorkspace = async (from: Place, path: string, to: Place) => {
-    if (!to.link) throw new Error(`${to.name} is not linked`);
-    if (!from.link) throw new Error(`${from.name} is not linked`);
-    const added = await to.link.ask<SessionsReply>("sessions", { op: "add_folder", path });
-    if (added.op === "refused") throw new Error(added.reason);
-    const hidden = await from.link.ask<SessionsReply>("sessions", { op: "hide_folder", path });
-    if (hidden.op === "refused") throw new Error(hidden.reason);
-    if (added.op === "folder_added") to.tree.unfold(added.path);
-    status.say(`Moved ${baseName(path)} to ${to.name}`);
+    const link = from.machine.link;
+    if (!link) throw new Error(`${from.machine.name} is not linked`);
+    const reply = await link.ask<EnvironmentsReply>("environments", {
+      op: "move_workspace",
+      from: from.id,
+      to: to.id,
+      path,
+    });
+    if (reply.op === "refused") throw new Error(reply.reason);
+    if (reply.op !== "moved") return;
+    to.tree.unfold(path);
+    const recoded = reply.sessions.flatMap((session) =>
+      session.was !== undefined && session.code !== undefined && session.was !== session.code
+        ? [`session ${session.was} is now ${session.code}`]
+        : [],
+    );
+    status.say([`Moved ${baseName(path)} to ${to.name}`, ...recoded].join("; "));
+  };
+  /** Shows a session that moved where it went, with its copy and its unsent text. */
+  const following = new Set<string>();
+  const followMove = (move: SessionMove) => {
+    // Its panes show where it was until its copy has moved, and a list that
+    // comes meanwhile would tell of the same move again.
+    const key = `${move.from}\n${move.id}`;
+    if (following.has(key)) return;
+    following.add(key);
+    void conversationCache.move(move.from, move.to, move.id).finally(() => {
+      // Its prompt takes text until its pane is replaced, so its draft goes then.
+      const from = places.get(move.from);
+      const to = places.get(move.to);
+      if (from && to) promptDrafts.move(from.drafts, to.drafts, move.id);
+      contents.replace(moveSession(contents.layout, move.from, move.to, move.id));
+      following.delete(key);
+    });
   };
   const cloneNotices = element("div", { className: "clone-notices" });
   frame.element.append(cloneNotices);
@@ -1910,7 +1939,8 @@ async function main(): Promise<void> {
     try {
       const reply = await link.ask<EnvironmentsReply>("environments", request);
       if (reply.op === "refused") return reply.reason;
-      if (machine.link === link) tellEnvironments(machine, reply.environments);
+      if (reply.op === "environments" && machine.link === link)
+        tellEnvironments(machine, reply.environments);
       return undefined;
     } catch (error) {
       return String(error);
@@ -2359,7 +2389,30 @@ async function main(): Promise<void> {
             .catch(() => {})
             .finally(() => restoring.delete(key));
         }
+        const others = new Map(
+          [...places.values()]
+            .filter((other) => other !== place)
+            .map((other) => [other.key, other.sessions.map((session) => session.id)]),
+        );
+        for (const move of sessionMoves.listed(
+          place.key,
+          place.sessions.map((session) => session.id),
+          listed.map((session) => session.id),
+          others,
+        ))
+          followMove(move);
         place.sessions = listed.map((session) => readings.apply(session));
+        const shown: { machine: string; id: string }[] = [];
+        contents.each((resource) => {
+          if (resource.kind === "session")
+            shown.push({ machine: resource.machine, id: resource.id });
+        });
+        const lists = new Map(
+          [...places.values()]
+            .filter((one) => one.listed)
+            .map((one) => [one.key, one.sessions.map((session) => session.id)]),
+        );
+        for (const move of movedAway(shown, lists)) followMove(move);
         picker?.update();
         sendInitial(place, place.sessions);
         drawTrees();

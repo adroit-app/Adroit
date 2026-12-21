@@ -58,6 +58,13 @@ export class PromptDrafts {
     }
   }
 
+  /** Text left unsent in a conversation that moved goes with it, unless it was written there too. */
+  move(from: string, to: string, session: string): void {
+    const text = this.get(from, session);
+    if (text && !this.get(to, session)) this.put(to, session, text);
+    this.put(from, session, "");
+  }
+
   /** False means only this window retained it; browser persistence failed. */
   put(machine: string, session: string, text: string): boolean {
     const key = this.#key(machine, session);

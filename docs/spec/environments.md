@@ -34,9 +34,21 @@ worked in from several environments, and each shows only its own sessions
 there.
 
 A workspace can be moved from its row's menu to another environment of its
-machine: it is put in that one's tree and taken out of this one's. Its
-sessions and terminals stay in the environment they started in, which goes
-on showing the workspace while they are there.
+machine, and its sessions go with it: the workspace is put in that one's tree
+and taken out of this one's, and the sessions are listed there and no longer
+here. A pane showing one goes on showing it, with its unsent prompt. Its
+terminals stay where they started, which goes on showing the workspace while
+they are there.
+
+A running session is put to sleep, moved, and woken where it went, with that
+environment's variables and tools. Sessions stopped or asleep move as they
+are. The move is refused, and nothing moves, when one of its sessions cannot
+sleep now, is still starting, or waits on a message being handed to it, or
+when the other environment has no profile of the name a session runs with.
+A session started in the workspace while it moves refuses the move too, or,
+once the sessions that go are settled, starts where it was asked when they have
+gone.
+Sessions that continue one conversation move together.
 
 A session or terminal starts in the environment of the row it is started from,
 or else of what the window shows. The settings opened are that environment's,
@@ -70,9 +82,17 @@ same thing.
 
 ## One conversation, one environment
 
-A session belongs to the environment it started in and does not move. The
-tools its agent is given, peer messages, work requests and relays reach only
-that environment.
+A session belongs to one environment at a time: the one it started in, until
+its workspace moves. The tools its agent is given, peer messages, work requests
+and relays reach only that environment.
+
+A session that moves keeps its code unless the other environment has given
+that code already; then it is given a new one, and the one it had is never
+given again where it was. Its task timeline goes with it. When its
+conversation went on in the other environment after it left, the code there
+goes on naming that later session, and the timeline kept there stays. Its
+correspondence, work requests and relays stay where they were: what waited to
+be delivered to it fails, and a relay proposed to it alone is declined.
 
 An agent's own record can be seen from every environment whose profile shares
 its login. While one environment runs or keeps asleep a session on a record,
@@ -138,15 +158,25 @@ object followed by a newline:
 {"op":"add","id":"work","name":"Work"}
 {"op":"rename","id":"work","name":"Office"}
 {"op":"delete","id":"work"}
+{"op":"move_workspace","from":"default","to":"work","path":"/home/me/project"}
 ```
 
-`name` is optional in `add`. Each is answered with the list as it then is, the
-default environment first, or with a refusal. A `watch` is answered with the
-list, and again each time it changes until the client ends the stream:
+`name` is optional in `add`. Each but `move_workspace` is answered with the
+list as it then is, the default environment first, or with a refusal. A
+`watch` is answered with the list, and again each time it changes until the
+client ends the stream:
 
 ```json
 {"op":"environments","environments":[{"id":"default","name":"Default"},{"id":"work","name":"Work"}]}
 {"op":"refused","reason":"…"}
+```
+
+A `move_workspace` moves the workspace at `path` and its sessions, as told
+above, and is answered with the sessions moved, each with its code there and,
+when that changed, `was`, the code it had; or with a refusal:
+
+```json
+{"op":"moved","sessions":[{"id":"…","code":"wxyz","was":"abcd"}]}
 ```
 
 An entry that cannot be used also has `problem`, the reason. A session's own

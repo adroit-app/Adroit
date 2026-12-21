@@ -85,6 +85,10 @@ pub enum Request {
     NativeTui,
     #[serde(rename = "host_native_tui_commit")]
     CommitNativeTui { epoch: u64 },
+    /// Sleep now, whatever the idle timer says: answered with `Slept` just
+    /// before the host ends, or with why not.
+    #[serde(rename = "host_sleep")]
+    Sleep,
     #[serde(rename = "host_attach")]
     Attach {
         version: u32,
@@ -115,6 +119,10 @@ pub enum Reply {
     NativeTuiRefused { reason: String },
     #[serde(rename = "host_native_tui_committed")]
     NativeTuiCommitted { epoch: u64 },
+    #[serde(rename = "host_slept")]
+    Slept,
+    #[serde(rename = "host_sleep_refused")]
+    SleepRefused { reason: String },
     #[serde(rename = "host_attached")]
     Attached {
         version: u32,

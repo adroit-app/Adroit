@@ -37,6 +37,9 @@ if (grep { $_ eq '--bind-before-ready' } @ARGV) {
 open my $saved, '>', $metadata or die "$metadata: $!";
 print $saved encode_json({hello => {op => 'hello', acp => {protocol => 2, sdk => '5.6.1'}, session => $session}, initialized => {protocolVersion => 2}});
 close $saved;
+open my $account, '>', "$socket.account" or die "$socket.account: $!";
+print $account $ENV{ACCOUNT} // '';
+close $account;
 if (grep { $_ eq '--sleep-at-once' } @ARGV) {
     (my $sleeping = $socket) =~ s/\.sock$/.sleeping.json/;
     open my $marker, '>', $sleeping or die "$sleeping: $!";
@@ -67,6 +70,29 @@ while (my $client = $listener->accept) {
             sleep 30;
             exit 0;
         }
+    } elsif (defined $line && $line =~ /"op":"host_sleep"/) {
+        select undef, undef, undef, 1 if grep { $_ eq q(--slow-sleep) } @ARGV;
+        if (grep { $_ eq '--refuse-sleep' } @ARGV) {
+            print $client "\x1e" . encode_json({op => 'host_sleep_refused', reason => 'the session cannot sleep now: its agent is working'}) . "\n";
+            close $client;
+            next;
+        }
+        # Asleep as a host that checkpointed its agent is: a marker for this
+        # launch, the checkpoint it names and the log's lease.
+        (my $base = $socket) =~ s/\.sock$//;
+        open my $marker, '>', "$base.sleeping.json" or die "$base.sleeping.json: $!";
+        print $marker encode_json({version => 1, session => $session, through => 0, instance => $ENV{ADROIT_HOST_INSTANCE}});
+        close $marker;
+        open my $checkpoint, '>', "$base.checkpoint.json" or die "$base.checkpoint.json: $!";
+        print $checkpoint '{}';
+        close $checkpoint;
+        open my $lease, '>>', "$base.lease" or die "$base.lease: $!";
+        close $lease;
+        print $client "\x1e" . encode_json({op => 'host_slept'}) . "\n";
+        close $client;
+        close $listener;
+        unlink $socket;
+        exit 0;
     } elsif (defined $line) {
         print $client qq({"op":"status","waiting":false,"last":0}\n);
     }

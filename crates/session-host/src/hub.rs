@@ -651,6 +651,24 @@ impl Hub {
             && !self.router.has_pending()
     }
 
+    /// Why the session cannot be put to sleep now, in words for the user;
+    /// `None` exactly when it is a checkpoint candidate.
+    pub(crate) fn sleep_refusal(&self) -> Option<&'static str> {
+        if self.acp.protocol != 2 {
+            Some("its agent cannot keep its place while asleep")
+        } else if self.router.is_waiting() {
+            Some("it waits on an answer from the user")
+        } else if self.has_queued() || self.enqueued.is_some() || self.queue_probe.is_some() {
+            Some("it has input queued")
+        } else if self.activity.status().background {
+            Some("its agent has work running in the background")
+        } else if self.router.has_pending() || !self.activity.checkpoint_candidate() {
+            Some("its agent is working")
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn position(&self) -> u64 {
         self.log.last()
     }

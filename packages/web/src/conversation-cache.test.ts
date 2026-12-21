@@ -59,3 +59,52 @@ it("does not recreate a forgotten conversation from a delayed write", async () =
   await vi.advanceTimersByTimeAsync(2000);
   expect(reader).not.toHaveBeenCalled();
 });
+
+it("carries a conversation's copy to the environment it moved to, unless one is there already", async () => {
+  class Kept extends ConversationCache {
+    held = new Map<string, ConversationReplay>();
+    override async get(machine: string, id: string) {
+      return this.held.get(`${machine}/${id}`);
+    }
+    override async put(machine: string, id: string, value: ConversationReplay) {
+      this.held.set(`${machine}/${id}`, value);
+      return true;
+    }
+    override async remove(machine: string, id: string) {
+      this.held.delete(`${machine}/${id}`);
+    }
+  }
+  const cache = new Kept(null);
+  cache.held.set("m/s1", replay);
+  cache.held.set("m/s2", replay);
+  const newer = { ...replay, through: 9 };
+  cache.held.set("m@work/s2", newer);
+
+  await cache.move("m", "m@work", "s1");
+  await cache.move("m", "m@work", "s2");
+
+  expect([...cache.held]).toEqual([
+    ["m@work/s2", newer],
+    ["m@work/s1", replay],
+  ]);
+});
+
+it("keeps copies of a conversation that moved back to where it was", async () => {
+  vi.useFakeTimers();
+  class Recording extends ConversationCache {
+    saved: string[] = [];
+    override async put(machine: string, _id: string, _value: ConversationReplay) {
+      this.saved.push(machine);
+      return true;
+    }
+  }
+  const cache = new Recording(null);
+  await cache.move("m", "m@work", "s");
+  await cache.move("m@work", "m", "s");
+
+  cache.remember("m", "s", () => replay);
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(cache.saved).toEqual(["m"]);
+  vi.useRealTimers();
+});

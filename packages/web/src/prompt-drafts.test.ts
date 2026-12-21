@@ -163,3 +163,25 @@ describe("keeping a public composer draft", () => {
     keptOther.close();
   });
 });
+
+describe("unfinished prompt text of a conversation that moved to another environment", () => {
+  it("goes with it, and is no longer kept where it was", () => {
+    const disk = storage();
+    new PromptDrafts(disk).put("machine", "session", "half written");
+
+    new PromptDrafts(disk).move("machine", "machine@work", "session");
+
+    const drafts = new PromptDrafts(disk);
+    expect(drafts.get("machine@work", "session")).toBe("half written");
+    expect(drafts.get("machine", "session")).toBeUndefined();
+  });
+  it("does not replace text already written for it where it went", () => {
+    const drafts = new PromptDrafts(storage());
+    drafts.put("machine", "session", "older");
+    drafts.put("machine@work", "session", "newer");
+
+    drafts.move("machine", "machine@work", "session");
+
+    expect(drafts.get("machine@work", "session")).toBe("newer");
+  });
+});

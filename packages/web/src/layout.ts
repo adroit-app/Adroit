@@ -82,6 +82,29 @@ export function replaceResource(layout: Layout, id: string, resource: Resource):
   return changed ? { ...layout, tabs } : layout;
 }
 
+/** Every pane showing a session that moved to another environment now shows it there. */
+export function moveSession(layout: Layout, from: string, to: string, id: string): Layout {
+  const move = (node: LayoutNode): LayoutNode => {
+    if (node.kind === "pane") {
+      const { resource } = node;
+      return resource.kind === "session" && resource.machine === from && resource.id === id
+        ? { ...node, resource: { ...resource, machine: to } }
+        : node;
+    }
+    const first = move(node.first);
+    const second = move(node.second);
+    return first === node.first && second === node.second ? node : { ...node, first, second };
+  };
+  let changed = false;
+  const tabs = layout.tabs.map((tab) => {
+    const root = move(tab.root);
+    if (root === tab.root) return tab;
+    changed = true;
+    return { ...tab, root };
+  });
+  return changed ? { ...layout, tabs } : layout;
+}
+
 function ids(node: LayoutNode): string[] {
   return node.kind === "pane" ? [node.id] : [node.id, ...ids(node.first), ...ids(node.second)];
 }

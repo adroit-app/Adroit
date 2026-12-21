@@ -1,6 +1,7 @@
 //! Correspondence kept by a machine, not by either conversation's process.
 
 pub mod imports;
+mod moving;
 mod relay;
 mod requests;
 pub mod timeline;

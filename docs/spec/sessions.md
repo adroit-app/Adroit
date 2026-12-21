@@ -62,7 +62,10 @@ continued conversation keeps the name the user gave it.
 
 Each conversation has a short code beside its name in the tree and tab. The
 code stays through renaming, restarting and continuing the conversation. A
-code is never reassigned to another conversation. Session operations and
+code is never reassigned to another conversation in its environment. A
+conversation moved to another environment keeps its code unless that
+environment has given it already, and is given a new one there then
+([Environments](environments.md#one-conversation-one-environment)). Session operations and
 streams accept the code wherever they accept an Adroit session id; a code
 names the conversation's latest session, while an older session's full id
 still opens that older record.
@@ -132,7 +135,9 @@ continued. Sleeping sessions do not hold a system-sleep inhibitor or expire
 with the stopped-session retention period.
 
 The `[sessions]` setting `idle_seconds` defaults to `1800`; `0` disables
-automatic session sleep for newly started hosts. Sleeping requires a positive
+automatic session sleep for newly started hosts. A session can also be put to sleep
+when its workspace moves to another environment, whatever this setting says.
+Sleeping requires a positive
 adapter checkpoint with no pending requests, user questions or background
 work. Agents without that support stay running.
 
