@@ -92,6 +92,10 @@ export interface SidebarMachine {
   remove?(): void;
   /** Takes the workspace `path`, which nothing is in any more, out of the tree. */
   hideFolder?(path: string): void;
+  /** The machine's other environments the window lists, a workspace can be moved to, by key and name. */
+  elsewhere?(): readonly { key: string; name: string }[];
+  /** Puts the workspace `path` in the environment `to` instead of this one. */
+  moveFolder?(path: string, to: string): void;
   /** Closes, after asking, what `closes` names in the folder called `name`. */
   closeAll?(name: string, closes: Closable): void;
   /** Deletes, after asking, the worktree `path` called `name`, closing first what `closes` names in it. */
@@ -461,6 +465,13 @@ function drawRow(
       drawn.append(rowMenu());
       offerActs(drawn, [
         ...closeActs(row.name, row.closable, place),
+        ...(place.moveFolder && !row.scratch
+          ? (place.elsewhere?.() ?? []).map(({ key, name }) => ({
+              label: `Move to ${name}`,
+              icon: "folder-share" as const,
+              run: () => place.moveFolder?.(row.path, key),
+            }))
+          : []),
         ...(place.hideFolder && !row.scratch
           ? [
               {

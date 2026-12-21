@@ -33,6 +33,11 @@ environment is headed by its machine's name alone. The same folder can be
 worked in from several environments, and each shows only its own sessions
 there.
 
+A workspace can be moved from its row's menu to another environment of its
+machine: it is put in that one's tree and taken out of this one's. Its
+sessions and terminals stay in the environment they started in, which goes
+on showing the workspace while they are there.
+
 A session or terminal starts in the environment of the row it is started from,
 or else of what the window shows. The settings opened are that environment's,
 and say which it is. Sessions waiting on the user are told of from every

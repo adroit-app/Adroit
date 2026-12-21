@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import {
   addable,
+  distinctNames,
   environmentKey,
   forgetGone,
   hideEnvironment,
@@ -139,4 +140,24 @@ it("says why an id cannot be added", () => {
   expect(addable("work", ["default", "work"])).toContain("already");
   for (const id of ["", "Work", "a b", "a".repeat(17)])
     expect(addable(id, [])).toContain("lower-case");
+});
+
+it("tells environments called alike apart by their ids, and leaves the others as named", () => {
+  expect(
+    distinctNames([
+      { id: "work", name: "Work" },
+      { id: "client", name: "Work" },
+      { id: "home", name: "Home" },
+    ]),
+  ).toEqual(["Work (work)", "Work (client)", "Home"]);
+});
+
+it("tells every environment apart by its id where a name is what another is called with its id", () => {
+  expect(
+    distinctNames([
+      { id: "work", name: "Work" },
+      { id: "client", name: "Work" },
+      { id: "home", name: "Work (work)" },
+    ]),
+  ).toEqual(["Work (work)", "Work (client)", "Work (work) (home)"]);
 });
