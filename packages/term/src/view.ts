@@ -201,6 +201,7 @@ export class TerminalView {
     });
     this.#observer = new ResizeObserver(() => {
       this.#dropLeftComposition();
+      this.#showFocus();
       this.#resize();
     });
     this.#observer.observe(this.element);
@@ -209,6 +210,7 @@ export class TerminalView {
     this.#send({ type: "color_scheme", dark: matchMedia("(prefers-color-scheme: dark)").matches });
     this.#input.disabled = false;
     if (this.#focusRequested) this.focus();
+    this.#showFocus();
     this.#send({
       type: "focus_change",
       focused: document.activeElement === this.#input && document.hasFocus(),
@@ -270,6 +272,10 @@ export class TerminalView {
       node.style.fontSize = `${this.#metrics.fontSize}px`;
       node.style.lineHeight = `${this.#metrics.cellHeight}px`;
     }
+  }
+
+  #showFocus(): void {
+    this.element.dataset.focused = String(this.#input.matches(":focus"));
   }
 
   #pointerGeometry() {
@@ -623,6 +629,11 @@ export class TerminalView {
       },
       options,
     );
+    // A focused input taken out of the page tells no focusout; the next focus anywhere does.
+    for (const name of ["focusin", "focusout"] as const)
+      document.addEventListener(name, () => this.#showFocus(), { ...options, capture: true });
+    for (const name of ["focus", "blur"] as const)
+      window.addEventListener(name, () => this.#showFocus(), options);
     this.#input.addEventListener(
       "focus",
       () => this.#send({ type: "focus_change", focused: true }),

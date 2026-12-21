@@ -151,8 +151,10 @@
   opacity: 1;
   overflow: hidden;
 }
-/* The cursor says where typing goes, so only the view typed in has one. */
-.term-view:not(:focus-within) .term-cursor {
+/* The cursor says where typing goes, so only the view typed in has one.
+   Not `:focus-within`: WebKit matches it again when the window comes back,
+   but leaves the cursor styled as it was while the window was away. */
+.term-view:not([data-focused="true"]) .term-cursor {
   display: none;
 }
 .term-cursor-glyph {
