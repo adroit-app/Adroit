@@ -164,9 +164,10 @@ chooses what to read without opening the input keyboard. Swiping the content
 sideways turns to the tab beside it, and so does swiping the details; neither
 goes past the last. A one-finger horizontal drag does not pan the conversation
 or the page. Wide code and
-tables can still be scrolled within their own boundaries; vertical scrolling
-and two-finger zoom remain available. Pinching a file shown sizes what it
-shows instead of the page.
+tables can still be scrolled within their own boundaries, and vertical
+scrolling remains available. Pinching the conversation changes the size of its
+text, which is kept in that browser, and pinching a file shown sizes what it
+shows; elsewhere two fingers zoom the page.
 
 In a browser or a home-screen app, controls stay clear of the device's
 safe areas and the on-screen keyboard. The page remains zoomable.
