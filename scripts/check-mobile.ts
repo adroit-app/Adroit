@@ -273,6 +273,35 @@ try {
       (document.querySelector("adroit-chat")?.shadowRoot?.querySelector(".parts")?.scrollTop ?? 0) >
       0,
   );
+  const edit = page.locator('adroit-chat details[data-entry="wide-path"]');
+  if (!(await edit.evaluate((element) => (element as HTMLDetailsElement).open)))
+    await edit.locator(":scope > summary").click();
+  await edit.locator(".tool-box").waitFor();
+  await page.locator("adroit-chat .parts").evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: 300, y: 500 }],
+  });
+  for (let at = 1; at <= 14; at++) {
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: 300 - at * 13, y: 500 - at * 15 }],
+    });
+    await page.waitForTimeout(20);
+  }
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.waitForFunction(
+    () =>
+      (document.querySelector("adroit-chat")?.shadowRoot?.querySelector(".parts")?.scrollTop ?? 0) >
+      0,
+  );
+  assert.equal(
+    await page.locator("adroit-chat .parts").evaluate((element) => element.scrollLeft),
+    0,
+    "a slanted drag must scroll the conversation down without moving it sideways",
+  );
   await touch.send("Input.dispatchTouchEvent", {
     type: "touchStart",
     touchPoints: [

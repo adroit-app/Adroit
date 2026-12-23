@@ -2235,6 +2235,28 @@ export const PhoneWideMessages: StoryObj = {
           rawOutput: "wide-output".repeat(100),
         },
       },
+      {
+        sessionId: "s",
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "wide-path",
+          title: "Edit a deep file",
+          kind: "edit",
+          status: "completed",
+          content: [
+            {
+              type: "diff",
+              changes: [
+                {
+                  operation: "modify",
+                  path: `/home/user/${"deeply/nested/".repeat(8)}file.ts`,
+                },
+              ],
+              patch: { format: "git_patch", text: "@@ -1 +1 @@\n-before\n+after\n" },
+            },
+          ],
+        },
+      },
     ]),
 };
 
