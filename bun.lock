@@ -33,7 +33,7 @@
       "name": "@adroit/web",
       "dependencies": {
         "@adroit-app/chat-core": "0.22.2",
-        "@adroit-app/chat-ui": "0.22.3",
+        "@adroit-app/chat-ui": "0.22.5",
         "@adroit/chat": "workspace:*",
         "@adroit/link": "workspace:*",
         "@adroit/term": "workspace:*",
@@ -48,7 +48,7 @@
   "packages": {
     "@adroit-app/chat-core": ["@adroit-app/chat-core@0.22.2", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.12.1" } }, "sha512-tTFg5iUW/l0uI2EMIR3qy262+LSoOPlE3hszQqRzzfgrR4rtLYv/Jd8gzdxUZz4g8HLWg3NpxJOHJozhbMm7sg=="],
 
-    "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.22.3", "", { "dependencies": { "@adroit-app/chat-core": "0.22.3", "@agentclientprotocol/sdk": "^2.12.1", "@arto-app/markdown": "^0.50.2", "@tabler/icons": "^3.55.0", "lit": "^3.3.3" } }, "sha512-evF7cKwAuEaNMXRr55rol7yT6WjTk8wRLYsBzl4pjUrQSpHhyw2Y0M96f4QiAz8LpTP3GA/GKN+XMBZXVmChbg=="],
+    "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.22.5", "", { "dependencies": { "@adroit-app/chat-core": "0.22.5", "@agentclientprotocol/sdk": "^2.12.1", "@arto-app/markdown": "^0.50.2", "@tabler/icons": "^3.55.0", "lit": "^3.3.3" } }, "sha512-eXfZkvJLCLu6koXyjNZBwpvoC0w00oDzMaSpS2ovo8CLZPwrUMjOLdOrimXQOPHCyPVYJ9qDKrQLa8WGWl+SFA=="],
 
     "@adroit/chat": ["@adroit/chat@workspace:packages/chat"],
 
@@ -508,7 +508,7 @@
 
     "zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
 
-    "@adroit-app/chat-ui/@adroit-app/chat-core": ["@adroit-app/chat-core@0.22.3", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.12.1" } }, "sha512-eqWpqAaItbDG1SNmlOSaC+nxedyK7p7JAbZV/SQntrS70+bX8CM0fH92G4NMnO2vhSTruJblNdOJuXE9jGwmxg=="],
+    "@adroit-app/chat-ui/@adroit-app/chat-core": ["@adroit-app/chat-core@0.22.5", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.12.1" } }, "sha512-I3oCNux9gbEUKeMZfB1Nn1Hs0lw2sj0A66alx+DMvJxcOCLT4ANVGnr1Z28M3N8tn6NO0JQbU/41dmPpSk5FFg=="],
 
     "@adroit-app/chat-ui/@arto-app/markdown": ["@arto-app/markdown@0.50.2", "", { "dependencies": { "@primer/css": "^22.3.3", "@primer/primitives": "^11.10.0", "@tabler/icons": "^3.52.0", "highlight.js": "^11.12.0", "html2canvas": "^1.4.1", "katex": "^0.19.1", "pele": "^1.13.0" } }, "sha512-POqCKBeZvGLhPhkJ2F4AS6zjbqz6uvFpf9/UT/OB312ZsQ1mwkka2S5RVnx+IqnB5z1LU4hUGXdc8IfHqSusPQ=="],
 
