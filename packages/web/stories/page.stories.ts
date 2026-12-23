@@ -505,6 +505,7 @@ function session(
     stop: async () => {
       screen.update({ ...displayed, running: false, waiting: false });
     },
+    forget: stopped ? () => {} : undefined,
     resume: async (values) => {
       frame.element.dataset.resumedWith = JSON.stringify(values);
       screen.update({ ...displayed, running: true });
@@ -844,6 +845,11 @@ export const SessionWithAFileOpen: StoryObj = {
 /** On a phone: the content alone, the sides put away. */
 export const NarrowSession: StoryObj = {
   render: (_, context) => session("files", context, undefined, true),
+};
+
+/** On a phone, a stopped session: what continues it, in the composer's place. */
+export const NarrowStoppedSession: StoryObj = {
+  render: (_, context) => session("overview", context, undefined, true, true),
 };
 
 /** On a phone, the tree drawn over the content. */

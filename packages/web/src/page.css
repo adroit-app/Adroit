@@ -3021,6 +3021,7 @@ adroit-chat[hidden] {
 /* In the composer's place while the session is stopped. */
 .pane-stopped {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin: 0 16px 14px;
@@ -3031,13 +3032,18 @@ adroit-chat[hidden] {
 }
 .pane-stopped-words {
   display: flex;
-  flex: 1;
+  flex: 1 1 240px;
   flex-direction: column;
   line-height: 1.45;
 }
 .pane-stopped-hint {
   color: var(--text-3);
   font-size: 12px;
+}
+.pane-stopped-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
 }
 .pane-stopped .button {
   height: 30px;
@@ -3076,6 +3082,9 @@ adroit-chat[hidden] {
 .composer-pick:focus-visible {
   outline: 2px solid var(--run);
   outline-offset: 1px;
+}
+.pane-stopped .composer-picks {
+  flex-wrap: wrap;
 }
 .context-item[aria-checked] {
   display: flex;
@@ -4007,6 +4016,7 @@ body.pointer-dragging {
 .text-editor-clash {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 8px 14px;
@@ -4018,7 +4028,7 @@ body.pointer-dragging {
   display: none;
 }
 .text-editor-clash > :first-child {
-  flex: 1;
+  flex: 1 1 320px;
 }
 .text-editor-text {
   flex: 1;

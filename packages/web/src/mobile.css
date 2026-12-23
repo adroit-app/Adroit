@@ -133,6 +133,44 @@
     height: 44px;
     padding-inline: 12px;
   }
+  /* A name with too little room wraps under the icon, out of sight, where an
+     ellipsis would leave a letter of it. */
+  .panel-tab.active {
+    min-width: 44px;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    row-gap: 0;
+    overflow: hidden;
+  }
+  .panel-tab.active > * {
+    flex: none;
+    height: 44px;
+    line-height: 44px;
+  }
+  .panel-tab.active > .icon {
+    align-items: center;
+  }
+  .sidebar-bar {
+    flex-wrap: wrap;
+  }
+  .sidebar-bar .part-toggles {
+    order: 1;
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+  .detail-fold {
+    min-width: 32px;
+    margin: -12px 0 -13px -8px;
+    padding-left: 8px;
+  }
+  .pane-stopped-words,
+  .pane-stopped-actions {
+    flex-basis: 100%;
+  }
+  .pane-stopped .button {
+    flex: 1;
+    justify-content: center;
+  }
   .details-part-head {
     min-height: 44px;
     font-size: 12px;
@@ -174,8 +212,18 @@
     padding: 20px 16px;
   }
   .launch-form {
+    grid-template-columns: minmax(0, 1fr);
     padding: 12px;
-    gap: 10px;
+    gap: 4px;
+  }
+  .launch-form-agent {
+    flex-wrap: wrap;
+  }
+  .launch-where {
+    flex-basis: 160px;
+  }
+  .launch-form-label:not(.launch-form > :first-child) {
+    margin-top: 8px;
   }
   input:not([type="checkbox"]):not([type="range"]),
   select,
@@ -261,6 +309,7 @@
     display: none;
   }
   :root .keys-help-row {
+    grid-template-columns: minmax(0, 1fr) fit-content(42%);
     font-size: 14px;
   }
   .settings-pane:has(.dl-pane) .settings-measure {
@@ -359,6 +408,7 @@
   }
   .settings-page .settings-pane {
     padding-inline: 16px;
+    padding-bottom: 24px;
   }
   .settings-page[data-index="true"] .settings-back,
   .settings-page[data-index="true"] .settings-pane {
@@ -470,7 +520,8 @@
   }
   .settings-page .profiles-save-row {
     position: sticky;
-    bottom: 0;
+    /* Under the page's own padding, which a bar at 0 would stop above. */
+    bottom: -24px;
     z-index: 2;
     padding: 10px 0;
     background: var(--ground);
