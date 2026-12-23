@@ -1,4 +1,0 @@
-WRN 2026-12-11T12:29:26.080 c/nvim.34951.0 server_start:197: Failed to start server: operation not permitted: /tmp/claude-501/nvim.alisue/FgOqsT/nvim.65953.0
-WRN 2026-12-11T12:30:02.554 c/nvim.34951.0 server_start:197: Failed to start server: operation not permitted: /tmp/claude-501/nvim.alisue/2YJnyh/nvim.73690.0
-WRN 2026-12-11T12:30:41.182 c/nvim.34951.0 server_start:197: Failed to start server: operation not permitted: /tmp/claude-501/nvim.alisue/1X9uZj/nvim.81832.0
-WRN 2026-12-11T12:31:48.419 c/nvim.34951.0 server_start:197: Failed to start server: operation not permitted: /tmp/claude-501/nvim.alisue/UoiymQ/nvim.96144.0
