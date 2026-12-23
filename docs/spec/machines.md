@@ -14,8 +14,9 @@ A machine's server carries the page of its own version. It serves the page
 while the top-level boolean `serve_page` in the machine's settings is on,
 which the General settings switch; it is off by default. A change takes effect
 at once, with no restart. Turning it off stops new pages from opening; windows
-already open and paired devices stay linked. `adroit serve --page` serves
-a page from a folder instead, whatever the setting says.
+already open and paired devices stay linked. A browser running from a
+machine's page cannot turn that machine's off, only on. `adroit serve --page`
+serves a page from a folder instead, whatever the setting says.
 
 The page is served to browsers on the machine itself and to what proxies
 there, never over the local network's plain HTTP.

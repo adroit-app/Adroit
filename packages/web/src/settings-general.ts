@@ -35,14 +35,19 @@ export function offersServing(id = DEFAULT): boolean {
   return id === DEFAULT;
 }
 
-export function generalPage(machine: string, ask: AskSettings, environment?: string): HTMLElement {
+export function generalPage(
+  machine: string,
+  ask: AskSettings,
+  environment?: string,
+  servesThisWindow = false,
+): HTMLElement {
   const body = element("div", { className: "settings-general" }, settingsNote("Reading…"));
   void asked(ask, { op: "machine" }).then((reply) => {
     if (reply.op !== "machine") {
       body.replaceChildren(problem(reply));
       return;
     }
-    body.replaceChildren(...rows(machine, reply.settings, ask, environment));
+    body.replaceChildren(...rows(machine, reply.settings, ask, environment, servesThisWindow));
   });
   return body;
 }
@@ -76,6 +81,7 @@ function rows(
   now: MachineSettings,
   ask: AskSettings,
   environment: string | undefined,
+  servesThisWindow: boolean,
 ): HTMLElement[] {
   const keep = keeper(ask);
 
@@ -90,8 +96,13 @@ function rows(
   const page = toggle(now.serve_page ?? false, (on) => {
     void keep({ key: "serve_page", value: on }, page, pageSaid, () => {
       page.checked = !on;
-    });
+    }).then(holdPage);
   });
+  // Only turning it off is refused: a page left open after it was turned off elsewhere may turn it on.
+  const holdPage = () => {
+    page.disabled = servesThisWindow && page.checked;
+  };
+  holdPage();
 
   const announceSaid = saidLine();
   const announce = toggle(now.announce ?? false, (on) => {
@@ -169,7 +180,7 @@ function rows(
             settingRow(
               {
                 label: "Serve the web page",
-                hint: `Adroit in a browser: on ${machine} itself, and on other machines over the HTTPS address tailscale serve gives it. Takes effect at once; a browser still has to be paired.`,
+                hint: `Adroit in a browser: on ${machine} itself, and on other machines over the HTTPS address tailscale serve gives it. Takes effect at once; a browser still has to be paired.${servesThisWindow ? " This window runs from that page, so it cannot turn it off; the desktop app can." : ""}`,
                 said: pageSaid,
               },
               page,

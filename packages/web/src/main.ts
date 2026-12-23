@@ -2078,6 +2078,7 @@ async function main(): Promise<void> {
           done: desktop && settingsWindow ? () => void getCurrentWindow().close() : undefined,
           machine: place.name,
           environment: place.machine.told.length > 1 ? place.id : undefined,
+          servesThisWindow: served && !desktop && place.machine.home,
           ask: (request) =>
             place.link
               ? askSettings(place.link.open("settings"), request)
