@@ -4,7 +4,11 @@
 import { icon } from "./icons.ts";
 import { keepLinksInView, readable } from "./markdown.ts";
 import { drawnDocument } from "./markdown-view.ts";
+import { bindPinch, pinched, type Scales } from "./pinch.ts";
 import { type ByteChannel, dataUrl, decodeText, openFile, shownAs, TEXT_SHOWN } from "./opened.ts";
+
+/** How large a file is drawn, beside its own size. */
+const SCALES: Scales = { min: 0.75, max: 4 };
 
 export interface FileView {
   readonly element: HTMLElement;
@@ -42,6 +46,7 @@ export function fileView(
   const content = Object.assign(document.createElement("div"), { className: "content" });
   keepLinksInView(content);
   content.append(note("Loading…"));
+  bindPinch(content, () => sizing(content));
   element.append(header, content);
 
   // Aborted when the view closes: the file is closed whether it is still
@@ -133,6 +138,30 @@ export function fileView(
       content.replaceChildren();
       shownDocument?.close();
       if (url !== undefined) URL.revokeObjectURL(url);
+    },
+  };
+}
+
+/** Sizes what `content` shows, keeping what is between the fingers there. */
+function sizing(content: HTMLElement) {
+  const drawn = content.querySelector<HTMLElement>(":scope > :is(pre, .markdown, img)");
+  if (!drawn) return undefined;
+  const from = Number(drawn.dataset.scale ?? 1);
+  const width = drawn.offsetWidth / from;
+  let held: { across: number; down: number } | undefined;
+  return {
+    to(factor: number, x: number, y: number) {
+      const scale = pinched(from, factor, SCALES);
+      const box = drawn.getBoundingClientRect();
+      held ??= { across: (x - box.left) / box.width, down: (y - box.top) / box.height };
+      drawn.dataset.scale = String(scale);
+      if (drawn instanceof HTMLImageElement) {
+        drawn.style.maxWidth = "none";
+        drawn.style.width = `${width * scale}px`;
+      } else drawn.style.setProperty("zoom", String(scale));
+      const now = drawn.getBoundingClientRect();
+      content.scrollLeft += now.left + now.width * held.across - x;
+      content.scrollTop += now.top + now.height * held.down - y;
     },
   };
 }

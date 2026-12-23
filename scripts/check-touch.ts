@@ -180,6 +180,56 @@ try {
   await page.screenshot({ path: "dist/shots/touch-details-swiped.png" });
   await drag({ x: 100, y: 700 }, 150, 0);
   assert.equal(await chosen(), titles[0], "a swipe to the right shows the one before");
+  const pageZoom = () => page.evaluate(() => window.visualViewport?.scale);
+  /** Parts two fingers about `at` from `from` pixels apart to `to`. */
+  const pinch = async (at: Point, from: number, to: number) => {
+    const fingers = (apart: number) => [
+      { x: at.x - apart / 2, y: at.y, id: 1 },
+      { x: at.x + apart / 2, y: at.y, id: 2 },
+    ];
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: fingers(from),
+    });
+    for (let step = 1; step <= 10; step++) {
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: fingers(from + ((to - from) * step) / 10),
+      });
+      await page.waitForTimeout(16);
+    }
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(100);
+  };
+
+  for (const [story, drawn] of [
+    ["content--markdown-previewed", ".markdown"],
+    ["content--image-previewed", "img"],
+  ] as const) {
+    await open(story);
+    const shown = page.locator(`.file-view > .content > ${drawn}`);
+    await shown.waitFor();
+    await page.waitForTimeout(200);
+    const heading = drawn === "img" ? shown : shown.locator("h1");
+    const height = async () => (await heading.boundingBox())?.height ?? 0;
+    const small = await height();
+    const box = await shown.boundingBox();
+    assert.ok(box && small > 0);
+    const about = { x: 195, y: box.y + box.height / 2 };
+    await pinch(about, 100, 200);
+    assert.ok(Math.abs((await height()) / small - 2) < 0.1, `a pinch sizes ${drawn}`);
+    assert.equal(await pageZoom(), 1, `pinching ${drawn} does not zoom the page`);
+    if (drawn === "img") {
+      const large = await shown.boundingBox();
+      assert.ok(large);
+      assert.ok(
+        Math.abs(large.x + large.width / 2 - about.x) < 3,
+        "what is between the fingers stays there",
+      );
+    }
+    await page.screenshot({ path: `dist/shots/touch-${story}.png` });
+  }
+
   console.log("Touch checks passed");
 } finally {
   await browser.close();

@@ -3,6 +3,7 @@ import { expect, waitFor } from "storybook/test";
 import { content } from "../src/content.ts";
 import { element } from "../src/dom.ts";
 import { Endings } from "../src/ending.ts";
+import { fileView } from "../src/file-view.ts";
 import {
   createLayout,
   openResource,
@@ -16,7 +17,7 @@ import { askDialog } from "../src/machine-add.ts";
 import { machineView } from "../src/machine-view.ts";
 import { bindKeys } from "../src/page-keys.ts";
 import { shell } from "../src/shell.ts";
-import { ADDED } from "./machine.ts";
+import { ADDED, fakeFileStreams, README } from "./machine.ts";
 
 const meta: Meta = { title: "Content" };
 export default meta;
@@ -493,3 +494,18 @@ export const FileOpenedFromAnotherSession: StoryObj = {
     }
   },
 };
+
+function previewed(text: string, mimeType: string): StoryObj {
+  return {
+    render: () => {
+      const frame = shell();
+      frame.center.append(fileView(fakeFileStreams(text, mimeType), "a", () => {}).element);
+      return frame.element;
+    },
+  };
+}
+export const MarkdownPreviewed = previewed(README, "text/markdown");
+export const ImagePreviewed = previewed(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="teal"/></svg>',
+  "image/svg+xml",
+);
