@@ -356,6 +356,7 @@ function drawRow(
     link.dataset.terminal = row.id;
     link.dataset.kind = "terminal";
     if (row.session !== undefined) link.dataset.conversation = row.session;
+    if (!row.running) link.dataset.ended = "";
     if (row.cwd !== null) link.dataset.start = at(newSessionHref(row.cwd));
     if (shown) link.ariaCurrent = "page";
     return link;

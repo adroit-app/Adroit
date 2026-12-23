@@ -2246,8 +2246,11 @@ async function main(): Promise<void> {
       if (target !== shownId(place)) {
         pendingRename = target;
         location.hash = on(place, `#/session/${encodeURIComponent(target)}`);
-      } else if (shownSession !== undefined) shownSession.rename();
-      else pendingRename = target;
+      } else if (shownSession !== undefined) {
+        // The name is written in the content, which the tree covers.
+        if (narrow.matches) frame.toggle("sidebar", false, false);
+        shownSession.rename();
+      } else pendingRename = target;
     },
     terminal(command, row, where) {
       const place = (row?.machine && places.get(row.machine)) || current();

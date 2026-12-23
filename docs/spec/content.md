@@ -153,6 +153,9 @@ is drawn without the machine it came from.
 
 On a phone, the conversation has the screen to itself. The tree and details
 open one at a time over it and can be dismissed by tapping outside them.
+By touch, swiping a session or a terminal of the tree to the left shows its menu
+and the way to stop it, or to forget a stopped session; the swipe alone does
+nothing.
 Phone panel choices do not replace the desktop arrangement. Split panes
 are shown one at a time on a phone, with a touch control to choose between
 them; returning to a wide window restores the split. Splitting and arranging

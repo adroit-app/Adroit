@@ -13,7 +13,9 @@ import {
   type RowAct,
   type RowShape,
   rowEntries,
+  swipeEntries,
 } from "./row-menu.ts";
+import { bindRowSwipe } from "./row-swipe.ts";
 import { status } from "./status-line.ts";
 
 const KINDS: readonly string[] = [
@@ -70,7 +72,33 @@ export interface RowMenuParts {
   environment?(change: EnvironmentChange, machine: string | undefined): void;
 }
 
-/** Shows the menu of the row a context menu was asked of in `tree`. */
+function shapeOf(row: HTMLElement, kind: RowShape["kind"], parts: RowMenuParts): RowShape {
+  const reveal = parts.reveal?.(machineOf(row));
+  return {
+    kind,
+    name: row.querySelector(".list-row-name")?.textContent ?? "",
+    ...(PLACED.includes(kind) ? { path: row.title } : {}),
+    ...(isHeld(row.dataset.environment) ? { environment: row.dataset.environment } : {}),
+    ...(kind === "session" || kind === "terminal"
+      ? { ended: row.dataset.ended !== undefined }
+      : {}),
+    open: row.ariaExpanded === "true",
+    ...(kind === "workspace" || kind === "worktree"
+      ? { starts: "all" as const }
+      : kind === "group" &&
+          (row.dataset.terminalCwd !== undefined || row.dataset.terminalChoose !== undefined)
+        ? { starts: "terminals" as const }
+        : {}),
+    acts: ACTS.get(row) ?? [],
+    ...(reveal ? { reveal: reveal.label } : {}),
+  };
+}
+
+/**
+ * Shows the menu of the row a context menu was asked of in `tree`, and what a
+ * row swiped by touch offers, its menu first: an iPhone asks for no context
+ * menu on a long press.
+ */
 export function bindRowMenu(tree: HTMLElement, parts: RowMenuParts, signal?: AbortSignal): void {
   tree.addEventListener(
     "contextmenu",
@@ -80,23 +108,7 @@ export function bindRowMenu(tree: HTMLElement, parts: RowMenuParts, signal?: Abo
       const kind = row?.dataset.kind;
       if (!row || !isKind(kind)) return;
       event.preventDefault();
-      const reveal = parts.reveal?.(machineOf(row));
-      const shape: RowShape = {
-        kind,
-        name: row.querySelector(".list-row-name")?.textContent ?? "",
-        ...(PLACED.includes(kind) ? { path: row.title } : {}),
-        ...(isHeld(row.dataset.environment) ? { environment: row.dataset.environment } : {}),
-        ...(kind === "session" ? { ended: row.dataset.ended !== undefined } : {}),
-        open: row.ariaExpanded === "true",
-        ...(kind === "workspace" || kind === "worktree"
-          ? { starts: "all" as const }
-          : kind === "group" &&
-              (row.dataset.terminalCwd !== undefined || row.dataset.terminalChoose !== undefined)
-            ? { starts: "terminals" as const }
-            : {}),
-        acts: ACTS.get(row) ?? [],
-        ...(reveal ? { reveal: reveal.label } : {}),
-      };
+      const shape = shapeOf(row, kind, parts);
       // Read now: a row the tree redraws while the menu is open no longer stands in it.
       const at = where(row);
       row.focus({ preventScroll: true });
@@ -114,6 +126,41 @@ export function bindRowMenu(tree: HTMLElement, parts: RowMenuParts, signal?: Abo
       );
     },
     { signal },
+  );
+  bindRowSwipe(
+    tree,
+    {
+      actions(row) {
+        const { kind } = row.dataset;
+        const entries = isKind(kind) ? swipeEntries(shapeOf(row, kind, parts)) : undefined;
+        if (!entries) return [];
+        const at = where(row);
+        return [
+          {
+            label: "More",
+            icon: "dots",
+            run(clientX, clientY) {
+              tree.querySelector(at)?.dispatchEvent(
+                new MouseEvent("contextmenu", {
+                  bubbles: true,
+                  cancelable: true,
+                  clientX,
+                  clientY,
+                }),
+              );
+            },
+          },
+          ...entries.map((entry) => ({
+            label: entry.label,
+            icon: entryIcon(entry),
+            danger: true,
+            run: () => choose(tree, at, entry, parts),
+          })),
+        ];
+      },
+      place: where,
+    },
+    signal,
   );
 }
 

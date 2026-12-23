@@ -1,0 +1,129 @@
+// Checks what is done by moving fingers over the page, with real touches in a real browser.
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { chromium } from "playwright";
+
+type Point = { x: number; y: number };
+
+const browser = await chromium.launch({ args: ["--allow-file-access-from-files"] });
+try {
+  await mkdir("dist/shots", { recursive: true });
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const base = pathToFileURL(resolve("dist/storybook/iframe.html"));
+  const touch = await page.context().newCDPSession(page);
+  const open = (story: string) =>
+    page.goto(`${base}?id=${story}&viewMode=story&globals=theme:light`);
+  /** Moves a finger from `from` by `x`, `y`, and lets it go unless `held`. */
+  const drag = async (from: Point, x: number, y: number, held = false) => {
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: Point[]) =>
+      touch.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await send("touchStart", [from]);
+    for (let at = 1; at <= 10; at++) {
+      await send("touchMove", [{ x: from.x + (x * at) / 10, y: from.y + (y * at) / 10 }]);
+      await page.waitForTimeout(16);
+    }
+    if (!held) await send("touchEnd", []);
+    return () => send("touchEnd", []);
+  };
+
+  const list = ".sidebar-trees .list-rows";
+  const row = (key: string) => page.locator(`${list} > [data-key="${key}"]`);
+  const actions = page.locator(".row-swipe");
+  const middle = async (key: string): Promise<Point> => {
+    const box = await row(key).boundingBox();
+    if (!box) throw new Error(`no row ${key}`);
+    return { x: box.x + box.width * 0.7, y: box.y + box.height / 2 };
+  };
+  const swipe = async (key: string, x: number, y = 0) => drag(await middle(key), x, y);
+  const offered = () => actions.getByRole("button").allInnerTexts();
+  const told = () => page.locator("output.center-content").textContent();
+  const RUNNING = "session:c8wd";
+  const tree = async () => {
+    await open("tree--starting-width");
+    await page.getByTitle(/Show or hide the tree/).first().click();
+    await row(RUNNING).waitFor();
+    await row(RUNNING).scrollIntoViewIfNeeded();
+  };
+
+  await tree();
+  await swipe(RUNNING, -120);
+  assert.deepEqual(await offered(), ["More", "Stop"], "a swiped session offers its actions");
+  assert.equal(await told(), "", "a swipe opens nothing");
+  await page.waitForTimeout(250);
+  const [rowBox, stopBox] = [
+    await row(RUNNING).boundingBox(),
+    await actions.getByRole("button", { name: "Stop" }).boundingBox(),
+  ];
+  assert.ok(rowBox && stopBox);
+  assert.ok(stopBox.width >= 44 && stopBox.height >= 44, "the actions are wide enough to tap");
+  assert.ok(Math.abs(stopBox.y - rowBox.y) < 1, "the actions stand beside their row");
+  assert.ok(stopBox.x >= rowBox.x + rowBox.width, "the row does not cover its actions");
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    390,
+    "a swiped row does not widen the page",
+  );
+  await page.screenshot({ path: "dist/shots/touch-row-swiped.png" });
+
+  await page.touchscreen.tap(rowBox.x + 60, rowBox.y + 20);
+  await actions.waitFor({ state: "detached" });
+  assert.equal(await told(), "", "a tap beside the actions only puts them away");
+  await row(RUNNING).tap();
+  assert.equal(await told(), `Show #/session/c8wd`, "the row opens again after that");
+
+  await tree();
+  await swipe(RUNNING, -120);
+  await page.getByPlaceholder("Filter").fill("map");
+  await page.waitForTimeout(50);
+  assert.deepEqual(await offered(), ["More", "Stop"], "the actions stay as the tree is redrawn");
+  await actions.getByRole("button", { name: "Stop" }).tap();
+  await actions.waitFor({ state: "detached" });
+  await page.locator(`${list} > [data-key="${RUNNING}"][data-ended]`).waitFor();
+  await swipe(RUNNING, -120);
+  assert.deepEqual(await offered(), ["More", "Forget…"], "a stopped session is forgotten instead");
+  await actions.getByRole("button", { name: "Forget…" }).tap();
+  await page.locator("dialog[open]").waitFor();
+
+  await tree();
+  await swipe(RUNNING, -120);
+  await actions.getByRole("button", { name: "More" }).tap();
+  await page.getByRole("menuitem", { name: "Rename" }).waitFor();
+  await actions.waitFor({ state: "detached" });
+
+  await tree();
+  await swipe(RUNNING, -30);
+  await actions.waitFor({ state: "detached" });
+  assert.equal(await told(), "", "a short swipe springs back and opens nothing");
+  await swipe(RUNNING, 120);
+  assert.equal(await actions.count(), 0, "a swipe to the right offers nothing");
+  await swipe("terminal:t3", -120);
+  assert.deepEqual(await offered(), ["More", "Stop"], "a swiped terminal offers its actions");
+  await swipe(RUNNING, -120);
+  await page.waitForTimeout(250);
+  assert.equal(await actions.count(), 1, "one row at a time shows its actions");
+  await swipe("workspace:/Users/me/src/weather-map", -120);
+  await page.waitForTimeout(250);
+  assert.equal(await actions.count(), 0, "a workspace, which has its own menu button, offers none");
+
+  await tree();
+  const trees = page.locator(".sidebar-trees");
+  await trees.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await drag({ x: 150, y: 600 }, -40, -250);
+  await page.waitForFunction(
+    () => (document.querySelector(".sidebar-trees")?.scrollTop ?? 0) > 0,
+    undefined,
+    { timeout: 2000 },
+  );
+  assert.equal(await actions.count(), 0, "scrolling the tree swipes no row");
+  console.log("Touch checks passed");
+} finally {
+  await browser.close();
+}

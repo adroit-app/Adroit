@@ -321,6 +321,48 @@
   }
 }
 
+/* A swiped row and what it uncovers beside it; both follow `--swiped`. */
+.list-rows:has(> .row-swipe) {
+  position: relative;
+}
+.list-row.swiped {
+  transform: translateX(calc(-1 * var(--swiped, 0px)));
+}
+.row-swipe {
+  position: absolute;
+  right: 8px;
+  display: flex;
+  clip-path: inset(0 0 0 calc(100% - var(--swiped, 0px)));
+}
+.row-swipe-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 68px;
+  padding: 0;
+  border: 0;
+  background: var(--select);
+  color: var(--text);
+  font: 500 11px / 1.2 var(--sans);
+}
+.row-swipe-action.danger {
+  background: var(--fail);
+  color: #fff;
+}
+.row-swipe-action:last-child {
+  border-radius: 0 6px 6px 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .list-row.swiped:not(.following) {
+    transition: transform 0.18s ease-out;
+  }
+  .row-swipe:not(.following) {
+    transition: clip-path 0.18s ease-out;
+  }
+}
+
 @media (pointer: coarse) {
   .answer-key {
     display: none;
