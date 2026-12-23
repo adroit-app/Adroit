@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entryAction, rowEntries } from "./row-menu.ts";
+import { entryAction, rowEntries, swipeEntries } from "./row-menu.ts";
 
 describe("what a tree row's menu offers", () => {
   it("opens, names, starts beside and stops a session, in groups drawn apart", () => {
@@ -138,5 +138,35 @@ describe("a folder of the machine the app runs on", () => {
       { label: "Copy path", copy: "/w/app" },
       { label: "Reveal in Finder", reveal: "/w/app" },
     ]);
+  });
+});
+
+describe("what swiping a tree row offers", () => {
+  it("stops a session, and forgets one that has ended", () => {
+    expect(swipeEntries({ kind: "session", name: "Fix the bug" })).toEqual([
+      { label: "Stop", action: "program.stop" },
+    ]);
+    expect(swipeEntries({ kind: "session", name: "Fix the bug", ended: true })).toEqual([
+      { label: "Forget…", action: "session.forget" },
+    ]);
+  });
+
+  it("stops a terminal while it runs", () => {
+    expect(swipeEntries({ kind: "terminal", name: "zsh" })).toEqual([
+      { label: "Stop", action: "program.stop" },
+    ]);
+    expect(swipeEntries({ kind: "terminal", name: "zsh", ended: true })).toEqual([]);
+  });
+
+  it("offers nothing on a row that only folds or opens a file", () => {
+    for (const kind of [
+      "environment",
+      "workspace",
+      "group",
+      "worktree",
+      "file",
+      "directory",
+    ] as const)
+      expect(swipeEntries({ kind, name: "app" })).toBeUndefined();
   });
 });

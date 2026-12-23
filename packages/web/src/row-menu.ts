@@ -34,7 +34,7 @@ export interface RowShape {
     | "directory";
   name: string;
   path?: string;
-  /** Whether a session's agent has ended, so it can be forgotten rather than stopped. */
+  /** Whether a session's agent has ended, so it can be forgotten rather than stopped, or a terminal's program has. */
   ended?: boolean;
   /** Whether a row that folds is open. */
   open?: boolean;
@@ -133,6 +133,18 @@ export function rowEntries(row: RowShape): Entry[] {
         acts(row, true),
       ]);
   }
+}
+
+/** What swiping a row offers beside its menu; undefined for a row that is not swiped. */
+export function swipeEntries(row: RowShape): Entry[] | undefined {
+  if (row.kind === "session")
+    return [
+      row.ended
+        ? { label: "Forget…", action: "session.forget" }
+        : { label: "Stop", action: "program.stop" },
+    ];
+  if (row.kind === "terminal") return row.ended ? [] : [{ label: "Stop", action: "program.stop" }];
+  return undefined;
 }
 
 function acts(row: RowShape, last: boolean): Entry[] {

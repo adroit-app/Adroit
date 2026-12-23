@@ -153,14 +153,20 @@ is drawn without the machine it came from.
 
 On a phone, the conversation has the screen to itself. The tree and details
 open one at a time over it and can be dismissed by tapping outside them.
+By touch, swiping a session or a terminal of the tree to the left shows its menu
+and the way to stop it, or to forget a stopped session; the swipe alone does
+nothing.
 Phone panel choices do not replace the desktop arrangement. Split panes
 are shown one at a time on a phone, with a touch control to choose between
 them; returning to a wide window restores the split. Splitting and arranging
 panes are desktop operations and are unavailable on a phone. Touch navigation
-chooses what to read without opening the input keyboard. A one-finger
-horizontal drag does not pan the conversation or the page. Wide code and
+chooses what to read without opening the input keyboard. Swiping the content
+sideways turns to the tab beside it, and so does swiping the details; neither
+goes past the last. A one-finger horizontal drag does not pan the conversation
+or the page. Wide code and
 tables can still be scrolled within their own boundaries; vertical scrolling
-and two-finger zoom remain available.
+and two-finger zoom remain available. Pinching a file shown sizes what it
+shows instead of the page.
 
 In a browser or a home-screen app, controls stay clear of the device's
 safe areas and the on-screen keyboard. The page remains zoomable.
