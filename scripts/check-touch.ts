@@ -46,7 +46,10 @@ try {
   const RUNNING = "session:c8wd";
   const tree = async () => {
     await open("tree--starting-width");
-    await page.getByTitle(/Show or hide the tree/).first().click();
+    await page
+      .getByTitle(/Show or hide the tree/)
+      .first()
+      .click();
     await row(RUNNING).waitFor();
     await row(RUNNING).scrollIntoViewIfNeeded();
   };
@@ -123,6 +126,60 @@ try {
     { timeout: 2000 },
   );
   assert.equal(await actions.count(), 0, "scrolling the tree swipes no row");
+
+  const shows = async (expected: string, why: string) =>
+    assert.equal(await page.locator(".layout-shown").textContent(), expected, why);
+  const focused = () => page.evaluate(() => document.activeElement?.tagName);
+  const pane = { x: 300, y: 600 };
+  await open("tree-open--from-the-tree");
+  const sessions = page.locator(`${list} > a.session[data-key]`);
+  await sessions.first().waitFor({ state: "attached" });
+  const [a, b, c] = await sessions.evaluateAll((all) =>
+    all.map((one) => {
+      one.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: true }),
+      );
+      return (one as HTMLElement).dataset.session;
+    }),
+  );
+  const rest = (await page.locator(".layout-shown").textContent())?.split(" ").slice(0, -1);
+  assert.ok(a && b && c && rest);
+  const names = [...rest, (await page.locator(".layout-shown").textContent())?.split("*")[1]];
+  const at = (chosen: number) =>
+    names.map((name, nth) => (nth === chosen ? `*${name}` : name)).join(" ");
+  const last = names.length - 1;
+  await shows(at(last), "every session has a tab, the last one shown");
+  await drag(pane, -150, 10);
+  await shows(at(last), "a swipe goes no further than the last tab");
+  await drag({ x: 100, y: 600 }, 150, 10);
+  await shows(at(last - 1), "a swipe to the right shows the tab before");
+  assert.notEqual(await focused(), "TEXTAREA", "a swipe opens no keyboard");
+  await drag(pane, -150, 10);
+  await shows(at(last), "a swipe to the left shows the next tab");
+  await drag({ x: 100, y: 600 }, 60, 150);
+  await shows(at(last), "a slanted drag changes no tab");
+  await drag({ x: 10, y: 600 }, 200, 0);
+  await shows(at(last), "a drag from the window's edge is left to the system");
+  for (let left = last; left > 0; left--) await drag({ x: 100, y: 600 }, 150, 0);
+  await shows(at(0), "the first tab is reached");
+  await drag({ x: 100, y: 600 }, 150, 0);
+  await shows(at(0), "a swipe goes no further than the first tab");
+
+  await open("page--session-with-overview");
+  await page
+    .getByTitle(/Show or hide the details/)
+    .first()
+    .click();
+  const chosen = () => page.locator(".details .panel-tab.active").getAttribute("title");
+  const titles = await page
+    .locator(".details .panel-tabs > .panel-tab")
+    .evaluateAll((all) => all.map((one) => (one as HTMLElement).title));
+  await page.locator(`.details .panel-tab[title="${titles[0]}"]`).click();
+  await drag({ x: 300, y: 700 }, -150, 0);
+  assert.equal(await chosen(), titles[1], "a swipe to the left shows the details' next tab");
+  await page.screenshot({ path: "dist/shots/touch-details-swiped.png" });
+  await drag({ x: 100, y: 700 }, 150, 0);
+  assert.equal(await chosen(), titles[0], "a swipe to the right shows the one before");
   console.log("Touch checks passed");
 } finally {
   await browser.close();

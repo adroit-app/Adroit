@@ -46,6 +46,7 @@ import {
 import { pointerDrag } from "./pointer-drag.ts";
 import type { SessionScreen } from "./session-screen.ts";
 import type { Crumb, Keep, Shell } from "./shell.ts";
+import { bindSideSwipe } from "./side-swipe.ts";
 import type { OpenWhere } from "./sidebar.ts";
 import { NARROW_QUERY } from "./sides.ts";
 import { resizeRatio, splitTracks } from "./split-geometry.ts";
@@ -208,6 +209,15 @@ export function content(frame: Shell, parts: ContentParts) {
     tree,
   );
   root.append(parking);
+  bindSideSwipe(
+    tree,
+    narrow,
+    (step) => {
+      const next = layout.tabs[layout.tabs.findIndex((tab) => tab.id === layout.active) + step];
+      if (next) update(selectTab(layout, next.id), true);
+    },
+    inputEvents.signal,
+  );
   const empty = element(
     "div",
     { className: "center-content note-page" },

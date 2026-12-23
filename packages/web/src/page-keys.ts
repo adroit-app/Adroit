@@ -7,7 +7,7 @@ import { showKeyList } from "./key-list.ts";
 import { pageFirst } from "./key-order.ts";
 import { type Action, type Area, Keys, keyName } from "./keys.ts";
 import type { Restarted } from "./server.ts";
-import type { Shell } from "./shell.ts";
+import { detailsTabs, type Shell } from "./shell.ts";
 import type { OpenWhere } from "./sidebar.ts";
 import { SAVE_EVENT } from "./text-editor.ts";
 
@@ -397,11 +397,7 @@ function selectedRow(frame: Shell): Row | undefined {
 // The details' tab numbered `number`, of those they have, and the details with it.
 function detailsTab(frame: Shell, number: number): void {
   frame.toggle("details", true);
-  const tabs =
-    frame.details
-      .querySelector(".panel-tabs")
-      ?.querySelectorAll<HTMLButtonElement>(":scope > .panel-tab:not([hidden])") ?? [];
-  tabs[number - 1]?.click();
+  detailsTabs(frame.details)[number - 1]?.click();
 }
 
 function areaOf(frame: Shell, active: HTMLElement | undefined): Area {
