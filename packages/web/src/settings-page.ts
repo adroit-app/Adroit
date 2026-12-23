@@ -43,6 +43,8 @@ export interface SettingsParts {
   machine: string;
   /** The id of the environment they are of, where the machine has several. */
   environment?: string;
+  /** Whether this window runs from the page that machine serves. */
+  servesThisWindow?: boolean;
   done?: () => void;
   ask: AskSettings;
   /** Asks the app about the extensions it runs on its own computer, where it is the app. */
@@ -266,7 +268,8 @@ function page(
   chose: (to: SettingsPlace) => void,
   changed: () => void,
 ): HTMLElement[] {
-  if (place === "general") return [generalPage(parts.machine, parts.ask, parts.environment)];
+  if (place === "general")
+    return [generalPage(parts.machine, parts.ask, parts.environment, parts.servesThisWindow)];
   if (place === "programs") return [programsPage(parts.ask)];
   if (place === "connections")
     return [

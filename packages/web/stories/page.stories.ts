@@ -1107,6 +1107,47 @@ export const SettingsGeneral: StoryObj = {
       ),
     );
     expect(scratch.value).toBe("");
+    expect(servingSwitch(canvasElement).disabled).toBe(false);
+  },
+};
+function servingSwitch(canvas: HTMLElement): HTMLInputElement {
+  const found = canvas.querySelector<HTMLInputElement>('input[aria-label="Serve the web page"]');
+  if (!found) throw new Error("the settings are not read yet");
+  return found;
+}
+/** In a browser running from the machine's own page, which it cannot turn off under itself. */
+export const SettingsGeneralFromTheServedPage: StoryObj = {
+  render: () => settings("general", { servesThisWindow: true }),
+  play: async ({ canvasElement }) => {
+    const serving = await waitFor(() => servingSwitch(canvasElement));
+    expect(serving.checked).toBe(true);
+    expect(serving.disabled).toBe(true);
+  },
+};
+/** The page was turned off elsewhere while this browser had it open. */
+export const SettingsGeneralFromAPageNoLongerServed: StoryObj = {
+  render: () =>
+    settings("general", {
+      servesThisWindow: true,
+      ask: async (request) => {
+        if (request.op === "set_machine") return { op: "set" };
+        const reply = await ASK_SETTINGS(request);
+        return reply.op === "machine"
+          ? { ...reply, settings: { ...reply.settings, serve_page: false } }
+          : reply;
+      },
+    }),
+  play: async ({ canvasElement }) => {
+    const serving = await waitFor(() => servingSwitch(canvasElement));
+    expect(serving.disabled).toBe(false);
+    serving.click();
+    await waitFor(() =>
+      expect(serving.closest(".settings-row")?.querySelector(".settings-said")?.textContent).toBe(
+        "",
+      ),
+    );
+    expect(serving.checked).toBe(true);
+    expect(serving.disabled).toBe(true);
   },
 };
 export const SettingsAppearance: StoryObj = { render: () => settings("appearance") };
