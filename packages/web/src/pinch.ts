@@ -5,12 +5,26 @@ export interface Scales {
   max: number;
 }
 
+/** The sizes the conversation's text can be drawn at. */
+export const CHAT_SCALES: Scales = { min: 0.8, max: 2.4 };
+
 /** Every size is a whole number of these, so that fingers held still change nothing. */
 const STEPS = 20;
+
+const CHAT = "adroit.chat-scale";
 
 /** The size `from` becomes with the fingers `factor` times as far apart as they began. */
 export function pinched(from: number, factor: number, { min, max }: Scales): number {
   return Math.min(max, Math.max(min, Math.round(from * factor * STEPS) / STEPS));
+}
+
+export function keptChatScale(keep: Pick<Storage, "getItem">): number | undefined {
+  const kept = Number(keep.getItem(CHAT));
+  return kept >= CHAT_SCALES.min && kept <= CHAT_SCALES.max ? kept : undefined;
+}
+
+export function keepChatScale(keep: Pick<Storage, "setItem">, scale: number): void {
+  keep.setItem(CHAT, String(scale));
 }
 
 export interface Pinching {

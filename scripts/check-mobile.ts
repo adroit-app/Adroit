@@ -305,22 +305,22 @@ try {
   await touch.send("Input.dispatchTouchEvent", {
     type: "touchStart",
     touchPoints: [
-      { x: 155, y: 300, id: 1 },
-      { x: 235, y: 300, id: 2 },
+      { x: 155, y: 26, id: 1 },
+      { x: 235, y: 26, id: 2 },
     ],
   });
   for (let at = 1; at <= 10; at++) {
     await touch.send("Input.dispatchTouchEvent", {
       type: "touchMove",
       touchPoints: [
-        { x: 155 - at * 5, y: 300, id: 1 },
-        { x: 235 + at * 5, y: 300, id: 2 },
+        { x: 155 - at * 5, y: 26, id: 1 },
+        { x: 235 + at * 5, y: 26, id: 2 },
       ],
     });
     await page.waitForTimeout(20);
   }
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  console.log("pinch", await page.evaluate(() => window.visualViewport?.scale));
+  // The conversation sizes its own text instead, which check-touch.ts checks.
   await page.waitForFunction(() => (window.visualViewport?.scale ?? 1) > 1);
   await touch.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
   await touch.detach();

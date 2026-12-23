@@ -202,6 +202,30 @@ try {
     await page.waitForTimeout(100);
   };
 
+  await open("page--phone-wide-messages");
+  const chat = page.locator("adroit-chat");
+  await chat.locator("table").first().waitFor();
+  const textSize = () =>
+    chat
+      .locator(".parts p")
+      .first()
+      .evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+  const before = await textSize();
+  await pinch({ x: 195, y: 400 }, 100, 150);
+  assert.ok(Math.abs((await textSize()) / before - 1.5) < 0.05, "a pinch sizes the text with it");
+  assert.equal(await pageZoom(), 1, "pinching the conversation does not zoom the page");
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    390,
+    "larger text does not widen the page",
+  );
+  await page.screenshot({ path: "dist/shots/touch-chat-pinched.png" });
+  await chat.locator(".draft textarea").fill("hello");
+  const send = await chat.getByRole("button", { name: /^Send/ }).boundingBox();
+  assert.ok(send && send.x + send.width <= 390, "larger text leaves Send within reach");
+  await pinch({ x: 195, y: 400 }, 150, 100);
+  assert.ok(Math.abs((await textSize()) / before - 1) < 0.05, "a pinch back sizes it back");
+
   for (const [story, drawn] of [
     ["content--markdown-previewed", ".markdown"],
     ["content--image-previewed", "img"],

@@ -203,7 +203,7 @@
     max-height: 120px;
   }
   adroit-chat {
-    --adroit-chat-font-scale: 1.2;
+    --adroit-chat-font-scale: var(--chat-scale, 1.2);
     max-width: 100%;
     overflow-x: clip;
     overscroll-behavior-x: none;

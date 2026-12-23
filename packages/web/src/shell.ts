@@ -8,6 +8,7 @@ import { type IconName, icon } from "./icons.ts";
 import { keyGlyphs } from "./key-glyph.ts";
 import { type Action, type Area, hints, keysOf, sendKey } from "./keys.ts";
 import { bindPhoneChatPan } from "./phone-chat-pan.ts";
+import { bindPinch, CHAT_SCALES, keepChatScale, keptChatScale, pinched } from "./pinch.ts";
 import { bindSideSwipe } from "./side-swipe.ts";
 import { NARROW_QUERY, onNarrow, type Side, toggled } from "./sides.ts";
 import { modeTip, status } from "./status-line.ts";
@@ -182,6 +183,28 @@ export function shell(keep?: Keep, narrow: Narrow = matchMedia(NARROW_QUERY)): S
   center.tabIndex = -1;
   details.tabIndex = -1;
   const app = element("div", { className: "app" }, header, body, footer);
+  const sizeChat = (scale: number | undefined) => {
+    if (scale !== undefined) app.style.setProperty("--chat-scale", String(scale));
+  };
+  if (keep) sizeChat(keptChatScale(keep));
+  bindPinch(center, (event) => {
+    const chat = event.target instanceof Element ? event.target.closest("adroit-chat") : null;
+    const viewing = event
+      .composedPath()
+      .some((node) => node instanceof Element && node.localName === "adroit-image-viewer");
+    if (!narrow.matches || !chat || viewing) return undefined;
+    const from = Number(getComputedStyle(chat).getPropertyValue("--adroit-chat-font-scale")) || 1;
+    let scale = from;
+    return {
+      to(factor) {
+        scale = pinched(from, factor, CHAT_SCALES);
+        sizeChat(scale);
+      },
+      end() {
+        if (keep && scale !== from) keepChatScale(keep, scale);
+      },
+    };
+  });
   let describing = false;
   let selecting = false;
   let shown = {
