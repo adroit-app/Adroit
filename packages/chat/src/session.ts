@@ -8,12 +8,12 @@ import type {
   ChatConnection,
   ContentBlock,
   ContextBreakdown,
-  McpChange,
-  McpServer,
   CreateElicitationRequest,
   Delivering,
   DeliveryOutcome,
   EarlierHistory,
+  McpChange,
+  McpServer,
   PromptDelivery,
   PromptResponse,
   RequestPermissionRequest,
@@ -48,7 +48,16 @@ type Reply =
   | { op: "caught_up"; last: number }
   | { op: "acp"; acp: Message }
   | { op: "already_answered"; id: unknown }
+  | HostStatus
+  | { op: "standing"; entries: Entry[] }
   | { op: "earlier"; entries: Entry[]; more: boolean };
+
+/** Where the host's log ends, and whether it tells what stands from before an entry. */
+interface HostStatus {
+  op: "status";
+  last: number;
+  standing?: boolean;
+}
 
 /** An entry of the session's log, as the host numbers it. */
 interface Entry {
@@ -72,6 +81,16 @@ const PIECE = 1 << 20;
 
 /** The most entries asked for at once when the reader reaches back past what is held. */
 const EARLIER_RUN = 200;
+
+/**
+ * How many of a conversation's latest entries it is opened with, and the most
+ * that may have come since a saved copy for it to be gone on from: a chat is
+ * drawn at its end, and what is older is asked for as the reader reaches it.
+ */
+const LATEST = 200;
+
+/** The updates that add to what a terminal or a tool already put out. */
+const OUTPUT_CHUNKS: readonly string[] = ["terminal_output_chunk", "tool_call_content_chunk"];
 
 /** The most images read at once: each read holds one of the link's streams, which are limited. */
 const READS_AT_ONCE = 4;
@@ -141,18 +160,15 @@ export function unanswered(error: unknown): boolean {
   return data?.unanswered === true;
 }
 
-/**
- * Subscribes to the session on `stream` from its first entry, or from where
- * `options.resume` ends, and resolves once the host has said which session it
- * holds and what the agent can do.
- */
 export interface SessionChatOptions {
   /** Save lazily: a host can debounce copies of a long conversation. */
   history?(read: (maxUpdates?: number) => ConversationReplay): void;
   /**
    * A saved copy of the conversation to go on from: only what the host logged
-   * after it is asked for. Refused, with an error `resumeRefused` tells, when
-   * the host's log does not go on from where the copy ends.
+   * after it is asked for. Left aside for the conversation's latest entries
+   * when the host logged more than those since. Refused, with an error
+   * `resumeRefused` tells, when the host's log does not go on from where the
+   * copy ends.
    */
   resume?: ConversationReplay;
 }
@@ -164,6 +180,12 @@ export function resumeRefused(error: unknown): boolean {
   return error instanceof Error && error.message === RESUME_REFUSED;
 }
 
+/**
+ * Subscribes to the session on `stream` from its latest entries, or from where
+ * `options.resume` ends, and resolves once the host has said which session it
+ * holds and what the agent can do. From a host that cannot tell what stands
+ * from before them, it subscribes from the first entry instead.
+ */
 export async function sessionChat(
   stream: Channel,
   blobs?: Blobs,
@@ -189,6 +211,19 @@ class Session {
   #batch: { client: ChatClient; notifications: UpdateSessionNotification[] } | null = null;
   #sessionId = "";
   #readOnly = false;
+  /** The saved copy gone on from. */
+  #copy: ConversationReplay | undefined;
+  /** What the host said of its log before the conversation was asked for. */
+  #status: HostStatus | undefined;
+  /** What stands from before the oldest entry held: told first, but no part of the log's run. */
+  #standing: Entry[] = [];
+  /**
+   * Where the output of terminals and tools among what stands lies in the
+   * host's log: told again from history, it would be added to them twice.
+   */
+  #standingOutput = new Set<number>();
+  /** How many of `#log`, from its first, `earlier` read back: what stands is told after them. */
+  #readBack = 0;
   /** Every entry so far, so a chat that connects later is told all of it. */
   readonly #log: Message[] = [];
   /** Where each of `#log` lies in the host's log; 0 where a saved copy did not say. */
@@ -232,16 +267,34 @@ class Session {
     this.#stream = stream;
     this.#blobs = blobs;
     this.#options = options;
-    const resume = options.resume;
-    if (resume) {
-      resume.updates.forEach((params, at) => {
-        this.#log.push({ jsonrpc: "2.0", method: "session/update", params });
-        this.#seqs.push(resume.seqs?.[at] ?? 0);
-      });
-      this.#received = resume.through;
-      this.#toldAfter = resume.through;
-      this.#oldest = resume.seqs ? (resume.seqs[0] ?? resume.through + 1) : null;
+  }
+
+  /** Takes up `copy` as what was told so far. */
+  #goOnFrom(copy: ConversationReplay): void {
+    this.#copy = copy;
+    copy.updates.forEach((params, at) => {
+      this.#log.push({ jsonrpc: "2.0", method: "session/update", params });
+      this.#seqs.push(copy.seqs?.[at] ?? 0);
+    });
+    this.#received = copy.through;
+    this.#toldAfter = copy.through;
+    this.#oldest = copy.seqs ? (copy.seqs[0] ?? copy.through + 1) : null;
+  }
+
+  /** Subscribes to as little of the log as the chat needs to open at its end. */
+  async #subscribe(): Promise<void> {
+    const resume = this.#options.resume;
+    const latest = this.#status?.standing ? Math.max(1, this.#status.last - LATEST + 1) : 1;
+    if (resume && resume.through + 1 >= latest) {
+      this.#goOnFrom(resume);
+    } else {
+      this.#oldest = latest;
+      this.#toldAfter = latest - 1;
     }
+    if (this.#status?.standing && this.#oldest !== null && this.#oldest > 1) {
+      await this.#send({ op: "standing", before: this.#oldest });
+    }
+    await this.#send({ op: "subscribe", from: this.#toldAfter + 1 });
   }
 
   /** The updates logged before those held, told a run at a time as the reader reaches them. */
@@ -266,12 +319,28 @@ class Session {
           this.#shownUpdates.set(update, shown);
           return shown;
         }),
-      );
+      ).then((shown) => shown.filter((_, at) => !this.#standingOutput.has(run[at]?.seq ?? 0)));
+      this.#readBack += run.length;
       this.#log.unshift(...run.map((entry) => entry.acp));
       this.#seqs.unshift(...run.map((entry) => entry.seq));
       this.#historyChanged();
-      if (updates.length > 0 || this.#oldest <= 1) return { updates, more: this.#oldest > 1 };
+      if (updates.length > 0 || this.#oldest <= 1) {
+        const begun = this.#begunBefore(run[0]?.seq ?? 0).map(
+          (message) => message.params as UpdateSessionNotification,
+        );
+        return { updates: [...begun, ...updates], more: this.#oldest > 1 };
+      }
     }
+  }
+
+  /**
+   * What stands from before `seq`, where history read back begins: told first,
+   * so that a turn or a tool begun before it is not shown after it.
+   */
+  #begunBefore(seq: number): Message[] {
+    return this.#standing
+      .filter((entry) => entry.seq < seq && !this.#standingOutput.has(entry.seq))
+      .map((entry) => entry.acp);
   }
 
   #askEarlier(before: number): Promise<{ entries: Entry[]; more: boolean }> {
@@ -309,6 +378,9 @@ class Session {
     });
     void this.#read();
     try {
+      // Answered before `initialize`, as the host answers in order; a host
+      // that does not answer it is told apart by that.
+      await this.#send({ op: "status" });
       // The host already knows its capabilities; ask before it queues the log replay.
       const initialized = await Promise.race([
         this.#ask(INITIALIZE, "initialize", {
@@ -318,10 +390,11 @@ class Session {
         }),
         failed,
       ]);
-      const resume = this.#options.resume;
-      await this.#send({ op: "subscribe", from: resume ? resume.through + 1 : 1 });
+      await this.#subscribe();
       this.#sessionId = await Promise.race([hello, failed]);
-      if (resume) await Promise.race([this.#resumed, failed]);
+      // Waited for where it is short, so the chat is told it at once and does
+      // not reach for earlier history to fill a view about to be filled.
+      if (this.#copy || this.#toldAfter > 0) await Promise.race([this.#resumed, failed]);
       return this.#connection(initialized as Initialized);
     } catch (error) {
       this.#close();
@@ -331,7 +404,7 @@ class Session {
 
   #hello: (session: string) => void = () => {};
   #resume: { resolve(): void; reject(error: Error): void } | undefined;
-  /** Settles once the host has told what follows a saved copy, or that nothing does. */
+  /** Settles once the host has told what it was asked for, or that nothing follows a saved copy. */
   readonly #resumed = new Promise<void>((resolve, reject) => {
     this.#resume = { resolve, reject };
   });
@@ -473,7 +546,15 @@ class Session {
   #connect(client: ChatClient): () => void {
     this.#client = client;
     this.#withdrawAll();
-    for (const message of this.#log) {
+    const told = [
+      ...this.#begunBefore(this.#readBack > 0 ? (this.#seqs[0] ?? 0) : 0),
+      ...this.#log
+        .slice(0, this.#readBack)
+        .filter((_, at) => !this.#standingOutput.has(this.#seqs[at] ?? 0)),
+      ...this.#standing.map((entry) => entry.acp),
+      ...this.#log.slice(this.#readBack),
+    ];
+    for (const message of told) {
       if (message.method === "session/update") this.#update(message);
     }
     if (this.#caughtUp) this.#askOpen();
@@ -525,22 +606,36 @@ class Session {
         return;
       case "truncated":
         this.#toldAfter = reply.first - 1;
-        if (this.#options.resume) this.#refuse();
+        if (this.#copy) this.#refuse();
+        return;
+      case "status":
+        this.#status = reply;
+        return;
+      case "standing":
+        this.#standing = reply.entries;
+        this.#standingOutput = new Set(
+          reply.entries
+            .filter((entry) =>
+              OUTPUT_CHUNKS.includes(
+                (entry.acp.params as UpdateSessionNotification).update.sessionUpdate,
+              ),
+            )
+            .map((entry) => entry.seq),
+        );
         return;
       case "earlier":
         this.#earlierAnswers.shift()?.resolve(reply);
         return;
       case "caught_up":
-        if (this.#options.resume && !this.#caughtUp) {
-          if (
-            reply.last < this.#options.resume.through ||
-            this.#sessionId !== this.#options.resume.sessionId
-          ) {
-            this.#refuse();
-            return;
-          }
-          this.#resume?.resolve();
+        if (
+          this.#copy &&
+          !this.#caughtUp &&
+          (reply.last < this.#copy.through || this.#sessionId !== this.#copy.sessionId)
+        ) {
+          this.#refuse();
+          return;
         }
+        this.#resume?.resolve();
         this.#caughtUp = true;
         this.#historyChanged();
         for (const ready of this.#progress) ready();

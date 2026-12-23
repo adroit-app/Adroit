@@ -1362,6 +1362,7 @@ async fn an_agent_reads_a_stopped_conversation_even_if_its_host_ends_during_the_
                             waiting: false,
                             last: 4,
                             activity: None,
+                            standing: false,
                         })
                         .unwrap(),
                     )

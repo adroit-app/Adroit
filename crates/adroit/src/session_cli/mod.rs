@@ -206,6 +206,7 @@ impl Conversation {
                     waiting,
                     last,
                     activity,
+                    ..
                 }) => {
                     let (state, completed) = activity
                         .map(|one| (Some(one.state), one.completed))

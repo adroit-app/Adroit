@@ -235,7 +235,11 @@ pub(crate) async fn relay_waking(
         let request: SessionRequest = serde_json::from_slice(bytes)?;
         let cached = matches!(
             &request,
-            SessionRequest::Status | SessionRequest::Subscribe { .. } | SessionRequest::Stop
+            SessionRequest::Status
+                | SessionRequest::Earlier { .. }
+                | SessionRequest::Standing { .. }
+                | SessionRequest::Subscribe { .. }
+                | SessionRequest::Stop
         ) || matches!(&request, SessionRequest::Acp { acp } if acp["method"] == "initialize" || acp["method"] == "initialized");
         if cached && let Some(waking) = waking.as_ref() {
             let mut phase = paused.subscribe();
