@@ -9,6 +9,14 @@ export function inDesktopApp(global: object): boolean {
   return "__TAURI_INTERNALS__" in global && !("__ADROIT_MOBILE__" in global);
 }
 
+/**
+ * Whether the page is in the iOS app, whose core opens links for it: its
+ * webview opens no tab.
+ */
+export function inPhoneApp(global: object): boolean {
+  return "__TAURI_INTERNALS__" in global && "__ADROIT_MOBILE__" in global;
+}
+
 /** What keeps the page's own settings, by the protocol it was loaded over. */
 export function keptIn(protocol: string): "browser" | "app" {
   return protocol === "http:" || protocol === "https:" ? "browser" : "app";

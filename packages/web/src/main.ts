@@ -22,7 +22,7 @@ import { addPluginListener, Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { RunCommand, ShowView } from "./added-view.ts";
-import { inDesktopApp, layoutKept } from "./app-shell.ts";
+import { inDesktopApp, inPhoneApp, layoutKept } from "./app-shell.ts";
 import {
   openCachedConversation,
   type Preview,
@@ -122,7 +122,7 @@ import { followMenu } from "./menu.ts";
 import { nativeSession } from "./native-session.ts";
 import { NEOVIM_EVENT, neovimLink } from "./neovim-link.ts";
 import { Notifier } from "./notifier.ts";
-import { openLinksOutside } from "./outside-links.ts";
+import { openFromPhone, openLinksOutside } from "./outside-links.ts";
 import { bindKeys, type Row } from "./page-keys.ts";
 import { addressScreen, pairScreen } from "./pair-screen.ts";
 import { pairWhenAccepted } from "./pairing-attempt.ts";
@@ -249,14 +249,17 @@ if (desktop)
     void window.unminimize().then(() => window.setFocus());
     location.hash = on(place, `#/session/${encodeURIComponent(told.session)}`);
   }).catch((error: unknown) => console.debug("No notification can be chosen", error));
-if (desktop) {
-  const opener = systemOpener(shellHost(desktop));
+/** Opens a link outside the page, where an app carries it; a browser opens its own. */
+const openOutside: ((url: string) => Promise<unknown>) | undefined = desktop
+  ? (url) => systemOpener(shellHost(desktop)).openLink(url)
+  : inPhoneApp(globalThis)
+    ? (url) => openFromPhone(invoke as Invoke, url)
+    : undefined;
+if (openOutside) {
   openLinksOutside(document, location.origin, (url) => {
-    opener
-      .openLink(url)
-      .catch((error: unknown) =>
-        showView("The link could not be opened", element("p", {}, String(error))),
-      );
+    openOutside(url).catch((error: unknown) =>
+      showView("The link could not be opened", element("p", {}, String(error))),
+    );
   });
 }
 let homeName = machineName(location.hostname);
@@ -3005,7 +3008,13 @@ async function showSession(
     shell: desktop ? shellHost(desktop) : undefined,
     onThisMachine: place.machine.home,
     showFile,
-    openTab: (url) => window.open(url, "_blank", "noopener"),
+    openTab: (url) => {
+      if (!openOutside) window.open(url, "_blank", "noopener");
+      else
+        openOutside(url).catch((error) =>
+          showOn(place)("The link could not be opened", element("p", {}, String(error))),
+        );
+    },
     share:
       typeof navigator.share === "function" ? (files) => navigator.share({ files }) : undefined,
     failed: (what, error) => showOn(place)(what, element("p", {}, String(error))),
