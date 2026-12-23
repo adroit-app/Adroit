@@ -373,8 +373,12 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       stoppedHint,
     ),
     stoppedPicks,
-    continueButton,
-    ...(parts.forget ? [forgetButton] : []),
+    element(
+      "div",
+      { className: "pane-stopped-actions" },
+      continueButton,
+      ...(parts.forget ? [forgetButton] : []),
+    ),
   );
   const draw = () => {
     parts.chat.hidden = fileShown || (parts.native?.active() ?? false);

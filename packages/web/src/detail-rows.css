@@ -200,15 +200,21 @@
     visibility: hidden;
   }
 }
-/* With no pointer to come near with, they stand after the facts. */
+/* With no pointer to come near with, they stand after the facts, on a line
+   under the words: beside them, they would leave the words no room. */
 @media (hover: none) {
-  .detail-row {
-    grid-template-columns: 16px minmax(0, 1fr) auto auto;
+  .detail-row:has(> .detail-acts:not([hidden])) > .detail-words {
+    grid-column: 2 / -1;
+  }
+  .detail-row:has(> .detail-acts:not([hidden])) > .detail-end {
+    grid-column: 2;
+    align-self: center;
   }
   .detail-acts {
     position: relative;
     inset: auto;
     margin: -3px 0;
+    grid-column: 3;
     padding-left: 0;
     background: transparent;
     opacity: 1;

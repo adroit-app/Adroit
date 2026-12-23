@@ -286,11 +286,12 @@
 }
 .binding-fields {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 .binding-recorder {
-  flex: 1;
+  flex: 1 1 180px;
   font-family: var(--mono);
   font-size: 12px;
   min-width: 0;
@@ -420,5 +421,8 @@
   }
   .binding-keys {
     flex-basis: 120px;
+  }
+  .binding-action {
+    flex-basis: 140px;
   }
 }
