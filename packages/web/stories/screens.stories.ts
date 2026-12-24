@@ -1,10 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, waitFor } from "storybook/test";
 import { viewed } from "../src/added-view.ts";
 import { showContextMenu } from "../src/context-menu.ts";
 import { chooseFolder } from "../src/folder-dialog.ts";
 import { showKeyList } from "../src/key-list.ts";
-import { keysIn } from "../src/keys.ts";
+import { ACTIONS, does, keysIn, keysOf } from "../src/keys.ts";
 import { pairScreen } from "../src/pair-screen.ts";
+import { type PickerRow, type PickerSources, pickable } from "../src/picker.ts";
 import { showPicker } from "../src/picker-dialog.ts";
 import { entryAction, entryIcon, rowEntries } from "../src/row-menu.ts";
 import { showView } from "../src/view-dialog.ts";
@@ -23,20 +25,165 @@ export const KeyList: StoryObj = {
   },
 };
 
-export const Picker: StoryObj = {
+const PICKED: PickerSources = {
+  places: [
+    {
+      key: "here",
+      name: "studio",
+      home: "/Users/me",
+      sessions: SESSIONS,
+      programs: [
+        {
+          id: "dev",
+          title: null,
+          name: "Dev server",
+          program: "bun",
+          cwd: ROOT,
+          running: true,
+          rows: 24,
+          cols: 80,
+          host: "here",
+          resource: { kind: "terminal", machine: "here", id: "dev" },
+        },
+      ],
+      folders: [ROOT, "/Users/me/src/adroit-chat", "/Users/me/src/arto"],
+    },
+    {
+      key: "far",
+      name: "mini",
+      home: "/Users/me",
+      sessions: [],
+      programs: [],
+      folders: ["/Users/me/src/adroit-chat"],
+    },
+  ],
+  files: {
+    place: "here",
+    root: ROOT,
+    paths: ["packages/chat/src/chat.ts", "packages/web/src/picker.ts", "README.md"],
+  },
+  actions: ACTIONS.filter(pickable).map((action) => {
+    const keys = keysOf(action);
+    return { action, does: does(action), ...(keys === undefined ? {} : { keys }) };
+  }),
+  visited: [],
+};
+
+/** The picker over what a machine has, with `typed` in its field. */
+function picking(
+  typed = "",
+  chosen: (row: PickerRow) => void = () => {},
+  arriving?: Promise<PickerSources>,
+): HTMLElement {
+  let sources = arriving
+    ? {
+        ...PICKED,
+        places: PICKED.places.map((one) => ({ ...one, home: null, sessions: [], folders: [] })),
+      }
+    : PICKED;
+  showPicker({
+    sources: () => sources,
+    async load() {
+      if (arriving) sources = await arriving;
+      return { truncated: false };
+    },
+    list: async (path) => ({
+      op: "listed",
+      path,
+      entries: ["adroit-chat", "arto", "next-Adroit"].map((name) => ({ name, directory: true })),
+      truncated: false,
+    }),
+    repositories: async () => ({ handled: false, choices: [], truncated: false }),
+    browse() {},
+    async scratch() {},
+    async clone() {},
+    choose: chosen,
+    async terminal() {},
+    closed() {},
+  });
+  const input = document.querySelector<HTMLInputElement>(".picker-input");
+  if (input && typed) {
+    input.value = typed;
+    input.dispatchEvent(new Event("input"));
+  }
+  return document.createElement("div");
+}
+
+export const Picker: StoryObj = { render: () => picking() };
+
+export const PickerMatches: StoryObj = { render: () => picking("chat") };
+
+export const PickerActions: StoryObj = { render: () => picking("> pane") };
+
+export const PickerPath: StoryObj = {
+  render: () => picking("~/src/a"),
+  play: async () => {
+    const input = document.querySelector<HTMLInputElement>(".picker-input");
+    if (!input) throw new Error("no picker to type in");
+    const titles = () =>
+      [...document.querySelectorAll(".picker-name")].map((name) => name.textContent);
+    await waitFor(() => expect(titles()).toEqual(["adroit-chat", "arto"]));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    expect(input.value).toBe("~/src/adroit-chat/");
+  },
+};
+
+let enteredRow: PickerRow | undefined;
+let tellPicked = () => {};
+export const PickerOpensAtOnce: StoryObj = {
   render: () => {
-    showPicker({
-      sessions: () => SESSIONS,
-      folders: async () => ({ paths: [ROOT], truncated: false }),
-      repositories: async () => ({ handled: false, choices: [], truncated: false }),
-      browse() {},
-      async scratch() {},
-      async clone() {},
-      choose() {},
-      async terminal() {},
-      closed() {},
+    enteredRow = undefined;
+    return picking("arto", (row) => {
+      enteredRow = row;
     });
-    return document.createElement("div");
+  },
+  play: async () => {
+    const input = document.querySelector<HTMLInputElement>(".picker-input");
+    input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(enteredRow).toMatchObject({ kind: "folder", cwd: "/Users/me/src/arto" });
+  },
+};
+
+/** Enter pressed before the machine told its folders opens the one it then tells. */
+export const PickerOpensWhatArrives: StoryObj = {
+  render: () => {
+    enteredRow = undefined;
+    const arriving = new Promise<PickerSources>((resolve) => {
+      tellPicked = () => resolve(PICKED);
+    });
+    return picking(
+      "arto",
+      (row) => {
+        enteredRow = row;
+      },
+      arriving,
+    );
+  },
+  play: async () => {
+    const input = document.querySelector<HTMLInputElement>(".picker-input");
+    input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(enteredRow).toBeUndefined();
+    tellPicked();
+    await waitFor(() => expect(enteredRow).toMatchObject({ cwd: "/Users/me/src/arto" }));
+  },
+};
+
+/** A path from ~ typed before the machine told where that is goes on once it does. */
+export const PickerPathBeforeHome: StoryObj = {
+  render: () =>
+    picking(
+      "~/src/",
+      undefined,
+      new Promise((resolve) => {
+        tellPicked = () => resolve(PICKED);
+      }),
+    ),
+  play: async () => {
+    const listed = () => document.querySelectorAll(".picker-option").length;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(listed()).toBe(0);
+    tellPicked();
+    await waitFor(() => expect(listed()).toBeGreaterThan(3));
   },
 };
 

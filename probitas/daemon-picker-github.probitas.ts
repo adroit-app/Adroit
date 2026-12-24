@@ -8,7 +8,7 @@ import { DaemonCase } from "./daemon.ts";
 
 const execute = promisify(execFile);
 const dialog = "dialog.command-picker";
-const input = `${dialog} input[aria-label="Find a session or folder"]`;
+const input = `${dialog} input[aria-label="Go to anything by name"]`;
 const queryRow = (query: string) =>
   `${dialog} [role="option"][data-key=${JSON.stringify(`query:${query}`)}]`;
 const cloneRow = (target: string) =>

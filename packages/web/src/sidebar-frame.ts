@@ -114,7 +114,7 @@ export function sidebarFrame(does: EveryEnvironment): SidebarFrame {
       ...(find
         ? [
             {
-              label: "Find a session or folder…",
+              label: "Go to anything…",
               icon: "search" as const,
               run: find,
               ...(found === undefined ? {} : { keys: found }),

@@ -7,7 +7,7 @@ import { DaemonCase } from "./daemon.ts";
 const execute = promisify(execFile);
 const agent = fileURLToPath(new URL("./picker-agent.pl", import.meta.url));
 const picker = "dialog.command-picker";
-const query = `${picker} input[aria-label="Find a session or folder"]`;
+const query = `${picker} input[aria-label="Go to anything by name"]`;
 const chat = ".content-pane adroit-chat";
 const terminal = ".content-pane .terminal-screen";
 async function show(d: DaemonCase) {
@@ -75,7 +75,7 @@ export default scenario("daemon-command-picker", {
         .getByRole("option")
         .first()
         .getAttribute("data-key");
-      expect(first).toBe("scratch");
+      expect(first).toBe(`session:${session}`);
       await input.fill("@waiting");
       const waiting = await b.page
         .locator(picker)
@@ -87,7 +87,7 @@ export default scenario("daemon-command-picker", {
       expect(waiting[0].key).toBe(`session:${session}`);
       await input.fill(`@running ${code}`);
       expect(await b.page.locator(picker).getByRole("option").count()).toBe(1);
-      await input.fill("pkr znh");
+      await input.fill("zenith pick");
       const matched = b.page.locator(picker).getByRole("option").filter({ hasText: title });
       await matched.waitFor();
       expect(await matched.getAttribute("data-key")).toBe(`session:${session}`);
@@ -97,7 +97,7 @@ export default scenario("daemon-command-picker", {
         title,
         first,
         waiting,
-        fuzzy: await matched.textContent(),
+        words: await matched.textContent(),
       };
       await d.capture("daemon-picker-search");
       await input.press("Enter");
@@ -130,7 +130,7 @@ export default scenario("daemon-command-picker", {
     async ({ resources: { daemon: d }, previous }) => {
       const b = d.browser as NonNullable<typeof d.browser>;
       const input = await show(d);
-      await input.fill("wktr");
+      await input.fill("worktree");
       const folder = b.page
         .locator(picker)
         .locator(`[role="option"][data-key=${JSON.stringify(`folder:${d.worktree}`)}]`);

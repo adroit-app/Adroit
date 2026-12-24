@@ -86,7 +86,7 @@ import { forgetAsked, forgetClosedAsked, forgetSessions } from "./forget.ts";
 import { InitialPrompts, joinFirst } from "./initial-prompts.ts";
 import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
-import type { Action, Area } from "./keys.ts";
+import { ACTIONS, type Action, type Area, does, keysOf } from "./keys.ts";
 import { KnownOptions } from "./known-options.ts";
 import { describedBy, moveSession, panes, type Resource, resourceKey } from "./layout.ts";
 import { keepLinked } from "./linked.ts";
@@ -123,10 +123,11 @@ import { nativeSession } from "./native-session.ts";
 import { NEOVIM_EVENT, neovimLink } from "./neovim-link.ts";
 import { Notifier } from "./notifier.ts";
 import { openLinksOutside } from "./outside-links.ts";
-import { bindKeys, type Row } from "./page-keys.ts";
+import { areaNow, bindKeys, type Row } from "./page-keys.ts";
 import { pairScreen } from "./pair-screen.ts";
 import { pairWhenAccepted } from "./pairing-attempt.ts";
 import { pairingNotices } from "./pairing-notices.ts";
+import { type PickerFiles, pickable } from "./picker.ts";
 import { showPicker } from "./picker-dialog.ts";
 import { askProfiles } from "./profiles.ts";
 import { bindPromptDraft, PromptDrafts } from "./prompt-drafts.ts";
@@ -214,6 +215,7 @@ import {
 import { showsAgain, UnsettledPrompts } from "./unsettled.ts";
 import { showView } from "./view-dialog.ts";
 import { fitViewport, keepFocusUnzoomed } from "./viewport.ts";
+import { Visits } from "./visits.ts";
 import { WaitingNotices } from "./waiting-notices.ts";
 import { WindowReadings } from "./window-readings.ts";
 import { followKeptZoom, keptNotify, zoomBy } from "./window-settings.ts";
@@ -546,6 +548,7 @@ async function main(): Promise<void> {
     addEventListener("pointerdown", () => void Notification.requestPermission(), { once: true });
   /** The files open in Adroit's own editor, by what the layout knows each by. */
   const edited = new Map<string, EditedFile>();
+  const visits = new Visits(localStorage);
   addEventListener("beforeunload", (event) => {
     if ([...edited.values()].some((file) => file.unsaved)) event.preventDefault();
   });
@@ -726,6 +729,7 @@ async function main(): Promise<void> {
     },
     selected(resource, view) {
       shownSession = view?.session;
+      if (resource && resource.kind !== "draft") visits.add(resourceKey(resource));
       const place = resource && places.get(resource.machine);
       if (
         view?.waiting &&
@@ -1316,24 +1320,109 @@ async function main(): Promise<void> {
     });
     go(on(place, newSessionHref()), where);
   };
+  // What the machines told the picker last, offered at once while it asks them again.
+  const pickerFolders = new Map<string, readonly string[]>();
+  const pickerFiles = new Map<string, PickerFiles>();
+  const pickerHomes = new Map<string, string>();
+  /** The folder what the window shows of `place` works in. */
+  const shownFolder = (place: Place): string | undefined => {
+    const shown = contents.current;
+    if (shown?.machine !== place.key) return undefined;
+    if (shown.kind === "session")
+      return place.sessions.find((one) => one.id === shown.id)?.cwd || undefined;
+    if (shown.kind === "terminal") {
+      const one = place.terminals.find((terminal) => terminal.id === shown.id);
+      // An editor of another machine's file runs here in no folder of its own.
+      return (one?.editing?.machine === undefined ? one?.cwd : undefined) ?? undefined;
+    }
+    if ("path" in shown) return shown.path.slice(0, shown.path.lastIndexOf("/")) || "/";
+    return shownDraftFolder(place) || undefined;
+  };
   const pick = (place: Place) => {
     const linked = place.link;
     if (!linked) return;
     const operation = ++pickerOperation;
     picker?.close();
+    const folder = shownFolder(place);
+    const filesKey = JSON.stringify([place.key, folder]);
+    const area = areaNow(frame);
+    const offered = ACTIONS.filter(
+      (action) =>
+        pickable(action) &&
+        (area === "files" || !/^(file|directory)\./.test(action)) &&
+        (area === "editor" || action !== "editor.save") &&
+        (desktop !== undefined || !action.startsWith("zoom.")),
+    );
+    const actions = [...offered, "session.scratch" as const].map((action) => {
+      const keys = keysOf(action);
+      return { action, does: does(action), ...(keys === undefined ? {} : { keys }) };
+    });
     picker = showPicker({
-      sessions: () => withoutContinued(place.sessions),
-      folders: async () => {
-        const offered = await machinePlaces(linked);
+      sources: () => {
+        const files = pickerFiles.get(filesKey);
+        const shown = contents.current;
         return {
-          paths: [
-            ...place.folders.map((one) => one.path),
-            ...offered.folders,
-            ...offered.repositories,
-          ],
-          truncated: offered.truncated,
+          places: [place, ...everyPlace().filter((one) => one !== place)].map((one) => ({
+            key: one.key,
+            name: one.name,
+            sessions: withoutContinued(one.sessions),
+            programs: programs.get(one.key) ?? [],
+            folders: [
+              ...one.folders.map(({ path }) => path),
+              ...(pickerFolders.get(one.key) ?? []),
+            ],
+            home: pickerHomes.get(one.key) ?? null,
+          })),
+          ...(files ? { files } : {}),
+          actions,
+          visited: visits.latest,
+          ...(shown ? { shown: resourceKey(shown) } : {}),
         };
       },
+      async load(changed) {
+        let truncated = false;
+        const asked = new Set<string>();
+        const read = async (one: Place) => {
+          const link = one.link;
+          if (!link) return;
+          // A machine's environments share its folders, which are offered once.
+          const first = !asked.has(one.machine.server);
+          asked.add(one.machine.server);
+          const [listed, places] = await Promise.all([
+            link.ask<FileReply>("file", { op: "list", hidden: false }),
+            first ? machinePlaces(link) : undefined,
+          ]);
+          if (listed.op === "listed") pickerHomes.set(one.key, listed.path);
+          pickerFolders.set(one.key, places ? [...places.folders, ...places.repositories] : []);
+          truncated ||= places?.truncated ?? false;
+          changed();
+        };
+        const readFiles = async () => {
+          if (folder === undefined) return;
+          const found = await linked.ask<FileReply>("file", { op: "find", path: folder });
+          if (found.op !== "found") {
+            pickerFiles.delete(filesKey);
+            return;
+          }
+          pickerFiles.clear();
+          pickerFiles.set(filesKey, { place: place.key, root: found.root, paths: found.files });
+          truncated ||= found.truncated;
+          changed();
+        };
+        const others = everyPlace().filter((one) => one !== place);
+        await Promise.all([
+          read(place),
+          readFiles().catch((error: unknown) => console.debug("The picker offers no files", error)),
+          // Another machine that does not answer keeps back only what is its own.
+          ...others.map((one) =>
+            read(one).catch((error: unknown) =>
+              console.debug(`The folders of ${one.name} are not offered`, error),
+            ),
+          ),
+        ]);
+        return { truncated };
+      },
+      list: (path, hidden) => linked.ask<FileReply>("file", { op: "list", path, hidden }),
       browse() {
         void chooseDirectory(place, linked, place.sessions[0]?.cwd ?? "").then((path) => {
           if (path !== null && place.link === linked)
@@ -1452,21 +1541,23 @@ async function main(): Promise<void> {
         });
       },
       choose(row) {
-        if (place.link !== linked) return;
-        if (row.kind === "scratch") {
-          scratchDraft(place);
-          return;
-        }
-        location.hash = on(
-          place,
-          row.kind === "session"
-            ? `#/session/${encodeURIComponent(row.id)}`
-            : newSessionHref(row.cwd),
-        );
+        if (row.kind === "action") return runAction(row.action);
+        if (row.kind === "scratch") return scratchDraft(place);
+        if (row.kind === "program") return go(addressOf(row.program.resource), "tab");
+        const there = places.get(row.place);
+        if (!there) return;
+        if (row.kind === "session") go(on(there, `#/session/${encodeURIComponent(row.id)}`), "tab");
+        else if (row.kind === "folder" && row.cwd !== null)
+          go(on(there, newSessionHref(row.cwd)), "tab");
+        else if (row.kind === "file")
+          openPath(there, row.file, "tab").catch((error: unknown) =>
+            status.failed(`${row.title} could not be opened`, error),
+          );
       },
-      terminal: async (cwd, command) => {
-        if (place.link !== linked) throw new Error("The machine is no longer linked");
-        await openTerminal(place, cwd, command);
+      terminal: async (key, cwd, command) => {
+        const there = places.get(key);
+        if (!there) throw new Error("The environment is no longer in this window");
+        await openTerminal(there, cwd, command);
       },
       closed() {
         picker = undefined;
@@ -2443,6 +2534,7 @@ async function main(): Promise<void> {
           if (current) view.terminal?.update(current);
         });
         contents.refresh();
+        picker?.update();
       },
       issue("terminals"),
     );

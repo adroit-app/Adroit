@@ -567,7 +567,7 @@ const DOES: Readonly<Record<Action, string>> = {
   "terminal_host.restart":
     "Restart the terminal host of the machine selected in the tree, or else of the window, after asking, ending its terminals",
   "tree.filter": "Narrow the tree to what holds the words typed",
-  "picker.open": "Find a session or directory",
+  "picker.open": "Go to a session, terminal, file, directory or action by name",
   "tab.next": "Show the next tab",
   "tab.prev": "Show the previous tab",
   "tab.close": "Close the tab; what it shows keeps running",

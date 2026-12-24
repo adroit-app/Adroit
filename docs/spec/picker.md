@@ -1,4 +1,37 @@
-# Picker sources
+# Picker
+
+The picker goes to anything by its name, from wherever the keys are:
+
+- the sessions, terminals and editors of every machine and environment in the
+  window
+- the folders worked in before, the repositories ghq keeps, and the visible
+  child folders of configured roots
+- the files of the repository that what the window shows works in
+- the actions keys run, told with their keys
+
+Each word typed has to be in a thing's name or in where it is, in any order;
+a session is also found by its code and its agent, and what is on another
+machine or in another environment by that one's name. A word is found as it is
+typed, in any case and width, or as the first letters of consecutive words of
+a name, and never as letters scattered over it. What was found is marked.
+
+The best match comes first, whatever kind of thing it is: a name ahead of a
+place, and among equals what the window showed lately. With nothing typed,
+what waits for the user and what was shown lately come first, and Enter goes
+back to what was shown before.
+
+- `>` offers the actions alone.
+- `@waiting`, `@running`, `@idle` and the other states offer the sessions in
+  that state.
+- A path from `/` or `~` is followed through the machine's folders, those the
+  picker would not offer otherwise included. Tab goes on into the one selected.
+
+Enter opens what is selected: a folder as a new session's draft, a file in the
+editor files open in. Ctrl+s opens a terminal in its folder instead. What the
+window has found opens at once, though a machine or an extension is still
+being asked; what an extension finds is added after it.
+
+## Sources
 
 The picker and the directory chooser offer the folders Adroit has worked in,
 the repositories ghq keeps, and the visible child folders of configured roots.
