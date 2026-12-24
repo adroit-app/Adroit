@@ -3,8 +3,8 @@
 //! The session host numbers what it logs from 1. A client subscribes from the
 //! number after the last one it holds, and the host answers with what it has
 //! logged from there, then `caught_up`, then each entry as it is logged. The
-//! ACP inside an entry is the agent's JSON-RPC message as it was sent; nothing
-//! here reads it.
+//! ACP inside an entry is the agent's JSON-RPC message as it was sent; only
+//! `standing` reads it, for what a client joining late would otherwise miss.
 //!
 //! Each side writes its envelopes as lines, JSON each ended by a newline, and
 //! the stream carries those lines as one run of bytes: a message may hold
@@ -15,9 +15,12 @@
 //! wait for good, and a client that sends one is cut off.
 
 pub mod host;
+mod standing;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+pub use standing::*;
 
 /// The revision of ACP a session host speaks, as it names it when a client
 /// subscribes: the protocol's major version and the SDK release it is built
@@ -63,6 +66,11 @@ pub enum SessionRequest {
     /// The latest `most` entries logged before `before`, answered at once and
     /// needing no subscription: history older than what a client holds.
     Earlier { before: u64, most: u32 },
+    /// What still holds of the entries logged before `before`, answered at
+    /// once and needing no subscription: what a client that subscribes from
+    /// there would otherwise not know. Asked only of a host whose `status`
+    /// says it tells.
+    Standing { before: u64 },
 }
 
 /// What a session host says on a session's stream.
@@ -126,12 +134,19 @@ pub enum SessionReply {
         last: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         activity: Option<crate::sessions::SessionActivity>,
+        /// This host answers `standing`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        standing: bool,
     },
     /// The answer to `earlier`, oldest first, and whether the log still holds
     /// anything older than them.
     Earlier {
         entries: Vec<Entry>,
         more: bool,
+    },
+    /// The answer to `standing`, oldest first.
+    Standing {
+        entries: Vec<Entry>,
     },
 }
 
@@ -231,8 +246,18 @@ mod tests {
                 waiting: true,
                 last: 9,
                 activity: None,
+                standing: false,
             },
             json!({"op": "status", "waiting": true, "last": 9}),
+        );
+        round_trip_reply(
+            SessionReply::Status {
+                waiting: false,
+                last: 9,
+                activity: None,
+                standing: true,
+            },
+            json!({"op": "status", "waiting": false, "last": 9, "standing": true}),
         );
     }
 
@@ -280,6 +305,24 @@ mod tests {
         assert_eq!(seqs(earlier(&log, 5, 2)), (vec![3, 4], false));
         assert_eq!(seqs(earlier(&log, 3, 2)), (vec![], false));
         assert_eq!(seqs(earlier(&log, 99, 100)), ((3..=9).collect(), false));
+    }
+
+    #[test]
+    fn what_stands_is_asked_from_before_an_entry_and_told_as_entries() {
+        round_trip_request(
+            SessionRequest::Standing { before: 40 },
+            json!({"op": "standing", "before": 40}),
+        );
+        round_trip_reply(
+            SessionReply::Standing {
+                entries: vec![Entry {
+                    seq: 2,
+                    at: 0,
+                    acp: json!({}),
+                }],
+            },
+            json!({"op": "standing", "entries": [{"seq": 2, "at": 0, "acp": {}}]}),
+        );
     }
 
     #[test]

@@ -225,7 +225,12 @@ impl Hub {
                     waiting: self.router.is_waiting(),
                     last: self.log.last(),
                     activity: Some(self.activity()),
+                    standing: true,
                 },
+            )]),
+            SessionRequest::Standing { before } => Ok(vec![Out::Client(
+                client,
+                session::standing(self.log.before(before), &self.session, before),
             )]),
             SessionRequest::Earlier { before, most } => Ok(vec![Out::Client(
                 client,
@@ -1312,6 +1317,41 @@ mod tests {
     }
 
     #[test]
+    fn what_stands_of_the_host_s_own_session_is_told_to_the_client_that_asked_alone() {
+        let (mut hub, _dir) = hub(u64::MAX);
+        let options = |session: &str| {
+            json!({"jsonrpc": "2.0", "method": "session/update", "params": {
+                "sessionId": session, "update": {"sessionUpdate": "config_option_update"}}})
+        };
+        hub.from_agent(options("s1"), 0).unwrap();
+        hub.from_agent(options("child"), 0).unwrap();
+        hub.from_agent(update(3), 0).unwrap();
+        let client = hub.connect();
+
+        let out = hub
+            .from_client(client, SessionRequest::Standing { before: 3 }, 0)
+            .unwrap();
+
+        assert_eq!(
+            out,
+            vec![Out::Client(
+                client,
+                SessionReply::Standing {
+                    entries: vec![Entry {
+                        seq: 1,
+                        at: 0,
+                        acp: options("s1")
+                    }]
+                }
+            )]
+        );
+        assert!(
+            hub.from_agent(update(4), 0).unwrap().is_empty(),
+            "asking what stands subscribes no one"
+        );
+    }
+
+    #[test]
     fn a_subscription_to_a_truncated_log_says_where_it_begins_before_the_entries() {
         let (mut hub, _dir) = hub(1);
         hub.from_agent(update(1), 0).unwrap();
@@ -1437,6 +1477,7 @@ mod tests {
                     waiting: false,
                     last: 1,
                     activity: Some(hub.activity()),
+                    standing: true,
                 }
             )]
         );
@@ -1451,6 +1492,7 @@ mod tests {
                     waiting: true,
                     last: 2,
                     activity: Some(hub.activity()),
+                    standing: true,
                 }
             )]
         );

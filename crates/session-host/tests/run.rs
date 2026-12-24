@@ -556,6 +556,7 @@ async fn a_client_s_initialize_is_answered_with_what_the_agent_answered_the_host
                 completed: 0,
                 background: false,
             }),
+            standing: true,
         }
     );
 }

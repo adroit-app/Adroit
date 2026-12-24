@@ -1268,19 +1268,34 @@ async fn sleep_and_wake(reopen: bool, stop: bool) {
     .await
     .expect("the idle host sleeps while its conversation stays open");
     stream.send(SessionRequest::Status).await;
-    loop {
-        let reply: SessionReply = serde_json::from_slice(&stream.next().await).unwrap();
-        if matches!(reply, SessionReply::Status { .. }) {
-            break;
+    stream
+        .send(SessionRequest::Earlier {
+            before: through + 1,
+            most: 1,
+        })
+        .await;
+    stream
+        .send(SessionRequest::Standing {
+            before: through + 1,
+        })
+        .await;
+    let mut answered = Vec::new();
+    while answered.len() < 3 {
+        match serde_json::from_slice(&stream.next().await).unwrap() {
+            SessionReply::Status { .. } => answered.push("status"),
+            SessionReply::Earlier { .. } => answered.push("earlier"),
+            SessionReply::Standing { .. } => answered.push("standing"),
+            _ => {}
         }
     }
+    assert_eq!(answered, ["status", "earlier", "standing"]);
     let SessionsReply::Sessions { sessions, .. } = ask(SessionsRequest::List).await else {
         panic!("expected sessions");
     };
     assert_eq!(
         sessions[0].state,
         Some(adroit_protocol::sessions::SessionState::Sleeping),
-        "status does not wake a parked stream"
+        "reading a parked stream does not wake it"
     );
     if stop {
         std::fs::remove_dir(&workspace).unwrap();
@@ -1331,6 +1346,13 @@ async fn sleep_and_wake(reopen: bool, stop: bool) {
                 break;
             }
         }
+        stream.send(SessionRequest::Standing { before: 1 }).await;
+        assert_eq!(
+            serde_json::from_slice::<SessionReply>(&stream.next().await).unwrap(),
+            SessionReply::Standing {
+                entries: Vec::new()
+            }
+        );
         stream
             .send(SessionRequest::Acp {
                 acp: serde_json::json!({"jsonrpc":"2.0","id":41,"method":"initialize","params":{}}),

@@ -177,15 +177,20 @@ is kept even when the full conversation is large. When reconnecting, a
 saved conversation is shown at once as a read-only preview, and the live
 conversation goes on from it: only what the machine logged after the saved
 part is fetched, so the preview gives way as soon as that has arrived.
-History older than the saved part is fetched as the reader scrolls back to
-it. When the machine's log does not go on from the saved part, the whole
-history is fetched instead. Questions still waiting for an answer are asked
-again however long ago they came. Old permission requests are never
-replayed from the saved copy. Saving is bounded and optional: denied or full
-browser storage does not prevent a live conversation. Forgetting a session
-or removing its machine removes its saved conversation copies too. A brief
-loss of the connection leaves the displayed conversation in place while the
-link reconnects; fresh history replaces the preview when it has caught up.
+Questions still waiting for an answer are asked again however long ago they
+came. Old permission requests are never replayed from the saved copy. Saving
+is bounded and optional: denied or full browser storage does not prevent a
+live conversation. Forgetting a session or removing its machine removes its
+saved conversation copies too. A brief loss of the connection leaves the
+displayed conversation in place while the link reconnects; fresh history
+replaces the preview when it has caught up.
+
+A conversation opens at its end, however long it is: only its latest part is
+fetched, with what still holds from before it, such as the session's settings
+and whether it is running. Older history is fetched as the reader scrolls back
+to it. A conversation with no saved part, or one that went on far beyond it or
+does not go on from it, opens the same way. A session started by an older
+version of Adroit sends the whole history until its host is started anew.
 
 On a phone, settings open as a category list, with a way back to the conversation. Components in the Details panel can be selected and placed by touch without dragging.
 

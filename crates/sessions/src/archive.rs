@@ -49,6 +49,7 @@ pub(crate) async fn sleeping_replies(
             waiting: false,
             last,
             activity: None,
+            standing: true,
         }],
         SessionRequest::Subscribe { from } => {
             let SessionReply::Hello { acp, session, .. } = metadata.hello else {
@@ -80,6 +81,14 @@ pub(crate) async fn sleeping_replies(
         }
         SessionRequest::Earlier { before, most } => {
             vec![adroit_protocol::session::earlier(&entries, *before, *most)]
+        }
+        SessionRequest::Standing { before } => {
+            let SessionReply::Hello { session, .. } = &metadata.hello else {
+                return Err(io::Error::other("the saved handshake does not read"));
+            };
+            vec![adroit_protocol::session::standing(
+                &entries, session, *before,
+            )]
         }
         SessionRequest::Acp { acp } if acp["method"] == "initialize" => acp
             .get("id")
@@ -306,6 +315,13 @@ async fn replay_with(
                     )
                     .await?
                 }
+                SessionRequest::Standing { before } => {
+                    send(
+                        &stream,
+                        &adroit_protocol::session::standing(&entries, &session, before),
+                    )
+                    .await?
+                }
                 SessionRequest::Status => {
                     send(
                         &stream,
@@ -313,6 +329,7 @@ async fn replay_with(
                             waiting: false,
                             last,
                             activity: None,
+                            standing: true,
                         },
                     )
                     .await?

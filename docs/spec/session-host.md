@@ -11,6 +11,17 @@ reconnection while their host stays alive. A client that subscribes from a
 later entry is still sent, before it, every question no one has answered yet
 and the prompt queue as it last changed.
 
+## Opening a conversation at its end
+
+A client that subscribes from a later entry can ask for what still holds from
+before it with `{"op":"standing","before":<entry number>}`, when the host's
+answer to `status` carries `"standing":true`. The host answers that client
+alone with `{"op":"standing","entries":[…]}`, oldest first: the latest entry
+before the one named for each thing the session keeps until it is told anew,
+such as its options, title, plans and whether it is running, with what was
+told of the tools, subagents and terminals still at work. Asking needs no
+subscription, keeps no session awake and wakes none that sleeps.
+
 ## Prompt queue
 
 A client can submit an ACP prompt for a later turn with

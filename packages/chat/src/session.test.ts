@@ -1337,6 +1337,7 @@ describe("resuming from a saved copy of the conversation", () => {
     stream.reply(hello);
     while (!stream.acp().some((m) => m.method === "initialize")) await settle();
     stream.reply(initialized());
+    while (!stream.sent.some((m) => (m as { op: string }).op === "subscribe")) await settle();
     return { chat, histories };
   }
 
@@ -1509,7 +1510,9 @@ describe("history older than what the chat was told", () => {
     });
     stream.reply(hello);
     while (!stream.acp().some((m) => m.method === "initialize")) await settle();
-    stream.reply(initialized(), { op: "caught_up", last: copy.through });
+    stream.reply(initialized());
+    while (!stream.sent.some((m) => (m as { op: string }).op === "subscribe")) await settle();
+    stream.reply({ op: "caught_up", last: copy.through });
     return { connection: await chat, histories };
   }
 
@@ -1672,6 +1675,301 @@ describe("history older than what the chat was told", () => {
 
     expect(await connection.earlier?.()).toEqual({ updates: [], more: false });
     expect(earlierAsked(stream)).toEqual([]);
+  });
+});
+
+describe("opening a long conversation at its end", () => {
+  const status = (last: number) => ({ op: "status", waiting: false, last, standing: true });
+  const options = (seq: number, value: string) => ({
+    seq,
+    at: 0,
+    acp: {
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "s1",
+        update: {
+          sessionUpdate: "config_option_update",
+          configOptions: [
+            { type: "select", id: "model", name: "Model", currentValue: value, options: [] },
+          ],
+        },
+      },
+    },
+  });
+  const asked = (stream: FakeStream, op: string) =>
+    stream.sent.filter((m) => (m as { op: string }).op === op);
+  const copy = (through: number): ConversationReplay => ({
+    sessionId: "s1",
+    through,
+    stopped: false,
+    updates: [update(through, "saved").acp.params as UpdateSessionNotification],
+    seqs: [through],
+  });
+
+  async function subscribed(stream: FakeStream, said: unknown, resume?: ConversationReplay) {
+    const histories: Array<() => ConversationReplay> = [];
+    const chat = sessionChat(stream, undefined, {
+      history: (read) => histories.push(read),
+      ...(resume ? { resume } : {}),
+    });
+    while (!stream.acp().some((m) => m.method === "initialize")) await settle();
+    stream.reply(said, initialized(), hello);
+    while (asked(stream, "subscribe").length === 0) await settle();
+    return { chat, histories };
+  }
+
+  it("asks for the latest entries alone, and for what stands from before them", async () => {
+    const stream = new FakeStream();
+    await subscribed(stream, status(1000));
+
+    expect(asked(stream, "subscribe")).toEqual([{ op: "subscribe", from: 801 }]);
+    expect(asked(stream, "standing")).toEqual([{ op: "standing", before: 801 }]);
+  });
+
+  it("asks for the whole of a short conversation", async () => {
+    const stream = new FakeStream();
+    await subscribed(stream, status(200));
+
+    expect(asked(stream, "subscribe")).toEqual([{ op: "subscribe", from: 1 }]);
+    expect(asked(stream, "standing")).toEqual([]);
+  });
+
+  it("asks a host that cannot tell what stands for the whole conversation", async () => {
+    const stream = new FakeStream();
+    await subscribed(stream, { op: "status", waiting: false, last: 1000 });
+
+    expect(asked(stream, "subscribe")).toEqual([{ op: "subscribe", from: 1 }]);
+    expect(asked(stream, "standing")).toEqual([]);
+  });
+
+  it("shows what stands with the latest entries, and older history once it is asked for", async () => {
+    const stream = new FakeStream();
+    const { chat, histories } = await subscribed(stream, status(1000));
+    stream.reply({ op: "standing", entries: [options(3, "opus")] }, update(1000, "end"), {
+      op: "caught_up",
+      last: 1000,
+    });
+    const connection = await chat;
+    const controller = new ChatController(connection);
+    await connection.replayed();
+    const texts = () =>
+      controller.state.entries.flatMap((entry) =>
+        entry.kind === "agent" ? [JSON.stringify(entry)] : [],
+      );
+
+    expect(controller.state.configOptions).toMatchObject([{ currentValue: "opus" }]);
+    expect(controller.state.earlier?.status).toBe("more");
+    expect(texts().join()).toContain("end");
+    expect(asked(stream, "earlier")).toEqual([]);
+    expect(histories.at(-1)?.().seqs).toEqual([1000]);
+
+    const loading = controller.loadEarlier();
+    while (asked(stream, "earlier").length === 0) await settle();
+    stream.reply({
+      op: "earlier",
+      entries: [options(3, "opus"), update(4, "older ")].map(({ seq, at, acp }) => ({
+        seq,
+        at,
+        acp,
+      })),
+      more: false,
+    });
+    await loading;
+
+    expect(asked(stream, "earlier")).toMatchObject([{ before: 801 }]);
+    expect(texts().join()).toMatch(/older .*end/);
+    expect(controller.state.configOptions).toMatchObject([{ currentValue: "opus" }]);
+    expect(controller.state.earlier?.status).toBe("start");
+  });
+
+  it("goes on from a saved copy the host logged little after, told what stands from before it", async () => {
+    const stream = new FakeStream();
+    const { chat } = await subscribed(stream, status(1000), copy(800));
+    stream.reply(
+      { op: "standing", entries: [options(3, "opus")] },
+      { op: "caught_up", last: 1000 },
+    );
+    const connection = await chat;
+    const { client, said } = recorder();
+    connection.connect(client);
+    await connection.replayed();
+
+    expect(asked(stream, "subscribe")).toEqual([{ op: "subscribe", from: 801 }]);
+    expect(asked(stream, "standing")).toEqual([{ op: "standing", before: 800 }]);
+    expect(said).toContain("saved");
+  });
+
+  it("refuses an empty saved copy of another conversation", async () => {
+    const stream = new FakeStream();
+    const { chat } = await subscribed(stream, status(1), {
+      sessionId: "another",
+      through: 0,
+      stopped: false,
+      updates: [],
+      seqs: [],
+    });
+    stream.reply(update(1, "one"), { op: "caught_up", last: 1 });
+
+    expect(resumeRefused(await chat.catch((error: unknown) => error))).toBe(true);
+  });
+
+  it("leaves a saved copy aside when the host logged far more since", async () => {
+    const stream = new FakeStream();
+    const { chat, histories } = await subscribed(stream, status(1000), copy(799));
+    stream.reply(update(1000, "end"), { op: "caught_up", last: 1000 });
+    const connection = await chat;
+    const { client, said } = recorder();
+    connection.connect(client);
+    await connection.replayed();
+
+    expect(asked(stream, "subscribe")).toEqual([{ op: "subscribe", from: 801 }]);
+    expect(said).toEqual(["end"]);
+    expect(histories.at(-1)?.().seqs).toEqual([1000]);
+  });
+
+  it("tells a chat that connects later what stands after the history read back", async () => {
+    const stream = new FakeStream();
+    const { chat } = await subscribed(stream, status(1000));
+    stream.reply(
+      { op: "standing", entries: [options(700, "new")] },
+      { op: "caught_up", last: 1000 },
+    );
+    const connection = await chat;
+    const reading = connection.earlier?.();
+    while (asked(stream, "earlier").length === 0) await settle();
+    stream.reply({ op: "earlier", entries: [options(601, "old")], more: true });
+    await reading;
+    const controller = new ChatController(connection);
+    await connection.replayed();
+
+    expect(controller.state.configOptions).toMatchObject([{ currentValue: "new" }]);
+  });
+
+  it("shows a turn and a tool begun before the history read back above it", async () => {
+    const stream = new FakeStream();
+    const { chat } = await subscribed(stream, status(1000));
+    const said = (seq: number, told: object) => ({
+      seq,
+      at: 0,
+      acp: {
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: { sessionId: "s1", update: told },
+      },
+    });
+    const begun = [
+      said(500, { sessionUpdate: "state_update", state: "running" }),
+      said(501, { sessionUpdate: "tool_call_update", toolCallId: "c1", status: "in_progress" }),
+    ];
+    stream.reply({ op: "standing", entries: begun }, update(1000, "end"), {
+      op: "caught_up",
+      last: 1000,
+    });
+    const connection = await chat;
+    const controller = new ChatController(connection);
+    await connection.replayed();
+    const kinds = (of: ChatController) => of.state.entries.map((entry) => entry.kind);
+    const read = async (entries: unknown[], more: boolean) => {
+      const before = asked(stream, "earlier").length;
+      const loading = controller.loadEarlier();
+      while (asked(stream, "earlier").length === before) await settle();
+      stream.reply({ op: "earlier", entries, more });
+      await loading;
+    };
+
+    await read([update(700, "middle ")], true);
+    const later = new ChatController(connection);
+    await connection.replayed();
+    await settle();
+    expect(kinds(controller)).toEqual(["turn", "tool", "agent"]);
+    expect(kinds(later)).toEqual(["turn", "tool", "agent"]);
+
+    await read([update(499, "before"), ...begun], false);
+    expect(kinds(controller)).toEqual(["agent", "turn", "tool"]);
+  });
+
+  it("tells what a tool still running put out once when its start is read back", async () => {
+    const stream = new FakeStream();
+    const { chat } = await subscribed(stream, status(1000));
+    const tool = (seq: number, said: object) => ({
+      seq,
+      at: 0,
+      acp: {
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: { sessionId: "s1", update: { toolCallId: "c1", ...said } },
+      },
+    });
+    const text = { type: "content", content: { type: "text", text: "out" } };
+    const begun = [
+      tool(700, { sessionUpdate: "tool_call_update", title: "Run tests", status: "in_progress" }),
+      tool(701, { sessionUpdate: "tool_call_content_chunk", content: text }),
+    ];
+    stream.reply(
+      { op: "standing", entries: begun },
+      { ...tool(900, { sessionUpdate: "tool_call_update", status: "completed" }), op: "entry" },
+      { op: "caught_up", last: 1000 },
+    );
+    const controller = new ChatController(await chat);
+    const shown = () => controller.state.entries.filter((entry) => entry.kind === "tool");
+    await settle();
+    expect(shown()).toMatchObject([{ title: "Run tests", status: "completed", content: [text] }]);
+
+    const loading = controller.loadEarlier();
+    while (asked(stream, "earlier").length === 0) await settle();
+    stream.reply({ op: "earlier", entries: begun, more: true });
+    await loading;
+
+    expect(shown()).toMatchObject([{ title: "Run tests", status: "completed", content: [text] }]);
+  });
+
+  it("tells the output of a terminal still running once, however the chat reaches it", async () => {
+    const stream = new FakeStream();
+    const { chat, histories } = await subscribed(stream, status(1000));
+    const told = (seq: number, said: object) => ({
+      seq,
+      at: 0,
+      acp: {
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: { sessionId: "s1", update: { terminalId: "t1", ...said } },
+      },
+    });
+    const terminal = [
+      told(700, { sessionUpdate: "terminal_update", command: "serve" }),
+      told(701, { sessionUpdate: "terminal_output_chunk", data: btoa("one\n") }),
+      told(702, { sessionUpdate: "terminal_output_chunk", data: btoa("two\n") }),
+    ];
+    stream.reply(
+      { op: "standing", entries: terminal },
+      {
+        ...told(900, { sessionUpdate: "terminal_output_chunk", data: btoa("three\n") }),
+        op: "entry",
+      },
+      { op: "caught_up", last: 1000 },
+    );
+    const connection = await chat;
+    const controller = new ChatController(connection);
+    await connection.replayed();
+    const output = (of: ChatController) => of.state.terminals.t1?.output;
+    expect(output(controller)).toBe("one\ntwo\nthree\n");
+
+    const loading = controller.loadEarlier();
+    while (asked(stream, "earlier").length === 0) await settle();
+    stream.reply({
+      op: "earlier",
+      entries: [update(699, "older"), ...terminal],
+      more: true,
+    });
+    await loading;
+    const later = new ChatController(connection);
+    await connection.replayed();
+    await settle();
+
+    expect(output(controller)).toBe("one\ntwo\nthree\n");
+    expect(output(later)).toBe("one\ntwo\nthree\n");
+    expect(histories.at(-1)?.().seqs).toEqual([699, 700, 701, 702, 900]);
   });
 });
 
