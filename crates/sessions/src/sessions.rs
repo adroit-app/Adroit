@@ -36,6 +36,7 @@ mod profiles;
 pub use profiles::*;
 mod moving;
 mod sleeping;
+use native::Held;
 pub use native::{NativeHandoff, run_native_tui};
 
 /// How long a starting host has to listen before the start is given up.
@@ -971,15 +972,14 @@ impl Sessions {
     /// Claims the record `resume` of `agent` across the machine's
     /// environments, or says which of the others has it open. Two
     /// environments whose profiles share a login see the same records.
-    async fn claim(&self, agent: &Agent, resume: &str) -> Result<Option<File>, String> {
+    async fn claim(&self, agent: &Agent, resume: &str) -> Result<Option<Held>, String> {
         let Some(around) = &self.surroundings else {
             return Ok(None);
         };
         let kind = agent.kind.name();
         let claim = native::lock_file(&around.claims(), kind, resume)
             .map_err(|error| format!("the conversation could not be claimed: {error}"))?;
-        claim
-            .try_lock()
+        let claim = Held::take(claim)
             .map_err(|error| format!("the conversation is already being continued: {error}"))?;
         for (name, other) in around.others() {
             if other
@@ -1038,12 +1038,11 @@ impl Sessions {
 
     /// Serializes attempts to continue the same agent record, including
     /// attempts from different windows and different working folders.
-    fn resume_lock(&self, agent: &str, resume: &str) -> io::Result<File> {
+    fn resume_lock(&self, agent: &str, resume: &str) -> io::Result<Held> {
         let file = self.resume_lock_file(agent, resume)?;
-        file.try_lock().map_err(|error| {
+        Held::take(file).map_err(|error| {
             io::Error::other(format!("the session is already being continued: {error}"))
-        })?;
-        Ok(file)
+        })
     }
 
     fn resume_lock_file(&self, agent: &str, resume: &str) -> io::Result<File> {
@@ -2307,6 +2306,29 @@ mod tests {
             );
             assert!(other.is_ok(), "{sleeps}: {other:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_conversation_let_go_can_be_continued_while_a_process_is_being_started() {
+        let (mut sessions, dir) = sessions(Vec::new());
+        sessions.surroundings = Some(Arc::new(Around {
+            claims: dir.path().into(),
+            others: Vec::new(),
+            variables: Vec::new(),
+        }));
+        let claude = sessions.configured().unwrap().agents["claude"].clone();
+
+        let claimed = sessions.claim(&claude, "kept-1").await.unwrap().unwrap();
+        let _starting = claimed.copied();
+        assert!(sessions.claim(&claude, "kept-1").await.is_err());
+        drop(claimed);
+        assert!(sessions.claim(&claude, "kept-1").await.is_ok());
+
+        let resuming = sessions.resume_lock("claude", "kept-1").unwrap();
+        let _starting = resuming.copied();
+        assert!(sessions.resume_lock("claude", "kept-1").is_err());
+        drop(resuming);
+        assert!(sessions.resume_lock("claude", "kept-1").is_ok());
     }
 
     #[tokio::test]

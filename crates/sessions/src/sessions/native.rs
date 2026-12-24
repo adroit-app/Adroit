@@ -26,6 +26,35 @@ pub(super) fn lock_file(dir: &Path, agent: &str, session: &str) -> io::Result<Fi
         .open(locks.join(key(agent, session)))
 }
 
+/// A lock taken on a file. It is let go by unlocking rather than by closing
+/// the file: a process being started holds a copy of every open file until it
+/// runs its program, and the lock with it.
+pub(super) struct Held(File);
+
+impl Held {
+    pub(super) fn take(file: File) -> Result<Self, std::fs::TryLockError> {
+        file.try_lock()?;
+        Ok(Self(file))
+    }
+
+    /// `file`, whose lock is taken already.
+    pub(super) fn locked(file: File) -> Self {
+        Self(file)
+    }
+
+    /// The file as a process being started holds it.
+    #[cfg(test)]
+    pub(super) fn copied(&self) -> File {
+        self.0.try_clone().unwrap()
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 fn folder(dir: &Path) -> PathBuf {
     dir.join(".native-tui")
 }
@@ -303,11 +332,11 @@ pub(super) fn keeps_source(dir: &Path, source: &str) -> io::Result<bool> {
                 ));
             }
             let lease = lock_file(dir, &marker.agent, &marker.session)?;
-            match lease.try_lock() {
-                Ok(()) => {}
+            let _held = match Held::take(lease) {
+                Ok(held) => held,
                 Err(std::fs::TryLockError::WouldBlock) => return Ok(true),
                 Err(error) => return Err(io::Error::other(error.to_string())),
-            }
+            };
             let current: Marker = match read(&path, 64 << 10) {
                 Ok(current) => current,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
@@ -334,8 +363,8 @@ pub(super) fn keeps_source(dir: &Path, source: &str) -> io::Result<bool> {
 /// unregistered handoff revokes delayed terminal launches before releasing it.
 pub struct NativeHandoff {
     // Drop the conversation lock before releasing the source's wake lock.
-    _lease: File,
-    _wake: File,
+    _lease: Held,
+    _wake: Held,
     dir: PathBuf,
     marker: Marker,
     registered: bool,
