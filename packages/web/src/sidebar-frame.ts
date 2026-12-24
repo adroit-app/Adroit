@@ -2,7 +2,7 @@
 // with the filter and a menu of what is done to all of them, their rows in
 // one list, and the sessions waiting on the user kept in sight below.
 
-import { closesAny, closings } from "./close-all.ts";
+import { closesAny, closings, FORGET_CLOSED } from "./close-all.ts";
 import { type Choice, showContextMenu } from "./context-menu.ts";
 import type { DeviceStorage } from "./device.ts";
 import { element } from "./dom.ts";
@@ -30,6 +30,8 @@ export interface EveryEnvironment {
   machines?(): void;
   /** Closes, after asking, what `closes` names in each environment. */
   closeAll?(closes: ReadonlyMap<Sidebar, Closable>): void;
+  /** Forgets, after asking, the closed sessions named of each environment. */
+  forgetClosed?(closed: ReadonlyMap<Sidebar, readonly string[]>): void;
   /** Where the parts hidden are kept; without it they last as long as the page. */
   storage?: DeviceStorage;
 }
@@ -100,7 +102,10 @@ export function sidebarFrame(does: EveryEnvironment): SidebarFrame {
   });
   const choices = (): Choice[] => {
     const closable = new Map(listed.map((one) => [one, one.closable()]));
-    const { find, addEnvironment, addMachine, machines, closeAll } = does;
+    const { find, addEnvironment, addMachine, machines, closeAll, forgetClosed } = does;
+    const closed = new Map(
+      listed.map((one) => [one, one.closed()] as const).filter(([, ids]) => ids.length > 0),
+    );
     const found = keysOf("picker.open");
     const fold = (open: boolean) => {
       for (const one of listed) one.fold(open);
@@ -138,6 +143,16 @@ export function sidebarFrame(does: EveryEnvironment): SidebarFrame {
                 ),
               ),
           }))
+        : []),
+      ...(forgetClosed
+        ? [
+            {
+              label: FORGET_CLOSED,
+              icon: "trash" as const,
+              disabled: closed.size === 0,
+              run: () => forgetClosed(closed),
+            },
+          ]
         : []),
       { label: "Fold all", icon: "chevron-right", apart: true, run: () => fold(false) },
       { label: "Unfold all", icon: "chevron-down", run: () => fold(true) },

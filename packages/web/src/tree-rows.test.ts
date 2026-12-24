@@ -61,6 +61,43 @@ describe("treeRows", () => {
     expect(rows.flatMap((row) => (row.kind === "session" ? [row.id] : []))).toEqual(["continued"]);
   });
 
+  it("offers to forget a session with no agent running, ended or asleep", () => {
+    const rows = treeRows(
+      [
+        session({ id: "on", running: true, state: "idle" }),
+        session({ id: "asleep", state: "sleeping" }),
+        session({ id: "stopped", state: "stopped" }),
+        session({ id: "interrupted", state: "suspended" }),
+      ],
+      { machine: "mac", filter: "" },
+    );
+    expect(rows.flatMap((row) => (row.kind === "session" && row.ended ? [row.id] : []))).toEqual([
+      "asleep",
+      "stopped",
+      "interrupted",
+    ]);
+  });
+
+  it("names the closed sessions of a workspace and of each worktree, a continued one by its latest", () => {
+    const rows = treeRows(
+      [
+        session({ id: "earlier", code: "k5m6", state: "stopped", started: 1 }),
+        session({ id: "latest", code: "k5m6", state: "stopped", started: 2 }),
+        session({ id: "before", code: "m2pq", state: "stopped", started: 1 }),
+        session({ id: "goes on", code: "m2pq", state: "idle", running: true, started: 2 }),
+        session({ id: "asleep", state: "sleeping" }),
+        session({ id: "fixed", worktree: FIX, state: "stopped" }),
+        session({ id: "elsewhere", workspace: "/src/b", worktree: "/src/b", state: "stopped" }),
+      ],
+      { machine: "mac", filter: "" },
+    );
+    const closed = (kind: "workspace" | "worktree", path: string) =>
+      rows.flatMap((row) => (row.kind === kind && row.path === path ? row.closed : [])).sort();
+    expect(closed("workspace", "/src/app")).toEqual(["fixed", "latest"]);
+    expect(closed("worktree", FIX)).toEqual(["fixed"]);
+    expect(closed("workspace", "/src/b")).toEqual(["elsewhere"]);
+  });
+
   it("counts what runs under a heading as its workspace does", () => {
     const terminal = {
       cwd: "/src/app",

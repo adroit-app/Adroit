@@ -1,7 +1,7 @@
 // One environment's part of the tree in the sidebar: its heading, its workspaces, their sessions and worktrees, and the
 // sessions that need the user below.
 
-import { closesAny, closings } from "./close-all.ts";
+import { closesAny, closings, FORGET_CLOSED } from "./close-all.ts";
 import { element } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
 import { keysOf } from "./keys.ts";
@@ -14,6 +14,7 @@ import {
   baseName,
   type Closable,
   closable,
+  closed,
   type KnownWorktree,
   needing,
   type Part,
@@ -41,6 +42,8 @@ export interface Sidebar {
   unfold(workspace: string): void;
   /** What can be closed in the environment. */
   closable(): Closable;
+  /** The closed sessions of the environment, by id. */
+  closed(): string[];
   /** Draws `sessions`, the one `shown` marked as the one the content shows. */
   update(
     sessions: readonly Session[],
@@ -98,6 +101,8 @@ export interface SidebarMachine {
   moveFolder?(path: string, to: string): void;
   /** Closes, after asking, what `closes` names in the folder called `name`. */
   closeAll?(name: string, closes: Closable): void;
+  /** Forgets, after asking, the closed sessions `ids` of the folder called `name`. */
+  forgetClosed?(name: string, ids: readonly string[]): void;
   /** Deletes, after asking, the worktree `path` called `name`, closing first what `closes` names in it. */
   deleteWorktree?(path: string, name: string, closes: Closable): void;
   /** Asks for a folder to add to the tree as a workspace. */
@@ -225,9 +230,17 @@ export function sidebar(
     stale = false;
     const listed = list({ turned, narrowed, unfolded });
     const folded = listed[0]?.kind === "environment" && !listed[0].open;
+    const every = {
+      at,
+      standing,
+      place,
+      headed,
+      closable: closable(sessions, terminals),
+      closed: closed(sessions),
+    };
     const made = listed.map((row) =>
       drawRow(
-        { at, standing, place, headed, closable: closable(sessions, terminals) },
+        every,
         row,
         (row.kind === "session" && row.id === shown) ||
           (row.kind === "terminal" && row.id === shownTerminal),
@@ -286,6 +299,7 @@ export function sidebar(
       draw();
     },
     closable: () => closable(sessions, terminals),
+    closed: () => closed(sessions),
     error(reason) {
       listError.textContent = reason ?? "";
       listError.hidden = !reason;
@@ -320,12 +334,14 @@ function drawRow(
     place,
     headed,
     closable: every,
+    closed: everyClosed,
   }: {
     at(hash: string): string;
     standing?: string;
     place: SidebarMachine;
     headed: Heading;
     closable: Closable;
+    closed: readonly string[];
   },
   row: TreeRow,
   shown: boolean,
@@ -441,6 +457,7 @@ function drawRow(
           ? [{ label: "Rename this machine…", icon: "pencil" as const, run: place.rename }]
           : []),
         ...closeActs(row.name, every, place),
+        ...forgetActs(row.name, everyClosed, place),
         ...(place.remove
           ? [
               {
@@ -466,6 +483,7 @@ function drawRow(
       drawn.append(rowMenu());
       offerActs(drawn, [
         ...closeActs(row.name, row.closable, place),
+        ...forgetActs(row.name, row.closed, place),
         ...(place.moveFolder && !row.scratch
           ? (place.elsewhere?.() ?? []).map(({ key, name }) => ({
               label: `Move to ${name}`,
@@ -511,6 +529,7 @@ function drawRow(
       drawn.dataset.start = at(newSessionHref(row.path));
       offerActs(drawn, [
         ...closeActs(row.name, row.closable, place),
+        ...forgetActs(row.name, row.closed, place),
         ...(place.deleteWorktree && !row.scratch
           ? [
               {
@@ -578,6 +597,24 @@ function closeActs(
     disabled: !closesAny(closes),
     run: () => closeAll(name, closes),
   }));
+}
+
+/** Forgetting the closed sessions `ids` of the folder called `name`; disabled with none. */
+function forgetActs(
+  name: string,
+  ids: readonly string[],
+  place: SidebarMachine,
+): (RowAct & { run(): void })[] {
+  const { forgetClosed } = place;
+  if (!forgetClosed) return [];
+  return [
+    {
+      label: FORGET_CLOSED,
+      icon: "trash",
+      disabled: ids.length === 0,
+      run: () => forgetClosed(name, ids),
+    },
+  ];
 }
 
 const COUNTED = [

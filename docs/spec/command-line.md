@@ -101,9 +101,9 @@ options. `--deny` declines a form. `interrupt` stops the session's turn,
 as the stop in a window does. Both return once the session has taken them.
 
 `end` stops the session's agent and keeps its conversation; `resume` runs it
-on in a new session of the same conversation. `forget` lets an ended session go:
-listed no longer, and its log gone; its agent's own record stays, for a
-new session to resume. `tui` continues the conversation in its agent's
+on in a new session of the same conversation. `forget` lets an ended or
+sleeping session go: listed no longer, and its log gone; its agent's own
+record stays, for a new session to resume. `tui` continues the conversation in its agent's
 own interface, in a terminal the machine keeps, and prints that
 terminal's id for the terminal commands below; it is refused for an agent
 that offers no interface of its own, and while the session works.

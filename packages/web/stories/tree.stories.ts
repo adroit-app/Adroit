@@ -3,12 +3,12 @@ import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { closeAsked } from "../src/close-all.ts";
 import { element } from "../src/dom.ts";
-import { forgetAsked } from "../src/forget.ts";
+import { forgetAsked, forgetClosedAsked } from "../src/forget.ts";
 import { addPrompts, askDialog, environmentDialog, machineDialog } from "../src/machine-add.ts";
 import { bindKeys, type Row } from "../src/page-keys.ts";
 import { revealLabel } from "../src/row-menu.ts";
 import { bindRowMenu } from "../src/row-menu-dom.ts";
-import { hasEnded, rememberAgentLabels, type Session } from "../src/sessions.ts";
+import { rememberAgentLabels, type Session } from "../src/sessions.ts";
 import { shell } from "../src/shell.ts";
 import { type Places, sidebar } from "../src/sidebar.ts";
 import { every, sidebarFrame } from "../src/sidebar-frame.ts";
@@ -123,6 +123,8 @@ function tree(name: string, log: (text: string) => void, others: readonly string
     moveFolder: (path, to) => log(`Move ${path} to ${to}`),
     closeAll: (folder, closes) =>
       askDialog(closeAsked(folder, closes), () => log(`Closed ${JSON.stringify(closes)}`)),
+    forgetClosed: (folder, ids) =>
+      askDialog(forgetClosedAsked(folder, ids.length), () => log(`Forgot ${ids.join(", ")}`)),
     deleteWorktree: (path, called, closes) =>
       askDialog(deleteWorktreeAsked(called, closes), () => log(`Delete ${path}`)),
     addWorkspace: () => log(`Add a workspace to ${name}`),
@@ -152,6 +154,12 @@ function page(width: number, names: readonly string[], storage?: Storage) {
       askDialog(closeAsked("every environment", every([...closes.values()])), () =>
         log(`Closed in ${[...closes.keys()].map((one) => environments.get(one)).join(", ")}`),
       ),
+    forgetClosed: (closed) => {
+      const ids = [...closed.values()].flat();
+      askDialog(forgetClosedAsked("every environment", ids.length), () =>
+        log(`Forgot ${ids.join(", ")}`),
+      );
+    },
   });
   const trees = all.element;
   frame.sidebar.append(
@@ -184,7 +192,7 @@ function page(width: number, names: readonly string[], storage?: Storage) {
     stop(row) {
       const one = on(row?.session);
       if (!one) return;
-      if (hasEnded(one)) return forget(row);
+      if (!one.running) return forget(row);
       sessions = sessions.map((other) =>
         other.id === one.id ? { ...other, running: false, state: "stopped" as const } : other,
       );
@@ -326,6 +334,57 @@ export const StoppedTwice: StoryObj = {
     if (asked()) throw new Error("holding the keys asked to forget it");
     stop(false);
     if (!asked()) throw new Error("the second press did not ask to forget it");
+  },
+};
+
+/** The keys that stop a session, on one asleep: asked at once whether to forget it. */
+export const ForgettingASleepingOne: StoryObj = {
+  render: () => page(420, ["workstation"]).frame.element,
+  play: async ({ canvasElement }) => {
+    const row = canvasElement.querySelector<HTMLElement>('[data-key="session:h4xz"]');
+    row?.focus();
+    for (const pressed of [
+      { key: "q", ctrlKey: true },
+      { key: "C", shiftKey: true },
+    ])
+      row?.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...pressed }),
+      );
+    const title = document.querySelector("dialog[open]")?.textContent;
+    if (!title?.includes("Forget Explain the forecast service")) throw new Error(`asked: ${title}`);
+  },
+};
+
+/** Forgetting the closed sessions of a workspace: disabled with none, then asked once one is stopped. */
+export const ForgettingClosedOnes: StoryObj = {
+  render: () => page(420, ["workstation"]).frame.element,
+  play: async ({ canvasElement }) => {
+    const offered = () => {
+      canvasElement
+        .querySelector<HTMLElement>(`[data-key="workspace:${CSS.escape(MAP)}"] [title="More"]`)
+        ?.click();
+      const found = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+        (one) => one.textContent?.includes("Forget closed sessions…"),
+      );
+      if (!found) throw new Error("the menu does not offer to forget closed sessions");
+      return found;
+    };
+    const none = offered();
+    if (!none.disabled && none.ariaDisabled !== "true")
+      throw new Error("offered though no session is closed");
+    await userEvent.keyboard("{Escape}");
+    const row = canvasElement.querySelector<HTMLElement>('[data-key="session:c8wd"]');
+    row?.focus();
+    for (const pressed of [
+      { key: "q", ctrlKey: true },
+      { key: "C", shiftKey: true },
+    ])
+      row?.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...pressed }),
+      );
+    offered().click();
+    const asked = document.querySelector("dialog[open]")?.textContent;
+    if (!asked?.includes("1 session leaves the tree")) throw new Error(`asked: ${asked}`);
   },
 };
 

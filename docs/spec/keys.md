@@ -61,7 +61,7 @@ keeps its comments and order. A binding, an action's
 keys or every binding can be put back to Adroit's own. The file itself can
 still be written by hand there.
 
-The keys that stop a session, pressed on one already stopped, offer to forget
+The keys that stop a session, pressed on one stopped or asleep, offer to forget
 it, which the user confirms. Holding them down only stops it.
 They do so wherever the focus is, also while text is being written. Deleting
 with a modifier is always the text's own.

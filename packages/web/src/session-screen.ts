@@ -133,7 +133,7 @@ export interface SessionParts {
   show: ShowView;
   /** Stops the agent while retaining its conversation. */
   stop?(): Promise<void>;
-  /** Forgets the stopped session, after asking. */
+  /** Forgets the stopped or sleeping session, after asking. */
   forget?(): void;
   /** Continues the agent's record in a running session. */
   /** Continues the stopped session, its new agent starting with `values`. */
@@ -221,7 +221,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         run: () => void navigator.clipboard.writeText(windowName(session, parts.chat.sessionTitle)),
       },
       ...(native && !native.disabled ? [{ label: native.label, run: native.run }] : []),
-      ...(stoppable() && parts.stop && session.state !== "starting"
+      ...(session.running && parts.stop && session.state !== "starting"
         ? [
             {
               label: "Stop session",
@@ -231,7 +231,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
             },
           ]
         : []),
-      ...(!stoppable() && parts.forget
+      ...(!session.running && parts.forget
         ? [
             {
               label: "Forget session…",

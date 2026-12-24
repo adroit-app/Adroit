@@ -34,7 +34,7 @@ export interface RowShape {
     | "directory";
   name: string;
   path?: string;
-  /** Whether a session's agent has ended, so it can be forgotten rather than stopped, or a terminal's program has. */
+  /** Whether no agent of a session runs, so it can be forgotten rather than stopped, or a terminal's program has ended. */
   ended?: boolean;
   /** Whether a row that folds is open. */
   open?: boolean;
