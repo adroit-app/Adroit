@@ -1,6 +1,7 @@
 // The page's keys: where they are, and what each action does there.
 
 import { moveInChat } from "./chat-keys.ts";
+import { entryRow, stepDetails } from "./detail-cursor.ts";
 import { shiftClick } from "./dom.ts";
 import { focusMode, insideChat } from "./focus-mode.ts";
 import { showKeyList } from "./key-list.ts";
@@ -83,7 +84,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
   const run = (action: Action, area: Area) => {
     if (action.startsWith("tab.") || (action.startsWith("pane.") && !MOVES.has(action)))
       return parts.layout?.(action);
-    if (action.startsWith("details.tab_")) return detailsTab(frame, Number(action.slice(-1)));
+    if (action.startsWith("details.tab_")) return detailsTab(frame, action);
     switch (action) {
       case "file.new":
       case "directory.new":
@@ -394,10 +395,22 @@ function selectedRow(frame: Shell): Row | undefined {
   };
 }
 
-// The details' tab numbered `number`, of those they have, and the details with it.
-function detailsTab(frame: Shell, number: number): void {
+// Shows the tab `action` names, of those the details have, and the details
+// with it. The tab left hides the row the keys were on, so they go to the new
+// tab's rather than out of the details.
+function detailsTab(frame: Shell, action: Action): void {
   frame.toggle("details", true);
-  detailsTabs(frame.details)[number - 1]?.click();
+  const tabs = detailsTabs(frame.details);
+  const at = tabs.findIndex((tab) => tab.ariaSelected === "true");
+  const step = { "details.tab_next": 1, "details.tab_prev": -1 }[action as string];
+  const tab = tabs[step === undefined ? Number(action.slice(-1)) - 1 : at + step];
+  if (!tab) return;
+  const active = deepActive();
+  const aside = frame.details.parentElement;
+  const held = active !== undefined && aside !== null && paneOf(frame, active) === aside;
+  tab.click();
+  tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (held) focusPane(frame, aside);
 }
 
 function areaOf(frame: Shell, active: HTMLElement | undefined): Area {
@@ -492,6 +505,13 @@ function focusPane(frame: Shell, pane: HTMLElement): void {
       return;
     }
   }
+  if (pane === frame.details.parentElement) {
+    const row = entryRow(pane);
+    if (row) {
+      row.focus({ focusVisible: true });
+      return;
+    }
+  }
   pane.focus();
 }
 
@@ -500,6 +520,12 @@ function rows(frame: Shell): HTMLElement[] {
 }
 
 function moveRow(frame: Shell, step: number): void {
+  const details = frame.details.parentElement;
+  const from = deepActive();
+  if (from && details && paneOf(frame, from) === details) {
+    stepDetails(details, from, step);
+    return;
+  }
   const all = rows(frame);
   const active = deepActive()?.closest<HTMLElement>("[data-key]");
   const at = active ? all.indexOf(active) : -1;

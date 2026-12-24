@@ -42,12 +42,13 @@ export function changesView(watch: WorkWatch, path: string): ChangesView {
     watch.look({ repository: { path, look } });
     draw();
   };
-  const button = (text: string, className: string, clicked: () => void) => {
+  const button = (key: string, text: string, className: string, clicked: () => void) => {
     const made = Object.assign(document.createElement("button"), {
       type: "button",
       className,
       textContent: text,
     });
+    made.dataset.key = key;
     made.addEventListener("click", clicked);
     return made;
   };
@@ -79,7 +80,7 @@ export function changesView(watch: WorkWatch, path: string): ChangesView {
         return [
           ...about,
           ...shown.changes.map((change) => {
-            const row = button(changeName(change), "row file", () =>
+            const row = button(`file:${changeName(change)}`, changeName(change), "row file", () =>
               go(rev === undefined ? { at: "diff", change } : { at: "diff", rev, change }),
             );
             row.prepend(
@@ -100,8 +101,11 @@ export function changesView(watch: WorkWatch, path: string): ChangesView {
       case "log": {
         const border = landedAt(shown.commits);
         return shown.commits.flatMap((commit, at) => {
-          const row = button("", commit.current ? "row commit current" : "row commit", () =>
-            go({ at: "files", rev: commit.id }),
+          const row = button(
+            `commit:${commit.id}`,
+            "",
+            commit.current ? "row commit current" : "row commit",
+            () => go({ at: "files", rev: commit.id }),
           );
           const span = (className: string, text: string) =>
             Object.assign(document.createElement("span"), { className, textContent: text });
@@ -123,15 +127,15 @@ export function changesView(watch: WorkWatch, path: string): ChangesView {
     bar.className = "bar";
     const previous = back(look);
     if (previous !== undefined) {
-      const back = button("", "icon-button", () => go(previous));
+      const back = button("back", "", "icon-button", () => go(previous));
       back.title = "Back";
       back.append(icon("arrow-left", 14));
       bar.append(back);
     }
     const working = !inHistory(look);
     bar.append(
-      button("Changes", working ? "tab on" : "tab", () => go({ at: "files" })),
-      button("Log", working ? "tab" : "tab on", () => go({ at: "log" })),
+      button("changes", "Changes", working ? "tab on" : "tab", () => go({ at: "files" })),
+      button("log", "Log", working ? "tab" : "tab on", () => go({ at: "log" })),
     );
     if (look.at === "diff")
       bar.append(
@@ -144,7 +148,16 @@ export function changesView(watch: WorkWatch, path: string): ChangesView {
     // Appended one by one: a history or a diff may hold more rows than a
     // call takes arguments.
     for (const row of body()) rows.append(row);
+    const active = document.activeElement;
+    const held = active instanceof HTMLElement && element.contains(active) ? active : undefined;
     element.replaceChildren(bar, rows);
+    if (held === undefined) return;
+    const drawn = [...element.querySelectorAll<HTMLElement>("button")];
+    const again =
+      drawn.find((one) => one.dataset.key === held.dataset.key) ??
+      drawn.find((one) => one.classList.contains("row")) ??
+      drawn[0];
+    again?.focus({ focusVisible: true, preventScroll: true });
   };
   go(look);
   return {

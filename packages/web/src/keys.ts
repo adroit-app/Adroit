@@ -17,6 +17,8 @@ export type Action =
   | "keys.open"
   | "tree.toggle"
   | "details.toggle"
+  | "details.tab_next"
+  | "details.tab_prev"
   | `details.tab_${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
   | "settings.open"
   | "about.open"
@@ -147,6 +149,28 @@ const GLOBAL: Bindings = {
   "Ctrl+q r": "pane.rotate",
 };
 
+const DETAILS: Bindings = {
+  j: "cursor.down",
+  ArrowDown: "cursor.down",
+  k: "cursor.up",
+  ArrowUp: "cursor.up",
+  "g g": "cursor.first",
+  G: "cursor.last",
+  l: "details.tab_next",
+  ArrowRight: "details.tab_next",
+  h: "details.tab_prev",
+  ArrowLeft: "details.tab_prev",
+  "1": "details.tab_1",
+  "2": "details.tab_2",
+  "3": "details.tab_3",
+  "4": "details.tab_4",
+  "5": "details.tab_5",
+  "6": "details.tab_6",
+  "7": "details.tab_7",
+  "8": "details.tab_8",
+  "9": "details.tab_9",
+};
+
 const AREAS: Readonly<Record<Area, Bindings>> = {
   tree: {
     j: "cursor.down",
@@ -173,19 +197,9 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
     O: "prompt.write",
     R: "session.rename",
   },
-  details: {
-    R: "session.rename",
-    "1": "details.tab_1",
-    "2": "details.tab_2",
-    "3": "details.tab_3",
-    "4": "details.tab_4",
-    "5": "details.tab_5",
-    "6": "details.tab_6",
-    "7": "details.tab_7",
-    "8": "details.tab_8",
-    "9": "details.tab_9",
-  },
+  details: { R: "session.rename", ...DETAILS },
   files: {
+    ...DETAILS,
     N: "file.new",
     K: "directory.new",
     "-": "file.mark",
@@ -489,6 +503,11 @@ export interface Hint {
   does: string;
 }
 
+const DETAILS_HINTS: readonly Hint[] = [
+  { keys: "j k", does: "move" },
+  { keys: "h l", does: "switch tab" },
+];
+
 const HINTS: Readonly<Record<Area, readonly Hint[]>> = {
   tree: [
     { keys: "j k", does: "move" },
@@ -496,8 +515,9 @@ const HINTS: Readonly<Record<Area, readonly Hint[]>> = {
     { keys: "h", does: "fold" },
   ],
   content: [{ keys: "i", does: "write" }],
-  details: [],
+  details: [...DETAILS_HINTS, { keys: "Enter", does: "open" }],
   files: [
+    ...DETAILS_HINTS,
     { keys: "N", does: "new file" },
     { keys: "K", does: "new directory" },
     { keys: "C M P", does: "copy, cut, paste" },
@@ -543,6 +563,8 @@ const DOES: Readonly<Record<Action, string>> = {
   "keys.open": "Show the key list",
   "tree.toggle": "Show or hide the tree",
   "details.toggle": "Show or hide the details",
+  "details.tab_next": "Show the details' next tab",
+  "details.tab_prev": "Show the details' previous tab",
   "details.tab_1": "Show the details' first tab",
   "details.tab_2": "Show the details' second tab",
   "details.tab_3": "Show the details' third tab",

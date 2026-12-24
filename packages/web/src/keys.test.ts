@@ -192,6 +192,30 @@ describe("hints", () => {
   });
 });
 
+describe("the details' keys", () => {
+  for (const area of ["details", "files"] as const)
+    it(`move through the rows and switch the tabs in the ${area}`, () => {
+      for (const [keys, run] of [
+        ["j", "cursor.down"],
+        ["ArrowDown", "cursor.down"],
+        ["k", "cursor.up"],
+        ["ArrowUp", "cursor.up"],
+        ["G", "cursor.last"],
+        ["l", "details.tab_next"],
+        ["ArrowRight", "details.tab_next"],
+        ["h", "details.tab_prev"],
+        ["ArrowLeft", "details.tab_prev"],
+        ["3", "details.tab_3"],
+      ] as const)
+        expect(new Keys().press(keys, area), keys).toEqual({ run });
+      const keys = new Keys();
+      keys.press("g", area);
+      expect(keys.press("g", area)).toEqual({ run: "cursor.first" });
+      expect(hints(area)).toContainEqual({ keys: "j k", does: "move" });
+      expect(hints(area)).toContainEqual({ keys: "h l", does: "switch tab" });
+    });
+});
+
 it("renames the session with R, left to what is typed in", () => {
   const keys = new Keys();
   for (const area of ["tree", "content", "details"] as const)

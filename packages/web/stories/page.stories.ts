@@ -1413,7 +1413,8 @@ export const SettingsKeys: StoryObj = {
     const chips = [...(row?.querySelectorAll(".chip-key") ?? [])].map((one) =>
       one.textContent?.trim(),
     );
-    if (chips.join() !== "Ctrl+n,↓Tree") throw new Error(`the chips are ${chips.join()}`);
+    if (chips.join() !== "Ctrl+n,↓Tree · Details · Files,jDetails · Files")
+      throw new Error(`the chips are ${chips.join()}`);
     if (!row?.querySelector(".binding-mark")) throw new Error("cursor.down is not marked changed");
   },
 };

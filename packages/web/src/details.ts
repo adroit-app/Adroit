@@ -5,6 +5,7 @@
 import "./details-parts.css";
 import { element } from "./dom.ts";
 import { icon } from "./icons.ts";
+import { isAction, keysIn } from "./keys.ts";
 import { componentInfo, folds, type PanelLayout, type PanelTab, type Placed } from "./panel.ts";
 import { lines } from "./panel-layout.ts";
 
@@ -56,6 +57,13 @@ export function areaLines<T extends { beside: boolean }>(
     row.style.setProperty("--beside", String(line.length));
     return row;
   });
+}
+
+// The key that shows the tab at `at`, when a single one does and so fits on the tab.
+function tabKey(at: number): string | undefined {
+  const action = `details.tab_${at + 1}`;
+  const keys = isAction(action) ? keysIn(action, "details") : undefined;
+  return keys?.length === 1 ? keys : undefined;
 }
 
 interface Part {
@@ -180,6 +188,14 @@ export function details(
     buttons.push(button);
     bar.append(button);
   }
+  const nameKeys = () => {
+    for (const [at, button] of buttons.entries()) {
+      const keys = tabKey(at);
+      if (keys === undefined) delete button.dataset.keys;
+      else button.dataset.keys = keys;
+    }
+  };
+  nameKeys();
   const foot =
     layout.foot.length === 0
       ? undefined
@@ -203,6 +219,8 @@ export function details(
     }
   };
   const panel = element("div", { className: "details-panel" });
+  // The bindings may have been changed since the panel was drawn.
+  panel.addEventListener("focusin", nameKeys);
   if (layout.tabs.length > 1) panel.append(bar);
   panel.append(content);
   if (foot) {
