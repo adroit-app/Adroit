@@ -44,11 +44,13 @@ updates:
     commit-message:
       prefix: deps
     groups:
-      # Its packages only work at the same version, a major one included.
+      # Its packages only work at the same version. Only major updates: with the
+      # others here too, Dependabot splits them between this group and `bun`.
       storybook:
         patterns:
           - storybook
           - "@storybook/*"
+        update-types: [major]
       bun:
         update-types: [minor, patch]
     ignore:
