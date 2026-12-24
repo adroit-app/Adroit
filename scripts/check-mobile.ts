@@ -168,6 +168,20 @@ try {
   console.log({ menu });
   if (!menu || menu.y < 47 || menu.y + menu.height > 810)
     overlayFailures.push("the window menu must stay within the safe area");
+  await page.screenshot({ path: "dist/shots/mobile-session-menu.png" });
+  const labelGaps = await page.locator(".context-item").evaluateAll((items) =>
+    items.map((item) => {
+      const picture = item.querySelector(".context-icon");
+      const label = picture?.nextSibling;
+      if (!picture || !label) throw new Error("missing icon or label");
+      const text = document.createRange();
+      text.selectNodeContents(label);
+      return text.getBoundingClientRect().left - picture.getBoundingClientRect().right;
+    }),
+  );
+  console.log({ labelGaps });
+  if (labelGaps.length === 0 || labelGaps.some((gap) => gap < 0 || gap > 16))
+    overlayFailures.push("every label of the window menu must stand beside its icon");
   assert.deepEqual(overlayFailures, []);
   await page.goto(`${base}?id=page--phone-wide-messages&viewMode=story&globals=theme:light`);
   await page.waitForSelector("adroit-chat .parts-inner");
