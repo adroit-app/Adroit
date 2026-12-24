@@ -7,8 +7,8 @@ import { shell } from "../src/shell.ts";
 
 const meta: Meta = { title: "Pairing" };
 export default meta;
-export const Closed: StoryObj = { render: () => pairScreen("123-456", undefined, "closed") };
-export const Queued: StoryObj = { render: () => pairScreen("123-456", undefined, "queued") };
+export const Closed: StoryObj = { render: () => pairScreen("123-456", "closed") };
+export const Queued: StoryObj = { render: () => pairScreen("123-456", "queued") };
 let cleanup = () => {};
 export const ConnectedWindow: StoryObj = {
   beforeEach: () => () => cleanup(),

@@ -10,8 +10,6 @@ dist/
 /packages/term/wasm/
 # What tauri-build writes for the desktop app on each build
 /crates/desktop-app/gen/
-# What tauri-build and `tauri ios init` write for the iOS app
-/crates/ios-app/gen/
 
 # The programs the desktop app bundles, copied in by `just app`.
 /crates/desktop-app/binaries/

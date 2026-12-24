@@ -67,7 +67,6 @@ just install  # the TypeScript dependencies
 just fmt      # format every source
 just ci       # everything CI runs: format check, lint, types, tests
 just app      # the desktop app, bundled with the server it starts
-just ios --no-sign  # the iOS app, unsigned (macOS with Xcode)
 ```
 
 ### CI platforms
@@ -78,7 +77,7 @@ run the resulting programs. The cross shell pins Zig through nixpkgs and a
 checksum-verified macOS SDK, with macOS 11 as the deployment target.
 
 Use the **Native verification** workflow on the intended branch to run the
-macOS tests, desktop bundle and unsigned iOS build. There is no scheduled native build. Run it before releasing
+macOS tests and desktop bundle. There is no scheduled native build. Run it before releasing
 changes that need native execution coverage; a Linux cross-build cannot
 verify AppKit, system integration or runtime behavior.
 

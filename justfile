@@ -120,21 +120,11 @@ bundle *args:
     perl scripts/sidecar.pl target/release/adroit crates/desktop-app/binaries
     cd crates/desktop-app && bun x tauri build --config tauri.bundle.json {{ args }}
 
-# Xcode builds it, not the development shell's SDK, and rustup is answered
-# from the shell's toolchain (scripts/ios/rustup). `args` go to
-# `tauri ios build`, such as `--no-sign`. Tauri does not read the version from
-# Cargo.toml for iOS, as it does for the desktop, so it is told.
-# Bundle the iOS app into crates/ios-app/gen/apple/build (macOS with Xcode).
-ios *args: page
-    version=$(cargo pkgid -p adroit-ios-app) && cd crates/ios-app && env -u DEVELOPER_DIR -u SDKROOT PATH="$PWD/../../scripts/ios:/usr/bin:$PATH" \
-        sh -c 'test -d gen/apple || bun x tauri ios init --ci; bun x tauri ios build --target aarch64 --ci --config "$0" {{ args }}' \
-        "{\"version\":\"${version##*[@#]}\"}"
-
 # Everything CI runs.
 ci: install fmt-check lint typecheck test details-check stories-check stamp-check
 
-# Browser cdylibs and the iOS app are built for their own targets, not macOS.
+# The browser cdylibs are built for a target of their own, not macOS.
 darwin: page
     cargo zigbuild --locked --workspace --all-targets \
-        --exclude adroit-link-web --exclude adroit-term-view --exclude adroit-ios-app \
+        --exclude adroit-link-web --exclude adroit-term-view \
         --target aarch64-apple-darwin

@@ -6,7 +6,6 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { crc32, deflateSync } from "node:zlib";
 import { chromium } from "playwright";
 
 const VERMILION = "#f2542d";
@@ -179,45 +178,6 @@ async function png(size: number, ground: Icon["ground"]): Promise<Buffer> {
   return page.screenshot({ omitBackground: ground !== "square" });
 }
 
-/** `image` with an alpha channel, which Tauri asks of an icon and Chromium leaves out of an opaque one. */
-async function withAlpha(image: Buffer, size: number): Promise<Buffer> {
-  const pixels = Buffer.from(
-    await page.evaluate(
-      async ({ url, size }) => {
-        const drawn = new Image();
-        drawn.src = url;
-        await drawn.decode();
-        const context = new OffscreenCanvas(size, size).getContext("2d");
-        if (!context) throw new Error("the canvas draws nothing");
-        context.drawImage(drawn, 0, 0);
-        return Array.from(context.getImageData(0, 0, size, size).data);
-      },
-      { url: `data:image/png;base64,${image.toString("base64")}`, size },
-    ),
-  );
-  const rows = Array.from({ length: size }, (_, row) =>
-    Buffer.concat([Buffer.of(0), pixels.subarray(row * size * 4, (row + 1) * size * 4)]),
-  );
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(size, 0);
-  header.writeUInt32BE(size, 4);
-  header.set([8, 6], 8);
-  const chunk = (type: string, data: Buffer) => {
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const sum = Buffer.alloc(4);
-    sum.writeUInt32BE(crc32(body));
-    return Buffer.concat([length, body, sum]);
-  };
-  return Buffer.concat([
-    Buffer.from("\x89PNG\r\n\x1a\n", "latin1"),
-    chunk("IHDR", header),
-    chunk("IDAT", deflateSync(Buffer.concat(rows), { level: 9 })),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-}
-
 const desktop = "crates/desktop-app/icons";
 write(`${desktop}/32x32.png`, await png(32, "round"));
 write(`${desktop}/128x128.png`, await png(128, "round"));
@@ -238,6 +198,5 @@ execFileSync("/usr/bin/iconutil", ["-c", "icns", iconset, "-o", join(root, deskt
 console.log(`${desktop}/icon.icns`);
 rmSync(tmp, { recursive: true });
 
-write("crates/ios-app/icons/icon.png", await withAlpha(await png(1024, "square"), 1024));
 write("packages/web/public/apple-touch-icon.png", await png(180, "square"));
 await browser.close();

@@ -1,9 +1,0 @@
-#!/bin/sh
-# What `tauri ios` asks rustup of the targets, answered from the toolchain
-# the development shell gives, which rustup does not manage.
-lib="$(rustc --print sysroot)/lib/rustlib"
-case "$1 $2" in
-"target list") ls "$lib" | grep -v -e '^etc$' -e '^src$' ;;
-"target add") shift 2; for t in "$@"; do test -d "$lib/$t" || { echo "rustup shim: $t is not in the toolchain" >&2; exit 1; }; done ;;
-*) echo "rustup shim: $*" >&2; exit 1 ;;
-esac

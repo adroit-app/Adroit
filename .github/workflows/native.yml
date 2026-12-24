@@ -29,7 +29,6 @@ jobs:
       - run: just install
       - run: just ci
       - run: just app --bundles app,dmg
-      - run: just ios --no-sign
 
   nix:
     if: inputs.nix
