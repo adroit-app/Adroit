@@ -39,6 +39,11 @@ fn json(output: &Output) -> Value {
 
 /// A server whose one agent, `fake`, asks a permission each turn.
 fn serve(dir: &Path) -> (PathBuf, Running) {
+    serve_with(dir, "", "")
+}
+
+/// A server whose agent `fake` takes `modes` too, with `more` in its settings.
+fn serve_with(dir: &Path, modes: &str, more: &str) -> (PathBuf, Running) {
     let state = common::seeded(dir);
     let agent: PathBuf = [
         env!("CARGO_MANIFEST_DIR"),
@@ -53,7 +58,7 @@ fn serve(dir: &Path) -> (PathBuf, Running) {
     std::fs::write(
         &settings,
         format!(
-            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}]\n",
+            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}{modes}]\n{more}",
             agent.display().to_string()
         ),
     )
@@ -199,6 +204,33 @@ async fn an_ended_session_is_listed_with_the_ended_only_and_resumes() {
             .all(|one| one["id"] != id.as_str()),
         "{listed}"
     );
+}
+
+#[tokio::test]
+async fn a_sleeping_session_is_forgotten_without_being_ended_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, _server) = serve_with(
+        dir.path(),
+        ", \"checkpoint\", \"idle\"",
+        "[sessions]\nidle_seconds = 1\n",
+    );
+    let id = start(&state, dir.path()).await;
+    let marker = state.join("sessions").join(format!("{id}.sleeping.json"));
+    for _ in 0..500 {
+        if marker.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(marker.exists(), "the idle session sleeps");
+
+    let forgotten = json(&session(&state, &["forget", &id, "--json"]));
+
+    assert_eq!(forgotten["forgotten"], id.as_str());
+    for listed in [&["list", "--json"][..], &["list", "--ended", "--json"]] {
+        assert_eq!(json(&session(&state, listed)), Value::Array(vec![]));
+    }
+    assert!(!marker.exists());
 }
 
 #[test]

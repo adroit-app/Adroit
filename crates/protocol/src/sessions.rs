@@ -90,8 +90,8 @@ pub enum SessionsRequest {
     Release { id: String },
     /// Stops the agent and keeps the conversation available in Adroit.
     Stop { id: String },
-    /// Lets an ended session go: listed no longer, and its log gone. Its
-    /// agent's own record stays, for a new session to resume.
+    /// Lets an ended or sleeping session go: listed no longer, and its log
+    /// gone. Its agent's own record stays, for a new session to resume.
     Forget { id: String },
     /// Takes the workspace `path`, where no session works any more, out of
     /// the tree. It stays among the folders offered to start in, and is in

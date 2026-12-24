@@ -1256,15 +1256,7 @@ impl Sessions {
         if sleeping::kept(&self.dir, &record).is_some()
             || ((record.stopped || record.released) && gone(&self.socket(id)))
         {
-            sleeping::wait_ended(&self.dir, &record).await?;
-            let native = sleeping::native(&self.dir, id)
-                .ok_or_else(|| "the session has no saved agent identity".to_string())?;
-            record.stopped = true;
-            record.released = released;
-            record.mcp_secret = None;
-            write_record(&path, &record).map_err(|e| e.to_string())?;
-            sleeping::remove(&self.dir, id, "sleeping.json").map_err(|e| e.to_string())?;
-            sleeping::remove(&self.dir, id, "checkpoint.json").map_err(|e| e.to_string())?;
+            let native = self.give_up_sleep(&mut record, released).await?;
             return Ok(SessionsReply::Released {
                 agent: record.agent,
                 cwd: record.cwd,
@@ -1309,6 +1301,40 @@ impl Sessions {
             cwd: record.cwd,
             session,
         })
+    }
+
+    /// Stops the session `id` only if it still sleeps, so that one woken
+    /// meanwhile runs on.
+    async fn end_sleeping(&self, id: &str) -> Result<(), String> {
+        let _wake = self.wake_lock(id).await?;
+        self.recover_wake(id).await?;
+        let mut record: Record = std::fs::read(self.dir.join(format!("{id}.json")))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .ok_or_else(|| format!("there is no session {id}"))?;
+        if sleeping::kept(&self.dir, &record).is_none() {
+            return Err(STILL_RUNS.into());
+        }
+        self.give_up_sleep(&mut record, false).await?;
+        Ok(())
+    }
+
+    /// Marks `record`, whose host has ended, stopped and takes away what
+    /// would wake it; answers with the agent's own id of its session. The
+    /// caller holds its wake lock.
+    async fn give_up_sleep(&self, record: &mut Record, released: bool) -> Result<String, String> {
+        sleeping::wait_ended(&self.dir, record).await?;
+        let native = sleeping::native(&self.dir, &record.id)
+            .ok_or_else(|| "the session has no saved agent identity".to_string())?;
+        record.stopped = true;
+        record.released = released;
+        record.mcp_secret = None;
+        write_record(&self.dir.join(format!("{}.json", record.id)), record)
+            .map_err(|e| e.to_string())?;
+        for suffix in ["sleeping.json", "checkpoint.json"] {
+            sleeping::remove(&self.dir, &record.id, suffix).map_err(|e| e.to_string())?;
+        }
+        Ok(native)
     }
 
     /// The sessions `agent` kept that worked in `cwd`, as its session host
@@ -1518,9 +1544,9 @@ impl Sessions {
     }
 
     /// Forgets the session `id` as a sweep would, without waiting for it to
-    /// lie idle: only once it has ended. Those its conversation went on from
-    /// go with it, as the list would show the last of them in its place; their
-    /// ids follow its own.
+    /// lie idle: only once it has ended or while it sleeps. The ended ones its
+    /// conversation went on from go with it, as the list would show the last
+    /// of them in its place; their ids follow its own.
     async fn forget_ended(&self, id: &str) -> Result<(String, Vec<String>), String> {
         let resolved = self.resolve(id)?;
         let mut statuses = self.statuses().await.map_err(|error| error.to_string())?;
@@ -1530,6 +1556,9 @@ impl Sessions {
             .ok_or_else(|| format!("there is no session {id}"))?;
         let (record, status) = statuses.swap_remove(at);
         self.forgettable(&record, status.as_ref())?;
+        if sleeping::retained(&self.dir, &record).is_some() {
+            self.end_sleeping(&record.id).await?;
+        }
         let codes = crate::codes::by_session(&self.dir).map_err(|error| error.to_string())?;
         let code = codes.get(&record.id);
         let mut gone_with_it = Vec::new();
@@ -1537,6 +1566,7 @@ impl Sessions {
             if code.is_some()
                 && codes.get(&earlier.id) == code
                 && (earlier.started, &earlier.id) < (record.started, &record.id)
+                && sleeping::retained(&self.dir, earlier).is_none()
                 && self.forgettable(earlier, status.as_ref()).is_ok()
             {
                 self.remember(earlier, false);
@@ -1552,13 +1582,10 @@ impl Sessions {
     /// Why the session of `record` cannot be forgotten yet, when it cannot.
     fn forgettable(&self, record: &Record, status: Option<&HostStatus>) -> Result<(), String> {
         if status.is_some() || !gone(&self.socket(&record.id)) {
-            return Err("it still runs; end it first".into());
+            return Err(STILL_RUNS.into());
         }
         if host_may_run(record) {
             return Err("it is still starting or its host still runs".into());
-        }
-        if sleeping::retained(&self.dir, record).is_some() {
-            return Err("it sleeps, to be woken again; end it first".into());
         }
         if moving::journaled(&self.dir, &record.id) {
             return Err("it is moving to another environment".into());
@@ -1633,6 +1660,8 @@ impl Sessions {
         self.dir.join(format!("{id}.sock"))
     }
 }
+
+const STILL_RUNS: &str = "it still runs; end it first";
 
 /// Whether the host of `record`, which no longer listens, may run all the
 /// same: spawned but not yet listening, or about to be.
@@ -2943,6 +2972,55 @@ mod tests {
             .map(|session| session.id)
             .collect();
         assert_eq!(left, ["a3", "other"]);
+    }
+
+    #[tokio::test]
+    async fn a_sleeping_session_is_forgotten_and_no_input_wakes_it() {
+        let (sessions, dir) = sessions(fake_host());
+        let old = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+        parked(&sessions, &old).await;
+        let state = sessions.list().await.unwrap()[0].state;
+        assert_eq!(state, Some(SessionState::Sleeping));
+
+        let forgotten = sessions.forget_ended(&old.id).await.unwrap();
+
+        assert_eq!(forgotten, (old.id.clone(), vec![]));
+        assert_eq!(sessions.list().await.unwrap(), []);
+        assert!(sessions.wake(&old.id).await.is_err());
+        assert!(!sessions.dir.join(format!("{}.jsonl", old.id)).exists());
+    }
+
+    #[tokio::test]
+    async fn a_running_session_is_not_forgotten() {
+        let (sessions, dir) = sessions(fake_host());
+        let running = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+
+        let refused = sessions.forget_ended(&running.id).await.unwrap_err();
+
+        assert!(refused.contains("still runs"), "{refused}");
+        assert!(sessions.list().await.unwrap()[0].running);
+        sessions.end(&running.id, false).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_session_woken_before_its_sleep_is_given_up_keeps_running() {
+        let (sessions, dir) = sessions(fake_host());
+        let running = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+
+        let refused = sessions.end_sleeping(&running.id).await.unwrap_err();
+
+        assert!(refused.contains("still runs"), "{refused}");
+        assert!(sessions.list().await.unwrap()[0].running);
+        sessions.end(&running.id, false).await.unwrap();
     }
 
     #[tokio::test]

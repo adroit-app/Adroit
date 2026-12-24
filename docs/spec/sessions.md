@@ -3,9 +3,10 @@
 Stopping a session ends its agent and keeps the session in the tree. Its
 conversation can still be opened and read after the host has ended or the
 machine has restarted. A stopped conversation accepts no prompts or answers
-to old permission requests. A stopped session can be forgotten, after the
-user confirms: it leaves the tree and its log is deleted, while its agent's
-own record stays for a new session to resume.
+to old permission requests. A stopped or sleeping session can be forgotten,
+after the user confirms: it leaves the tree and its log is deleted, while its
+agent's own record stays for a new session to resume. A sleeping one is not
+woken for it.
 
 A workspace stays in the tree once its last session is forgotten, so work can
 start there again, until the user takes it out. It returns when a session
@@ -78,7 +79,9 @@ the tree, which the window remembers. A workspace, a worktree and each list
 tell how many of each kind run in them.
 
 The sessions, terminals or editors that run in a workspace, a worktree or the
-whole tree can be stopped together, after the user confirms.
+whole tree can be stopped together, after the user confirms. So can the
+stopped sessions there be forgotten together; those asleep, interrupted,
+failed or moved elsewhere stay, to be forgotten one by one.
 
 A worktree other than the main one can be deleted from the tree, after the
 user confirms. What is not committed in it goes with it; its branch and

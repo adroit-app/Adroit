@@ -45,6 +45,14 @@ export function hasEnded(session: Pick<Session, "running" | "state">): boolean {
   return !session.running && session.state !== "sleeping";
 }
 
+/**
+ * Whether the user closed it, and so may let it go among others unnamed: one
+ * that failed or was interrupted may still be waited for.
+ */
+export function isClosed(session: Pick<Session, "running" | "state">): boolean {
+  return !session.running && session.state === "stopped";
+}
+
 /** A folder a session worked in, which the machine keeps beyond the session. */
 export interface WorkedFolder {
   path: string;

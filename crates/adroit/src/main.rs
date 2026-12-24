@@ -615,7 +615,7 @@ enum SessionCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Let an ended session go: listed no longer, and its log gone.
+    /// Let an ended or sleeping session go: listed no longer, and its log gone.
     Forget {
         #[command(flatten)]
         state: State,

@@ -65,6 +65,10 @@ fn ended(session: &Session) -> bool {
     }
 }
 
+fn forgettable(session: &Session) -> bool {
+    ended(session) || session.state == Some(SessionState::Sleeping)
+}
+
 /// The session `name` names: by its id, its code, or while it runs by its
 /// name, which no other running session may share.
 fn resolve<'a>(sessions: &'a [Session], name: &str) -> Result<&'a Session, String> {
@@ -356,7 +360,7 @@ pub async fn forget(state: &Path, name: &str, as_json: bool) -> Result<(), Failu
     let connection = link(state).await?;
     let sessions = listed(&connection).await?;
     let session = resolve(&sessions, name)?;
-    if !ended(session) {
+    if !forgettable(session) {
         return Err(format!("{name} still runs; end it first").into());
     }
     let id = session.id.clone();
@@ -482,6 +486,18 @@ mod tests {
         assert!(within("/src/api/web", Path::new("/src")));
         assert!(!within("/src/api-old", Path::new("/src/api")));
     }
+    #[test]
+    fn a_sleeping_session_is_let_go_as_an_ended_one_is_and_a_running_one_is_not() {
+        let mut one = session("a", "aaaa", None, false);
+        one.state = Some(SessionState::Sleeping);
+        assert!(forgettable(&one));
+        one.state = Some(SessionState::Stopped);
+        assert!(forgettable(&one));
+        one.running = true;
+        one.state = Some(SessionState::Idle);
+        assert!(!forgettable(&one));
+    }
+
     #[test]
     fn a_sleeping_session_or_one_whose_turn_failed_has_not_ended() {
         let mut sleeping = session("a", "aaaa", None, false);

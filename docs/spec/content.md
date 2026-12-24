@@ -13,9 +13,9 @@ Each pane has one bar, as Vim's winbar: how what it shows stands, its name,
 its menu and closing it. A terminal's menu stops it, last and apart. A session's name is changed in place there, from a
 double click, its key or the menu. The menu also splits the pane or keeps it
 alone, opens the conversation in the agent's own terminal, and, last and apart
-from the rest, stops the session, naming the keys that do each. While the
-conversation is in the agent's terminal, the bar says so and takes it back to
-the chat. A stopped session shows, in the place of its prompt, that it is
+from the rest, stops the session, or forgets one that sleeps, naming the keys
+that do each. While the conversation is in the agent's terminal, the bar says
+so and takes it back to the chat. A stopped session shows, in the place of its prompt, that it is
 stopped and a way to continue it, with the mode, model and effort it last ran
 with to change first; its new agent starts with those chosen. There, and in
 its menu, it can be forgotten instead.
@@ -154,8 +154,8 @@ is drawn without the machine it came from.
 On a phone, the conversation has the screen to itself. The tree and details
 open one at a time over it and can be dismissed by tapping outside them.
 By touch, swiping a session or a terminal of the tree to the left shows its menu
-and the way to stop it, or to forget a stopped session; the swipe alone does
-nothing.
+and the way to stop it, or to forget a stopped or sleeping session; the swipe
+alone does nothing.
 Phone panel choices do not replace the desktop arrangement. Split panes
 are shown one at a time on a phone, with a touch control to choose between
 them; returning to a wide window restores the split. Splitting and arranging

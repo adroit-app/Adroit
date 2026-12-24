@@ -82,7 +82,7 @@ import { firstPromptPreview, showFirst } from "./first-prompt-preview.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import { type FolderImages, folderImages } from "./folder-images.ts";
 import type { FilePlaces, FileReply } from "./folders.ts";
-import { forgetAsked, forgetSession } from "./forget.ts";
+import { forgetAsked, forgetClosedAsked, forgetSessions } from "./forget.ts";
 import { InitialPrompts, joinFirst } from "./initial-prompts.ts";
 import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
@@ -151,7 +151,6 @@ import { namePrompts } from "./session-names.ts";
 import { readTarget } from "./session-reading.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
 import {
-  hasEnded,
   keepSessions,
   keptChoices,
   rememberAgentLabels,
@@ -1503,6 +1502,14 @@ async function main(): Promise<void> {
         () => void closeAllOn(closing),
       );
     },
+    forgetClosed: (closed) =>
+      forgetClosedOn(
+        "every environment",
+        everyPlace().flatMap((place) => {
+          const ids = closed.get(place.tree);
+          return ids ? [[place, ids] as const] : [];
+        }),
+      ),
   });
   const trees = everyEnvironment.element;
   /** Lists the machines the browser's list holds, as it names them, and no others. */
@@ -1649,30 +1656,36 @@ async function main(): Promise<void> {
       );
     });
   };
-  const forgetOn = (place: Place, session: Session) => {
+  /** Forgets the sessions `ids` of `place`; resolves with why any was not. */
+  const forgetIn = async (place: Place, ids: readonly string[]): Promise<string[]> => {
+    const link = place.link;
+    if (!link) return [`${place.name} is not linked`];
+    const { forgotten, refused } = await forgetSessions(
+      (request) => link.ask<SessionsReply>("sessions", request),
+      ids,
+    );
+    for (const id of forgotten) void conversationCache.remove(place.key, id);
+    contents.prune(
+      (one) => !(one.kind === "session" && one.machine === place.key && forgotten.includes(one.id)),
+    );
+    return refused;
+  };
+  const forgetOn = (place: Place, session: Session) =>
     askDialog(forgetAsked(windowName(session)), () => {
-      const link = place.link;
-      if (!link) {
-        status.failed("The session was not forgotten", `${place.name} is not linked`);
-        return;
-      }
-      void forgetSession(
-        (request) => link.ask<SessionsReply>("sessions", request),
-        session.id,
-      ).then((answer) => {
-        if ("refused" in answer) {
-          status.failed("The session was not forgotten", answer.refused);
-          return;
-        }
-        for (const id of answer.forgotten) void conversationCache.remove(place.key, id);
-        contents.prune(
-          (one) =>
-            !(
-              one.kind === "session" &&
-              one.machine === place.key &&
-              answer.forgotten.includes(one.id)
-            ),
-        );
+      void forgetIn(place, [session.id]).then(([refused]) => {
+        if (refused !== undefined) status.failed("The session was not forgotten", refused);
+      });
+    });
+  const forgetClosedOn = (
+    name: string,
+    closed: readonly (readonly [Place, readonly string[]])[],
+  ) => {
+    const count = closed.reduce((all, [, ids]) => all + ids.length, 0);
+    askDialog(forgetClosedAsked(name, count), () => {
+      void Promise.all(closed.map(([place, ids]) => forgetIn(place, ids))).then((every) => {
+        const refused = every.flat();
+        if (refused.length > 0)
+          status.failed("Not every closed session was forgotten", refused.join("; "));
       });
     });
   };
@@ -1788,6 +1801,7 @@ async function main(): Promise<void> {
         ),
       closeAll: (name, closes) =>
         askDialog(closeAsked(name, closes), () => void closeAllOn([[place, closes]])),
+      forgetClosed: (name, ids) => forgetClosedOn(name, [[place, ids]]),
       deleteWorktree: (path, name, closes) =>
         askDialog(
           deleteWorktreeAsked(name, closes),
@@ -2258,7 +2272,7 @@ async function main(): Promise<void> {
       if (program) return void endProgram(program, area);
       const id = row === undefined ? shownId(place) : row.session;
       const session = place.sessions.find((one) => one.id === id);
-      if (session && hasEnded(session)) return forgetOn(place, session);
+      if (session && !session.running) return forgetOn(place, session);
       const linked = place.link;
       if (id === undefined || !linked) return;
       linked

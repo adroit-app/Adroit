@@ -13,6 +13,9 @@ const KINDS = [
 
 const NONE: Closable = { sessions: [], terminals: [], editors: [] };
 
+/** What the menus call forgetting every closed session of a place. */
+export const FORGET_CLOSED = "Forget closed sessions…";
+
 /** Each way to close what is in `closable`, with what it closes, which may be nothing. */
 export function closings(
   closable: Closable,

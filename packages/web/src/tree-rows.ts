@@ -5,6 +5,7 @@
 import {
   agentLabel,
   hasEnded,
+  isClosed,
   type Session,
   sessionTree,
   withoutContinued,
@@ -61,6 +62,8 @@ export type TreeRow =
       open: boolean;
       running: Running;
       closable: Closable;
+      /** Its closed sessions, by id. */
+      closed: string[];
       scratch?: boolean;
       /** Where its buttons start a terminal. */
       startTerminal?: string;
@@ -122,6 +125,8 @@ export type TreeRow =
       vacant: boolean;
       running: Running;
       closable: Closable;
+      /** Its closed sessions, by id. */
+      closed: string[];
       scratch?: boolean;
     }
   | {
@@ -135,7 +140,7 @@ export type TreeRow =
       state: SessionState;
       /** Whether its last turn ended and has not been looked at. */
       unread: boolean;
-      /** Whether its agent has ended for good, neither running nor sleeping to be woken. */
+      /** Whether no agent of it runs, ended or asleep, so that it can be forgotten. */
       ended: boolean;
       started: number;
       /** The worktree it is in, where a workspace lists it. */
@@ -410,7 +415,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
           agent: agentLabel(session.agent),
           state: sessionState(session),
           unread: session.unread === true,
-          ended: hasEnded(session),
+          ended: !session.running,
           started: session.started,
           ...inWorktree(session),
           ...(session.scratch ? {} : { startIn: session.worktree }),
@@ -561,6 +566,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
       open: opened,
       running: runningIn(all),
       closable: closable(all.sessions, all.terminals),
+      closed: closed(all.sessions),
       startTerminal: scratch ? "" : workspace,
     });
     if (!opened) continue;
@@ -622,6 +628,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         open: treeOpen,
         running: runningIn(all),
         closable: closable(all.sessions, all.terminals),
+        closed: closed(all.sessions),
         vacant: sessions.every(hasEnded) && !terminals.some(({ terminal }) => terminal.running),
       });
       if (!treeOpen) continue;
@@ -645,6 +652,13 @@ export function closable(sessions: readonly Session[], terminals: readonly Termi
     terminals: running.filter((one) => one.editor === undefined).map((one) => one.id),
     editors: running.filter((one) => one.editor !== undefined).map((one) => one.id),
   };
+}
+
+/** The closed ones of `sessions` the tree lists, by id. */
+export function closed(sessions: readonly Session[]): string[] {
+  return listed(sessions)
+    .filter(isClosed)
+    .map((one) => one.id);
 }
 
 /** Those of `sessions` the tree lists: a conversation once, where it last went on, and no temporary scratch one that ended. */
