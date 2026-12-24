@@ -1,0 +1,72 @@
+# Minor and patch updates come together once a week; a major one comes on its
+# own. What has to move in step with something Dependabot does not change in
+# the same pull request is ignored here and moved by hand.
+#
+# flake.lock is not listed: nixpkgs brings the wasm-bindgen CLI and the
+# Playwright browser, whose versions Cargo.toml and package.json have to match.
+version: 2
+
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+    groups:
+      cargo:
+        update-types: [minor, patch]
+    ignore:
+      # The crates and the npm packages of adroit-chat are one release, and
+      # acp-adapter moves with it.
+      - dependency-name: adroit-chat
+      - dependency-name: acp-adapter
+      # Pinned by revision.
+      - dependency-name: "felis-*"
+      # wasm-bindgen matches the CLI from nixpkgs to the patch, and the others
+      # are released with it.
+      - dependency-name: wasm-bindgen
+      - dependency-name: wasm-bindgen-futures
+      - dependency-name: js-sys
+      - dependency-name: web-sys
+      # The crate and @tauri-apps/api have to share their minor version.
+      - dependency-name: tauri
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  # A change to the root bun.lock also needs the new `outputHash` of
+  # `nodeModules` in flake.nix; the failed nix job of the pull request tells it.
+  - package-ecosystem: bun
+    directories:
+      - /
+      - /probitas
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+    groups:
+      # Its packages only work at the same version, a major one included.
+      storybook:
+        patterns:
+          - storybook
+          - "@storybook/*"
+      bun:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "@adroit-app/*"
+      # Has to be the version of the browser from nixpkgs.
+      - dependency-name: playwright
+      - dependency-name: "@tauri-apps/api"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+    groups:
+      github-actions:
+        update-types: [minor, patch]
+    ignore:
+      # Also an input of flake.nix, at the same version.
+      - dependency-name: "lambdalisue/nix-github-release*"
