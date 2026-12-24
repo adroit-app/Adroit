@@ -63,6 +63,7 @@ try {
   const body = await page.locator(".app-body").boundingBox();
   assert.ok(body && body.y + body.height <= 844 - 34, "the content must clear the home indicator");
   await page.screenshot({ path: "dist/shots/mobile-safe-area.png" });
+  await page.locator("adroit-chat .draft textarea").focus();
   await page.evaluate(() => {
     const viewport = window.visualViewport;
     if (!viewport) throw new Error("missing visual viewport");
@@ -72,10 +73,20 @@ try {
   });
   const composer = await page.locator("adroit-chat .composer").boundingBox();
   assert.ok(
-    composer && composer.y + composer.height <= 444 - 34,
-    "the composer must stay above the keyboard and home indicator",
+    composer && composer.y + composer.height <= 444 && composer.y + composer.height > 444 - 34,
+    "the composer must sit on the keyboard, with no room left for the home indicator it covers",
   );
   await page.screenshot({ path: "dist/shots/mobile-keyboard.png" });
+  // iOS still reports the pan and the shorter height after its keyboard closes.
+  await page.locator("adroit-chat .draft textarea").blur();
+  await page.waitForFunction(
+    () => document.querySelector(".app")?.getBoundingClientRect().height === 844,
+  );
+  assert.equal(
+    await page.locator(".app").evaluate((app) => app.getBoundingClientRect().top),
+    0,
+    "the page must return to the top once the keyboard has closed",
+  );
   await page.evaluate(() => {
     if (!window.visualViewport) return;
     Reflect.deleteProperty(window.visualViewport, "height");
@@ -145,6 +156,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${base}?id=screens--choosing-a-folder&viewMode=story&globals=theme:light`);
   await page.waitForSelector("dialog[open]");
+  await page.locator("dialog[open] input").first().focus();
   await page.evaluate(() => {
     document.documentElement.style.setProperty("--safe-top", "47px");
     document.documentElement.style.setProperty("--safe-bottom", "34px");
@@ -155,7 +167,7 @@ try {
   });
   const dialog = await page.locator("dialog[open]").boundingBox();
   console.log({ dialog });
-  if (!dialog || dialog.y < 47 || dialog.y + dialog.height > 386)
+  if (!dialog || dialog.y < 47 || dialog.y + dialog.height > 420)
     overlayFailures.push("the folder dialog must stay above the keyboard");
   await page.goto(`${base}?id=screens--phone-session-menu&viewMode=story&globals=theme:light`);
   await page.getByRole("button", { name: "Session menu", exact: true }).waitFor();
@@ -367,6 +379,56 @@ try {
     horizontal.viewportWidth,
     "long messages must not widen the phone workspace",
   );
+  // Only iOS limits the zoom, so the page is told it runs there.
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS) as (name: string, value: string) => boolean;
+    CSS.supports = (name: string, value?: string) =>
+      name === "-webkit-touch-callout" || supports(name, value as string);
+  });
+  await page.goto(`${base}?id=page--session-with-overview&viewMode=story&globals=theme:light`);
+  await page.waitForSelector("adroit-chat");
+  const limited = () =>
+    page.evaluate(() =>
+      /maximum-scale=1\b/.test(
+        document.querySelector<HTMLMetaElement>('meta[name="viewport"]')?.content ?? "",
+      ),
+    );
+  // The story clicks a row as it opens, which could have led to a field.
+  await page.waitForTimeout(1000);
+  assert.equal(await limited(), false, "the page is zoomable until something is typed in");
+  await page.evaluate(() => {
+    document.addEventListener(
+      "focus",
+      () => {
+        document.body.dataset.limitedAtFocus = String(
+          document
+            .querySelector<HTMLMetaElement>('meta[name="viewport"]')
+            ?.content.includes("maximum-scale=1"),
+        );
+      },
+      { capture: true, once: true },
+    );
+  });
+  await page.locator("adroit-chat .draft textarea").tap();
+  assert.equal(
+    await page.evaluate(() => document.body.dataset.limitedAtFocus),
+    "true",
+    "iOS must find the limit when the prompt takes the focus, or it zooms in",
+  );
+  await page.waitForTimeout(700);
+  assert.equal(await limited(), true, "the limit stays while typing");
+  await page.locator("adroit-chat .draft textarea").blur();
+  await page.waitForTimeout(100);
+  assert.equal(await limited(), false, "the page is zoomable again after typing");
+  await page.locator("adroit-chat .draft textarea").focus();
+  assert.equal(await limited(), true, "a prompt focused without a tap is not zoomed into either");
+  await page.locator("adroit-chat .draft textarea").blur();
+  await page.locator("adroit-chat .parts").focus();
+  await page.waitForTimeout(700);
+  assert.equal(await limited(), false, "reading the conversation leaves the page zoomable");
+  await page.keyboard.press("i");
+  await page.waitForTimeout(700);
+  assert.equal(await limited(), true, "a prompt focused by a key is not zoomed into either");
   console.log("Phone navigation, touch targets and safe-area checks passed");
 } finally {
   await browser.close();

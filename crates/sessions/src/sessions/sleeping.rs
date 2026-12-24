@@ -69,11 +69,11 @@ pub(super) fn departed(record: &Record) -> bool {
     }
 }
 
-async fn lock(file: File) -> Result<File, String> {
+async fn lock(file: File) -> Result<Held, String> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(50);
     loop {
         match file.try_lock() {
-            Ok(()) => return Ok(file),
+            Ok(()) => return Ok(Held::locked(file)),
             Err(std::fs::TryLockError::WouldBlock) => {}
             Err(error) => return Err(error.to_string()),
         }
@@ -143,7 +143,7 @@ impl Sessions {
             .is_some_and(|record| record.id == id && retained(&self.dir, &record).is_some())
     }
 
-    pub(super) async fn wake_lock(&self, id: &str) -> Result<File, String> {
+    pub(super) async fn wake_lock(&self, id: &str) -> Result<Held, String> {
         use std::os::unix::fs::OpenOptionsExt;
         let dir = self.dir.join(".wake-locks");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

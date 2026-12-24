@@ -214,7 +214,7 @@ import {
 } from "./tree-rows.ts";
 import { showsAgain, UnsettledPrompts } from "./unsettled.ts";
 import { showView } from "./view-dialog.ts";
-import { fitViewport } from "./viewport.ts";
+import { fitViewport, keepFocusUnzoomed } from "./viewport.ts";
 import { WaitingNotices } from "./waiting-notices.ts";
 import { WindowReadings } from "./window-readings.ts";
 import { followKeptZoom, keptNotify, zoomBy } from "./window-settings.ts";
@@ -515,6 +515,7 @@ const RESIZE_STEP = 0.05;
 
 async function main(): Promise<void> {
   fitViewport(document.documentElement);
+  keepFocusUnzoomed();
   await init();
   const given = pairingCode(location.hash);
   if (given !== undefined) history.replaceState(null, "", location.pathname + location.search);

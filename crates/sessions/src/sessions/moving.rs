@@ -388,7 +388,7 @@ impl Sessions {
     /// The lock that keeps sessions from starting in this folder while a move
     /// out of it settles which sessions go: a start shares it until its
     /// session is recorded, a move holds it `alone`.
-    pub(super) async fn moves_lock(&self, alone: bool) -> Result<File, String> {
+    pub(super) async fn moves_lock(&self, alone: bool) -> Result<Held, String> {
         use std::os::unix::fs::OpenOptionsExt;
         let file = std::fs::OpenOptions::new()
             .write(true)
@@ -405,7 +405,7 @@ impl Sessions {
                 file.try_lock_shared()
             };
             match taken {
-                Ok(()) => return Ok(file),
+                Ok(()) => return Ok(Held::locked(file)),
                 Err(std::fs::TryLockError::WouldBlock) => {}
                 Err(error) => return Err(error.to_string()),
             }

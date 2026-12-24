@@ -4,9 +4,10 @@ import "../src/page.css";
 import "../src/focus.css";
 import "../src/mobile.css";
 
-import { fitViewport } from "../src/viewport.ts";
+import { fitViewport, keepFocusUnzoomed } from "../src/viewport.ts";
 
 let releaseViewport = () => {};
+keepFocusUnzoomed();
 const preview: Preview = {
   globalTypes: {
     theme: {

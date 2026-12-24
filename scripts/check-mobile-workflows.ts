@@ -238,10 +238,10 @@ try {
     viewport.dispatchEvent(new Event("resize"));
   });
   const dialog = await page.locator("dialog[open]").boundingBox();
-  if (!dialog || dialog.y < 47 || dialog.y + dialog.height > 386)
+  if (!dialog || dialog.y < 47 || dialog.y + dialog.height > 420)
     failures.push(`pairing dialog hides behind the keyboard: ${JSON.stringify(dialog)}`);
   const field = await page.getByRole("textbox", { name: "Code shown on iPhone" }).boundingBox();
-  if (!field || field.y < 47 || field.y + field.height > 386)
+  if (!field || field.y < 47 || field.y + field.height > 420)
     failures.push(
       `focused pairing code is outside the keyboard viewport: ${JSON.stringify(field)}`,
     );
