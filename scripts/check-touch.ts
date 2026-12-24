@@ -19,17 +19,26 @@ try {
   const touch = await page.context().newCDPSession(page);
   const open = (story: string) =>
     page.goto(`${base}?id=${story}&viewMode=story&globals=theme:light`);
+  /**
+   * Sends what one finger does, each `ms` after it began. The events say so
+   * themselves, as a busy machine sends them later than it means to and a
+   * finger late to move is taken for one that rests.
+   */
+  const finger = () => {
+    const began = Date.now() / 1000;
+    return (type: "touchStart" | "touchMove" | "touchEnd", ms: number, touchPoints: Point[]) =>
+      touch.send("Input.dispatchTouchEvent", { type, touchPoints, timestamp: began + ms / 1000 });
+  };
   /** Moves a finger from `from` by `x`, `y`, and lets it go unless `held`. */
   const drag = async (from: Point, x: number, y: number, held = false) => {
-    const send = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: Point[]) =>
-      touch.send("Input.dispatchTouchEvent", { type, touchPoints });
-    await send("touchStart", [from]);
+    const send = finger();
+    await send("touchStart", 0, [from]);
     for (let at = 1; at <= 10; at++) {
-      await send("touchMove", [{ x: from.x + (x * at) / 10, y: from.y + (y * at) / 10 }]);
+      await send("touchMove", at * 16, [{ x: from.x + (x * at) / 10, y: from.y + (y * at) / 10 }]);
       await page.waitForTimeout(16);
     }
-    if (!held) await send("touchEnd", []);
-    return () => send("touchEnd", []);
+    if (!held) await send("touchEnd", 160, []);
+    return () => send("touchEnd", 160, []);
   };
 
   const list = ".sidebar-trees .list-rows";
@@ -176,22 +185,15 @@ try {
   /** Moves a finger over the conversation along `path`, which takes 0 to 1, in `ms`. */
   const over = async (path: (at: number) => Point, ms: number, moved?: () => Promise<unknown>) => {
     const from = { x: 290, y: 400 };
-    const began = Date.now() / 1000;
-    // Timed by the events themselves, as a busy machine sends them later than it means to.
-    const send = (type: "touchStart" | "touchMove" | "touchEnd", at: number, points: Point[]) =>
-      touch.send("Input.dispatchTouchEvent", {
-        type,
-        touchPoints: points,
-        timestamp: began + (ms * at) / 1000,
-      });
+    const send = finger();
     await send("touchStart", 0, [from]);
     for (let step = 1; step <= 10; step++) {
       const by = path(step / 10);
-      await send("touchMove", step / 10, [{ x: from.x + by.x, y: from.y + by.y }]);
+      await send("touchMove", (ms * step) / 10, [{ x: from.x + by.x, y: from.y + by.y }]);
       if (step === 2) await moved?.();
       await page.waitForTimeout(ms / 10);
     }
-    await send("touchEnd", 1, []);
+    await send("touchEnd", ms, []);
   };
   const back = async () => {
     await page.locator(".content-tab", { hasText: "Conversation" }).first().click();
