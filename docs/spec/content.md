@@ -170,7 +170,10 @@ text, which is kept in that browser, and pinching a file shown sizes what it
 shows; elsewhere two fingers zoom the page.
 
 In a browser or a home-screen app, controls stay clear of the device's
-safe areas and the on-screen keyboard. The page remains zoomable.
+safe areas and the on-screen keyboard. While the keyboard is open, what is at
+the foot sits directly on it, and once it closes the page fills the screen
+again. Focusing a field does not zoom the page, whatever size its text has.
+Two fingers can still zoom it, except, in a home-screen app, while typing.
 
 Recently read conversations are saved in this browser. A bounded recent part
 is kept even when the full conversation is large. When reconnecting, a
