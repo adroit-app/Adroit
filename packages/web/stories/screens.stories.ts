@@ -3,8 +3,9 @@ import { viewed } from "../src/added-view.ts";
 import { showContextMenu } from "../src/context-menu.ts";
 import { chooseFolder } from "../src/folder-dialog.ts";
 import { showKeyList } from "../src/key-list.ts";
+import { keysIn } from "../src/keys.ts";
 import { pairScreen } from "../src/pair-screen.ts";
-import { rowEntries } from "../src/row-menu.ts";
+import { entryAction, entryIcon, rowEntries } from "../src/row-menu.ts";
 import { showView } from "../src/view-dialog.ts";
 import { ROOT, SESSIONS } from "./machine.ts";
 
@@ -120,11 +121,17 @@ export const PhoneSessionMenu: StoryObj = {
       showContextMenu(
         0,
         480,
-        rowEntries({ kind: "session", name: "Session" }).map((entry) => ({
-          label: entry.label,
-          apart: entry.apart,
-          run() {},
-        })),
+        rowEntries({ kind: "session", name: "Session" }).map((entry) => {
+          const action = entryAction(entry);
+          const keys = action && keysIn(action, "tree");
+          return {
+            ...(keys === undefined ? {} : { keys }),
+            label: entry.label,
+            icon: entryIcon(entry),
+            apart: entry.apart,
+            run() {},
+          };
+        }),
       );
     });
     return button;
