@@ -73,7 +73,7 @@ const MOVES: ReadonlySet<Action> = new Set([
 export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => void {
   const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
   const keys = new Keys();
-  const where = () => areaOf(frame, deepActive());
+  const where = () => areaNow(frame);
   const announce = (pending?: string) => {
     const active = deepActive();
     const editor = active?.closest<HTMLElement>(".neovim");
@@ -398,6 +398,11 @@ function selectedRow(frame: Shell): Row | undefined {
 function detailsTab(frame: Shell, number: number): void {
   frame.toggle("details", true);
   detailsTabs(frame.details)[number - 1]?.click();
+}
+
+/** Where the keys are now. */
+export function areaNow(frame: Shell): Area {
+  return areaOf(frame, deepActive());
 }
 
 function areaOf(frame: Shell, active: HTMLElement | undefined): Area {

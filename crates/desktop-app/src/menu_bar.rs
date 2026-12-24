@@ -172,7 +172,7 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
                 page("session.new_tab", "New Session in New Tab"),
                 page("session.scratch", "New Scratch Session"),
                 page("session.scratch_tab", "New Scratch Session in New Tab"),
-                page("picker.open", "Go to or Start Session…"),
+                page("picker.open", "Go to Anything…"),
                 Sep,
                 page("terminal.new", "New Terminal"),
                 page("terminal.new_tab", "New Terminal in New Tab"),

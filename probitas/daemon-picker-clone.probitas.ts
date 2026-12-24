@@ -8,7 +8,7 @@ import { DaemonCase } from "./daemon.ts";
 
 const execute = promisify(execFile);
 const dialog = "dialog.command-picker";
-const search = `${dialog} input[aria-label="Find a session or folder"]`;
+const search = `${dialog} input[aria-label="Go to anything by name"]`;
 const view = ".content-pane .terminal-screen";
 const target = (name: string) => `github.com/adroit-e2e/${name}`;
 const clone = (name: string) =>

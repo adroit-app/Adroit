@@ -3248,11 +3248,6 @@ body.pointer-dragging {
   overscroll-behavior: contain;
   padding: 8px;
 }
-.picker-group {
-  padding: 8px 12px 6px;
-  color: var(--text-3);
-  font-size: 11px;
-}
 .picker-option {
   width: 100%;
   display: flex;
@@ -3294,6 +3289,31 @@ body.pointer-dragging {
 .picker-detail {
   color: var(--text-2);
   font-size: 11px;
+}
+.picker-name mark,
+.picker-detail mark {
+  color: var(--run);
+  background: none;
+}
+.picker-name mark {
+  font-weight: 700;
+}
+.picker-fact::after {
+  content: " · ";
+}
+.picker-fact:last-child::after {
+  content: none;
+}
+.picker-keys,
+.picker-kind {
+  flex-shrink: 0;
+}
+.picker-kind {
+  color: var(--text-3);
+  font-size: 11px;
+}
+.picker-option.waiting > .picker-kind {
+  color: var(--wait);
 }
 .picker-empty {
   margin: 0;

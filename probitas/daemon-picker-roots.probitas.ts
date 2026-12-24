@@ -5,7 +5,7 @@ import { DaemonCase } from "./daemon.ts";
 
 const dialog = "dialog.command-picker";
 const chooser = "dialog.folders";
-const query = `${dialog} input[aria-label="Find a session or folder"]`;
+const query = `${dialog} input[aria-label="Go to anything by name"]`;
 const paths = (folder: string) => {
   const first = join(folder, "root-a"),
     second = join(folder, "root-b");

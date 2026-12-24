@@ -144,7 +144,7 @@ function page(width: number, names: readonly string[], storage?: Storage) {
   const made = [...environments.keys()];
   const all = sidebarFrame({
     ...(storage ? { storage } : {}),
-    find: () => log("Find a session or folder"),
+    find: () => log("Go to anything"),
     addEnvironment: () => log("Add an environment"),
     addMachine: () => log("Add a machine"),
     machines: () => log("Show the machines"),

@@ -419,6 +419,7 @@
   .console-legend-keys,
   .sidebar-title-keys,
   .picker-help > :has(> kbd),
+  .picker-keys,
   .footer > .mode-chip,
   .footer > .kbd-list,
   .footer:not(:has(.footer-status:not([hidden]))) {
