@@ -6,7 +6,7 @@ import { element } from "../src/dom.ts";
 import { forgetAsked } from "../src/forget.ts";
 import { addPrompts, askDialog, environmentDialog, machineDialog } from "../src/machine-add.ts";
 import { bindKeys, type Row } from "../src/page-keys.ts";
-import { openFolderLabel } from "../src/row-menu.ts";
+import { revealLabel } from "../src/row-menu.ts";
 import { bindRowMenu } from "../src/row-menu-dom.ts";
 import { hasEnded, rememberAgentLabels, type Session } from "../src/sessions.ts";
 import { shell } from "../src/shell.ts";
@@ -197,7 +197,7 @@ function page(width: number, names: readonly string[], storage?: Storage) {
     run,
     scratch: () => log("Start a scratch session"),
     reveal: () => ({
-      label: openFolderLabel(navigator.userAgent),
+      label: (directory) => revealLabel(navigator.userAgent, directory),
       show: (path) => log(`Open ${path} in the file manager`),
     }),
     environment: (change) => log(`${change} an environment`),

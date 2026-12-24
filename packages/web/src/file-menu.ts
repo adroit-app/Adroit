@@ -16,6 +16,7 @@ export type FileAct =
   | "copy"
   | "move"
   | "path"
+  | "reveal"
   | "trash";
 
 export interface FileChoice {
@@ -37,6 +38,8 @@ export interface TreeAbilities {
   /** Whether something was copied or cut, to be pasted. */
   held: boolean;
   starts: boolean;
+  /** What showing a row in the system's file manager is called, where it can be. */
+  reveal?(directory: boolean): string;
 }
 
 export interface FileRow {
@@ -127,6 +130,11 @@ export function rowChoices(row: FileRow, can: TreeAbilities): FileChoice[] {
           ] satisfies FileChoice[])
         : []),
       { act: "path", label: "Copy path", icon: "link" },
+      ...(can.reveal
+        ? ([
+            { act: "reveal", label: can.reveal(row.directory), icon: "folder-open" },
+          ] satisfies FileChoice[])
+        : []),
     ],
     can.operates
       ? [

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entryAction, rowEntries, swipeEntries } from "./row-menu.ts";
+import { entryAction, revealLabel, rowEntries, swipeEntries } from "./row-menu.ts";
 
 describe("what a tree row's menu offers", () => {
   it("opens, names, starts beside and stops a session, in groups drawn apart", () => {
@@ -55,6 +55,14 @@ describe("what a tree row's menu offers", () => {
       { label: "Open in new tab", open: "tab" },
       { label: "Open in Helix", act: "Open in Helix", icon: "code" },
       { label: "Copy path", copy: "/w/cart.ts", apart: true },
+    ]);
+  });
+
+  it("shows a file in the file manager beside copying its path", () => {
+    const row = { kind: "file", name: "cart.ts", path: "/w/cart.ts" } as const;
+    expect(rowEntries({ ...row, reveal: "Show in Finder" }).slice(-2)).toEqual([
+      { label: "Copy path", copy: "/w/cart.ts", apart: true },
+      { label: "Show in Finder", reveal: "/w/cart.ts" },
     ]);
   });
 
@@ -138,6 +146,15 @@ describe("a folder of the machine the app runs on", () => {
       { label: "Copy path", copy: "/w/app" },
       { label: "Reveal in Finder", reveal: "/w/app" },
     ]);
+  });
+});
+
+describe("what the file manager is asked for", () => {
+  it("opens a folder and shows a file where it lies, by the system's own name", () => {
+    expect(revealLabel("Macintosh; Intel Mac OS X", true)).toBe("Open in Finder");
+    expect(revealLabel("Macintosh; Intel Mac OS X", false)).toBe("Show in Finder");
+    expect(revealLabel("Windows NT 10.0", false)).toBe("Show in File Explorer");
+    expect(revealLabel("X11; Linux x86_64", true)).toBe("Open in File Manager");
   });
 });
 

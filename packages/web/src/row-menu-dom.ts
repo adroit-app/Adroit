@@ -10,6 +10,7 @@ import {
   entryAction,
   entryIcon,
   type Held,
+  type Reveal,
   type RowAct,
   type RowShape,
   rowEntries,
@@ -64,8 +65,8 @@ function isHeld(held: string | undefined): held is Held {
 export interface RowMenuParts {
   /** Runs one of the page's actions on the focused row. */
   run(action: Action): void;
-  /** Reveals folders of the machine `machine`, where they can be, and what that is called. */
-  reveal?(machine: string | undefined): { label: string; show(path: string): void } | undefined;
+  /** Reveals files and folders of the machine `machine`, where they can be. */
+  reveal?(machine: string | undefined): Reveal | undefined;
   /** Drafts a scratch session on the machine `machine`, for a row in no folder of its own. */
   scratch?(machine: string | undefined): void;
   /** Changes the environments of the machine whose environment's heading the row is. */
@@ -90,7 +91,7 @@ function shapeOf(row: HTMLElement, kind: RowShape["kind"], parts: RowMenuParts):
         ? { starts: "terminals" as const }
         : {}),
     acts: ACTS.get(row) ?? [],
-    ...(reveal ? { reveal: reveal.label } : {}),
+    ...(reveal ? { reveal: reveal.label(kind !== "file") } : {}),
   };
 }
 

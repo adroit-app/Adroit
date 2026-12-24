@@ -81,6 +81,20 @@ describe("rowChoices", () => {
     expect(labelled(rowChoices({ ...file, marks: 3 }, all), "copy")?.label).toBe("Copy");
   });
 
+  it("shows a file and opens a directory in the file manager, where it can be", () => {
+    const reveal = (directory: boolean) => (directory ? "Open in Finder" : "Show in Finder");
+    expect(drawn(rowChoices(file, { ...none, reveal }))).toEqual([
+      "Open",
+      "—",
+      "Copy path",
+      "Show in Finder",
+    ]);
+    expect(drawn(rowChoices(directory, { ...none, reveal }))).toEqual([
+      "Copy path",
+      "Open in Finder",
+    ]);
+  });
+
   it("begins with no line where the first group is empty", () => {
     expect(drawn(rowChoices(directory, none))).toEqual(["Copy path"]);
   });

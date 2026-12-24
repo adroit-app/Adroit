@@ -44,13 +44,13 @@ export interface RowShape {
   acts?: readonly RowAct[];
   /** What a heading's environment is to its machine. */
   environment?: Held;
-  /** What revealing its folder in the system's file manager is called, where it can be. */
+  /** What revealing it in the system's file manager is called, where it can be. */
   reveal?: string;
 }
 
 /**
  * One choice: an action as its key runs it, what the tree does to the row, a copy,
- * revealing a folder, starting a session where the row is, changing the
+ * revealing a file or a folder, starting a session where the row is, changing the
  * machine's environments, or opening or folding the row. `apart` begins a
  * group the menu draws apart from the one before.
  */
@@ -118,6 +118,7 @@ export function rowEntries(row: RowShape): Entry[] {
         { label: "Open in new tab", open: "tab" },
         ...acts(row, false),
         ...(row.path ? [{ label: "Copy path", copy: row.path, apart: true as const }] : []),
+        ...(row.path && row.reveal ? [{ label: row.reveal, reveal: row.path }] : []),
       ];
     default:
       return grouped([
@@ -170,11 +171,24 @@ function grouped(groups: readonly (readonly Entry[])[]): Entry[] {
     );
 }
 
-/** What opening a folder in the file manager is called on the system `userAgent` names. */
-export function openFolderLabel(userAgent: string): string {
-  if (userAgent.includes("Mac")) return "Open in Finder";
-  if (userAgent.includes("Windows")) return "Open in File Explorer";
-  return "Open in File Manager";
+/** Shows files and folders in the system's file manager. */
+export interface Reveal {
+  /** What it is called for a folder, or for a file. */
+  label(directory: boolean): string;
+  show(path: string): void;
+}
+
+/**
+ * What opening a folder in the file manager, or showing a file where it lies
+ * there, is called on the system `userAgent` names.
+ */
+export function revealLabel(userAgent: string, directory: boolean): string {
+  const manager = userAgent.includes("Mac")
+    ? "Finder"
+    : userAgent.includes("Windows")
+      ? "File Explorer"
+      : "File Manager";
+  return `${directory ? "Open" : "Show"} in ${manager}`;
 }
 
 const ACTION_ICONS: Partial<Record<Action, IconName>> = {
