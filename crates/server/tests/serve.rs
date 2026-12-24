@@ -606,6 +606,62 @@ async fn a_folder_is_listed_on_the_file_stream() {
     );
 }
 
+#[tokio::test]
+async fn files_one_file_stream_sends_are_received_on_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let connection = link(&state).await;
+    let (from, to) = (dir.path().join("from"), dir.path().join("to"));
+    std::fs::create_dir_all(from.join("docs")).unwrap();
+    std::fs::create_dir(&to).unwrap();
+    // More than the messages in flight hold, so that each side waits on the other.
+    let large: Vec<u8> = (0..40_000_000u32).map(|n| (n % 251) as u8).collect();
+    std::fs::write(from.join("docs/large"), &large).unwrap();
+    std::fs::write(to.join("taken"), "kept").unwrap();
+
+    let mut receiving = connection.open("file").unwrap();
+    let request = FileRequest::Receive {
+        folder: to.display().to_string(),
+        names: vec!["docs".into(), "taken".into()],
+    };
+    receiving
+        .send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    let ready: FileReply =
+        serde_json::from_slice(&recv(&mut receiving).await.unwrap().unwrap()).unwrap();
+    let FileReply::Receiving { taken, stage } = ready else {
+        panic!("expected it ready, got {ready:?}");
+    };
+    assert_eq!(taken, ["taken"]);
+    let mut sending = connection.open("file").unwrap();
+    let request = FileRequest::Send {
+        paths: vec![from.join("docs").display().to_string()],
+        stage: Some(stage),
+    };
+    sending
+        .send(serde_json::to_vec(&request).unwrap())
+        .await
+        .unwrap();
+    while let Some(message) = recv(&mut sending).await.unwrap() {
+        receiving.send(message).await.unwrap();
+    }
+    receiving.finish();
+
+    let reply: FileReply =
+        serde_json::from_slice(&recv(&mut receiving).await.unwrap().unwrap()).unwrap();
+    assert_eq!(
+        reply,
+        FileReply::Transferred {
+            paths: vec![to.join("docs").display().to_string()],
+            skipped: vec![],
+            failed: vec![],
+        }
+    );
+    assert!(std::fs::read(to.join("docs/large")).unwrap() == large);
+}
+
 async fn read_ticket(
     connection: &Connection,
     ticket: &str,

@@ -64,6 +64,17 @@ pub fn trash(paths: &[PathBuf]) -> FileReply {
     }
 }
 
+/// `folder` with its links resolved, and held open so a link put in its place
+/// later cannot redirect what is written.
+pub(crate) fn into_folder(folder: &Path) -> Result<(PathBuf, std::fs::File), String> {
+    if !folder.is_absolute() {
+        return Err("the destination folder must be an absolute path".into());
+    }
+    let inside = folder.canonicalize().map_err(|e| e.to_string())?;
+    let into = platform::folder(&inside).map_err(|e| e.to_string())?;
+    Ok((inside, into))
+}
+
 fn placed(folder: &Path, name: &std::ffi::OsStr) -> String {
     folder.join(name).display().to_string()
 }
@@ -73,13 +84,9 @@ type Planned<'a> = (
     Vec<(&'a PathBuf, PathBuf, std::ffi::OsString)>,
 );
 
-/// The destination, held open so a link put in its place later cannot
-/// redirect what is written, and each source with the name it takes there.
+/// The destination, and each source with the name it takes there.
 fn planned<'a>(paths: &'a [PathBuf], folder: &Path) -> Result<Planned<'a>, String> {
-    if !folder.is_absolute() {
-        return Err("the destination folder must be an absolute path".into());
-    }
-    let inside = folder.canonicalize().map_err(|e| e.to_string())?;
+    let (inside, into) = into_folder(folder)?;
     let mut sources = Vec::with_capacity(paths.len());
     for path in paths {
         if !path.is_absolute() {
@@ -99,18 +106,17 @@ fn planned<'a>(paths: &'a [PathBuf], folder: &Path) -> Result<Planned<'a>, Strin
         }
         sources.push((path, source, name.to_owned()));
     }
-    let into = platform::folder(&inside).map_err(|e| e.to_string())?;
     Ok((into, sources))
 }
 
 #[cfg(unix)]
-mod platform {
+pub(crate) mod platform {
     use std::ffi::{CStr, CString, OsStr};
     use std::fs::{self, File, OpenOptions};
     use std::io;
     use std::os::fd::{AsRawFd, FromRawFd};
     use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
     use std::path::Path;
 
     fn c(name: &OsStr) -> io::Result<CString> {
@@ -130,6 +136,38 @@ mod platform {
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
             .open(path)
+    }
+
+    /// Opened without waiting: something put in its place since it was looked
+    /// at, a pipe, must not hold the reader forever.
+    pub fn file(path: &Path) -> io::Result<File> {
+        OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(path)
+    }
+
+    pub fn new_file(path: &Path, mode: u32) -> io::Result<File> {
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)?;
+        // Not as it is made, which the user's umask would narrow.
+        file.set_permissions(fs::Permissions::from_mode(mode))?;
+        Ok(file)
+    }
+
+    pub fn new_folder(path: &Path) -> io::Result<()> {
+        fs::DirBuilder::new().mode(0o700).create(path)
+    }
+
+    pub fn new_link(target: &str, path: &Path) -> io::Result<()> {
+        std::os::unix::fs::symlink(target, path)
+    }
+
+    pub fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode))
     }
 
     fn folder_at(parent: &File, name: &CStr) -> io::Result<File> {
@@ -179,12 +217,7 @@ mod platform {
                 "it is neither a file, a directory nor a link",
             ));
         }
-        // Opened without waiting: something put in its place since it was
-        // looked at, a pipe, must not hold the copy forever.
-        let mut from = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
-            .open(source)?;
+        let mut from = file(source)?;
         if !from.metadata()?.is_file() {
             return Err(io::Error::other("it is no longer a file"));
         }
@@ -259,7 +292,7 @@ mod platform {
 }
 
 #[cfg(not(unix))]
-mod platform {
+pub(crate) mod platform {
     use std::ffi::OsStr;
     use std::fs::File;
     use std::io;
@@ -281,5 +314,27 @@ mod platform {
         Err(io::Error::other(
             "moving entries is not supported on this platform",
         ))
+    }
+
+    pub fn file(path: &Path) -> io::Result<File> {
+        File::open(path)
+    }
+
+    pub fn new_file(path: &Path, _: u32) -> io::Result<File> {
+        File::create_new(path)
+    }
+
+    pub fn new_folder(path: &Path) -> io::Result<()> {
+        std::fs::create_dir(path)
+    }
+
+    pub fn new_link(_: &str, _: &Path) -> io::Result<()> {
+        Err(io::Error::other(
+            "making links is not supported on this platform",
+        ))
+    }
+
+    pub fn set_mode(_: &Path, _: u32) -> io::Result<()> {
+        Ok(())
     }
 }
