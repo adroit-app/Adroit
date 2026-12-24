@@ -44,8 +44,12 @@ try {
     assert.equal(await preedit.textContent(), "か", `a new composition starts afresh after ${how}`);
     await ime.send("Input.insertText", { text: "か" });
     await preedit.waitFor({ state: "hidden" });
+    // A worker encodes what is typed, so it is sent some time after it left the screen.
+    const committed = async () => (await sent()).filter((frame) => frame.includes("か")).length;
+    const until = Date.now() + 2000;
+    while ((await committed()) === 0 && Date.now() < until) await page.waitForTimeout(20);
     await page.waitForTimeout(50);
-    assert.equal((await sent()).filter((frame) => frame.includes("か")).length, 1);
+    assert.equal(await committed(), 1, `the new composition is sent once after ${how}`);
   };
 
   // A tab left is parked out of sight, moved whole where the browser can and inserted anew where not.
