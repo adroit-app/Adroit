@@ -9,11 +9,6 @@ export interface Device {
   secret: Uint8Array;
   /** The fingerprint of the machine it paired with. */
   server: string;
-  /**
-   * Where that machine's server listens, when no machine served the page, as
-   * in the iOS app; a served page links to the machine that served it.
-   */
-  address?: string;
 }
 
 /** Where the device is kept; `localStorage` is one. */
@@ -26,16 +21,8 @@ export function loadDevice(storage: DeviceStorage): Device | undefined {
   const kept = storage.getItem(KEY);
   if (kept === null) return undefined;
   try {
-    const { secret, server, address } = JSON.parse(kept) as {
-      secret: string;
-      server: string;
-      address?: unknown;
-    };
-    return {
-      secret: fromHex(secret),
-      server,
-      ...(typeof address === "string" ? { address } : {}),
-    };
+    const { secret, server } = JSON.parse(kept) as { secret: string; server: string };
+    return { secret: fromHex(secret), server };
   } catch {
     return undefined;
   }
@@ -47,7 +34,6 @@ export function saveDevice(storage: DeviceStorage, device: Device): void {
     JSON.stringify({
       secret: toHex(device.secret),
       server: device.server,
-      address: device.address,
     }),
   );
 }

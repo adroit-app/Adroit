@@ -1,7 +1,0 @@
-{
-  "$schema": "../gen/schemas/mobile-schema.json",
-  "identifier": "default",
-  "description": "Only to open web links in the phone's browser: the page reaches its machine itself",
-  "windows": ["main"],
-  "permissions": ["opener:allow-open-url", "opener:allow-default-urls"]
-}

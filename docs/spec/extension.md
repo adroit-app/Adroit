@@ -117,7 +117,7 @@ default = "GB"
 - `entry` holds the command that runs it: the program and its arguments. A
   table named after an operating system (`macos`, `linux`) replaces it there.
 - `clients` names the kinds of client what it adds is for: `desktop`, `web`,
-  `ios`, or a kind yet to come. A contribution may narrow them further. A
+  or a kind yet to come. A contribution may narrow them further. A
   window is sent only what is for its kind, and one that names no kind only
   what is for every kind; this decides what a window shows, not what a client
   may reach.

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { openFromPhone, openLinksOutside } from "./outside-links.ts";
+import { openLinksOutside } from "./outside-links.ts";
 
 const PAGE = "tauri://localhost";
 
@@ -69,15 +69,4 @@ it("opens no link twice that what it is drawn in already opened", () => {
   listen();
   press(new Press([{ href: "https://example.com/" }]));
   expect(opened).toEqual([]);
-});
-
-it("asks the phone to open a link, and says when it does not", async () => {
-  const asked: unknown[] = [];
-  await openFromPhone(async (command, args) => {
-    asked.push([command, args]);
-    return undefined as never;
-  }, "https://example.com/");
-  expect(asked).toEqual([["plugin:opener|open_url", { url: "https://example.com/" }]]);
-  const refusing = async () => Promise.reject(new Error("refused"));
-  await expect(openFromPhone(refusing, "https://example.com/")).rejects.toThrow("refused");
 });

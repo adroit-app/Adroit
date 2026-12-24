@@ -196,15 +196,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "adroit-ios-app"
-version = "0.0.0"
-dependencies = [
- "tauri",
- "tauri-build",
- "tauri-plugin-opener",
-]
-
-[[package]]
 name = "adroit-link"
 version = "0.0.0"
 dependencies = [

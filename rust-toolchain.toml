@@ -1,8 +1,6 @@
 [toolchain]
 channel = "1.100.1"
 components = ["rustfmt", "clippy", "rust-src", "rust-analyzer"]
-# The browser build of Adroit Link (crates/link-web), and the iOS app on a
-# device and in the simulator (crates/ios-app), which `tauri ios init` wants
-# for every simulator a Mac runs.
-targets = ["wasm32-unknown-unknown", "aarch64-apple-ios", "aarch64-apple-ios-sim", "x86_64-apple-ios"]
+# The browser build of Adroit Link (crates/link-web).
+targets = ["wasm32-unknown-unknown"]
 profile = "minimal"

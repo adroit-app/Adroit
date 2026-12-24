@@ -1,6 +1,6 @@
 # Build one UI in TypeScript for desktop, browser and iOS
 
-Status: Accepted
+Status: Superseded by 20261225-build-one-ui-in-typescript-and-reach-it-from-a-phone-s-browser.md.
 
 ## Context
 

@@ -4,11 +4,7 @@
 import type { PairingState } from "./pairing-attempt.ts";
 import { element } from "./dom.ts";
 
-export function pairScreen(
-  code: string | undefined,
-  back?: () => void,
-  state: PairingState = "queued",
-): HTMLElement {
+export function pairScreen(code: string | undefined, state: PairingState = "queued"): HTMLElement {
   const told = pairingInstructions(code, state);
   return element(
     "div",
@@ -16,13 +12,8 @@ export function pairScreen(
     element(
       "div",
       { className: "pair-card" },
-      element(
-        "h1",
-        { className: "start-title" },
-        back === undefined ? "Pair this browser" : "Pair this device",
-      ),
+      element("h1", { className: "start-title" }, "Pair this browser"),
       ...told,
-      ...(back === undefined ? [] : [backButton(back)]),
     ),
   );
 }
@@ -52,78 +43,4 @@ export function pairingInstructions(code: string | undefined, state: PairingStat
           element("p", {}, "Or enter it with this command on the machine:"),
           element("pre", {}, "adroit pair"),
         ];
-}
-
-/**
- * Asks for the address of the machine to pair with, where no machine served
- * the page, and gives it once it names one.
- */
-export function addressScreen(
-  read: (given: string) => string | undefined,
-  problem?: string,
-): {
-  screen: HTMLElement;
-  address: Promise<string>;
-} {
-  const field = element("input", {
-    type: "text",
-    className: "field-input",
-    name: "machine-address",
-    placeholder: "mac.example.ts.net",
-    autocomplete: "off",
-    spellcheck: false,
-  });
-  field.setAttribute("autocapitalize", "none");
-  const wrong = element("p", { className: "problem" }, problem ?? "");
-  const go = element("button", { type: "submit", className: "button" }, "Pair");
-  const form = element(
-    "form",
-    { className: "pair-address field" },
-    element(
-      "label",
-      { className: "field" },
-      element("span", { className: "field-label" }, "The machine's address"),
-      field,
-    ),
-    go,
-    wrong,
-  );
-  const address = new Promise<string>((resolve) => {
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const named = read(field.value);
-      if (named === undefined) wrong.textContent = "That names no machine.";
-      else resolve(named);
-    });
-  });
-  const screen = element(
-    "div",
-    { className: "pair-page" },
-    element(
-      "div",
-      { className: "pair-card" },
-      element("h1", { className: "start-title" }, "Pair this device"),
-      element(
-        "p",
-        {},
-        "Name the machine to pair with by the address of its page, as tailscale serve gives it.",
-      ),
-      form,
-    ),
-  );
-  return { screen, address };
-}
-
-function backButton(back: () => void): HTMLElement {
-  const button = element(
-    "button",
-    { type: "button", className: "button" },
-    "Pair with another machine",
-  );
-  button.addEventListener("click", () => {
-    button.disabled = true;
-    button.textContent = "Going back…";
-    back();
-  });
-  return button;
 }

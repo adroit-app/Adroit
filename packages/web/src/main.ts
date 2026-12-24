@@ -22,7 +22,7 @@ import { addPluginListener, Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { RunCommand, ShowView } from "./added-view.ts";
-import { inDesktopApp, inPhoneApp, layoutKept } from "./app-shell.ts";
+import { inDesktopApp, layoutKept } from "./app-shell.ts";
 import {
   openCachedConversation,
   type Preview,
@@ -122,9 +122,9 @@ import { followMenu } from "./menu.ts";
 import { nativeSession } from "./native-session.ts";
 import { NEOVIM_EVENT, neovimLink } from "./neovim-link.ts";
 import { Notifier } from "./notifier.ts";
-import { openFromPhone, openLinksOutside } from "./outside-links.ts";
+import { openLinksOutside } from "./outside-links.ts";
 import { bindKeys, type Row } from "./page-keys.ts";
-import { addressScreen, pairScreen } from "./pair-screen.ts";
+import { pairScreen } from "./pair-screen.ts";
 import { pairWhenAccepted } from "./pairing-attempt.ts";
 import { pairingNotices } from "./pairing-notices.ts";
 import { showPicker } from "./picker-dialog.ts";
@@ -249,17 +249,14 @@ if (desktop)
     void window.unminimize().then(() => window.setFocus());
     location.hash = on(place, `#/session/${encodeURIComponent(told.session)}`);
   }).catch((error: unknown) => console.debug("No notification can be chosen", error));
-/** Opens a link outside the page, where an app carries it; a browser opens its own. */
-const openOutside: ((url: string) => Promise<unknown>) | undefined = desktop
-  ? (url) => systemOpener(shellHost(desktop)).openLink(url)
-  : inPhoneApp(globalThis)
-    ? (url) => openFromPhone(invoke as Invoke, url)
-    : undefined;
-if (openOutside) {
+if (desktop) {
+  const opener = systemOpener(shellHost(desktop));
   openLinksOutside(document, location.origin, (url) => {
-    openOutside(url).catch((error: unknown) =>
-      showView("The link could not be opened", element("p", {}, String(error))),
-    );
+    opener
+      .openLink(url)
+      .catch((error: unknown) =>
+        showView("The link could not be opened", element("p", {}, String(error))),
+      );
   });
 }
 let homeName = machineName(location.hostname);
@@ -275,14 +272,10 @@ const knownOptions = new KnownOptions(localStorage);
 // Per window: another window's prompt on its way is not this one's to give back.
 const unsettled = new UnsettledPrompts(sessionStorage);
 
-/** Whether a machine served the page, rather than an app carrying it, as on iOS. */
-const served = location.protocol === "http:" || location.protocol === "https:";
-
-/**
- * Where this page's machine links browsers: the origin that served it, or
- * the address the page paired with where none served it.
- */
-let homeUrl = served ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}` : "";
+/** Where this page's machine links browsers: the origin that served it. The desktop app's shell needs none. */
+const homeUrl = desktop
+  ? ""
+  : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
 
 /** A screen too narrow for the sides beside the content shows one at a time. */
 const narrow = matchMedia(NARROW_QUERY);
@@ -527,10 +520,6 @@ async function main(): Promise<void> {
     ? { secret: new Uint8Array(), server: await desktopHome(desktop) }
     : (loadDevice(localStorage) ?? (await pairDevice(given)));
   home = device.server;
-  if (device.address !== undefined) {
-    homeUrl = device.address;
-    homeName = machineName(new URL(device.address).hostname);
-  }
   applyTheme(keptTheme());
   applyFont();
   useKeys();
@@ -1564,19 +1553,7 @@ async function main(): Promise<void> {
   const addingMachine = (added?: (server: string) => void): MachineAdding => ({
     ...(desktop ? addingByShell(desktop) : addingByPage(device.secret)),
     added(machine) {
-      if (machine.server === home) {
-        // The app reaches its own machine by its local socket, whatever its address.
-        if (desktop) return;
-        // Where no machine served the page, pairing again with its own is how
-        // the user tells it the machine's new address.
-        if (!served) {
-          homeUrl = machine.address;
-          saveDevice(localStorage, { ...device, address: machine.address });
-          const kept = machines.get(home);
-          if (kept) kept.url = machine.address;
-        }
-        return;
-      }
+      if (machine.server === home) return;
       addMachine(localStorage, machine);
       void conversationCache.allowMachine(machine.server);
       const kept = machines.get(machine.server);
@@ -2082,7 +2059,7 @@ async function main(): Promise<void> {
           done: desktop && settingsWindow ? () => void getCurrentWindow().close() : undefined,
           machine: place.name,
           environment: place.machine.told.length > 1 ? place.id : undefined,
-          servesThisWindow: served && !desktop && place.machine.home,
+          servesThisWindow: !desktop && place.machine.home,
           ask: (request) =>
             place.link
               ? askSettings(place.link.open("settings"), request)
@@ -2625,38 +2602,14 @@ function addingByShell(shell: Invoke): Adding {
 async function pairDevice(given: string | undefined): Promise<Device> {
   const secret = generateSecret();
   const name = deviceCalled(navigator.userAgent);
-  let problem: string | undefined;
-  for (;;) {
-    if (!served) {
-      const asked = addressScreen(linkAddress, problem);
-      app.replaceChildren(asked.screen);
-      homeUrl = await asked.address;
-    }
-    const code = given ?? generateCode();
-    let back = false;
-    const goBack = served ? undefined : () => (back = true);
-    const show = (state: import("./pairing-attempt.ts").PairingState) =>
-      app.replaceChildren(pairScreen(given === undefined ? code : undefined, goBack, state));
-    let server: string | undefined;
-    try {
-      server = await pairWhenAccepted(
-        (queued) => pair(homeUrl, secret, name, code, queued),
-        show,
-        () => back,
-      );
-    } catch (error) {
-      if (served) throw error;
-      problem = `Could not pair with ${homeUrl}: ${String(error)}`;
-      continue;
-    }
-    if (server === undefined) {
-      problem = undefined;
-      continue;
-    }
-    const device = { secret, server, ...(served ? {} : { address: homeUrl }) };
-    saveDevice(localStorage, device);
-    return device;
-  }
+  const code = given ?? generateCode();
+  const server = await pairWhenAccepted(
+    (queued) => pair(homeUrl, secret, name, code, queued),
+    (state) => app.replaceChildren(pairScreen(given === undefined ? code : undefined, state)),
+  );
+  const device = { secret, server };
+  saveDevice(localStorage, device);
+  return device;
 }
 
 async function showDraft(
@@ -3016,13 +2969,7 @@ async function showSession(
     shell: desktop ? shellHost(desktop) : undefined,
     onThisMachine: place.machine.home,
     showFile,
-    openTab: (url) => {
-      if (!openOutside) window.open(url, "_blank", "noopener");
-      else
-        openOutside(url).catch((error) =>
-          showOn(place)("The link could not be opened", element("p", {}, String(error))),
-        );
-    },
+    openTab: (url) => window.open(url, "_blank", "noopener"),
     share:
       typeof navigator.share === "function" ? (files) => navigator.share({ files }) : undefined,
     failed: (what, error) => showOn(place)(what, element("p", {}, String(error))),

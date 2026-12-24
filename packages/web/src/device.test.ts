@@ -47,19 +47,6 @@ describe("pairingCode", () => {
   });
 });
 
-describe("a device paired from a page no machine served", () => {
-  it("keeps the address of the machine it paired with", () => {
-    const storage = new MemoryStorage();
-    const device = {
-      secret: new Uint8Array([1, 2]),
-      server: "abc",
-      address: "wss://mac.example.ts.net",
-    };
-    saveDevice(storage, device);
-    expect(loadDevice(storage)).toEqual(device);
-  });
-});
-
 describe("deviceCalled", () => {
   it("names the browser and what it runs on, so several devices can be told apart", () => {
     const safari = "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0";

@@ -235,11 +235,6 @@
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
               pkgs.libiconv
-              # The iOS app's Xcode project is written by `tauri ios init` with them.
-              pkgs.xcodegen
-              pkgs.cocoapods
-              # `tauri ios init` installs it with Homebrew where it finds none.
-              pkgs.libimobiledevice
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.pkg-config ];
             # The desktop app draws its page with WebKitGTK on Linux.
