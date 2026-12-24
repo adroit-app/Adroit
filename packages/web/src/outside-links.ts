@@ -1,5 +1,13 @@
 // Opening what leads out of the page in the system's browser, from the desktop
-// app: its webview opens no tab, so a link asking for one would do nothing.
+// and iOS apps: their webviews open no tab, so a link asking for one would do
+// nothing.
+
+import type { Invoke } from "@adroit/link/shell";
+
+/** Opens `url` as the phone opens links, by the iOS app's core. */
+export function openFromPhone(invoke: Invoke, url: string): Promise<void> {
+  return invoke("plugin:opener|open_url", { url });
+}
 
 /** Hands each link pressed in `view` that leaves the page at `origin` to `open`. */
 export function openLinksOutside(

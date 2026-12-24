@@ -51,7 +51,7 @@ A page no machine served, as an app carries it, first asks in the same way
 for the machine it is to pair with, and keeps that machine as its own. While
 it waits for the code, or when the machine cannot be reached, it can be told
 another address. Adding its own machine again, at a new address, moves it
-there.
+there. A link that leads out of such a page opens in the phone's browser.
 
 ## Finding machines on the network
 

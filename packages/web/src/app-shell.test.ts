@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inDesktopApp, keptIn, layoutKept } from "./app-shell.ts";
+import { inDesktopApp, inPhoneApp, keptIn, layoutKept } from "./app-shell.ts";
 
 describe("inDesktopApp", () => {
   it("is the desktop app's window, whose shell holds the links", () => {
@@ -12,6 +12,14 @@ describe("inDesktopApp", () => {
 
   it("is not the iOS app, where the page links to its machine itself", () => {
     expect(inDesktopApp({ __TAURI_INTERNALS__: {}, __ADROIT_MOBILE__: true })).toBe(false);
+  });
+});
+
+describe("inPhoneApp", () => {
+  it("is the iOS app's window, and neither the desktop app's nor a browser", () => {
+    expect(inPhoneApp({ __TAURI_INTERNALS__: {}, __ADROIT_MOBILE__: true })).toBe(true);
+    expect(inPhoneApp({ __TAURI_INTERNALS__: {} })).toBe(false);
+    expect(inPhoneApp({})).toBe(false);
   });
 });
 
