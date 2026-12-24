@@ -83,3 +83,6 @@ A row of the tree has a context menu offering what its keys and its own
 buttons do there, and copying its name or its path. A machine's, a workspace's
 and a worktree's is behind a button on the row too. The menu names the keys
 that do the same, is moved through with the arrow keys and closed with Escape.
+
+On a touch screen nothing names a key, except the key list and the key
+settings, which are about them. The keys still work with a keyboard attached.

@@ -5,6 +5,7 @@ import { chooseFolder } from "../src/folder-dialog.ts";
 import { showKeyList } from "../src/key-list.ts";
 import { keysIn } from "../src/keys.ts";
 import { pairScreen } from "../src/pair-screen.ts";
+import { showPicker } from "../src/picker-dialog.ts";
 import { entryAction, entryIcon, rowEntries } from "../src/row-menu.ts";
 import { showView } from "../src/view-dialog.ts";
 import { ROOT, SESSIONS } from "./machine.ts";
@@ -18,6 +19,23 @@ export const PairingFromItsAddress: StoryObj = { render: () => pairScreen(undefi
 export const KeyList: StoryObj = {
   render: () => {
     showKeyList("content");
+    return document.createElement("div");
+  },
+};
+
+export const Picker: StoryObj = {
+  render: () => {
+    showPicker({
+      sessions: () => SESSIONS,
+      folders: async () => ({ paths: [ROOT], truncated: false }),
+      repositories: async () => ({ handled: false, choices: [], truncated: false }),
+      browse() {},
+      async scratch() {},
+      async clone() {},
+      choose() {},
+      async terminal() {},
+      closed() {},
+    });
     return document.createElement("div");
   },
 };

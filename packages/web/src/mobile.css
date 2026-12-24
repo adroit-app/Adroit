@@ -413,7 +413,15 @@
 }
 
 @media (pointer: coarse) {
-  .answer-key {
+  /* A touch screen has no keys to press; the key list and the key settings, which are about them, keep theirs. */
+  .answer-key,
+  .context-key,
+  .console-legend-keys,
+  .sidebar-title-keys,
+  .picker-help > :has(> kbd),
+  .footer > .mode-chip,
+  .footer > .kbd-list,
+  .footer:not(:has(.footer-status:not([hidden]))) {
     display: none;
   }
   button,
