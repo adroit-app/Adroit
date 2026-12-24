@@ -99,6 +99,7 @@ details-check: playwright-pin storybook-build
     bun scripts/check-mobile-layout.ts
     bun scripts/check-mobile-workflows.ts
     bun scripts/check-touch.ts
+    bun scripts/check-touch-keys.ts
     bun scripts/check-cache.ts
     bun scripts/check-first-prompt.ts
     bun scripts/check-unsettled-prompt.ts

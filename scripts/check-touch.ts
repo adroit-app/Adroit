@@ -165,6 +165,64 @@ try {
   await drag({ x: 100, y: 600 }, 150, 0);
   await shows(at(0), "a swipe goes no further than the first tab");
 
+  await open("content--kept-chat");
+  const kept = page.locator("adroit-chat");
+  await kept.getByText("Paragraph 119").waitFor();
+  const inTabs = (name: string, why: string) =>
+    page
+      .locator('.content-tab[aria-selected="true"]', { hasText: name })
+      .waitFor({ timeout: 2000 })
+      .catch(() => assert.fail(why));
+  /** Moves a finger over the conversation along `path`, which takes 0 to 1, in `ms`. */
+  const over = async (path: (at: number) => Point, ms: number, moved?: () => Promise<unknown>) => {
+    const from = { x: 290, y: 400 };
+    const began = Date.now() / 1000;
+    // Timed by the events themselves, as a busy machine sends them later than it means to.
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", at: number, points: Point[]) =>
+      touch.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: points,
+        timestamp: began + (ms * at) / 1000,
+      });
+    await send("touchStart", 0, [from]);
+    for (let step = 1; step <= 10; step++) {
+      const by = path(step / 10);
+      await send("touchMove", step / 10, [{ x: from.x + by.x, y: from.y + by.y }]);
+      if (step === 2) await moved?.();
+      await page.waitForTimeout(ms / 10);
+    }
+    await send("touchEnd", 1, []);
+  };
+  const back = async () => {
+    await page.locator(".content-tab", { hasText: "Conversation" }).first().click();
+    await inTabs("Conversation", "the conversation is shown again");
+  };
+  await over((at) => ({ x: -150 * at, y: 5 * at }), 160);
+  await inTabs("Other", "a swipe over the conversation shows the next tab");
+  await back();
+  await over((at) => ({ x: -150 * at * at, y: 45 * at }), 160);
+  await inTabs("Other", "a swipe that sets off slanted, as a thumb's does, shows the next tab");
+  await back();
+  await over((at) => ({ x: -45 * at, y: 3 * at }), 80);
+  await inTabs("Other", "a short flick shows the next tab");
+  await back();
+  await over(
+    (at) => ({ x: -150 * at, y: 5 * at }),
+    160,
+    () =>
+      page.evaluate(() => {
+        let under = document.elementFromPoint(290, 400);
+        for (let root = under?.shadowRoot; root; root = under?.shadowRoot)
+          under = root.elementFromPoint(290, 400);
+        under?.replaceWith(under.cloneNode(true));
+      }),
+  );
+  await inTabs("Other", "a swipe goes on as the words under the finger are drawn afresh");
+  await back();
+  await over((at) => ({ x: -45 * at, y: 3 * at }), 700);
+  await over((at) => ({ x: -40 * at, y: 150 * at }), 160);
+  await inTabs("Conversation", "a short slow drag and a scroll change no tab");
+
   await open("page--session-with-overview");
   await page
     .getByTitle(/Show or hide the details/)
