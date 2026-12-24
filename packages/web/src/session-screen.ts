@@ -46,6 +46,7 @@ import {
 import type { ProcessSource } from "./processes.ts";
 import { type PromptsView, promptsView } from "./prompts-view.ts";
 import { resumePicks, resumeValues, type StartValue } from "./resume-picks.ts";
+import type { Reveal } from "./row-menu.ts";
 import { sessionUsage } from "./session-usage.ts";
 import { agentLabel, hasEnded, type Session } from "./sessions.ts";
 import { glyph, type Shell, type Winbar, type WinbarHandle } from "./shell.ts";
@@ -114,6 +115,8 @@ export interface SessionParts {
   operateEntries?: EntryOperations;
   /** Starts a session or a terminal in a folder of the files tree. */
   startIn?: { session(folder: string): void; terminal(folder: string): void };
+  /** Shows what the files tree holds in the system's file manager. */
+  reveal?: Reveal;
   /** Opens a new session's draft in the session's folder, holding `prompt` and `images`. */
   startWith?(prompt: string, images: File[]): void;
   /** Opens `path` in a view; `closed` is told when its close button is pressed. */
@@ -580,6 +583,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
           {
             changes: () => (placesChanges() ? showChange : undefined),
             ...(parts.startIn ? { starts: parts.startIn } : {}),
+            ...(parts.reveal ? { reveal: parts.reveal } : {}),
           },
         );
       case "changes": {

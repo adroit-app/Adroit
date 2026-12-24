@@ -26,6 +26,7 @@ import { findFiles } from "./find.ts";
 import type { FileReply } from "./folders.ts";
 import { type IconName, icon } from "./icons.ts";
 import { keysIn } from "./keys.ts";
+import type { Reveal } from "./row-menu.ts";
 import {
   type FileChange,
   type Folders,
@@ -50,6 +51,8 @@ export interface TreeReach {
   changes?(): ((change: FileChange) => void) | undefined;
   /** Starts a session or a terminal in a folder. */
   starts?: { session(folder: string): void; terminal(folder: string): void };
+  /** Shows its rows in the system's file manager, where they are on this machine. */
+  reveal?: Reveal;
 }
 
 /**
@@ -387,6 +390,7 @@ export function fileTree(
     operates: operate !== undefined,
     held: operate?.held.clip !== undefined,
     starts: reach.starts !== undefined,
+    ...(reach.reveal ? { reveal: reach.reveal.label } : {}),
   });
   const choices = (offered: FileChoice[], run: (act: FileAct) => void): Choice[] =>
     offered.map(({ act, action, ...choice }) => {
@@ -418,6 +422,7 @@ export function fileTree(
       else if (act === "changes") change && showChange?.(change);
       else if (act === "session") reach.starts?.session(path);
       else if (act === "terminal") reach.starts?.terminal(path);
+      else if (act === "reveal") reach.reveal?.show(path);
       else if (act === "path")
         void navigator.clipboard.writeText(path).then(
           () => tell(`Copied ${path}`),

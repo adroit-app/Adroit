@@ -133,7 +133,7 @@ import { bindPromptDraft, PromptDrafts } from "./prompt-drafts.ts";
 import { relayReview } from "./relay-review.ts";
 import { noteTerminalInput, relayReply } from "./relays.ts";
 import { requestPolicy } from "./requests.ts";
-import { type EnvironmentChange, openFolderLabel } from "./row-menu.ts";
+import { type EnvironmentChange, type Reveal, revealLabel } from "./row-menu.ts";
 import { bindRowMenu } from "./row-menu-dom.ts";
 import {
   type AskServer,
@@ -2144,17 +2144,8 @@ async function main(): Promise<void> {
     scratch: (machine) => scratchDraft((machine && places.get(machine)) || current()),
     environment: (change, machine) =>
       changeEnvironment((machine && places.get(machine)) || current(), change),
-    // Only the app sees the folders of the machine it runs on.
     reveal: (machine) =>
-      desktop && machine !== undefined && machineOf(machine) === home
-        ? {
-            label: openFolderLabel(navigator.userAgent),
-            show: (path) =>
-              void desktop("reveal", { path }).catch((error) =>
-                status.failed("The folder could not be shown", error),
-              ),
-          }
-        : undefined,
+      machine !== undefined && machineOf(machine) === home ? revealHere() : undefined,
   });
   runAction = bindKeys(frame, {
     picker: () => pick(current()),
@@ -2795,6 +2786,19 @@ async function showDraft(
   });
 }
 
+/** Shows what is on this machine in its file manager; only the app sees its folders. */
+function revealHere(): Reveal | undefined {
+  if (!desktop) return undefined;
+  const shell = desktop;
+  return {
+    label: (directory) => revealLabel(navigator.userAgent, directory),
+    show: (path) =>
+      void shell("reveal", { path }).catch((error) =>
+        status.failed(`${path} could not be shown`, error),
+      ),
+  };
+}
+
 // What was copied or cut is a machine's paths: kept for each link, so it pastes
 // only among the trees of the machine it came from.
 const heldByLink = new WeakMap<Link, ClipHolder>();
@@ -3088,6 +3092,7 @@ async function showSession(
       if (current() && focused()) chat.focusInput();
     },
   );
+  const reveal = place.machine.home ? revealHere() : undefined;
   screen = sessionScreen(frame, place.name, {
     session,
     messages: {
@@ -3168,6 +3173,7 @@ async function showSession(
     showFile,
     bringForward: () => bringForward(id),
     startIn,
+    ...(reveal ? { reveal } : {}),
     startWith: (prompt, images) =>
       startOffered(place, { cwd: session?.cwd ?? cwd, worktree: "", prompt, images }),
     ...(cwd ? { images: (arrived) => folderImages((name) => link.open(name), cwd, arrived) } : {}),

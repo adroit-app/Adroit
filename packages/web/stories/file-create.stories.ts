@@ -108,6 +108,12 @@ function fixture(mode: Mode): HTMLElement {
     async () => ({ op: "found", root: ROOT, files: [], truncated: false }),
     create,
     operate,
+    {
+      reveal: {
+        label: (directory) => (directory ? "Open in Finder" : "Show in Finder"),
+        show: (path) => operations.push(["reveal", path]),
+      },
+    },
   );
   frame.details.append(tree.element);
   frame.describes(true);
@@ -164,6 +170,21 @@ export const DirectoryClickChoosesBase: StoryObj = {
     await waitFor(() => expect(state.calls).toHaveLength(1));
     expect(state.calls[0]?.folder).toBe(`${ROOT}/clicked`);
     expect(state.calls[0]?.path).toBe(`${ROOT}/clicked/child.txt`);
+    complete(state);
+  },
+};
+export const RowsShownInFileManager: StoryObj = {
+  name: "A row's menu shows it in the file manager",
+  render: () => fixture("normal"),
+  play: async (context) => {
+    const state = mounted(context.canvasElement);
+    await waitFor(() => expect(row(state, `${ROOT}/seed.txt`)).not.toBeNull());
+    await pickIn(context.canvasElement, "Show in Finder", `${ROOT}/seed.txt`);
+    await pickIn(context.canvasElement, "Open in Finder", `${ROOT}/clicked`);
+    expect(state.operations).toEqual([
+      ["reveal", `${ROOT}/seed.txt`],
+      ["reveal", `${ROOT}/clicked`],
+    ]);
     complete(state);
   },
 };

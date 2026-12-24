@@ -5,7 +5,9 @@ directories, pastes, and reads the tree again. Each row has a menu of its own,
 opened with the button at its end or a right click. A file is opened there,
 and one version control sees changed has its changes shown; in a directory,
 files and directories are made, what was copied or cut is pasted, and a
-session or a terminal is started. A row's menu acts on that row, or on every
+session or a terminal is started. On the machine the app runs on, a file is
+shown in Finder, or the system's file manager elsewhere, and a directory is
+opened there. A row's menu acts on that row, or on every
 one marked when it is one of them, and says how many. Each choice with a key
 names it.
 
