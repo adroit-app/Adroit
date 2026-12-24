@@ -127,7 +127,7 @@
             # Rewriting what it holds would tie it to this build's store.
             dontFixup = true;
             outputHashMode = "recursive";
-            outputHash = "sha256-PVqToYrYIXl9uMKozSv4v8Kzxptz6pWUfF7JQOBljSQ=";
+            outputHash = "sha256-UI20gJU/kr4H1Aun8bZI6x5twvQ8jlwUyd7SKmN2QbI=";
           };
           # The page the program carries, as `just page` builds it.
           page = pkgs.stdenvNoCC.mkDerivation {
