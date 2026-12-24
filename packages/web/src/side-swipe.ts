@@ -97,6 +97,7 @@ export function bindSideSwipe(
     target.addEventListener("touchcancel", cancel, options);
   };
   let held = new AbortController();
+  signal?.addEventListener("abort", () => held.abort(), { once: true });
   surface.addEventListener(
     "touchstart",
     (event) => {
