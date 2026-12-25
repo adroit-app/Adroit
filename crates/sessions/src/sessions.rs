@@ -1533,14 +1533,39 @@ impl Sessions {
         if !Path::new(path).is_absolute() {
             return Err(format!("{path} is not an absolute path"));
         }
-        let listed = self.list().await.map_err(|error| error.to_string())?;
-        if listed
-            .iter()
-            .any(|session| session.running && Path::new(&session.cwd).starts_with(path))
-        {
-            return Err("a session still runs in it; stop it first".into());
+        // Asked before the locks too, which a session starting or waking there
+        // holds until it runs.
+        let asleep = self.unoccupied(path).await?;
+        let mut locks = Vec::new();
+        for id in &asleep {
+            locks.push(self.wake_lock(id).await?);
+        }
+        locks.push(self.moves_lock(true).await?);
+        if self.unoccupied(path).await? != asleep {
+            return Err("a session changed in it meanwhile; try again".into());
         }
         self.worktrees.delete(path).await
+    }
+
+    /// The sessions asleep in the folder `path`, in order, or why it is not
+    /// free of those that run.
+    async fn unoccupied(&self, path: &str) -> Result<Vec<String>, String> {
+        let mut asleep = Vec::new();
+        for (record, status) in self.statuses().await.map_err(|error| error.to_string())? {
+            if !Path::new(&record.cwd).starts_with(path) {
+                continue;
+            }
+            if status.is_some() {
+                return Err("a session still runs in it; stop it first".into());
+            }
+            if sleeping::retained(&self.dir, &record).is_some() {
+                asleep.push(record.id);
+            } else if !record.stopped && !record.released && host_may_run(&record) {
+                return Err("a session is still starting in it; try again once it runs".into());
+            }
+        }
+        asleep.sort();
+        Ok(asleep)
     }
 
     /// Forgets the session `id` as a sweep would, without waiting for it to
@@ -3119,6 +3144,123 @@ mod tests {
             SessionsReply::WorktreeDeleted { path: cwd.clone() }
         );
         assert_eq!(*made.deleted.lock().unwrap(), [cwd]);
+    }
+
+    #[tokio::test]
+    async fn a_worktree_is_kept_while_a_session_in_it_is_still_starting() {
+        let (mut sessions, dir) = sessions(Vec::new());
+        let gives_up = dir.path().join("gives-up");
+        sessions.host = [
+            "perl",
+            "-e",
+            "select undef, undef, undef, 0.02 until -e $ARGV[0];",
+            &gives_up.display().to_string(),
+        ]
+        .map(String::from)
+        .into();
+        let made = Arc::new(Made::default());
+        sessions.worktrees = made.clone();
+        let cwd = workspace(&dir);
+        let starting = tokio::spawn({
+            let (sessions, cwd) = (sessions.clone(), cwd.clone());
+            async move { sessions.start(&cwd, "claude", None).await }
+        });
+        while sessions.list().await.unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let delete = || sessions.answer(SessionsRequest::DeleteWorktree { path: cwd.clone() });
+
+        let refused = delete().await;
+
+        assert!(!starting.is_finished());
+        assert!(
+            matches!(refused, SessionsReply::Refused { .. }),
+            "{refused:?}"
+        );
+        assert!(made.deleted.lock().unwrap().is_empty());
+        std::fs::write(&gives_up, "").unwrap();
+        starting.await.unwrap().unwrap_err();
+        assert_eq!(
+            delete().await,
+            SessionsReply::WorktreeDeleted { path: cwd.clone() }
+        );
+    }
+
+    /// Takes a while to delete a worktree, and says when it has begun.
+    #[derive(Default)]
+    struct Slow {
+        begun: tokio::sync::Notify,
+        ends: tokio::sync::Notify,
+    }
+
+    impl Worktrees for Slow {
+        fn create<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+            _: Option<&'a Fetched>,
+        ) -> crate::worktrees::Boxed<'a, Result<String, String>> {
+            unreachable!("no worktree is made here")
+        }
+
+        fn delete<'a>(&'a self, path: &'a str) -> crate::worktrees::Boxed<'a, Result<(), String>> {
+            Box::pin(async move {
+                self.begun.notify_one();
+                self.ends.notified().await;
+                std::fs::remove_dir(path).map_err(|error| error.to_string())
+            })
+        }
+
+        fn remove<'a>(&'a self, _: &'a str) -> crate::worktrees::Boxed<'a, Result<(), String>> {
+            unreachable!("no worktree is taken back here")
+        }
+    }
+
+    #[tokio::test]
+    async fn no_session_starts_or_wakes_in_a_worktree_being_deleted() {
+        for sleeps in [false, true] {
+            let (mut sessions, dir) = sessions(fake_host());
+            let slow = Arc::new(Slow::default());
+            sessions.worktrees = slow.clone();
+            let cwd = workspace(&dir);
+            let asleep = if sleeps {
+                let session = sessions
+                    .start(&cwd, "claude", Some("kept-1"))
+                    .await
+                    .unwrap();
+                parked(&sessions, &session).await;
+                Some(session.id)
+            } else {
+                None
+            };
+            let deleting = tokio::spawn({
+                let (sessions, path) = (sessions.clone(), cwd.clone());
+                async move {
+                    sessions
+                        .answer(SessionsRequest::DeleteWorktree { path })
+                        .await
+                }
+            });
+            slow.begun.notified().await;
+            let starting = tokio::spawn({
+                let (sessions, cwd) = (sessions.clone(), cwd.clone());
+                async move {
+                    match asleep {
+                        Some(id) => sessions.wake(&id).await,
+                        None => sessions.start(&cwd, "claude", None).await,
+                    }
+                }
+            });
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            slow.ends.notify_one();
+
+            assert_eq!(
+                deleting.await.unwrap(),
+                SessionsReply::WorktreeDeleted { path: cwd }
+            );
+            let started = starting.await.unwrap();
+            assert!(started.is_err(), "{sleeps}: {started:?}");
+        }
     }
 
     #[tokio::test]

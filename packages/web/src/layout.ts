@@ -18,6 +18,8 @@ export interface PaneNode {
   readonly kind: "pane";
   readonly id: string;
   readonly resource: Resource;
+  /** The session whose place a file opened from it took, kept with its view and details. */
+  readonly behind?: PaneNode;
 }
 export interface SplitNode {
   readonly kind: "split";
@@ -46,6 +48,12 @@ export function createLayout(): Layout {
 export function panes(node: LayoutNode): PaneNode[] {
   return node.kind === "pane" ? [node] : [...panes(node.first), ...panes(node.second)];
 }
+/** Every pane of the layout, with those kept behind another. */
+export function everyPane(layout: Layout): PaneNode[] {
+  return layout.tabs
+    .flatMap((tab) => panes(tab.root))
+    .flatMap((pane) => (pane.behind ? [pane, pane.behind] : [pane]));
+}
 export function activeTab(layout: Layout): LayoutTab | undefined {
   return layout.tabs.find((tab) => tab.id === layout.active);
 }
@@ -68,14 +76,28 @@ export function describedBy(resource: Resource): Resource | undefined {
     : undefined;
 }
 
+/** `pane` with `behind` kept behind it, if that is the session describing what it shows. */
+function holding({ behind: _, ...pane }: PaneNode, behind: PaneNode | undefined): PaneNode {
+  const from = describedBy(pane.resource);
+  return behind && from && resourceKey(behind.resource) === resourceKey(from)
+    ? { ...pane, behind }
+    : pane;
+}
+
 /** Rebinds one mounted pane when a conversation gets a new execution. */
 export function replaceResource(layout: Layout, id: string, resource: Resource): Layout {
   let changed = false;
+  const around = everyPane(layout).find((pane) => pane.behind?.id === id);
   const tabs = layout.tabs.map((tab) => {
-    const root = mapNode(tab.root, id, (node) => {
+    const root = mapNode(tab.root, around?.id ?? id, (node) => {
       if (node.kind !== "pane") return node;
       changed = true;
-      return { ...node, resource };
+      if (!around?.behind) return holding({ ...node, resource }, node.behind);
+      const from =
+        node.resource.kind === "file" && resource.kind === "session"
+          ? { ...node.resource, from: resource.id }
+          : node.resource;
+      return { ...node, resource: from, behind: { ...around.behind, resource } };
     });
     return root === tab.root ? tab : { ...tab, root };
   });
@@ -84,13 +106,15 @@ export function replaceResource(layout: Layout, id: string, resource: Resource):
 
 /** Every pane showing a session that moved to another environment now shows it there. */
 export function moveSession(layout: Layout, from: string, to: string, id: string): Layout {
+  const movedPane = (pane: PaneNode): PaneNode => {
+    const { resource, behind } = pane;
+    if (resource.kind === "session" && resource.machine === from && resource.id === id)
+      return { ...pane, resource: { ...resource, machine: to } };
+    const moved = behind && movedPane(behind);
+    return moved === behind ? pane : { ...pane, behind: moved };
+  };
   const move = (node: LayoutNode): LayoutNode => {
-    if (node.kind === "pane") {
-      const { resource } = node;
-      return resource.kind === "session" && resource.machine === from && resource.id === id
-        ? { ...node, resource: { ...resource, machine: to } }
-        : node;
-    }
+    if (node.kind === "pane") return movedPane(node);
     const first = move(node.first);
     const second = move(node.second);
     return first === node.first && second === node.second ? node : { ...node, first, second };
@@ -106,7 +130,9 @@ export function moveSession(layout: Layout, from: string, to: string, id: string
 }
 
 function ids(node: LayoutNode): string[] {
-  return node.kind === "pane" ? [node.id] : [node.id, ...ids(node.first), ...ids(node.second)];
+  return node.kind === "pane"
+    ? [node.id, ...(node.behind ? [node.behind.id] : [])]
+    : [node.id, ...ids(node.first), ...ids(node.second)];
 }
 function fresh(layout: Layout, ...next: string[]): void {
   const used = new Set(layout.tabs.flatMap((tab) => [tab.id, ...ids(tab.root)]));
@@ -140,16 +166,41 @@ function paneShowing(layout: Layout, resource: Resource): PaneNode | undefined {
   }
 }
 
-/** Shows `resource` in the focused pane, or where it is already shown. */
+/** Puts `now` where the pane `id` is, with the focus that one had in its tab. */
+function putPane(layout: Layout, id: string, now: PaneNode): Layout {
+  return {
+    ...layout,
+    tabs: layout.tabs.map((tab) => {
+      const root = mapNode(tab.root, id, () => now);
+      if (root === tab.root) return tab;
+      return { ...tab, root, focused: tab.focused === id ? now.id : tab.focused };
+    }),
+  };
+}
+
+/** The pane keeping `resource` behind it. */
+function paneBefore(layout: Layout, resource: Resource): PaneNode | undefined {
+  return layout.tabs
+    .flatMap((tab) => panes(tab.root))
+    .find((pane) => pane.behind && resourceKey(pane.behind.resource) === resourceKey(resource));
+}
+
+/**
+ * Shows `resource` in the focused pane, or where it is already shown. A file
+ * that takes the place of the session it is opened from keeps that behind it.
+ */
 export function openInPlace(
   layout: Layout,
   resource: Resource,
   next: { tab: string; pane: string },
 ): Layout {
   const pane = activePane(layout);
-  return pane && !paneShowing(layout, resource)
-    ? replaceResource(layout, pane.id, resource)
-    : openResource(layout, resource, next);
+  if (!pane || paneShowing(layout, resource) || paneBefore(layout, resource))
+    return openResource(layout, resource, next);
+  const opened = holding({ kind: "pane", id: next.pane, resource }, pane);
+  if (!opened.behind) return replaceResource(layout, pane.id, resource);
+  fresh(layout, next.pane);
+  return putPane(layout, pane.id, opened);
 }
 
 export function openResource(
@@ -161,6 +212,8 @@ export function openResource(
   const shown = force ? undefined : paneShowing(layout, resource);
   // The same file may be opened from another session than before.
   if (shown) return focusPane(replaceResource(layout, shown.id, resource), shown.id);
+  const before = force ? undefined : paneBefore(layout, resource);
+  if (before) return leavePane(focusPane(layout, before.id), before.id);
   fresh(layout, next.tab, next.pane);
   const pane: PaneNode = { kind: "pane", id: next.pane, resource };
   const tab: LayoutTab = { id: next.tab, root: pane, focused: pane.id };
@@ -286,6 +339,12 @@ export function closePane(layout: Layout, id: string): Layout {
     ...layout,
     tabs: layout.tabs.map((one) => (one === tab ? { ...one, root, focused } : one)),
   };
+}
+
+/** Closes the pane `id`, or shows what it keeps behind it again. */
+export function leavePane(layout: Layout, id: string): Layout {
+  const behind = everyPane(layout).find((pane) => pane.id === id)?.behind;
+  return behind ? putPane(layout, id, behind) : closePane(layout, id);
 }
 
 export function selectTab(layout: Layout, id: string): Layout {
@@ -629,10 +688,13 @@ function near(a: number, b: number): boolean {
 }
 
 export function pruneLayout(layout: Layout, keep: (resource: Resource) => boolean): Layout {
-  const removed = layout.tabs
+  return layout.tabs
     .flatMap((tab) => panes(tab.root))
-    .filter((pane) => !keep(pane.resource));
-  return removed.reduce((next, pane) => closePane(next, pane.id), layout);
+    .reduce((next, pane) => {
+      const { behind, ...alone } = pane;
+      const kept = behind && !keep(behind.resource) ? putPane(next, pane.id, alone) : next;
+      return keep(pane.resource) ? kept : leavePane(kept, pane.id);
+    }, layout);
 }
 
 export function serializeLayout(layout: Layout): string {
@@ -659,10 +721,19 @@ export function parseLayout(text: string | null): Layout {
         ? nonempty(one.path) && (one.from === undefined || nonempty(one.from))
         : (one.kind === "session" || one.kind === "terminal" || one.kind === "draft") &&
           nonempty(one.id));
+    const behind = (one: unknown): boolean =>
+      object(one) &&
+      one.kind === "pane" &&
+      id(one.id) &&
+      one.behind === undefined &&
+      resource(one.resource) &&
+      object(one.resource) &&
+      one.resource.kind === "session";
     // Bound recursion before walking untrusted local storage.
     const node = (one: unknown, depth: number): boolean => {
       if (depth > 128 || !object(one) || !id(one.id)) return false;
-      if (one.kind === "pane") return resource(one.resource);
+      if (one.kind === "pane")
+        return resource(one.resource) && (one.behind === undefined || behind(one.behind));
       return (
         one.kind === "split" &&
         (one.axis === "rows" || one.axis === "columns") &&

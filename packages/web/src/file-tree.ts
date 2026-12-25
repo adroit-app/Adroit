@@ -3,7 +3,7 @@
 
 import { answerByKeys } from "./answer-keys.ts";
 import { type Choice, showContextMenu } from "./context-menu.ts";
-import { element as dom } from "./dom.ts";
+import { askedWhere, element as dom, type OpenWhere, shiftSelectsNothing } from "./dom.ts";
 import {
   type CreateEntry,
   creationFolder,
@@ -57,13 +57,13 @@ export interface TreeReach {
 
 /**
  * The tree of `folder`, read through `watch` while it is shown; `opened` is
- * told of each file clicked. A file of the folder's repository may be found
+ * told of each file clicked and where it is to open. A file of the folder's repository may be found
  * by name instead, among those `find` lists.
  */
 export function fileTree(
   watch: WorkWatch,
   folder: string,
-  opened: (path: string) => void,
+  opened: (path: string, where: OpenWhere) => void,
   find: () => Promise<FileReply>,
   create?: CreateEntry,
   operate?: EntryOperations,
@@ -88,6 +88,7 @@ export function fileTree(
   field.append(icon("search", 13), search);
   const list = document.createElement("div");
   list.className = "list-rows";
+  shiftSelectsNothing(list, "button");
   const pick = (entry: SelectedEntry | undefined) => {
     selected = entry;
     if (pending !== entry?.path) pending = undefined;
@@ -366,10 +367,10 @@ export function fileTree(
     button.addEventListener("focus", () => {
       if (!restoring) pick(entry);
     });
-    button.addEventListener("click", () => {
+    button.addEventListener("click", (event) => {
       pick(entry);
       if (entry.directory) toggle(entry.path);
-      else opened(entry.path);
+      else opened(entry.path, askedWhere(event));
     });
     const acts: HTMLElement[] = [];
     if (entry.directory && does.file !== undefined)
@@ -418,7 +419,8 @@ export function fileTree(
     };
     return choices(rowChoices(row, abilities()), (act) => {
       pick(entry);
-      if (act === "open") opened(path);
+      if (act === "open") opened(path, "here");
+      else if (act === "tab") opened(path, "tab");
       else if (act === "changes") change && showChange?.(change);
       else if (act === "session") reach.starts?.session(path);
       else if (act === "terminal") reach.starts?.terminal(path);

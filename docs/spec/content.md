@@ -36,11 +36,13 @@ Each tab has its own close button. Closing a pane or tab gives up its view,
 without stopping the session or terminal. Stopping a program is a separate action. The header and details
 follow the focused pane. A file opened from a session keeps that session's
 details beside it, as they were, and leads back to it, while the session is
-open. While the tree's cursor is on a machine, the details
+open. In the session's place, the file keeps the session open behind it, and
+closing its pane shows the session again. While the tree's cursor is on a machine, the details
 describe that machine instead. A terminal shown more than once uses the focused
 pane's size.
 
-A session, terminal or file opened from the tree takes the place of the focused
+A session, terminal or file opened from the tree, and a file opened from a
+session's details, takes the place of the focused
 pane's view, whose session or terminal keeps running. A click or Enter opens
 it so; with Shift, or from the row's menu, it opens in a tab of its own. A
 new-session draft holding text or images not yet sent, or starting its session, and

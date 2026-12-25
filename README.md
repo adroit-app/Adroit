@@ -85,6 +85,10 @@ Routine bundles cover both Linux architectures. Release desktop bundles
 still include the signed macOS DMG. Darwin Nix builds are available through
 the native workflow.
 
+GitHub gives up a macOS job no machine took. The **Rerun** workflow then runs
+such jobs of a release or a native verification again, for up to a few hours;
+a job that failed on a machine is left as it is.
+
 ### Releasing
 
 Run the **Native verification** workflow on main first: pull requests do not

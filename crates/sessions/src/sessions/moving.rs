@@ -386,8 +386,8 @@ impl Sessions {
     }
 
     /// The lock that keeps sessions from starting in this folder while a move
-    /// out of it settles which sessions go: a start shares it until its
-    /// session is recorded, a move holds it `alone`.
+    /// out of it settles which sessions go, or a worktree is deleted: a start
+    /// shares it until its session is recorded, those hold it `alone`.
     pub(super) async fn moves_lock(&self, alone: bool) -> Result<Held, String> {
         use std::os::unix::fs::OpenOptionsExt;
         let file = std::fs::OpenOptions::new()

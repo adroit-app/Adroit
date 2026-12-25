@@ -408,6 +408,67 @@ try {
   );
   assert.equal(await turns(), "none", "the icon must rest once it is answered");
   assert.equal(await pulls.textContent(), words, "nothing must be left said once it is answered");
+
+  const files = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const begin = async () => {
+    await files.goto(
+      `${pathToFileURL(resolve("dist/storybook/iframe.html"))}?id=details-layout--files-beside-session&viewMode=story&globals=theme:light`,
+    );
+    await listed.nth(1).waitFor();
+  };
+  const listed = files.locator(".files button.file[data-path]");
+  const opens = async (expected: string, why: string) => {
+    assert.equal(await files.locator(".layout-shown").textContent(), expected, why);
+    assert.equal(await listed.first().isVisible(), true, `the files stay beside it: ${why}`);
+  };
+  await begin();
+  const [a, b] = (await listed.evaluateAll((all) =>
+    all.map((one) => (one as HTMLElement).dataset.path?.split("/").at(-1)),
+  )) as [string, string];
+  await files.getByLabel("Prompt").fill("not yet sent");
+  await listed.nth(0).click();
+  await opens(`*${a}`, "a click opens the file in place of the session");
+  await listed.nth(1).click();
+  await opens(`*${b}`, "a click on another file replaces the first");
+  await files.getByRole("button", { name: "Back to the session" }).click();
+  await opens("*session", "the file leads back to the session in the same pane");
+  assert.equal(
+    await files.getByLabel("Prompt").inputValue(),
+    "not yet sent",
+    "the session is the one left, as it was",
+  );
+  await listed.nth(0).click({ modifiers: ["Shift"] });
+  await opens(`session *${a}`, "a click with Shift opens a tab");
+  assert.equal(
+    await files.evaluate(() => getSelection()?.toString()),
+    "",
+    "a click with Shift selects no text",
+  );
+  await listed.nth(1).click();
+  await opens(`session *${b}`, "a click replaces the file opened in the tab");
+
+  await begin();
+  await listed.nth(0).focus();
+  await files.keyboard.press("Enter");
+  await opens(`*${a}`, "Enter opens the file in place of the session");
+  await listed.nth(1).focus();
+  await files.keyboard.press("Shift+Enter");
+  await opens(`${a} *${b}`, "Shift+Enter opens a tab");
+
+  await begin();
+  await listed.nth(0).click({ button: "right" });
+  await files.getByRole("menuitem", { name: "Open in new tab" }).click();
+  await opens(`session *${a}`, "the row's menu opens a tab");
+  await files.getByRole("tab", { name: "session" }).click();
+  await listed.nth(1).click({ button: "right" });
+  await files.getByRole("menuitem", { name: "Open", exact: true }).click();
+  await opens(`*${b} ${a}`, "the row's menu opens in place");
+  await files.getByRole("button", { name: "Read the layout back" }).click();
+  await listed.nth(1).waitFor();
+  await opens(`*${b} ${a}`, "a layout read back keeps the session behind the file");
+  await files.getByRole("button", { name: "Close the pane" }).click();
+  await opens(`*session ${a}`, "closing the file opens the session again");
+  await files.close();
   console.log("Details layout checks passed");
 } finally {
   await browser.close();

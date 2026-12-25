@@ -160,6 +160,7 @@ const DETAILS: Bindings = {
   ArrowRight: "details.tab_next",
   h: "details.tab_prev",
   ArrowLeft: "details.tab_prev",
+  "Shift+Enter": "cursor.open_tab",
   "1": "details.tab_1",
   "2": "details.tab_2",
   "3": "details.tab_3",

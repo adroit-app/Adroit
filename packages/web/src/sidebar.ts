@@ -2,7 +2,7 @@
 // sessions that need the user below.
 
 import { closesAny, closings, FORGET_CLOSED } from "./close-all.ts";
-import { element } from "./dom.ts";
+import { askedWhere, element, type OpenWhere } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
 import { keysOf } from "./keys.ts";
 import type { Held, RowAct } from "./row-menu.ts";
@@ -80,9 +80,6 @@ export interface Heading {
   environment?: Held;
 }
 
-/** Where a row opens: in place of the view shown, or in a tab of its own. */
-export type OpenWhere = "here" | "tab";
-
 /** What a machine's part of the tree does besides drawing it. */
 export interface SidebarMachine {
   /** The page's place `hash` as a place on this machine. */
@@ -148,7 +145,7 @@ export function sidebar(
     const row = rowAt(event);
     if (row && place.open) {
       event.preventDefault();
-      place.open(row.hash, event.shiftKey ? "tab" : "here");
+      place.open(row.hash, askedWhere(event));
       return;
     }
     if (!draft || event.shiftKey) return;
@@ -415,13 +412,13 @@ function drawRow(
   const drawn = element("div", { className: "list-row", role: "button", tabIndex: 0 });
   drawn.addEventListener("click", (event) => {
     if (event.target instanceof Element && event.target.closest("a, button")) return;
-    act(event.shiftKey ? "tab" : "here");
+    act(askedWhere(event));
   });
   drawn.addEventListener("keydown", (event) => {
     if (event.target !== drawn) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      act(event.shiftKey ? "tab" : "here");
+      act(askedWhere(event));
     }
   });
   if (folds) drawn.ariaExpanded = String(row.open);

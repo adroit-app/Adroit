@@ -15,7 +15,7 @@ import { type ChangesView, changesView } from "./changes-view.ts";
 import { reachedAt } from "./conversation-links.ts";
 import { type Details, type DetailView, details } from "./details.ts";
 import type { Digest } from "./digest.ts";
-import { element } from "./dom.ts";
+import { element, type OpenWhere } from "./dom.ts";
 import { ExchangeWatch, type MessageSource } from "./exchange-watch.ts";
 import { type AddedPart, sectionPart } from "./extension-section.ts";
 import type { CreateEntry } from "./file-creation.ts";
@@ -126,7 +126,7 @@ export interface SessionParts {
   /** Brings the session to the front where the window may show something else in its place. */
   bringForward?(): void;
   /** Opens a file in the window's global content layout when provided. */
-  showFile?(path: string): void;
+  showFile?(path: string, where: OpenWhere): void;
   /** Has an extension run its command about `subject`. */
   run(subject: Subject, extension: string, id: string, argument?: unknown): Promise<CommandReply>;
   /** Shows what a command answered. */
@@ -285,9 +285,9 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     view = undefined;
     choose(false);
   };
-  const openFile = (path: string) => {
+  const openFile = (path: string, where: OpenWhere) => {
     if (parts.showFile) {
-      parts.showFile(path);
+      parts.showFile(path, where);
       return;
     }
     closeFile();

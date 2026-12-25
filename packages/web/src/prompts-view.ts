@@ -16,7 +16,7 @@ import {
 } from "./detail-rows.ts";
 import type { DetailView } from "./details.ts";
 import { diffLines } from "./diff-lines.ts";
-import { element } from "./dom.ts";
+import { askedWhere, element, type OpenWhere, shiftSelectsNothing } from "./dom.ts";
 import { keepLinksInView } from "./markdown.ts";
 import { type Drawing, drawnMarkdown } from "./markdown-view.ts";
 import { formatWhen } from "./when.ts";
@@ -30,7 +30,7 @@ export interface PromptReach {
   /** Starts a new session's draft with the prompt. */
   anew?(prompt: AskedPrompt): void;
   /** Opens a file it changed, or one its words lead to. */
-  file?(path: string): void;
+  file?(path: string, where: OpenWhere): void;
   /** The images its words may name, given anew to `arrived` as they are read. */
   images?(arrived: (files: Files) => void): Files;
 }
@@ -111,7 +111,7 @@ export function promptsView(folder: string, cwd: string, reach: PromptReach): Pr
                 {
                   icon: "arrow-up-right",
                   title: "Open the file",
-                  run: () => reach.file?.(file.path),
+                  run: (_button: HTMLElement, where: OpenWhere) => reach.file?.(file.path, where),
                 } as const,
               ]
             : []),
@@ -149,6 +149,7 @@ export function promptsView(folder: string, cwd: string, reach: PromptReach): Pr
     drawn.add(new WeakRef(view));
     const box = element("div", { className: "detail-clipped detail-markdown" }, view);
     keepLinksInView(box);
+    shiftSelectsNothing(box, "[data-md-link]");
     box.addEventListener("click", (event) => {
       if (!(event.target instanceof Element)) return;
       // The renderer draws a link to a file as a span that names it.
@@ -158,7 +159,7 @@ export function promptsView(folder: string, cwd: string, reach: PromptReach): Pr
         ?.replace(/#.*/, "");
       const target = href ? linkTarget(href, cwd) : null;
       if (target?.type === "location")
-        reach.file?.(target.location.absolutePath ?? target.location.path);
+        reach.file?.(target.location.absolutePath ?? target.location.path, askedWhere(event));
     });
     return box;
   };

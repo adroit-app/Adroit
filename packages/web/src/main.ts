@@ -43,7 +43,7 @@ import { readCorrespondence, readImportedHistory } from "./correspondence.ts";
 import { noticeExtra, tappedNotice } from "./desktop-notice.ts";
 import { type Device, deviceCalled, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { ConversationWatch } from "./digest.ts";
-import { element } from "./dom.ts";
+import { element, type OpenWhere } from "./dom.ts";
 import { draftPlace, draftScreen } from "./draft.ts";
 import { EditedFile } from "./edited-file.ts";
 import {
@@ -183,7 +183,7 @@ import {
   takeShownPlaces,
 } from "./settings-window.ts";
 import { type Shell, shell } from "./shell.ts";
-import { newSessionHref, type OpenWhere, type Sidebar, sidebar } from "./sidebar.ts";
+import { newSessionHref, type Sidebar, sidebar } from "./sidebar.ts";
 import { every, sidebarFrame } from "./sidebar-frame.ts";
 import { NARROW_QUERY } from "./sides.ts";
 import { profileSignIn, type SignIn, SignInRequired } from "./sign-in.ts";
@@ -800,7 +800,8 @@ async function main(): Promise<void> {
           current,
           markShownRead,
           focused,
-          (path, from) => contents.open({ kind: "file", machine: place.key, path, from }),
+          (path, from, where) =>
+            contents.open({ kind: "file", machine: place.key, path, from }, where),
           (id) => contents.open({ kind: "session", machine: place.key, id }),
           (session) =>
             contents.retarget(pane.center, {
@@ -879,7 +880,7 @@ async function main(): Promise<void> {
             { type: "button", className: "winbar-back" },
             "Back to the session",
           );
-          back.addEventListener("click", () => from && contents.open(from));
+          back.addEventListener("click", () => from && contents.back(pane.center, from));
           pane.winbar?.({ name: baseName(resource.path), extra: from ? [back] : [] });
         };
         opened(resource);
@@ -2970,7 +2971,7 @@ async function showSession(
   current: () => boolean,
   shown: () => void,
   focused: () => boolean,
-  showFileFrom: (path: string, session: string) => void,
+  showFileFrom: (path: string, session: string, where: OpenWhere) => void,
   bringForward: (session: string) => void,
   retarget: (session: Session) => void,
   become: (session: Session) => void,
@@ -2981,7 +2982,6 @@ async function showSession(
   signal: AbortSignal,
   savedPreview?: Preview,
 ): Promise<ContentView | undefined> {
-  const showFile = (path: string) => showFileFrom(path, id);
   const waiting = conversationOpening(frame.center);
   signal.addEventListener("abort", waiting.close, { once: true });
   const firstPrompt = firstPrompts.prompt(id);
@@ -3106,7 +3106,7 @@ async function showSession(
   void offerWindowRequests(chat, {
     shell: desktop ? shellHost(desktop) : undefined,
     onThisMachine: place.machine.home,
-    showFile,
+    showFile: (path) => showFileFrom(path, id, "tab"),
     openTab: (url) => window.open(url, "_blank", "noopener"),
     share:
       typeof navigator.share === "function" ? (files) => navigator.share({ files }) : undefined,
@@ -3265,7 +3265,7 @@ async function showSession(
       trash: (paths) => link.ask<FileReply>("file", { op: "trash", paths }),
       clipboard: fileClipboard,
     },
-    showFile,
+    showFile: (path, where) => showFileFrom(path, id, where),
     bringForward: () => bringForward(id),
     startIn,
     ...(reveal ? { reveal } : {}),
