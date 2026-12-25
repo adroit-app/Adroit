@@ -9,8 +9,7 @@ export interface Policy {
   requesters: { sender: Party; allowed: boolean; choice: boolean | null }[];
 }
 export type PolicyAction =
-  | { op: "read" }
-  | { op: "grant"; sender: string; allowed: boolean | null };
+  { op: "read" } | { op: "grant"; sender: string; allowed: boolean | null };
 export type PolicyRequest = PolicyAction & { session: string };
 export type PolicyReply = ({ op: "policy" } & Policy) | { op: "refused"; reason: string };
 

@@ -84,7 +84,6 @@ async function panel(
   expect(typeof id).toBe("string");
   expect((id ?? "").length).toBeGreaterThan(0);
   expect(await card.locator(".correspondence-body").textContent()).toBe(body);
-  // biome-ignore lint/performance/useDomNodeTextContent: Only rendered identity snapshots satisfy this browser assertion.
   const text = await card.innerText();
   expect(text)
     .toContain(senderName)

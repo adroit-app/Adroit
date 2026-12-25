@@ -16,8 +16,7 @@ export interface TextFiles {
 }
 
 export type Standing =
-  | { at: "saved" | "modified" | "saving" | "changed" }
-  | { at: "failed"; reason: string };
+  { at: "saved" | "modified" | "saving" | "changed" } | { at: "failed"; reason: string };
 
 export class EditedFile {
   readonly folder: string;

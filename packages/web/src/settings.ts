@@ -6,10 +6,7 @@ import type { ThemeFile } from "./themes.ts";
 
 /** What values a setting takes. */
 export type SettingKind =
-  | { type: "boolean" }
-  | { type: "number" }
-  | { type: "string" }
-  | { type: "choice"; of: string[] };
+  { type: "boolean" } | { type: "number" } | { type: "string" } | { type: "choice"; of: string[] };
 
 /** One setting as its extension declares it, and its value now. */
 export type SettingShown = { key: string; title: string; value: unknown } & SettingKind;
