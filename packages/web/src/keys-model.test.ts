@@ -57,10 +57,10 @@ describe("sections", () => {
 
   it("gathers an action's keys with the areas each runs it in", () => {
     const down = action(EMPTY, "cursor.down");
-    expect(down.places).toEqual(["tree"]);
+    expect(down.places).toEqual(["tree", "details", "files"]);
     expect(down.keys).toEqual([
-      { keys: "j", places: ["tree"] },
-      { keys: "ArrowDown", places: ["tree"] },
+      { keys: "j", places: ["tree", "details", "files"] },
+      { keys: "ArrowDown", places: ["tree", "details", "files"] },
     ]);
     expect(down.changed).toBe(false);
     expect(down.does).toBe("Move to the next row");
@@ -68,7 +68,7 @@ describe("sections", () => {
 
   it("finds the areas an action works in where Adroit or the file binds it", () => {
     const down = action(file({ global: { "Ctrl+n": "cursor.down" } }), "cursor.down");
-    expect(down.places).toEqual(["global", "tree"]);
+    expect(down.places).toEqual(["global", "tree", "details", "files"]);
     expect(down.keys).toContainEqual({ keys: "Ctrl+n", places: ["global"] });
   });
 
@@ -186,10 +186,10 @@ describe("editing an action's keys", () => {
 
   it("takes keys away only where they run the action", () => {
     const both = file({ areas: { content: { j: "cursor.down" } } });
-    const removed = removeFor(both, "cursor.down", "j", ["tree", "content", "files"]);
+    const removed = removeFor(both, "cursor.down", "j", ["tree", "content", "editor"]);
     expect(removed.areas.tree).toEqual({ j: "none" });
     expect(removed.areas.content).toEqual({});
-    expect(removed.areas.files).toBeUndefined();
+    expect(removed.areas.editor).toBeUndefined();
   });
 
   it("replaces keys, area by area", () => {
@@ -235,7 +235,7 @@ describe("clashes", () => {
   });
 
   it("names the area when keys go in several, leaving out the action itself", () => {
-    expect(clashesFor(EMPTY, "cursor.down", "k", ["tree", "files"])).toEqual([
+    expect(clashesFor(EMPTY, "cursor.down", "k", ["tree", "content"])).toEqual([
       "Tree: k is cursor.up",
     ]);
     expect(clashesFor(EMPTY, "cursor.down", "j", ["tree"])).toEqual([]);

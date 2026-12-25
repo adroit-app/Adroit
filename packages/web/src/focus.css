@@ -80,13 +80,50 @@
   outline-offset: -1px;
 }
 
-/* A row with the focus is ringed inside its own rounded corners. */
-.list-row:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 1px var(--focus-border);
+/* The details' tabs name the keys that show them while the keys go there, in
+   the room beside the icon so that nothing moves. */
+.panel-tab {
+  position: relative;
 }
-.list-row.shown:focus-visible {
+.app-panel.details.focused .panel-tab[data-keys]::after {
+  content: attr(data-keys);
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1;
+}
+@media (pointer: coarse) {
+  .app-panel.details.focused .panel-tab[data-keys]::after {
+    content: none;
+  }
+}
+
+/* The row the keys are on, told apart from the one shown by its ring. Drawn on
+   any focus: WebKit may not count focus a key moves on from a clicked row as
+   visible. */
+.list-row:focus,
+.detail-row:focus,
+.detail-row:has(.detail-title a:focus) {
+  outline: none;
+  background: var(--select);
+  box-shadow: inset 0 0 0 1.5px var(--text-2);
+}
+.detail-row .detail-title a:focus {
+  outline: none;
+}
+.list-row.shown:focus,
+.files .list-row.marked:focus,
+.detail-row.reading:focus {
   box-shadow:
     inset 3px 0 0 var(--run),
-    inset 0 0 0 1px var(--focus-border);
+    inset 0 0 0 1.5px var(--text-2);
+}
+.files .list-row:focus:hover {
+  background: var(--select);
+}
+.files .list-row.hidden:focus {
+  opacity: 1;
 }

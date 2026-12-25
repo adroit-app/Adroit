@@ -10,6 +10,15 @@ content, whatever the one left shows, and to the tree or the details only
 from the content's edge. Coming back from them, the pane along that edge is
 the one selected. Only what is being typed in shows a cursor.
 
+The row the keys are on is ringed, in the tree and in the details, apart from
+the one that is shown. In the details, the keys that move in the tree move
+through what can be pressed there, and scroll through what a view has left to
+read before they leave it. Coming to the details, or to another of their tabs,
+the keys are on its first row, or on the one being read. The keys for the next
+and previous tab, and those for a tab by its number, work in every tab, the
+files' included, and each tab names the key that shows it while the keys go to
+the details.
+
 The key list can be opened while working, including while writing a prompt
 or using a terminal. It shows the current bindings, their actions and where
 they apply, with the current area first. Closing it returns to the work

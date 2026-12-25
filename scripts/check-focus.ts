@@ -153,6 +153,141 @@ try {
   await page.getByLabel("Fixture details").focus();
   await walk("the details", ["h", "prompt", "center"], ["h", "stopped", "stopped"]);
 
+  for (const theme of ["light", "dark"]) {
+    await page.goto(`${base}?id=page--session-by-keys&viewMode=story&globals=theme:${theme}`);
+    const files = page.locator('.panel-tab[title="Files"]');
+    // The story presses keys of its own, the last of which goes to the filter.
+    await page.waitForFunction(() => document.activeElement?.matches(".filter-field-input"));
+    await page.locator('.sidebar [data-depth][data-key="session:s-wait"]').click();
+    await page.keyboard.press("j");
+    await page.screenshot({ path: `dist/shots/cursor-tree-${theme}.png` });
+    /** How strongly the focused row's edge stands out from what is around the row. */
+    const ringed = () =>
+      page.evaluate(() => {
+        const row = document.activeElement;
+        if (!(row instanceof HTMLElement)) return 0;
+        const panel = row.closest(".app-panel");
+        const line = /rgba?\([^)]*\)/.exec(
+          getComputedStyle(row).boxShadow.split("inset").at(-2) ?? "",
+        )?.[0];
+        if (!panel || !line) return 0;
+        const luminance = (color: string) => {
+          const [r = 0, g = 0, b = 0] = (color.match(/[\d.]+/g) ?? [])
+            .map((part) => Number(part) / 255)
+            .map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const [low = 0, high = 0] = [line, getComputedStyle(panel).backgroundColor]
+          .map(luminance)
+          .sort((a, b) => a - b);
+        return (high + 0.05) / (low + 0.05);
+      });
+    const treeRow = await ringed();
+    assert.ok(treeRow >= 3, `the tree's row stands out at ${treeRow}:1 in ${theme}`);
+
+    const tabNumber = (index: number) =>
+      page
+        .locator(".details-panel .panel-tab")
+        .nth(index)
+        .evaluate((tab) => getComputedStyle(tab, "::after").content);
+    assert.equal(await tabNumber(1), "none", "the tabs name no keys while these go elsewhere");
+    await page.keyboard.press("Control+q");
+    await page.keyboard.press("b");
+    assert.equal(await tabNumber(1), '"2"', "the tabs name their keys once these go there");
+    const at = () =>
+      page.evaluate(() => {
+        const active = document.activeElement;
+        if (!active?.closest(".app-panel.details")) return "outside";
+        return active.matches(".app-panel") ? "panel" : (active.textContent ?? "");
+      });
+    await page.keyboard.press("1");
+    await page.locator('.details-scroll:not([hidden]) .detail-row[tabindex="0"]').first().waitFor();
+    await page.keyboard.press("g");
+    await page.keyboard.press("g");
+    const first = await at();
+    assert.ok(!["outside", "panel"].includes(first), `entering the details is on ${first}`);
+    await page.keyboard.press("j");
+    const second = await at();
+    assert.notEqual(second, first, "j moves to the next row");
+    await page.keyboard.press("k");
+    assert.equal(await at(), first, "k moves back");
+    for (let step = 0; step < 30; step += 1) {
+      if (await page.evaluate(() => document.activeElement?.matches(".detail-row"))) break;
+      await page.keyboard.press("j");
+    }
+    const detailRow = await ringed();
+    assert.ok(detailRow >= 3, `the details' row stands out at ${detailRow}:1 in ${theme}`);
+    await page.screenshot({ path: `dist/shots/cursor-details-${theme}.png` });
+
+    const shown = () => page.locator(".details-panel .panel-tab.active").getAttribute("title");
+    const overview = await shown();
+    await page.keyboard.press("l");
+    assert.notEqual(await shown(), overview, "l shows the next tab");
+    assert.notEqual(await at(), "outside", "the keys stay in the details");
+    await page.keyboard.press("h");
+    assert.equal(await shown(), overview, "h shows the tab before");
+    await page.keyboard.press("h");
+    assert.equal(await shown(), overview, "the first tab has none before it");
+    const number = await files.evaluate(
+      (tab) => [...(tab.parentElement?.children ?? [])].indexOf(tab) + 1,
+    );
+    await page.keyboard.press(String(number));
+    await page.locator(".files [data-path]").first().waitFor();
+    await page.keyboard.press("j");
+    await mode("FILES");
+    const fileRow = await ringed();
+    assert.ok(fileRow >= 3, `a file's row stands out at ${fileRow}:1 in ${theme}`);
+    await page.screenshot({ path: `dist/shots/cursor-files-${theme}.png` });
+    await page.keyboard.press("1");
+    assert.equal(await shown(), overview, "a number leaves the files for another tab");
+
+    const changed = page.locator('.details-part[data-component="changed"]:visible');
+    await changed.locator(".detail-row").first().focus();
+    await page.keyboard.press("Enter");
+    const opened = changed.locator(".detail-open pre.diff").first();
+    await opened.waitFor();
+    // Shorter than the story's diff, whatever that holds.
+    await opened.evaluate((one) => {
+      one.style.maxHeight = "60px";
+      one.style.overflow = "auto";
+    });
+    await page.keyboard.press("j");
+    assert.ok(
+      (await opened.evaluate((one) => one.scrollTop)) > 0,
+      "j reads what a row opened to before it leaves the row",
+    );
+
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await page.locator('.panel-tab[title="Changes"]').click();
+    const changes = page.locator(".changes:visible");
+    await changes.locator("button.row").first().focus();
+    await page.keyboard.press("Enter");
+    await changes.locator("pre.diff").first().waitFor();
+    assert.notEqual(await at(), "outside", "a view drawn afresh keeps the keys");
+    const scrolled = () => changes.evaluate((one) => [one.scrollTop, one.scrollHeight]);
+    await page.locator(".changes:visible button").last().focus();
+    const [before = 0, whole = 0] = await scrolled();
+    const room = await changes.evaluate((one) => one.clientHeight);
+    assert.ok(whole > room, "the diff is longer than its room");
+    await page.keyboard.press("j");
+    assert.ok(((await scrolled())[0] ?? 0) > before, "past the last row, j reads on in the diff");
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // As the shell does while the tree is on a machine.
+    await page.evaluate(() => {
+      const own = document.querySelector<HTMLElement>(".details-own");
+      const idle = document.querySelector<HTMLElement>(".details-idle");
+      if (!own || !idle) throw new Error("no details");
+      own.hidden = true;
+      idle.hidden = false;
+      idle.append(Object.assign(document.createElement("button"), { textContent: "A machine's" }));
+    });
+    await page.locator('.sidebar [data-depth][data-key="session:s-wait"]').focus();
+    await page.keyboard.press("Control+q");
+    await page.keyboard.press("b");
+    assert.notEqual(await at(), "panel", "entering a machine's details is on a row of theirs");
+  }
+
   await page.goto(`${base}?id=terminal--live-input&viewMode=story&globals=theme:light`);
   await page.waitForSelector('[data-live-ready="true"]');
   const cursor = page.locator(".term-cursor");
