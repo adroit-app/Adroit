@@ -6,6 +6,7 @@ import {
 } from "@adroit-app/chat-ui/prompt-neovim";
 import { draftConnection } from "../src/draft-connection.ts";
 import { element } from "../src/dom.ts";
+import { useKeyFile } from "../src/keys.ts";
 import { bindKeys } from "../src/page-keys.ts";
 import { shell } from "../src/shell.ts";
 
@@ -21,6 +22,7 @@ export const FocusedEditor: StoryObj = {
     let closePrompt: (() => Promise<string>) | undefined;
     cleanup = () => {
       lifetime.abort();
+      useKeyFile(undefined);
       void closePrompt?.();
     };
     const frame = shell();
@@ -36,7 +38,16 @@ export const FocusedEditor: StoryObj = {
     chat.setAttribute("aria-label", "Fixture conversation");
     chat.connection = draftConnection(async () => undefined);
     frame.center.append(chat);
-    bindKeys(frame, { waiting() {}, signal: lifetime.signal });
+    const told: string[] = [];
+    const tell = (what: string) => {
+      told.push(what);
+      frame.element.dataset.told = told.join(" ");
+    };
+    bindKeys(frame, {
+      waiting() {},
+      zoom: (step) => tell(`zoom:${step}`),
+      signal: lifetime.signal,
+    });
     const handlers = new Set<(notice: NeovimNotice) => void>();
     let editor = "";
     const draw = (mode: NeovimMode) => {
@@ -66,12 +77,19 @@ export const FocusedEditor: StoryObj = {
       (event) => draw((event as CustomEvent<NeovimMode>).detail),
       { signal: lifetime.signal },
     );
+    window.addEventListener(
+      "fixture-key-off",
+      (event) =>
+        useKeyFile({ global: { [(event as CustomEvent<string>).detail]: "none" }, areas: {} }),
+      { signal: lifetime.signal },
+    );
     void neovimPrompt({
       async ask(request) {
         if (request.op === "open") {
           editor = request.editor;
           draw("normal");
         }
+        if (request.op === "keys") tell(`neovim:${request.keys}`);
         if (request.op === "close") return { text: "Prompt in Neovim" };
         return {};
       },

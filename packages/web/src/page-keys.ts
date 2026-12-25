@@ -6,7 +6,7 @@ import { type OpenWhere, shiftClick } from "./dom.ts";
 import { focusMode, insideChat } from "./focus-mode.ts";
 import { showKeyList } from "./key-list.ts";
 import { pageFirst } from "./key-order.ts";
-import { type Action, type Area, Keys, keyName } from "./keys.ts";
+import { type Action, type Area, boundAt, Keys, keyName } from "./keys.ts";
 import type { Restarted } from "./server.ts";
 import { detailsTabs, type Shell } from "./shell.ts";
 import { SAVE_EVENT } from "./text-editor.ts";
@@ -222,13 +222,20 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       announce(pressed.pending);
       return;
     }
-    if (pressed.run !== undefined) {
+    // The menu's Cmd+= does not answer to Cmd++, which Shift makes of the same
+    // key, and binding it as a default would take a browser's own zoom. WebKit
+    // tells it as "=" with Shift.
+    const plus = name === "Mod++" || (name === "Mod+=" && event.shiftKey);
+    const free = ["Mod++", name].every((one) => boundAt(area)[one] === undefined);
+    const zooms = mac && parts.zoom !== undefined && plus && free;
+    const action = pressed.run ?? (zooms ? "zoom.in" : undefined);
+    if (action !== undefined) {
       event.preventDefault();
       event.stopPropagation();
       took.add(event);
       // Held down, the keys that stop a session would go on to forget it.
-      if ((pressed.run === "keys.open" || pressed.run === "program.stop") && event.repeat) return;
-      run(pressed.run, area);
+      if ((action === "keys.open" || action === "program.stop") && event.repeat) return;
+      run(action, area);
     }
     announce(keys.repeating ? "REPEAT" : undefined);
   };

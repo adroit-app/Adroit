@@ -45,7 +45,9 @@ app and, while its machine is linked, that of the server there. An item does
 in the window in front what its key would, and shows the key the page binds it
 to, so a keys.toml is followed there too; the menu never takes a key the page
 binds to something else. Close Window does not take the key that closes a
-tab.
+tab. On macOS Cmd++, typed with Shift, zooms in as Cmd+= does unless a
+keys.toml binds it to something else or takes it away. The keys that zoom work
+while the prompt is edited in Neovim too, and type nothing there.
 
 A workspace, a worktree or a folder of the machine the app runs on can be
 opened in Finder, or the system's file manager elsewhere, from its row's menu,

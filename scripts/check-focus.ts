@@ -72,6 +72,66 @@ try {
     "a previous story must not consume the current story's keys",
   );
 
+  const mac = await browser.newPage({
+    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15",
+  });
+  await mac.goto(`${base}?id=focus-mode--focused-editor&viewMode=story&globals=theme:light`);
+  await mac.waitForSelector('[data-mode-ready="true"]');
+  await mac.getByLabel("Prompt, edited in Neovim").focus();
+  const command = (key: string, shiftKey: boolean) =>
+    mac.evaluate(
+      ({ key, shiftKey }) => {
+        let target = document.activeElement;
+        while (target?.shadowRoot?.activeElement) target = target.shadowRoot.activeElement;
+        const event = new KeyboardEvent("keydown", {
+          key,
+          shiftKey,
+          metaKey: true,
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        });
+        target?.dispatchEvent(event);
+        return {
+          left: !event.defaultPrevented,
+          told: document.querySelector<HTMLElement>("[data-mode-ready]")?.dataset.told ?? "",
+        };
+      },
+      { key, shiftKey },
+    );
+  for (const key of ["=", "-", "0"])
+    assert.deepEqual(
+      await command(key, false),
+      { left: true, told: "" },
+      `Cmd+${key} in the prompt must be left to the menu`,
+    );
+  assert.deepEqual(
+    await command("+", true),
+    { left: false, told: "zoom:1" },
+    "Cmd++ in the prompt must zoom in",
+  );
+  assert.deepEqual(
+    await command("=", true),
+    { left: false, told: "zoom:1 zoom:1" },
+    "Cmd++ must zoom in as WebKit tells it, by the key without Shift",
+  );
+  for (const [off, key] of [
+    ["Mod++", "+"],
+    ["Mod++", "="],
+    ["Mod+=", "="],
+  ] as const) {
+    await mac.evaluate(
+      (detail) => window.dispatchEvent(new CustomEvent("fixture-key-off", { detail })),
+      off,
+    );
+    assert.deepEqual(
+      await command(key, true),
+      { left: true, told: "zoom:1 zoom:1" },
+      `${off} taken away must not zoom when told as ${key}`,
+    );
+  }
+  await mac.close();
+
   await page.goto(`${base}?id=tree--workspaces&viewMode=story&globals=theme:light`);
   const leftToBrowser = (key: string) =>
     page.evaluate(
