@@ -94,7 +94,6 @@ export const SessionsAndTerminals: StoryObj = {
     all.list([tree]);
     frame.sidebar.append(all.element);
     const worktree = `${ROOT}/.claude/worktrees/redesign`;
-    const codes: Record<string, string> = { "s-wait": "k7f3", "s-run": "m2pq" };
     const terminal = (id: string, title: string, cwd: string, session?: string) => ({
       id,
       title,
@@ -106,16 +105,12 @@ export const SessionsAndTerminals: StoryObj = {
       cols: 80,
       ...(session === undefined ? {} : { session }),
     });
-    tree.update(
-      SESSIONS.map((session) => ({ ...session, code: codes[session.id] })),
-      "s-wait",
-      [
-        terminal("t-shell", "zsh", ROOT, "k7f3"),
-        terminal("t-vim", "README.md - nvim", ROOT, "k7f3"),
-        terminal("t-dev", "just page", worktree, "m2pq"),
-        terminal("t-hand", "zsh", worktree),
-      ],
-    );
+    tree.update(SESSIONS, "s-wait", [
+      terminal("t-shell", "zsh", ROOT, "k7f3"),
+      terminal("t-vim", "README.md - nvim", ROOT, "k7f3"),
+      terminal("t-dev", "just page", worktree, "m2pq"),
+      terminal("t-hand", "zsh", worktree),
+    ]);
     return frame.element;
   },
 };

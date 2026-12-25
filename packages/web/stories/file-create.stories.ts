@@ -3,8 +3,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import type { CreateEntry } from "../src/file-creation.ts";
 import { FileClipboard } from "../src/file-clipboard.ts";
 import type { EntryOperations } from "../src/file-operations.ts";
-import { type FileTree, fileTree } from "../src/file-tree.ts";
-import { shell } from "../src/shell.ts";
+import { sessionScreen } from "../src/session-screen.ts";
 import {
   type Folder,
   MAX_FOLDERS,
@@ -13,10 +12,11 @@ import {
   type Work,
   type WorkWatch,
 } from "../src/work.ts";
+import { fakeConversation, fakeWork, ROOT, SESSIONS } from "./machine.ts";
+import { framed, inWindow, SHOWN } from "./window.ts";
 
 const meta: Meta = { title: "Files/Create" };
 export default meta;
-const ROOT = "/owned/worktree";
 const listed = (entries: { name: string; directory: boolean }[]): Folder => ({
   state: "listed",
   entries,
@@ -53,13 +53,14 @@ type Fixture = {
   copied: Copied;
   element: HTMLElement;
   work: SnapshotWork;
-  tree: FileTree;
   calls: { folder: string; name: string; directory: boolean; path: string }[];
   operations: unknown[][];
 };
 const fixtures = new WeakMap<HTMLElement, Fixture>();
 function fixture(mode: Mode): HTMLElement {
-  const frame = shell();
+  const [session] = SESSIONS;
+  if (session === undefined) throw new Error("no session to show");
+  const frame = framed({ shown: session.id });
   frame.element.classList.add("file-create-fixture");
   const work = new SnapshotWork();
   const calls: Fixture["calls"] = [];
@@ -120,26 +121,45 @@ function fixture(mode: Mode): HTMLElement {
       ? { op: "refused", reason: "The destination already exists; the original bytes were kept." }
       : { op: "created", path, directory };
   };
-  const tree = fileTree(
-    work,
-    ROOT,
-    () => {},
-    async () => ({ op: "found", root: ROOT, files: [], truncated: false }),
-    create,
-    operate,
-    {
+  const chat = document.createElement("adroit-chat");
+  chat.connection = fakeConversation();
+  inWindow(frame, SHOWN, session.title ?? "Session", (pane) => {
+    // Each view of the details opens a stream of its own as it is first shown.
+    let ofFiles = false;
+    const screen = sessionScreen(pane, "mac-studio", {
+      session,
+      chat,
+      work: () => (ofFiles ? work : fakeWork()),
+      find: async () => ({ op: "found", root: ROOT, files: [], truncated: false }),
+      createEntry: create,
+      operateEntries: operate,
       reveal: {
         label: (directory) => (directory ? "Open in Finder" : "Show in Finder"),
         show: (path) => operations.push(["reveal", path]),
       },
-    },
-  );
-  frame.details.append(tree.element);
-  frame.describes(true);
-  frame.center.textContent = "File creation in an owned worktree";
-  frame.sidebar.textContent = "Owned fixture";
-  fixtures.set(frame.element, { element: frame.element, work, tree, calls, operations, copied });
+      openFile: () => {
+        throw new Error("not opened");
+      },
+      showFile() {},
+      run: async () => ({ op: "done" }),
+      show() {},
+    });
+    ofFiles = true;
+    tabOf(pane.details, "Files").click();
+    ofFiles = false;
+    return {
+      session: screen,
+      close: () => screen.close(),
+      active: (on, described = on) => screen.active?.(described),
+    };
+  });
+  fixtures.set(frame.element, { element: frame.element, work, calls, operations, copied });
   return frame.element;
+}
+function tabOf(element: HTMLElement, title: string): HTMLButtonElement {
+  const found = element.querySelector<HTMLButtonElement>(`.panel-tab[title="${title}"]`);
+  if (!found) throw new Error(`no tab ${title}`);
+  return found;
 }
 function mounted(canvas: HTMLElement): Fixture {
   return fixtures.get(canvas.querySelector(".file-create-fixture") as HTMLElement) as Fixture;
@@ -179,7 +199,7 @@ export const DirectoryClickChoosesBase: StoryObj = {
     const state = mounted(context.canvasElement);
     const canvas = within(context.canvasElement);
     await waitFor(() => expect(row(state, `${ROOT}/clicked`)).not.toBeNull());
-    (state.element.querySelector('input[type="search"]') as HTMLInputElement).focus();
+    (state.element.querySelector('.file-find input[type="search"]') as HTMLInputElement).focus();
     // HTMLElement.click reproduces browsers which do not focus a button on pointer activation.
     expect(document.activeElement?.getAttribute("data-path")).not.toBe(`${ROOT}/clicked`);
     (row(state, `${ROOT}/clicked`) as HTMLButtonElement).click();
@@ -326,15 +346,13 @@ export const HiddenViewRetainsCreatedAncestors: StoryObj = {
     await userEvent.click(canvas.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(name.getClientRects()).toHaveLength(0));
     expect(state.calls[0]?.path).toBe(`${ROOT}/hidden-parent/leaf.txt`);
-    state.tree.hide();
-    const otherView = document.createElement("button");
-    otherView.textContent = "Another visible view";
-    state.element.querySelector(".center-panel")?.append(otherView);
+    const otherView = tabOf(state.element, "Overview");
+    otherView.click();
     otherView.focus();
     state.work.emit(state.work.folders);
-    expect(state.tree.element.hidden).toBe(true);
+    expect(state.element.querySelector(".files")?.checkVisibility()).toBe(false);
     expect(document.activeElement).toBe(otherView);
-    state.tree.show();
+    tabOf(state.element, "Files").click();
     const fresh = new Map(state.work.folders);
     fresh.set(
       ROOT,
@@ -442,13 +460,13 @@ export const ChangedFilesAreMarked: StoryObj = {
     state.work.repository = {
       path: ROOT,
       look: { at: "files" },
-      root: "/owned",
+      root: ROOT.slice(0, ROOT.lastIndexOf("/")),
       vcs: "git",
       shown: {
         state: "files",
         changes: [
-          { status: " M", path: "worktree/seed.txt" },
-          { status: "??", path: "worktree/clicked/existing.txt" },
+          { status: " M", path: "next-Adroit/seed.txt" },
+          { status: "??", path: "next-Adroit/clicked/existing.txt" },
           { status: " M", path: "elsewhere.txt" },
         ],
       },
@@ -467,9 +485,9 @@ export const ChangedFilesAreMarked: StoryObj = {
         (sight) => sight.repository?.path === ROOT && sight.repository.look.at === "files",
       ),
     ).toBe(true);
-    state.tree.hide();
+    tabOf(state.element, "Overview").click();
     expect(state.work.sights.at(-1)).toEqual({ folders: [], repository: undefined });
-    state.tree.show();
+    tabOf(state.element, "Files").click();
     await waitFor(() => expect(mark(`${ROOT}/seed.txt`)).toBe("M"));
     complete(state);
   },

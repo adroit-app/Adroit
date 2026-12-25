@@ -1,8 +1,8 @@
 import { type Channel, type ConversationReplay, sessionChat } from "@adroit/chat";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { PromptDrafts } from "../src/prompt-drafts.ts";
-import { shell } from "../src/shell.ts";
 import { showsAgain, UnsettledPrompts } from "../src/unsettled.ts";
+import { framed, inWindow, SHOWN } from "./window.ts";
 
 const meta: Meta = { title: "Unsettled Prompt" };
 export default meta;
@@ -107,42 +107,45 @@ class Host {
  */
 export const Switching: StoryObj = {
   render: () => {
-    const frame = shell();
-    const host = new Host();
-    const unsettled = new UnsettledPrompts();
-    const drafts = new PromptDrafts();
-    let saved: (() => ConversationReplay) | undefined;
-    let close = () => {};
-    const open = async () => {
-      const copy = saved?.();
-      const connection = await sessionChat(host.connect(), undefined, {
-        history: (read) => {
-          saved = read;
-        },
-        ...(copy ? { resume: copy } : {}),
-      });
-      const chat = document.createElement("adroit-chat");
-      chat.connection = {
-        ...connection,
-        prompt: unsettled.keep("m", "s", connection.prompt, connection.position),
+    const frame = framed({ shown: "s-wait" });
+    inWindow(frame, SHOWN, "Fix the expired login token", ({ center }) => {
+      const host = new Host();
+      const unsettled = new UnsettledPrompts();
+      const drafts = new PromptDrafts();
+      let saved: (() => ConversationReplay) | undefined;
+      let close = () => {};
+      const open = async () => {
+        const copy = saved?.();
+        const connection = await sessionChat(host.connect(), undefined, {
+          history: (read) => {
+            saved = read;
+          },
+          ...(copy ? { resume: copy } : {}),
+        });
+        const chat = document.createElement("adroit-chat");
+        chat.connection = {
+          ...connection,
+          prompt: unsettled.keep("m", "s", connection.prompt, connection.position),
+        };
+        center.replaceChildren(chat);
+        close = () => connection.close();
+        await unsettled.restore("m", "s", showsAgain(chat, connection), chat, drafts);
+        await connection.replayed();
+        frame.element.dataset.opened = "true";
       };
-      frame.center.replaceChildren(chat);
-      close = () => connection.close();
-      await unsettled.restore("m", "s", showsAgain(chat, connection), chat, drafts);
-      await connection.replayed();
-      frame.element.dataset.opened = "true";
-    };
-    window.addEventListener("fixture-deaf", () => {
-      host.deaf = true;
+      window.addEventListener("fixture-deaf", () => {
+        host.deaf = true;
+      });
+      window.addEventListener("fixture-take", () => host.take());
+      window.addEventListener("fixture-switch", () => {
+        close();
+        frame.element.dataset.opened = "false";
+        center.replaceChildren("Another session");
+      });
+      window.addEventListener("fixture-return", () => void open());
+      void open();
+      return { close() {} };
     });
-    window.addEventListener("fixture-take", () => host.take());
-    window.addEventListener("fixture-switch", () => {
-      close();
-      frame.element.dataset.opened = "false";
-      frame.center.replaceChildren("Another session");
-    });
-    window.addEventListener("fixture-return", () => void open());
-    void open();
     return frame.element;
   },
 };

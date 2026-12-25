@@ -3,7 +3,7 @@
 
 import type { FileReply } from "../src/folders.ts";
 import type { ByteChannel } from "../src/opened.ts";
-import type { Session } from "../src/sessions.ts";
+import { rememberAgentLabels, type Session } from "../src/sessions.ts";
 import type {
   Added,
   Commit,
@@ -13,6 +13,7 @@ import type {
   GaugesView,
   Repository,
   Sight,
+  TreeItem,
   Work,
   WorkWatch,
 } from "../src/work.ts";
@@ -176,6 +177,16 @@ export const ADDED: Added[] = [
 
 export const ROOT = "/Users/me/src/next-Adroit";
 
+/** The pull request opened from the branch the worktree is on. */
+const LOGIN_PULL: TreeItem = {
+  label: "#12 Fix the login",
+  text: "alice · 2026-12-06",
+  icon: "pull-request",
+  badges: [{ text: "bug", color: "#d73a4a" }],
+  mark: { icon: "x", tone: "fail", title: "1 failed, 3 passed" },
+  command: { id: "open", argument: { listing: "pulls", number: 12 } },
+};
+
 /** What extensions add about a worktree. */
 const WORKTREE_ADDED: Added[] = [
   {
@@ -186,19 +197,18 @@ const WORKTREE_ADDED: Added[] = [
       { kind: "command", id: "refresh", title: "Ask GitHub again", icon: "refresh" },
       {
         kind: "details",
+        id: "branch",
+        title: "This branch",
+        view: { as: "tree", items: [LOGIN_PULL] },
+      },
+      {
+        kind: "details",
         id: "pulls",
         title: "Pull requests",
         view: {
           as: "tree",
           items: [
-            {
-              label: "#12 Fix the login",
-              text: "alice · 2026-12-06",
-              icon: "pull-request",
-              badges: [{ text: "bug", color: "#d73a4a" }],
-              mark: { icon: "x", tone: "fail", title: "1 failed, 3 passed" },
-              command: { id: "open", argument: { listing: "pulls", number: 12 } },
-            },
+            LOGIN_PULL,
             {
               label: "#9 Draw the meters",
               text: "bob · 2026-12-02 · draft",
@@ -235,9 +245,17 @@ const WORKTREE_ADDED: Added[] = [
   },
 ];
 
+rememberAgentLabels({
+  op: "agents",
+  agents: ["claude", "codex"],
+  labels: { claude: "Claude Code", codex: "Codex" },
+});
+
 export const SESSIONS: Session[] = [
   {
     id: "s-wait",
+    title: "Fix the expired login token",
+    code: "k7f3",
     cwd: ROOT,
     workspace: ROOT,
     worktree: ROOT,
@@ -248,6 +266,8 @@ export const SESSIONS: Session[] = [
   },
   {
     id: "s-run",
+    title: "Redesign the settings page",
+    code: "m2pq",
     cwd: `${ROOT}/.claude/worktrees/redesign`,
     workspace: ROOT,
     worktree: `${ROOT}/.claude/worktrees/redesign`,
@@ -258,6 +278,8 @@ export const SESSIONS: Session[] = [
   },
   {
     id: "s-web",
+    title: "Draw Markdown in the file view",
+    code: "r5tn",
     cwd: `${ROOT}/packages/web`,
     workspace: ROOT,
     worktree: ROOT,
@@ -268,6 +290,8 @@ export const SESSIONS: Session[] = [
   },
   {
     id: "s-chat",
+    title: "Scroll to a row",
+    code: "m4h2",
     cwd: "/Users/me/src/adroit-chat",
     workspace: "/Users/me/src/adroit-chat",
     worktree: "/Users/me/src/adroit-chat",

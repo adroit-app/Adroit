@@ -3,7 +3,6 @@ import { expect, waitFor } from "storybook/test";
 import { content } from "../src/content.ts";
 import { element } from "../src/dom.ts";
 import { Endings } from "../src/ending.ts";
-import { fileView } from "../src/file-view.ts";
 import {
   createLayout,
   openResource,
@@ -14,10 +13,10 @@ import {
 } from "../src/layout.ts";
 import { type KeyFile, useKeyFile } from "../src/keys.ts";
 import { askDialog } from "../src/machine-add.ts";
-import { machineView } from "../src/machine-view.ts";
 import { bindKeys } from "../src/page-keys.ts";
 import { shell } from "../src/shell.ts";
-import { ADDED, fakeFileStreams, README } from "./machine.ts";
+import { fakeFileStreams, README, ROOT } from "./machine.ts";
+import { framed, inWindow } from "./window.ts";
 
 const meta: Meta = { title: "Content" };
 export default meta;
@@ -111,7 +110,7 @@ export const TabsAndSplits: StoryObj = {
         },
       ],
     ] as const) {
-      const button = element("button", { type: "button" }, name);
+      const button = element("button", { type: "button", className: "button" }, name);
       button.addEventListener("click", run);
       frame.sidebar.append(button);
     }
@@ -130,7 +129,11 @@ export const PanesByKeys: StoryObj = {
     const lifetime = new AbortController();
     releaseKeys = () => lifetime.abort();
     const frame = shell();
-    const row = element("button", { type: "button", ariaLabel: "Fixture tree" }, "Sessions");
+    const row = element(
+      "button",
+      { type: "button", className: "button", ariaLabel: "Fixture tree" },
+      "Sessions",
+    );
     row.dataset.key = "session:fixture";
     frame.sidebar.append(row);
     const view = (name: string): Resource => ({ kind: "file", machine: "fixture", path: name });
@@ -142,7 +145,11 @@ export const PanesByKeys: StoryObj = {
         const name = "path" in resource ? resource.path : resource.id;
         pane.describes(true);
         pane.details.append(
-          element("button", { type: "button", ariaLabel: "Fixture details" }, "Details"),
+          element(
+            "button",
+            { type: "button", className: "button", ariaLabel: "Fixture details" },
+            "Details",
+          ),
         );
         if (name === "stopped") {
           pane.center.append(element("p", {}, "Stopped"));
@@ -238,14 +245,7 @@ export const EndedTogether: StoryObj = {
 };
 export const TerminalInWindow: StoryObj = {
   render: () => {
-    const frame = shell();
-    machineView(
-      frame,
-      "fixture",
-      async () => ({ op: "done" }),
-      () => {},
-      () => {},
-    ).update(ADDED);
+    const frame = framed();
     const terminal: Resource = { kind: "terminal", machine: "fixture", id: "terminal-a" };
     const fixture = content(frame, {
       keep: { getItem: () => null, setItem() {} },
@@ -257,7 +257,7 @@ export const TerminalInWindow: StoryObj = {
         const { terminalScreen } = await import("../src/terminal-screen.ts");
         const screen = terminalScreen(
           pane,
-          "fixture",
+          "mac-studio",
           { id: "terminal-a", title: "zsh", cwd: "~/repo", running: true, cols: 80, rows: 24 },
           { recv: () => new Promise(() => {}), send: async () => {}, close() {} },
           async () => {},
@@ -324,7 +324,7 @@ const overflowing = [
 /** More tabs than the row can show, the middle one selected. */
 export const TabsOverflowing: StoryObj = {
   render: () => {
-    const frame = shell();
+    const frame = framed();
     const fixture = content(frame, {
       keep: { getItem: () => null, setItem() {} },
       key: "fixture.overflow",
@@ -400,7 +400,7 @@ export const KeptChat: StoryObj = {
   beforeEach: () => () => closeKeptChat(),
   render: () => {
     closeKeptChat();
-    const frame = shell();
+    const frame = framed();
     const fixture = content(frame, {
       key: "fixture.kept-chat",
       label: (resource) => (resource.kind === "session" ? "Conversation" : "Other"),
@@ -475,7 +475,7 @@ export const FileOpenedFromAnotherSession: StoryObj = {
     });
     const file = { kind: "file", machine: "fixture", path: "a.ts" } as const;
     for (const from of [undefined, "session-a", "session-b"]) {
-      const button = element("button", { type: "button" }, `From ${from}`);
+      const button = element("button", { type: "button", className: "button" }, `From ${from}`);
       button.addEventListener("click", () => fixture.open(from ? { ...file, from } : file));
       frame.sidebar.append(button);
     }
@@ -495,17 +495,24 @@ export const FileOpenedFromAnotherSession: StoryObj = {
   },
 };
 
-function previewed(text: string, mimeType: string): StoryObj {
+function previewed(name: string, text: string, mimeType: string): StoryObj {
   return {
     render: () => {
-      const frame = shell();
-      frame.center.append(fileView(fakeFileStreams(text, mimeType), "a", () => {}).element);
+      const frame = framed();
+      inWindow(
+        frame,
+        { kind: "file", machine: "mac-studio", path: `${ROOT}/${name}` },
+        name,
+        () => undefined,
+        fakeFileStreams(text, mimeType),
+      );
       return frame.element;
     },
   };
 }
-export const MarkdownPreviewed = previewed(README, "text/markdown");
+export const MarkdownPreviewed = previewed("README.md", README, "text/markdown");
 export const ImagePreviewed = previewed(
+  "shot.svg",
   '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="teal"/></svg>',
   "image/svg+xml",
 );

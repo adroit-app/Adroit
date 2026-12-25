@@ -8,7 +8,7 @@ import { namedTheme } from "../src/themes.ts";
 
 function button(name: string, words: string, act: () => void) {
   const node = document.createElement("button");
-  node.className = name;
+  node.className = `button ${name}`;
   node.textContent = words;
   node.onclick = act;
   return node;

@@ -27,10 +27,20 @@ export const FocusedEditor: StoryObj = {
     };
     const frame = shell();
     frame.sidebar.append(
-      element("button", { type: "button", ariaLabel: "Fixture tree", textContent: "Sessions" }),
+      element("button", {
+        type: "button",
+        className: "button",
+        ariaLabel: "Fixture tree",
+        textContent: "Sessions",
+      }),
     );
     frame.details.append(
-      element("button", { type: "button", ariaLabel: "Fixture details", textContent: "Details" }),
+      element("button", {
+        type: "button",
+        className: "button",
+        ariaLabel: "Fixture details",
+        textContent: "Details",
+      }),
     );
     frame.describes(true);
     const chat = document.createElement("adroit-chat");

@@ -8,9 +8,9 @@ import { createLayout, openResource, panes as panesOf, type Resource } from "../
 import { bindKeys } from "../src/page-keys.ts";
 import type { PanelComponent } from "../src/panel.ts";
 import { sessionScreen } from "../src/session-screen.ts";
-import { shell } from "../src/shell.ts";
 import type { Tree } from "../src/timeline.ts";
 import { fakeFind, fakeWork, SESSIONS } from "./machine.ts";
+import { framed } from "./window.ts";
 
 const meta: Meta = { title: "Details Layout" };
 export default meta;
@@ -69,7 +69,7 @@ function fixture(
   held: Digest = digest,
   run: RunCommand = async () => ({ op: "done" }),
 ): HTMLElement {
-  const frame = shell();
+  const frame = framed({ shown: "s-wait" });
   frame.element.dataset.detailsFixture = "true";
   localStorage.setItem(
     "adroit.panel",
@@ -93,7 +93,7 @@ function fixture(
     label: () => "Session",
     selected() {},
     async mount(_resource, pane) {
-      const screen = sessionScreen(pane, "fixture", {
+      const screen = sessionScreen(pane, "mac-studio", {
         session,
         chat: Object.assign(element("div"), { imageActions: { openWithApp: async () => {} } }),
         conversation: (seen) => {
@@ -134,7 +134,7 @@ export const FilesBesideSession: StoryObj = {
   render: () => {
     releaseFiles();
     const lifetime = new AbortController();
-    const frame = shell();
+    const frame = framed({ shown: "s-wait" });
     localStorage.setItem(
       "adroit.panel",
       JSON.stringify({
@@ -170,7 +170,11 @@ export const FilesBesideSession: StoryObj = {
         },
         async mount(resource, pane) {
           if (resource.kind === "file") {
-            const back = element("button", { type: "button" }, "Back to the session");
+            const back = element(
+              "button",
+              { type: "button", className: "button" },
+              "Back to the session",
+            );
             back.addEventListener("click", () =>
               panes.back(pane.center, { kind: "session", machine: "fixture", id: session.id }),
             );
@@ -179,7 +183,7 @@ export const FilesBesideSession: StoryObj = {
             return { close() {} };
           }
           const written = element("textarea", { ariaLabel: "Prompt" });
-          const screen = sessionScreen(pane, "fixture", {
+          const screen = sessionScreen(pane, "mac-studio", {
             session,
             chat: Object.assign(element("div", {}, written), { imageActions: null }),
             conversation: () => () => {},
@@ -205,14 +209,18 @@ export const FilesBesideSession: StoryObj = {
         { tab: "t1", pane: "p1" },
       ),
     );
-    const again = element("button", { type: "button" }, "Read the layout back");
+    const again = element(
+      "button",
+      { type: "button", className: "button" },
+      "Read the layout back",
+    );
     again.addEventListener("click", () => {
       panes.close();
       frame.details.replaceChildren();
       panes = made();
       panes.show();
     });
-    const leave = element("button", { type: "button" }, "Close the pane");
+    const leave = element("button", { type: "button", className: "button" }, "Close the pane");
     leave.addEventListener("click", () => panes.closePane());
     frame.sidebar.append(again, leave);
     bindKeys(frame, { waiting() {}, signal: lifetime.signal });

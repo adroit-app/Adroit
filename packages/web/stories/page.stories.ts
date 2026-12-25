@@ -5,9 +5,10 @@ import type { ImportedRecord, Message } from "../src/correspondence.ts";
 import { ConversationWatch } from "../src/digest.ts";
 import { draftScreen } from "../src/draft.ts";
 import type { MessageSource } from "../src/exchange-watch.ts";
+import { FileClipboard } from "../src/file-clipboard.ts";
+import type { EntryOperations } from "../src/file-operations.ts";
 import { fileView } from "../src/file-view.ts";
 import { useKeyFile } from "../src/keys.ts";
-import { machineView } from "../src/machine-view.ts";
 import { bindKeys } from "../src/page-keys.ts";
 import { forgetPanel, keepPanel, keptPanel, place } from "../src/panel.ts";
 import type { ProcessSource, SessionProcess } from "../src/processes.ts";
@@ -15,25 +16,23 @@ import type { AskProfiles, ProfileCatalog } from "../src/profiles.ts";
 import { relayReview } from "../src/relay-review.ts";
 import type { Proposal } from "../src/relays.ts";
 import type { Policy } from "../src/requests.ts";
+import { revealLabel } from "../src/row-menu.ts";
 import { bindRowMenu } from "../src/row-menu-dom.ts";
 import { sessionScreen } from "../src/session-screen.ts";
-import type { Session, WorkedFolder } from "../src/sessions.ts";
+import type { Session } from "../src/sessions.ts";
 import type { Configured } from "../src/settings.ts";
 import type { AskSettings } from "../src/settings-fields.ts";
 import { type SettingsPlace, settingsPlace, settingsScreen } from "../src/settings-page.ts";
 import type { AskPairing, Peer } from "../src/settings-pairing.ts";
-import { type Shell, shell } from "../src/shell.ts";
-import { sidebar } from "../src/sidebar.ts";
-import { sidebarFrame } from "../src/sidebar-frame.ts";
+import type { Shell } from "../src/shell.ts";
+import "../src/settings-window.css";
 import { profileSignIn } from "../src/sign-in.ts";
 import { applyTheme, themeChoice } from "../src/theme.ts";
 import { namedTheme } from "../src/themes.ts";
 import type { Tree } from "../src/timeline.ts";
-import { standing } from "../src/tree-rows.ts";
 import { showView } from "../src/view-dialog.ts";
 import { keptNotify } from "../src/window-settings.ts";
 import {
-  ADDED,
   fakeConversation,
   fakeFileStreams,
   fakeFind,
@@ -45,47 +44,17 @@ import {
   SESSIONS,
 } from "./machine.ts";
 import { machinesHere } from "./machines.ts";
+import { framed, inWindow, SHOWN } from "./window.ts";
 
 const meta: Meta = { title: "Page" };
 export default meta;
 
-/** The frame with the machine's sessions in its tree, `shown` marked. */
-function framed(
-  shown: string | undefined,
-  stopped = false,
-  title?: string,
-  extra: Partial<Session> = {},
-  folders: readonly WorkedFolder[] = [],
-  hideFolder: (path: string) => void = () => {},
-) {
-  const frame = shell();
-  const tree = sidebar(() => NOW, { name: "mac-studio" }, undefined, {
-    at: (hash) => hash,
-    hideFolder,
+/** A new session's draft in its tab. */
+function drafting(frame: Shell, parts: Parameters<typeof draftScreen>[1]): void {
+  inWindow(frame, { kind: "draft", machine: "mac-studio", id: "draft" }, "New session", (pane) => {
+    const draft = draftScreen(pane, parts);
+    return { draft, unsent: () => draft.unsent(), close: () => draft.close() };
   });
-  const all = sidebarFrame({});
-  all.list([tree]);
-  frame.sidebar.append(all.element);
-  const sessions = stopped
-    ? SESSIONS.map((session) =>
-        session.id === shown ? { ...session, running: false, waiting: false } : session,
-      )
-    : SESSIONS;
-  const listed = sessions.map((session) =>
-    session.id === shown
-      ? { ...session, ...(title === undefined ? {} : { title, code: "k7f3" }), ...extra }
-      : session,
-  );
-  tree.update(listed, shown, [], undefined, folders);
-  machineView(
-    frame,
-    "mac-studio",
-    async (_, id) => ({ op: "done", message: `Ran ${id}` }),
-    (title, drawn) => showView(title, drawn),
-    () => {},
-  ).update(ADDED);
-  frame.standing(standing(listed));
-  return frame;
 }
 
 function theme(context: StoryContext): "light" | "dark" {
@@ -94,8 +63,8 @@ function theme(context: StoryContext): "light" | "dark" {
 
 export const Start: StoryObj = {
   render: () => {
-    const frame = framed(undefined);
-    draftScreen(frame, {
+    const frame = framed();
+    drafting(frame, {
       machine: "mac-studio",
       agents: [
         { id: "claude", label: "Claude Code" },
@@ -113,7 +82,7 @@ export const Start: StoryObj = {
 /** A start whose model is picked beside the prompt, where a session's is. */
 export const StartSettings: StoryObj = {
   render: () => {
-    const frame = framed(undefined);
+    const frame = framed();
     const select = (configId: string, name: string, category: string, values: string[]) => ({
       configId,
       name,
@@ -122,7 +91,7 @@ export const StartSettings: StoryObj = {
       currentValue: values[0],
       options: values.map((value) => ({ value, name: value })),
     });
-    draftScreen(frame, {
+    drafting(frame, {
       focus: false,
       machine: "mac-studio",
       agents: [{ id: "claude", label: "Claude Code" }],
@@ -174,7 +143,7 @@ export const StartSettings: StoryObj = {
 /** A start whose settings are picked from those last known while the agent still reports them. */
 export const StartKnownSettings: StoryObj = {
   render: () => {
-    const frame = framed(undefined);
+    const frame = framed();
     const model = (currentValue: string, values: string[]): SessionConfigOption => ({
       configId: "model",
       name: "Model",
@@ -187,7 +156,7 @@ export const StartKnownSettings: StoryObj = {
       ["Opus", "Sonnet", "Haiku"],
       ["Opus", "Haiku"],
     ];
-    draftScreen(frame, {
+    drafting(frame, {
       focus: false,
       machine: "mac-studio",
       agents: [{ id: "claude", label: "Claude Code" }],
@@ -244,8 +213,8 @@ export const StartKnownSettings: StoryObj = {
 
 export const WorktreeStart: StoryObj = {
   render: () => {
-    const frame = framed(undefined);
-    draftScreen(frame, {
+    const frame = framed();
+    drafting(frame, {
       focus: false,
       machine: "mac-studio",
       agents: [{ id: "claude", label: "Claude Code" }],
@@ -262,8 +231,8 @@ export const WorktreeStart: StoryObj = {
 
 export const IssueStart: StoryObj = {
   render: () => {
-    const frame = framed(undefined);
-    draftScreen(frame, {
+    const frame = framed();
+    drafting(frame, {
       focus: false,
       machine: "mac-studio",
       agents: [{ id: "claude", label: "Claude Code" }],
@@ -289,16 +258,12 @@ const hideFolder = fn<(path: string) => void>();
 /** A start whose agent is signed out, beside a project whose sessions were all forgotten. */
 export const SignedOutStart: StoryObj = {
   render: () => {
-    const frame = framed(
-      undefined,
-      false,
-      undefined,
-      {},
-      [{ path: FORGOTTEN, workspace: FORGOTTEN, agent: "claude", started: 1 }],
+    const frame = framed({
+      folders: [{ path: FORGOTTEN, workspace: FORGOTTEN, agent: "claude", started: 1 }],
       hideFolder,
-    );
+    });
     bindRowMenu(frame.sidebar, { run() {} });
-    draftScreen(frame, {
+    drafting(frame, {
       focus: false,
       machine: "mac-studio",
       agents: [{ id: "claude", label: "Claude Code" }],
@@ -336,10 +301,10 @@ export const SignedOutStart: StoryObj = {
 /** A draft whose sign-in is finished in its terminal: the card goes without a press of Continue. */
 export const SignedInFromTerminal: StoryObj = {
   render: () => {
-    const frame = framed(undefined);
+    const frame = framed();
     let signedIn = false;
     const listeners = new Set<() => void>();
-    draftScreen(frame, {
+    drafting(frame, {
       focus: false,
       machine: "mac-studio",
       agents: [{ id: "claude", label: "Claude Code" }],
@@ -413,7 +378,7 @@ function fakeProcesses(): ProcessSource {
   let running: SessionProcess[] = [
     {
       pid: 102,
-      started: 1_796_781_000,
+      started: Math.floor(Date.now() / 1000) - 1500,
       name: "zsh",
       command: "/bin/zsh -l",
       memory: 6_291_456,
@@ -421,7 +386,7 @@ function fakeProcesses(): ProcessSource {
     },
     {
       pid: 104,
-      started: 1_796_781_600,
+      started: Math.floor(Date.now() / 1000) - 900,
       name: "node",
       command: "node node_modules/.bin/vite --port 5173",
       memory: 52_428_800,
@@ -458,7 +423,18 @@ function session(
   more: Parameters<typeof fakeConversation>[0] = [],
   asks = false,
 ) {
-  const frame = framed("s-wait", stopped, title, extra);
+  const [first] = SESSIONS;
+  if (first === undefined) throw new Error("no session to show");
+  const displayed: Session = {
+    ...first,
+    ...(stopped ? { running: false, waiting: false } : {}),
+    ...(title === undefined ? {} : { title }),
+    ...extra,
+  };
+  const frame = framed({
+    shown: displayed.id,
+    sessions: SESSIONS.map((one) => (one.id === displayed.id ? displayed : one)),
+  });
   FRAMES.set(frame.element, frame);
   if (narrow) {
     frame.toggle("sidebar", false, false);
@@ -469,72 +445,109 @@ function session(
   const watched = new ConversationWatch((run) => queueMicrotask(run));
   watched.follow(chat);
   chat.connection = fakeConversation([...(tab === "overview" ? REPORTED : []), ...more], asks);
-  const shown = SESSIONS[0];
-  if (shown === undefined) throw new Error("no session to show");
-  const displayed = {
-    ...shown,
-    ...(stopped ? { running: false, waiting: false } : {}),
-    ...(title === undefined ? {} : { title, code: "k7f3" }),
-    ...extra,
-  };
-  const screen = sessionScreen(frame, "mac-studio", {
-    session: displayed,
-    conversation: (seen) => watched.subscribe(seen),
-    processes: stopped ? undefined : fakeProcesses(),
-    messages:
-      tab === "messages" || tab === "imported" ? messagesExample(tab === "imported") : undefined,
-    peer: (code) =>
-      code === "m4h2" ? { name: "Adroit Chat: scroll to a row", go() {} } : undefined,
-    timeline:
-      tab === "timeline" || (tab === "overview" && extra.state === undefined)
-        ? async () => timelineExample()
-        : undefined,
-    chat,
-    work: fakeWork,
-    find: fakeFind,
-    openFile: (path, closed) => fileView(fakeFileStreams(README), path, closed),
-    run: async (_, __, id, argument) => ({
-      op: "done",
-      view: { as: "markdown", markdown: `**${id}** ${JSON.stringify(argument)}` },
-    }),
-    show: (title, drawn, start) =>
-      showView(title, drawn, start && { label: "Start a session on it", act() {} }),
-    rename: async (title) => {
-      screen.update({ ...displayed, title });
-    },
-    stop: async () => {
-      screen.update({ ...displayed, running: false, waiting: false });
-    },
-    forget: stopped ? () => {} : undefined,
-    resume: async (values) => {
-      frame.element.dataset.resumedWith = JSON.stringify(values);
-      screen.update({ ...displayed, running: true });
-    },
+  inWindow(frame, SHOWN, displayed.title ?? "Session", (pane, contents) => {
+    const screen = sessionScreen(pane, "mac-studio", {
+      session: displayed,
+      conversation: (seen) => watched.subscribe(seen),
+      processes: stopped ? undefined : fakeProcesses(),
+      messages:
+        tab === "messages" || tab === "imported" ? messagesExample(tab === "imported") : undefined,
+      peer: (code) =>
+        code === "m4h2" ? { name: "Adroit Chat: scroll to a row", go() {} } : undefined,
+      timeline:
+        tab === "timeline" || (tab === "overview" && extra.state === undefined)
+          ? async () => timelineExample()
+          : undefined,
+      chat,
+      work: fakeWork,
+      find: fakeFind,
+      createEntry: async (folder, name, directory) => ({
+        op: "created",
+        path: `${folder}/${name}`,
+        directory,
+      }),
+      operateEntries: fakeOperations(),
+      startIn: { session() {}, terminal() {} },
+      reveal: {
+        label: (directory) => revealLabel(navigator.userAgent, directory),
+        show() {},
+      },
+      openFile: (path, closed) => fileView(fakeFileStreams(README), path, closed),
+      showFile: (path, where) =>
+        contents.open({ kind: "file", machine: SHOWN.machine, path, from: displayed.id }, where),
+      run: async (_, __, id, argument) => ({
+        op: "done",
+        view: { as: "markdown", markdown: `**${id}** ${JSON.stringify(argument)}` },
+      }),
+      show: (title, drawn, start) =>
+        showView(title, drawn, start && { label: "Start a session on it", act() {} }),
+      rename: async (title) => {
+        screen.update({ ...displayed, title });
+      },
+      stop: async () => {
+        screen.update({ ...displayed, running: false, waiting: false });
+      },
+      forget: stopped ? () => {} : undefined,
+      resume: async (values) => {
+        frame.element.dataset.resumedWith = JSON.stringify(values);
+        screen.update({ ...displayed, running: true });
+      },
+    });
+    choose(pane.details, tab, open);
+    return {
+      session: screen,
+      close: () => screen.close(),
+      focus: () => chat.focusInput(),
+      active: (on, described = on) => screen.active?.(described),
+    };
   });
+  return frame.element;
+}
+
+/** Chooses `tab` in a session's `details`, and opens the file `open` of it. */
+function choose(details: HTMLElement, tab: string, open?: string): void {
   // These have a tab only once something of theirs is read.
-  const late = { messages: "Messages", imported: "Messages", timeline: "Timeline" };
-  if (tab === "messages" || tab === "imported" || tab === "timeline")
+  const late: Record<string, string> = {
+    messages: "Messages",
+    imported: "Messages",
+    timeline: "Timeline",
+  };
+  const title = late[tab];
+  if (title !== undefined)
     void waitFor(() => {
-      const found = frame.details.querySelector<HTMLButtonElement>(`[title="${late[tab]}"]`);
+      const found = details.querySelector<HTMLButtonElement>(`[title="${title}"]`);
       if (!found) throw new Error(`no ${tab} yet`);
       found.click();
     });
   else
-    frame.details
+    details
       .querySelector<HTMLButtonElement>(
         `.panel-tab[title="${tab[0]?.toUpperCase()}${tab.slice(1)}"]`,
       )
       ?.click();
   if (open !== undefined)
-    queueMicrotask(() =>
-      setTimeout(() => {
-        for (const row of frame.details.querySelectorAll<HTMLButtonElement>(
-          ".files .list-row.file",
-        ))
-          if (row.querySelector(".list-row-name")?.textContent === open) row.click();
-      }, 50),
-    );
-  return frame.element;
+    void waitFor(() => {
+      const row = [...details.querySelectorAll<HTMLButtonElement>(".files .list-row.file")].find(
+        (one) => one.querySelector(".list-row-name")?.textContent === open,
+      );
+      if (!row) throw new Error(`no ${open} yet`);
+      row.click();
+    });
+}
+
+/** What the files' menu does, on a machine that agrees to all of it. */
+function fakeOperations(): EntryOperations {
+  return {
+    machine: "mac-studio",
+    called: (machine) => machine,
+    clipboard: new FileClipboard(async () => {}),
+    transfer: async ({ paths }, folder) => ({
+      op: "transferred",
+      paths: paths.map((path) => `${folder}/${path.slice(path.lastIndexOf("/") + 1)}`),
+      skipped: [],
+    }),
+    trash: async (paths) => ({ op: "trashed", paths }),
+  };
 }
 
 // The page each session story drew, by its element, for a story that binds the keys.
@@ -593,7 +606,10 @@ export const SessionByKeys: StoryObj = {
     if (!document.activeElement?.classList.contains("filter-field-input"))
       throw new Error("the filter did not take the keys");
     const said = asked.join(" | ");
-    if (said !== 'stop {"session":"s-wait"} | shell {"session":"s-wait"}')
+    if (
+      said !==
+      'stop {"session":"s-wait","conversation":"k7f3"} | shell {"session":"s-wait","conversation":"k7f3"}'
+    )
       throw new Error(`the keys asked for ${said}`);
   },
 };
@@ -829,9 +845,8 @@ export const SessionWithGitHub: StoryObj = {
     const heads = [...(body?.querySelectorAll(".details-part-title") ?? [])].map(
       (one) => one.textContent,
     );
-    // The fixture's GitHub adds pull requests and issues, and nothing of the branch.
     if (
-      heads.join() !== "Pull requests,Issues" ||
+      heads.join() !== "This branch,Pull requests,Issues" ||
       !body?.textContent?.includes("#12 Fix the login") ||
       !body.textContent.includes("#7 The tree forgets what was folded")
     )
@@ -945,8 +960,18 @@ const OWN_THEME = [
   "foreground = #c8ccd4",
 ].join("\n");
 
-function settings(place: SettingsPlace, more: Partial<Parameters<typeof settingsScreen>[2]> = {}) {
-  const frame = framed(undefined);
+/** The frame of the desktop app's settings, which open in a window of their own. */
+function settingsWindow(): Shell {
+  const frame = framed();
+  frame.element.classList.add("settings-window");
+  return frame;
+}
+
+function settings(
+  place: SettingsPlace,
+  more: Partial<Parameters<typeof settingsScreen>[2]> = {},
+  frame = framed(),
+) {
   settingsScreen(frame, place, { machine: "mac-studio", ask: ASK_SETTINGS, ...more });
   return frame.element;
 }
@@ -1057,7 +1082,7 @@ export const SettingsTerminalFont: StoryObj = {
   },
 };
 export const SessionWithArrangedDetails: StoryObj = {
-  render: (_, context) => {
+  beforeEach: () => {
     keepPanel({
       tabs: [
         {
@@ -1075,12 +1100,9 @@ export const SessionWithArrangedDetails: StoryObj = {
       ],
       foot: [place("status")],
     });
-    try {
-      return session("files", context);
-    } finally {
-      forgetPanel();
-    }
+    return forgetPanel;
   },
+  render: (_, context) => session("files", context),
   play: async ({ canvasElement }) => {
     const tabs = [...canvasElement.querySelectorAll<HTMLElement>(".panel-tab")]
       .map((one) => one.title)
@@ -1160,7 +1182,11 @@ export const SettingsAppearance: StoryObj = { render: () => settings("appearance
 export const SettingsEditor: StoryObj = { render: () => settings("editor") };
 export const SettingsEditorOfTheApp: StoryObj = {
   render: () =>
-    settings("editor", { editors: async () => [{ id: "adroit.neovim", name: "Neovim" }] }),
+    settings(
+      "editor",
+      { editors: async () => [{ id: "adroit.neovim", name: "Neovim" }] },
+      settingsWindow(),
+    ),
 };
 function forgetNotify(): void {
   for (const key of ["notify-waiting", "notify.wait", "notify.done", "notify.fail"])
@@ -1196,10 +1222,14 @@ export const SettingsWindow: StoryObj = {
 export const SettingsAbout: StoryObj = { render: () => settings("about") };
 export const SettingsAboutOfTheApp: StoryObj = {
   render: () =>
-    settings("about", {
-      appVersion: async () => "0.2.0",
-      askServer: async () => ({ op: "about", version: "0.1.0", service: true }),
-    }),
+    settings(
+      "about",
+      {
+        appVersion: async () => "0.2.0",
+        askServer: async () => ({ op: "about", version: "0.1.0", service: true }),
+      },
+      settingsWindow(),
+    ),
 };
 
 /** A machine that pairs the device asking only when given the code it shows. */
@@ -1262,7 +1292,7 @@ function askPairing(): AskPairing {
 }
 
 function connections(ask: AskPairing) {
-  const frame = framed(undefined);
+  const frame = framed();
   settingsScreen(frame, "connections", {
     machine: "mac-studio",
     ask: ASK_SETTINGS,
@@ -1635,7 +1665,7 @@ const APP_EXTENSIONS: Configured[] = [
 
 /** The settings of the desktop app; its links lead between the pages within the story. */
 function extensionSettings(start: SettingsPlace): HTMLElement {
-  const frame = framed(undefined);
+  const frame = settingsWindow();
   const parts = {
     machine: "mac-studio",
     ask: extensionsOf(MACHINE_EXTENSIONS),
@@ -1669,7 +1699,7 @@ export const SettingsOtherEditor: StoryObj = {
 function profileSettings(
   state: "native" | "command" | "empty" | "unknown" | "unsupported" | "pi" | "opencode",
 ) {
-  const frame = framed(undefined);
+  const frame = framed();
   let serial = 0;
   let catalog: ProfileCatalog = {
     revision: "initial",
@@ -1913,6 +1943,7 @@ function importedExample(): ImportedRecord[] {
 }
 
 function timelineExample(): Tree[] {
+  const now = Date.now();
   const step = (
     id: string,
     title: string,
@@ -1942,11 +1973,11 @@ function timelineExample(): Tree[] {
     },
     leaves: 1,
     leaves_done: status === "completed" ? 1 : 0,
-    started_ms: NOW - 600000,
-    ended_ms: status === "completed" ? NOW - 60000 : null,
+    started_ms: now - 600000,
+    ended_ms: status === "completed" ? now - 60000 : null,
     history: [
       {
-        at_ms: NOW - 60000,
+        at_ms: now - 60000,
         task: id,
         title,
         from: "pending",
@@ -1975,8 +2006,8 @@ function timelineExample(): Tree[] {
       progress: { pending: 0, in_progress: 0, completed: 1, blocked: 0 },
       leaves: 1,
       leaves_done: 1,
-      started_ms: NOW - 1800000,
-      ended_ms: NOW - 1200000,
+      started_ms: now - 1800000,
+      ended_ms: now - 1200000,
       history: [],
       children: [],
     },
@@ -1995,7 +2026,7 @@ function timelineExample(): Tree[] {
       progress: { pending: 0.25, in_progress: 0.25, completed: 0.5, blocked: 0 },
       leaves: 4,
       leaves_done: 1,
-      started_ms: NOW - 600000,
+      started_ms: now - 600000,
       ended_ms: null,
       history: [],
       children: [
