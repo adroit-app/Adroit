@@ -281,6 +281,7 @@ export const AnsweredView: StoryObj = {
 export const PhoneSessionMenu: StoryObj = {
   render: () => {
     const button = document.createElement("button");
+    button.className = "button";
     button.textContent = "Session menu";
     button.addEventListener("click", () => {
       showContextMenu(

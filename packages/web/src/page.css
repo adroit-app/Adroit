@@ -1051,6 +1051,9 @@ adroit-chat {
   height: auto;
   white-space: normal;
 }
+.imported-history .note {
+  padding-inline: 0;
+}
 
 /* Files. */
 .files {
@@ -3433,7 +3436,7 @@ body.pointer-dragging {
 .imported-history {
   border-top: 1px solid var(--line);
   margin-top: 24px;
-  padding-top: 16px;
+  padding: 16px 16px 0;
 }
 .imported-history[hidden] {
   display: none;

@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, waitFor } from "storybook/test";
 import { EditedFile, type TextFiles } from "../src/edited-file.ts";
 import { bindKeys } from "../src/page-keys.ts";
-import { shell } from "../src/shell.ts";
 import { SAVE_EVENT, textEditor } from "../src/text-editor.ts";
+import { framed, inWindow } from "./window.ts";
 
 const meta: Meta = { title: "Text editor" };
 export default meta;
@@ -50,12 +51,26 @@ function page(path?: string, { typed = "", raced = false } = {}) {
       return { op: "saved" };
     },
   };
-  const frame = shell();
+  const frame = framed();
   const file = new EditedFile(files, FOLDER, path, path && disk.get(path));
   if (typed !== "") file.type(`${typed}${file.text}`);
-  const editor = textEditor(file);
   if (raced) disk.set(PLAN, `${TEXT}\nWritten by an agent.\n`);
-  frame.center.append(editor.element);
+  const label = path?.slice(path.lastIndexOf("/") + 1) ?? "New file";
+  inWindow(
+    frame,
+    { kind: "edit", machine: "mac-studio", path: path ?? `${FOLDER}/${label}` },
+    label,
+    (pane) => {
+      const editor = textEditor(file);
+      pane.center.replaceChildren(editor.element);
+      pane.describes(false);
+      return {
+        close: () => editor.close(),
+        focus: () => editor.focus(),
+        unsent: () => file.unsaved,
+      };
+    },
+  );
   bound?.abort();
   bound = new AbortController();
   bindKeys(frame, { waiting() {}, signal: bound.signal });
@@ -80,9 +95,14 @@ export const Unsaved: StoryObj = { render: () => page(PLAN, { typed: TYPED }) };
 export const ChangedOnDisk: StoryObj = {
   render: () => page(PLAN, { typed: TYPED, raced: true }),
   play: async ({ canvasElement }) => {
-    canvasElement.querySelector(".text-editor")?.dispatchEvent(new Event(SAVE_EVENT));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    if (canvasElement.querySelector<HTMLElement>(".text-editor-clash")?.hidden !== false)
-      throw new Error("the change on the disk was not told");
+    const editor = await waitFor(() => {
+      const found = canvasElement.querySelector(".text-editor");
+      if (!found) throw new Error("no editor yet");
+      return found;
+    });
+    editor.dispatchEvent(new Event(SAVE_EVENT));
+    await waitFor(() =>
+      expect(editor.querySelector<HTMLElement>(".text-editor-clash")?.hidden).toBe(false),
+    );
   },
 };

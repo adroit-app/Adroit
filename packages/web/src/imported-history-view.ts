@@ -112,10 +112,14 @@ export function importedHistoryView(read: (after?: number) => Promise<ImportedPa
   const problem = element("p", { className: "problem", role: "status" });
   const previous = element(
     "button",
-    { type: "button", disabled: true },
+    { type: "button", className: "button", disabled: true },
     "Previous imported records",
   );
-  const next = element("button", { type: "button", disabled: true }, "Next imported records");
+  const next = element(
+    "button",
+    { type: "button", className: "button", disabled: true },
+    "Next imported records",
+  );
   const panel = element(
     "section",
     { className: "imported-history", hidden: true },

@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
-import { element } from "../src/dom.ts";
 import { pairScreen } from "../src/pair-screen.ts";
 import { pairingNotices } from "../src/pairing-notices.ts";
 import type { AskPairing } from "../src/settings-pairing.ts";
-import { shell } from "../src/shell.ts";
+import { fakeConversation } from "./machine.ts";
+import { framed, inWindow, SHOWN } from "./window.ts";
 
 const meta: Meta = { title: "Pairing" };
 export default meta;
@@ -14,8 +14,13 @@ export const ConnectedWindow: StoryObj = {
   beforeEach: () => () => cleanup(),
   render: () => {
     cleanup();
-    const frame = shell();
-    frame.center.append(element("p", {}, "Your connected conversation stays open."));
+    const frame = framed({ shown: "s-wait" });
+    inWindow(frame, SHOWN, "Fix the expired login token", (pane) => {
+      const chat = document.createElement("adroit-chat");
+      chat.connection = fakeConversation();
+      pane.center.append(chat);
+      return { close: () => chat.remove() };
+    });
     const device = { id: 1, name: "iPhone", client: "test-phone-key" };
     let open = false;
     let paired = false;

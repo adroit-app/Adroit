@@ -5,7 +5,7 @@ import { cachedConversation } from "../src/cached-conversation.ts";
 import { ConversationCache } from "../src/conversation-cache.ts";
 import { conversationOpening } from "../src/conversation-opening.ts";
 import { element } from "../src/dom.ts";
-import { shell } from "../src/shell.ts";
+import { framed, inWindow, SHOWN } from "./window.ts";
 
 const meta: Meta = { title: "Conversation Cache" };
 export default meta;
@@ -24,6 +24,16 @@ const saved = (text: string): ConversationReplay => ({
     },
   ],
 });
+
+/** The session's place in a window, for `draw` to fill while its conversation opens. */
+function opening(draw: (center: HTMLElement) => void): HTMLElement {
+  const frame = framed({ shown: "s-wait" });
+  inWindow(frame, SHOWN, "Fix the expired login token", (pane) => {
+    draw(pane.center);
+    return { close() {} };
+  });
+  return frame.element;
+}
 
 export const Storage: StoryObj = {
   render: () => element("p", { className: "cache-test-result" }, "Checking saved history…"),
@@ -94,23 +104,19 @@ export const Storage: StoryObj = {
 };
 
 export const SavedPreview: StoryObj = {
-  render: () => {
-    const frame = shell();
-    frame.center.append(element("p", {}, "Live history is still connecting."));
-    conversationOpening(frame.center);
-    cachedConversation(
-      saved("The saved conversation is visible before the network replies."),
-      () => {},
-    ).mount(frame.center);
-    return frame.element;
-  },
+  render: () =>
+    opening((center) => {
+      conversationOpening(center);
+      cachedConversation(
+        saved("The saved conversation is visible before the network replies."),
+        () => {},
+      ).mount(center);
+    }),
 };
 
 let stopDelayed = () => {};
 function delayedReconnect(lateCache = false) {
   stopDelayed();
-  const frame = shell();
-  frame.center.append(element("p", {}, "Connecting…"));
   const lifetime = new AbortController();
   let active = true;
   let close = () => {};
@@ -119,7 +125,8 @@ function delayedReconnect(lateCache = false) {
     lifetime.abort();
     close();
   };
-  void (async () => {
+  const connect = async (center: HTMLElement) => {
+    conversationOpening(center);
     const { sessionChat } = await import("@adroit/chat");
     const { openCachedConversation } = await import("../src/cached-opening.ts");
     const cache = new ConversationCache(indexedDB, {
@@ -197,7 +204,7 @@ function delayedReconnect(lateCache = false) {
       signal: lifetime.signal,
     });
     const opening = await openCachedConversation({
-      parent: frame.center,
+      parent: center,
       signal: lifetime.signal,
       cache: lateCache
         ? {
@@ -220,8 +227,8 @@ function delayedReconnect(lateCache = false) {
     }
     const chat = document.createElement("adroit-chat");
     chat.connection = opening.connection;
-    frame.center.replaceChildren(chat);
-    opening.preview?.mount(frame.center);
+    center.replaceChildren(chat);
+    opening.preview?.mount(center);
     close = () => {
       opening.preview?.close();
       opening.connection.close();
@@ -231,11 +238,13 @@ function delayedReconnect(lateCache = false) {
     await opening.connection.replayed();
     await chat.updateComplete;
     opening.preview?.close();
-    frame.element.dataset.cacheLive = "true";
-  })().catch((error) => {
-    frame.center.textContent = String(error);
+    center.dataset.cacheLive = "true";
+  };
+  return opening((center) => {
+    void connect(center).catch((error) => {
+      center.textContent = String(error);
+    });
   });
-  return frame.element;
 }
 export const DelayedReconnect: StoryObj = {
   beforeEach: () => () => stopDelayed(),
@@ -247,20 +256,18 @@ export const LateSavedPreview: StoryObj = {
 };
 
 export const Opening: StoryObj = {
-  render: () => {
-    const frame = shell();
-    const waiting = conversationOpening(frame.center);
-    window.addEventListener("fixture-connected", waiting.close, { once: true });
-    return frame.element;
-  },
+  render: () =>
+    opening((center) => {
+      const waiting = conversationOpening(center);
+      window.addEventListener("fixture-connected", waiting.close, { once: true });
+    }),
 };
 
 export const FastOpening: StoryObj = {
-  render: () => {
-    const frame = shell();
-    const waiting = conversationOpening(frame.center);
-    waiting.close();
-    frame.center.dataset.connected = "true";
-    return frame.element;
-  },
+  render: () =>
+    opening((center) => {
+      const waiting = conversationOpening(center);
+      waiting.close();
+      center.dataset.connected = "true";
+    }),
 };

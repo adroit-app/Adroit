@@ -117,8 +117,8 @@ export function fileTree(
       const name = dom("input", { type: "text", spellcheck: false, autocomplete: "off" });
       name.value = written;
       const problem = dom("p", { role: "alert", className: "file-create-problem", hidden: true });
-      const save = dom("button", { type: "button", className: "settings-button" }, "Create");
-      const cancel = dom("button", { type: "button", className: "settings-button" }, "Cancel");
+      const save = dom("button", { type: "button", className: "button primary" }, "Create");
+      const cancel = dom("button", { type: "button", className: "button" }, "Cancel");
       let busy = false;
       const close = () => {
         if (busy) return;
@@ -472,8 +472,8 @@ export function fileTree(
     // Asked in the tree rather than in a browser dialog, which would stop
     // the whole page until answered.
     const ask = (question: string, yes: string, then: () => Promise<void>) => {
-      const go = dom("button", { type: "button", className: "settings-button" }, yes);
-      const cancel = dom("button", { type: "button", className: "settings-button" }, "Cancel");
+      const go = dom("button", { type: "button", className: "button primary" }, yes);
+      const cancel = dom("button", { type: "button", className: "button" }, "Cancel");
       const back = document.activeElement;
       const close = () => {
         asking.hidden = true;
