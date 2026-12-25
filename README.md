@@ -7,7 +7,7 @@
 
 # Adroit
 
-Drive any coding agent over ACP, from the desktop, a browser or an iPhone.
+Drive any coding agent over ACP, from the desktop or a browser, a phone's included.
 
 > [!NOTE]
 > Adroit is early: it runs, but expect rough edges and changes.

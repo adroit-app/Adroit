@@ -56,8 +56,8 @@ tree and tab and remains available after the host stops. A name the user
 gives is kept through later agent titles. Clearing that name keeps it until
 the agent supplies another title, and lets the agent name the session again.
 
-A name can be edited by double-clicking the session tab or pressing
-`R` in the tree, content or details. Enter accepts it; Escape or leaving the field cancels.
+A name can be edited by double-clicking it in the bar of the session's pane or
+pressing `R` in the tree, content or details. Enter accepts it; Escape or leaving the field cancels.
 A first prompt line beginning `name:` supplies a user name as well. A
 continued conversation keeps the name the user gave it.
 
@@ -85,7 +85,9 @@ failed or moved elsewhere stay, to be forgotten one by one.
 
 A worktree other than the main one can be deleted from the tree, after the
 user confirms. What is not committed in it goes with it; its branch and
-commits stay. It is refused while a session or a terminal runs in it.
+commits stay. The window first closes the sessions, terminals and editors in
+it, which it tells before the user confirms, and keeps the worktree when one of
+them cannot be closed. The machine refuses it while a session runs in it.
 
 The tree distinguishes starting a host, working on a turn, waiting for the
 user, idle, sleeping, failed and stopped conversations. A conversation whose
