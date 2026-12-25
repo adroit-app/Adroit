@@ -126,15 +126,7 @@ export async function readPart(
  * page's, even opened in a tab of its own.
  */
 export type ShownAs =
-  | "image"
-  | "svg"
-  | "video"
-  | "audio"
-  | "pdf"
-  | "html"
-  | "markdown"
-  | "text"
-  | "none";
+  "image" | "svg" | "video" | "audio" | "pdf" | "html" | "markdown" | "text" | "none";
 
 /** The most bytes of a file drawn whole: images, media, PDF and HTML are read entire. */
 export const MEDIA_SHOWN = 64 << 20;

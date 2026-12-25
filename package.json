@@ -10,15 +10,15 @@
     "packages/*"
   ],
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
-    "@storybook/web-components-vite": "11.0.2",
-    "@tauri-apps/cli": "2.13.0",
-    "@types/node": "^26.6.11",
+    "@biomejs/biome": "^2.6.11",
+    "@storybook/web-components-vite": "11.0.7",
+    "@tauri-apps/cli": "2.13.1",
+    "@types/node": "^26.6.12",
     "@typescript/native": "npm:typescript@^7.0.2",
     "playwright": "1.64.1",
-    "storybook": "11.0.2",
+    "storybook": "11.0.7",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
   }
 }

@@ -6,8 +6,7 @@ import type { Saved, TextFiles } from "./edited-file.ts";
 export type Over = { is: "any" } | { is: "nothing" } | { is: "version"; version: string };
 
 export type TextRequest =
-  | { op: "read_text"; path: string }
-  | { op: "write_text"; path: string; text: string; over: Over };
+  { op: "read_text"; path: string } | { op: "write_text"; path: string; text: string; over: Over };
 
 export type TextReply =
   | { op: "text"; text: string; version: string }

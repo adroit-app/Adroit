@@ -53,8 +53,7 @@ const VIEWS: readonly [View, string, string][] = [
 ];
 
 type Open =
-  | { view: "action"; action: Action; old?: Bound }
-  | { view: "area"; place: Place; keys?: string };
+  { view: "action"; action: Action; old?: Bound } | { view: "area"; place: Place; keys?: string };
 
 /** Where the editor reads and keeps keys.toml: this browser's, unless told otherwise. */
 export interface KeyStore {

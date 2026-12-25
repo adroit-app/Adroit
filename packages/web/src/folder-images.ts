@@ -22,8 +22,7 @@ export interface FolderImages {
 }
 
 type FolderReply =
-  | { op: "opened_folder"; ticket: string; path: string }
-  | { op: "refused"; reason: string };
+  { op: "opened_folder"; ticket: string; path: string } | { op: "refused"; reason: string };
 
 /**
  * The images within `folder`, or the temporary folders, on the machine
