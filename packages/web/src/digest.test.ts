@@ -50,6 +50,13 @@ describe("a conversation's digest for the details", () => {
     expect(digest.context).toBeNull();
     expect(digest.waiting).toBeNull();
   });
+  it("has no context while the agent leaves its use or its size unknown", () => {
+    for (const context of [
+      { used: null, size: 200_000, cost: null },
+      { used: 50_000, size: null, cost: null },
+    ])
+      expect(conversationDigest(state({ context })).context).toBeNull();
+  });
   it("leaves a prompt unfinished, not at work, once the session has ended", () => {
     const running = state({
       entries: [

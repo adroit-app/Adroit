@@ -152,9 +152,11 @@ pub fn standing<'a>(
             }
             "usage_update" => {
                 latest.insert((kind, None), entry);
-                // One without a cost leaves the cost as it was.
-                if update.get("cost").is_some() {
-                    latest.insert((kind, Some("cost")), entry);
+                // What one leaves out stays as it was.
+                for said in ["used", "size", "cost"] {
+                    if update.get(said).is_some() {
+                        latest.insert((kind, Some(said)), entry);
+                    }
                 }
             }
             // One without a title leaves the title as it was.
@@ -243,14 +245,18 @@ mod tests {
     }
 
     #[test]
-    fn what_stands_keeps_the_cost_a_later_usage_left_unsaid() {
-        let usage = |cost: Value| json!({"method": "session/update", "params": {"sessionId": "s1", "update": cost}});
-        let unsaid = || usage(json!({"sessionUpdate": "usage_update", "used": 1}));
+    fn what_stands_keeps_what_a_later_usage_left_unsaid() {
+        let usage = |mut said: Value| {
+            said["sessionUpdate"] = json!("usage_update");
+            json!({"method": "session/update", "params": {"sessionId": "s1", "update": said}})
+        };
         let log: Vec<Entry> = [
-            usage(json!({"sessionUpdate": "usage_update", "cost": {"amount": 1}})),
-            usage(json!({"sessionUpdate": "usage_update", "cost": {"amount": 2}})),
-            unsaid(),
-            unsaid(),
+            usage(json!({"cost": {"amount": 1}})),
+            usage(json!({"cost": {"amount": 2}})),
+            usage(json!({"used": 1, "size": 9})),
+            usage(json!({"used": null})),
+            usage(json!({})),
+            usage(json!({})),
         ]
         .into_iter()
         .zip(1..)
@@ -263,7 +269,7 @@ mod tests {
             other => panic!("expected what stands, got {other:?}"),
         };
 
-        assert_eq!(seqs(5), vec![2, 4]);
+        assert_eq!(seqs(7), vec![2, 3, 4, 6]);
         assert_eq!(seqs(3), vec![2]);
     }
 

@@ -24,6 +24,7 @@ export interface Waiting {
 
 export interface Digest {
   model: string | null;
+  /** None unless the agent told both its use and its size. */
   context: { used: number; size: number; share: number; cost: string | null } | null;
   /** What the agent is at, by the last tool call under way. */
   doing: string | null;
@@ -64,7 +65,7 @@ export function conversationDigest(
   return {
     model: model?.value ?? null,
     context:
-      context === null
+      context === null || context.used === null || context.size === null
         ? null
         : {
             used: context.used,
