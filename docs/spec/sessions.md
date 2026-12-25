@@ -87,7 +87,8 @@ A worktree other than the main one can be deleted from the tree, after the
 user confirms. What is not committed in it goes with it; its branch and
 commits stay. The window first closes the sessions, terminals and editors in
 it, which it tells before the user confirms, and keeps the worktree when one of
-them cannot be closed. The machine refuses it while a session runs in it.
+them cannot be closed. The machine refuses it while a session runs
+or starts in it, and starts none there while it goes.
 
 The tree distinguishes starting a host, working on a turn, waiting for the
 user, idle, sleeping, failed and stopped conversations. A conversation whose
