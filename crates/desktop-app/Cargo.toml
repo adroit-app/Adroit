@@ -16,11 +16,20 @@ adroit-chat = { workspace = true, features = ["window"] }
 adroit-desktop = { path = "../desktop" }
 adroit-link = { workspace = true, features = ["native"] }
 adroit-takeover.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-notification = "2.8.1"
 tauri-plugin-opener = "2.7.3"
 tokio.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSEnumerator", "NSString", "NSURL", "NSValue"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 
 [build-dependencies]
 tauri-build = { version = "2.8.0", features = [] }

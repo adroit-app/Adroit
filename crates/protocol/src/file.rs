@@ -51,6 +51,18 @@ pub enum FileRequest {
         #[serde(default)]
         moving: bool,
     },
+    /// Sends each of `paths`, for another machine to receive: no reply comes,
+    /// but [`CarriedMessage`]s until the stream ends. What is named `stage`, as
+    /// the other machine told, is left out.
+    Send {
+        paths: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stage: Option<String>,
+    },
+    /// Takes into `folder` what another machine sends under `names`. Answered
+    /// with [`FileReply::Receiving`]; the client then passes on the messages
+    /// sent and ends its side, and is answered with [`FileReply::Transferred`].
+    Receive { folder: String, names: Vec<String> },
     /// Moves each of `paths` to the machine's trash.
     Trash { paths: Vec<String> },
     /// The repositories ghq keeps, to choose a session's folder among.
@@ -153,12 +165,20 @@ pub enum FileReply {
         path: String,
     },
     /// Where each was put, those skipped as their name was taken, and those
-    /// that could not be: the rest still went.
+    /// that could not be: the rest still went. What came from another machine
+    /// and was not put is told by the name it was sent under.
     Transferred {
         paths: Vec<String>,
         skipped: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         failed: Vec<Failure>,
+    },
+    /// Ready for what another machine sends, but for the names `taken` in the
+    /// folder, which are not to be sent. What comes is kept in the folder under
+    /// `stage` until it is whole.
+    Receiving {
+        taken: Vec<String>,
+        stage: String,
     },
     /// Those moved to the trash, and those that could not be.
     Trashed {
@@ -248,6 +268,70 @@ pub enum FileReply {
 pub struct Failure {
     pub path: String,
     pub reason: String,
+}
+
+/// What one machine sends of the files another receives. Paths are relative,
+/// parted by `/`, and begin with the name of one of the entries asked for; a
+/// directory comes before what it holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum Carried {
+    /// A file, whose bytes follow until the next header.
+    File {
+        path: String,
+        mode: u32,
+    },
+    Directory {
+        path: String,
+        mode: u32,
+    },
+    Link {
+        path: String,
+        target: String,
+    },
+    /// All there is of the entry `name` was sent.
+    Whole {
+        name: String,
+    },
+    /// The entry `name` could not be sent whole, and is to be left out.
+    Failed {
+        name: String,
+        reason: String,
+    },
+}
+
+/// One message of files carried: a byte that says which it is, then a header
+/// as JSON or bytes of the file last headed.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CarriedMessage<'a> {
+    Header(Carried),
+    Bytes(&'a [u8]),
+}
+
+impl<'a> CarriedMessage<'a> {
+    const HEADER: u8 = 0;
+    const BYTES: u8 = 1;
+
+    pub fn header(carried: &Carried) -> Vec<u8> {
+        let mut message = vec![Self::HEADER];
+        serde_json::to_writer(&mut message, carried).expect("a header is plain JSON");
+        message
+    }
+
+    /// A message to append bytes of a file to.
+    pub fn bytes() -> Vec<u8> {
+        vec![Self::BYTES]
+    }
+
+    pub fn parse(message: &'a [u8]) -> Result<Self, String> {
+        match message.split_first() {
+            Some((&Self::HEADER, header)) => serde_json::from_slice(header)
+                .map(Self::Header)
+                .map_err(|e| format!("a header does not read: {e}")),
+            Some((&Self::BYTES, bytes)) => Ok(Self::Bytes(bytes)),
+            _ => Err("a message is neither a header nor bytes".into()),
+        }
+    }
 }
 
 /// The most entries one listing carries.
@@ -398,6 +482,46 @@ mod tests {
             .unwrap(),
             json!({"op": "trashed", "paths": ["/w/a.md"]})
         );
+    }
+
+    #[test]
+    fn files_carried_between_machines_are_asked_for_and_come_as_headers_and_bytes() {
+        for wire in [
+            json!({"op": "send", "paths": ["/w/a.md"]}),
+            json!({"op": "send", "paths": ["/w/a.md"], "stage": ".s"}),
+            json!({"op": "receive", "folder": "/w", "names": ["a.md"]}),
+        ] {
+            let request: FileRequest = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(serde_json::to_value(request).unwrap(), wire);
+        }
+        assert_eq!(
+            serde_json::to_value(FileReply::Receiving {
+                taken: vec!["a.md".into()],
+                stage: ".s".into(),
+            })
+            .unwrap(),
+            json!({"op": "receiving", "taken": ["a.md"], "stage": ".s"})
+        );
+        let header = Carried::File {
+            path: "d/a.md".into(),
+            mode: 0o644,
+        };
+        let message = CarriedMessage::header(&header);
+        assert_eq!(message[0], 0);
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&message[1..]).unwrap(),
+            json!({"is": "file", "path": "d/a.md", "mode": 420})
+        );
+        assert_eq!(
+            CarriedMessage::parse(&message),
+            Ok(CarriedMessage::Header(header))
+        );
+        assert_eq!(
+            CarriedMessage::parse(&[1, 7, 8]),
+            Ok(CarriedMessage::Bytes(&[7, 8]))
+        );
+        assert!(CarriedMessage::parse(&[]).is_err());
+        assert!(CarriedMessage::parse(&[2]).is_err());
     }
 
     #[test]

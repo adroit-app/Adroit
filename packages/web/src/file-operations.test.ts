@@ -54,6 +54,20 @@ describe("transferNotice", () => {
     ).toBe("Copied b into /w/d; pipe: it is neither a file, a directory nor a link");
   });
 
+  it("says what stays on the machine it was moved from", () => {
+    expect(
+      transferNotice(
+        {
+          op: "transferred",
+          paths: ["/w/d/a.md"],
+          skipped: [],
+          kept: [{ path: "/w/a.md", reason: "no trash here" }],
+        },
+        true,
+      ),
+    ).toBe("Moved a.md into /w/d; a.md stays where it was too: no trash here");
+  });
+
   it("passes on why the machine refused", () => {
     expect(transferNotice({ op: "refused", reason: "a cannot go inside itself" }, false)).toBe(
       "a cannot go inside itself",
@@ -63,7 +77,7 @@ describe("transferNotice", () => {
 
 describe("leftToMove", () => {
   it("keeps what was cut and did not move, to be pasted elsewhere", () => {
-    const clip = { paths: ["/w/a.md", "/w/b", "/w/pipe"], moving: true };
+    const clip = { machine: "m", paths: ["/w/a.md", "/w/b", "/w/pipe"], moving: true };
     expect(
       leftToMove(clip, {
         op: "transferred",
@@ -71,7 +85,7 @@ describe("leftToMove", () => {
         skipped: ["/w/a.md"],
         failed: [{ path: "/w/pipe", reason: "busy" }],
       }),
-    ).toEqual({ paths: ["/w/a.md", "/w/pipe"], moving: true });
+    ).toEqual({ machine: "m", paths: ["/w/a.md", "/w/pipe"], moving: true });
     expect(leftToMove(clip, { op: "transferred", paths: [], skipped: [] })).toBeUndefined();
     expect(leftToMove(clip, { op: "refused", reason: "no" })).toEqual(clip);
   });

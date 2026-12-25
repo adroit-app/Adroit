@@ -536,9 +536,10 @@ const DOES: Readonly<Record<Action, string>> = {
   "file.new": "Create a file in the selected directory",
   "directory.new": "Create a directory in the selected directory",
   "file.mark": "Mark the selected file or directory, or unmark it",
-  "file.copy": "Copy the marked or selected files, to paste them",
+  "file.copy":
+    "Copy the marked or selected files to the clipboard, to paste them here, on another machine or in another program",
   "file.cut": "Cut the marked or selected files, to move them where they are pasted",
-  "file.paste": "Paste what was copied or cut into the selected directory",
+  "file.paste": "Paste what was copied or cut, on any machine, into the selected directory",
   "file.trash": "Move the marked or selected files to the trash, after asking",
   "keys.open": "Show the key list",
   "tree.toggle": "Show or hide the tree",

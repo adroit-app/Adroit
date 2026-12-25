@@ -17,7 +17,7 @@ import {
   chosenPaths,
   countedName,
   type EntryOperations,
-  leftToMove,
+  progressNotice,
   toggledMark,
   transferNotice,
   trashNotice,
@@ -388,7 +388,7 @@ export function fileTree(
   const abilities = () => ({
     creates: does.file !== undefined,
     operates: operate !== undefined,
-    held: operate?.held.clip !== undefined,
+    held: operate?.clipboard.mayHold ?? false,
     starts: reach.starts !== undefined,
     ...(reach.reveal ? { reveal: reach.reveal.label } : {}),
   });
@@ -492,25 +492,45 @@ export function fileTree(
     const hold = (moving: boolean) => {
       const paths = chosenPaths(marked, selected);
       if (paths.length === 0) return tell("Select a file or directory first");
-      operate.held.clip = { paths, moving };
+      const kept = `${moving ? "Cut" : "Copied"} ${countedName(paths)}; paste it in a folder`;
       marked = new Set();
-      tell(`${moving ? "Cut" : "Copied"} ${countedName(paths)}; paste it in a folder`);
+      tell(kept);
+      operate.clipboard
+        .hold({ machine: operate.machine, paths, moving })
+        .catch((error: unknown) => {
+          if (notice === kept)
+            tell(`${kept}; the system's clipboard did not take it: ${reasonOf(error)}`);
+        });
     };
-    const paste = () => {
-      const clip = operate.held.clip;
-      if (clip === undefined) return tell("Copy or cut a file or directory first");
+    const paste = async () => {
       const folder = creationFolder(root, selected);
+      const clip = await operate.clipboard.held();
+      if (clip === undefined) return tell("Copy or cut a file or directory first");
       const run = async () => {
+        let told = 0;
         try {
-          const reply = await operate.transfer(clip.paths, folder, clip.moving);
-          if (clip.moving) operate.held.clip = leftToMove(clip, reply);
+          const reply = await operate.transfer(clip, folder, (bytes) => {
+            // Told now and then: each telling draws the tree again.
+            if (Date.now() - told < 500) return;
+            told = Date.now();
+            tell(progressNotice(clip, bytes));
+          });
+          if (clip.moving) operate.clipboard.moved(clip, reply);
           tell(transferNotice(reply, clip.moving));
         } catch (error: unknown) {
-          tell(String(error instanceof Error ? error.message : error));
+          tell(reasonOf(error));
         }
       };
-      if (clip.moving) ask(`Move ${countedName(clip.paths)} into ${folder}?`, "Move", run);
-      else void run();
+      if (!clip.moving) return void run();
+      const name = countedName(clip.paths);
+      const from = operate.called(clip.machine);
+      ask(
+        clip.machine === operate.machine
+          ? `Move ${name} into ${folder}?`
+          : `Move ${name} from ${from} into ${folder}? On ${from}, ${clip.paths.length === 1 ? "it goes" : "they go"} to the trash.`,
+        "Move",
+        run,
+      );
     };
     const trash = () => {
       const paths = chosenPaths(marked, selected);
@@ -524,7 +544,7 @@ export function fileTree(
           }
           tell(trashNotice(reply));
         } catch (error: unknown) {
-          tell(String(error instanceof Error ? error.message : error));
+          tell(reasonOf(error));
         }
       });
     };
@@ -533,7 +553,14 @@ export function fileTree(
       marked = toggledMark(marked, selected.path);
       draw();
     };
-    does = { ...does, mark, copy: () => hold(false), move: () => hold(true), paste, trash };
+    does = {
+      ...does,
+      mark,
+      copy: () => hold(false),
+      move: () => hold(true),
+      paste: () => void paste(),
+      trash,
+    };
     element.addEventListener("adroit-file-operation", (event) => {
       if (!(event instanceof CustomEvent)) return;
       const name: unknown = event.detail;
@@ -570,6 +597,8 @@ export function fileTree(
     },
   };
 }
+
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function iconButton(name: IconName, title: string, clicked: () => void): HTMLButtonElement {
   const button = dom(

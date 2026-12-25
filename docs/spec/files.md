@@ -30,13 +30,28 @@ The machine's `file` stream accepts
 
 Files and directories are marked in a file tree, or unmarked, one at a
 time; copying, cutting and trashing take every one marked, or the one
-selected when none is. What was copied or cut is pasted where a new file
-would be created, on the machine it came from. A paste of what was cut
+selected when none is. What was copied or cut last is pasted where a new file
+would be created, on the machine it came from or on any other the window
+lists. A paste of what was cut
 moves it, after asking; trashing asks first and puts it in the machine's
 trash. A name taken where it is pasted is skipped and said so; nothing
 there is overwritten. One that cannot be done is said so with why, and the
 rest still go; what was cut and did not move stays to be pasted elsewhere.
 A directory is never pasted inside itself, and a link is copied as a link.
+
+What is copied or cut goes to the system's clipboard too. In the desktop app,
+files of the machine it runs on go there as files, which other programs can
+paste, and files another program copied since are what is pasted in a tree. On
+Linux a link goes there as what it leads to. In a browser, and for files of
+another machine, their paths go there as text.
+
+Between machines, the window passes the files on, so it has to stay open and
+linked to both until they arrived; the tree says how much went. Each file or
+directory chosen appears in the folder only once it arrived whole. What is
+moved to another machine goes to the trash of the one it was on, once the
+other holds it, with what was changed in it since it was sent; one that cannot
+be trashed is said to be still there. Contents, links and permissions are
+carried, but not owners or times.
 
 The `file` stream accepts
 `{"op":"transfer","paths":["/work/a.md"],"folder":"/work/docs","moving":false}`,
@@ -45,6 +60,35 @@ and `{"op":"trash","paths":["/work/a.md"]}`, answered with
 `{"op":"trashed","paths":["/work/a.md"]}`. Either answer carries
 `"failed":[{"path":"…","reason":"…"}]` when some could not be done, and
 either request may be answered with `{"op":"refused","reason":"…"}`.
+
+## Between machines
+
+`{"op":"receive","folder":"/work/docs","names":["a.md","img"]}` asks a machine
+to take in what another sends under `names`. It answers
+`{"op":"receiving","taken":["a.md"],"stage":"…"}`, with those of the names the
+folder holds already, which are not to be sent, and the name of the folder in it
+that keeps what comes until it is whole. The client then sends it the messages
+below, ends its side, and is answered as a transfer is, with `skipped` and
+`failed` naming what was sent rather than paths. A stream reset before its end
+leaves nothing of what had not arrived whole.
+
+`{"op":"send","paths":["/work/img"],"stage":"…"}` asks a machine for those
+messages, leaving out what has the name the other told as `stage`; it answers
+with nothing else and ends the stream after the last. The first byte
+of a message says what follows it: `1`, bytes of the file last begun, and `0`,
+one of these as JSON:
+
+- `{"is":"file","path":"img/a.png","mode":420}` begins a file;
+- `{"is":"directory","path":"img","mode":493}` is a directory, sent before what
+  it holds;
+- `{"is":"link","path":"img/b.png","target":"a.png"}` is a symbolic link;
+- `{"is":"whole","name":"img"}` ends one of the names asked for;
+- `{"is":"failed","name":"img","reason":"…"}` ends one that could not be sent,
+  of which nothing is to be kept.
+
+Paths are relative, parted by `/`, and begin with the name; `mode` holds the
+Unix permission bits. A path that leads out of what was sent under its name is
+refused.
 
 # Reading and writing text
 

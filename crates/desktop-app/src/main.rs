@@ -15,6 +15,7 @@ use tauri::State;
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, WebviewWindowBuilder, Window, WindowEvent};
 
+mod clipboard;
 mod menu_bar;
 mod neovim;
 mod settings_window;
@@ -289,6 +290,7 @@ fn main() {
         .manage(Carrier::default())
         .manage(home)
         .manage(Heard::default())
+        .manage(clipboard::Clipboard::default())
         .manage(settings_window::Place::default())
         .manage(menu_bar::PageKeys::default())
         .manage(menu_bar::LastFront::default())
@@ -321,6 +323,8 @@ fn main() {
             page_error,
             chat_host,
             reveal,
+            clipboard::clipboard_write_files,
+            clipboard::clipboard_read_files,
             pick_folder,
             server_start,
             neovim::neovim,

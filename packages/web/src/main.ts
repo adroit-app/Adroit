@@ -76,7 +76,9 @@ import {
   toldLast,
 } from "./environments.ts";
 import { watchEnvironments } from "./environments-watch.ts";
-import type { ClipHolder } from "./file-operations.ts";
+import { carryFiles } from "./file-carry.ts";
+import { FileClipboard, type SystemFiles } from "./file-clipboard.ts";
+import type { Clip } from "./file-operations.ts";
 import { fileView } from "./file-view.ts";
 import { firstPromptPreview, showFirst } from "./first-prompt-preview.ts";
 import { chooseFolder } from "./folder-dialog.ts";
@@ -2861,16 +2863,46 @@ function revealHere(): Reveal | undefined {
   };
 }
 
-// What was copied or cut is a machine's paths: kept for each link, so it pastes
-// only among the trees of the machine it came from.
-const heldByLink = new WeakMap<Link, ClipHolder>();
-function heldFiles(link: Link): ClipHolder {
-  let held = heldByLink.get(link);
-  if (held === undefined) {
-    held = {};
-    heldByLink.set(link, held);
-  }
-  return held;
+// One for the whole window: what is copied on a machine is pasted on any.
+const fileClipboard = new FileClipboard(
+  // No clipboard is there for a page not served securely.
+  async (text) => {
+    if (!navigator.clipboard) throw new Error("this page may not write to it");
+    await navigator.clipboard.writeText(text);
+  },
+  desktop && desktopFiles(desktop),
+);
+
+function desktopFiles(shell: NonNullable<typeof desktop>): SystemFiles {
+  return {
+    machine: () => home,
+    write: (paths) => shell("clipboard_write_files", { paths }),
+    read: () => shell("clipboard_read_files"),
+  };
+}
+
+/** Puts what `clip` holds into `folder` on the machine of `place`, from whichever it is on. */
+function transferTo(
+  place: Place,
+  link: Link,
+  clip: Clip,
+  folder: string,
+  progress: (bytes: number) => void,
+): Promise<FileReply> {
+  const { server, name } = place.machine;
+  if (clip.machine === server)
+    return link.ask("file", { op: "transfer", paths: clip.paths, folder, moving: clip.moving });
+  const from = machines.get(clip.machine);
+  const linked = from?.places.find((one) => one.link)?.link;
+  if (!from || !linked)
+    return Promise.reject(new Error(`${from?.name ?? "Its machine"} is not linked`));
+  return carryFiles(
+    { name: from.name, open: (stream) => linked.open(stream) },
+    { name, open: (stream) => link.open(stream) },
+    clip,
+    folder,
+    progress,
+  );
 }
 
 /**
@@ -3227,10 +3259,11 @@ async function showSession(
     createEntry: (folder, name, directory) =>
       link.ask<FileReply>("file", { op: "create", folder, name, directory }),
     operateEntries: {
-      transfer: (paths, folder, moving) =>
-        link.ask<FileReply>("file", { op: "transfer", paths, folder, moving }),
+      machine: place.machine.server,
+      called: (machine) => machines.get(machine)?.name ?? "its machine",
+      transfer: (clip, folder, progress) => transferTo(place, link, clip, folder, progress),
       trash: (paths) => link.ask<FileReply>("file", { op: "trash", paths }),
-      held: heldFiles(link),
+      clipboard: fileClipboard,
     },
     showFile,
     bringForward: () => bringForward(id),
