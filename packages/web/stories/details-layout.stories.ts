@@ -1,10 +1,11 @@
 import "@adroit-app/chat-ui";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import type { RunCommand } from "../src/added-view.ts";
 import { content } from "../src/content.ts";
 import type { Digest } from "../src/digest.ts";
-import type { RunCommand } from "../src/added-view.ts";
 import { element } from "../src/dom.ts";
-import { createLayout, openResource } from "../src/layout.ts";
+import { createLayout, openResource, panes as panesOf, type Resource } from "../src/layout.ts";
+import { bindKeys } from "../src/page-keys.ts";
 import type { PanelComponent } from "../src/panel.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import { shell } from "../src/shell.ts";
@@ -125,6 +126,104 @@ function fixture(
   });
   return frame.element;
 }
+
+let releaseFiles = () => {};
+/** The files of a session, each opened in place of its conversation or in a tab of its own. */
+export const FilesBesideSession: StoryObj = {
+  beforeEach: () => () => releaseFiles(),
+  render: () => {
+    releaseFiles();
+    const lifetime = new AbortController();
+    const frame = shell();
+    localStorage.setItem(
+      "adroit.panel",
+      JSON.stringify({
+        tabs: [{ title: "Files", icon: null, components: [{ component: "files" }] }],
+        foot: [],
+      }),
+    );
+    const session = SESSIONS[0];
+    if (!session) throw new Error("missing fixture session");
+    const shown = element("output", { className: "layout-shown" });
+    const values = new Map<string, string>();
+    const named = (resource: Resource) =>
+      "path" in resource ? (resource.path.split("/").at(-1) ?? "") : "session";
+    const made = () =>
+      content(frame, {
+        key: "files-beside-session",
+        keep: {
+          getItem: (key) => values.get(key) ?? null,
+          setItem: (key, value) => void values.set(key, value),
+        },
+        label: named,
+        selected() {},
+        changed(layout) {
+          shown.textContent = layout.tabs
+            .map(
+              (tab) =>
+                (tab.id === layout.active ? "*" : "") +
+                panesOf(tab.root)
+                  .map((pane) => named(pane.resource))
+                  .join("+"),
+            )
+            .join(" ");
+        },
+        async mount(resource, pane) {
+          if (resource.kind === "file") {
+            const back = element("button", { type: "button" }, "Back to the session");
+            back.addEventListener("click", () =>
+              panes.back(pane.center, { kind: "session", machine: "fixture", id: session.id }),
+            );
+            pane.center.append(element("p", {}, resource.path), back);
+            pane.describes(false);
+            return { close() {} };
+          }
+          const written = element("textarea", { ariaLabel: "Prompt" });
+          const screen = sessionScreen(pane, "fixture", {
+            session,
+            chat: Object.assign(element("div", {}, written), { imageActions: null }),
+            conversation: () => () => {},
+            timeline: async () => [],
+            work: fakeWork,
+            find: fakeFind,
+            openFile: () => {
+              throw new Error("not opened");
+            },
+            showFile: (path, where) =>
+              panes.open({ kind: "file", machine: "fixture", path, from: session.id }, where),
+            run: async () => ({ op: "done" }),
+            show() {},
+          });
+          return { close: () => screen.close(), active: (on, seen = on) => screen.active?.(seen) };
+        },
+      });
+    let panes = made();
+    panes.replace(
+      openResource(
+        createLayout(),
+        { kind: "session", machine: "fixture", id: session.id },
+        { tab: "t1", pane: "p1" },
+      ),
+    );
+    const again = element("button", { type: "button" }, "Read the layout back");
+    again.addEventListener("click", () => {
+      panes.close();
+      frame.details.replaceChildren();
+      panes = made();
+      panes.show();
+    });
+    const leave = element("button", { type: "button" }, "Close the pane");
+    leave.addEventListener("click", () => panes.closePane());
+    frame.sidebar.append(again, leave);
+    bindKeys(frame, { waiting() {}, signal: lifetime.signal });
+    releaseFiles = () => {
+      lifetime.abort();
+      panes.disconnect();
+    };
+    frame.element.append(shown);
+    return frame.element;
+  },
+};
 
 export const MixedInPane: StoryObj = { render: () => fixture() };
 export const HiddenMeters: StoryObj = { render: () => fixture(true) };

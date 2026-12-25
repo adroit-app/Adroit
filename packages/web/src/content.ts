@@ -1,5 +1,5 @@
 import { type Choice, showContextMenu } from "./context-menu.ts";
-import { element } from "./dom.ts";
+import { element, type OpenWhere } from "./dom.ts";
 import type { DraftScreen } from "./draft.ts";
 import { dropSide as dropDirection } from "./drop-side.ts";
 import { type IconName, icon } from "./icons.ts";
@@ -8,18 +8,19 @@ import { type Action, keysIn } from "./keys.ts";
 import {
   activePane,
   activeTab,
-  closePane,
   closeTab,
   createLayout,
   cycleTab,
-  describedBy,
   type Direction,
+  describedBy,
   edgePane,
   equalize,
+  everyPane,
   exchangeFocused,
   focusPane,
   type Layout,
   type LayoutNode,
+  leavePane,
   mergeTabs,
   movePane,
   movePaneToEdge,
@@ -47,7 +48,6 @@ import { pointerDrag } from "./pointer-drag.ts";
 import type { SessionScreen } from "./session-screen.ts";
 import type { Crumb, Keep, Shell } from "./shell.ts";
 import { bindSideSwipe } from "./side-swipe.ts";
-import type { OpenWhere } from "./sidebar.ts";
 import { NARROW_QUERY } from "./sides.ts";
 import { resizeRatio, splitTracks } from "./split-geometry.ts";
 import { tabArrows, tabPage, wheelAcross } from "./tab-scroll.ts";
@@ -248,6 +248,7 @@ export function content(frame: Shell, parts: ContentParts) {
     if (mounted) owners.set(resourceKey(mounted.pane.resource), mounted);
     const by = pane && describedBy(pane.resource);
     const describing =
+      (pane?.behind && mounts.get(pane.behind.id)) ??
       (by &&
         (owners.get(resourceKey(by)) ??
           [...mounts.values()].find(
@@ -347,7 +348,7 @@ export function content(frame: Shell, parts: ContentParts) {
                 run: () => rearrange("close_others"),
               },
             ],
-      close: () => closes((layout) => closePane(layout, pane.id)),
+      close: () => closes((layout) => leavePane(layout, pane.id)),
       settled: () => center.focus(),
     });
     const name = strip.name;
@@ -469,6 +470,12 @@ export function content(frame: Shell, parts: ContentParts) {
       one.strip.labelled(parts.label(node.resource));
       one.strip.name.title = narrow.matches ? "" : "Drag pane beside another view or onto a tab";
       place(parent, one.element, before);
+      // Drawn for its details, also when the layout is read back with it.
+      if (node.behind && !mounts.has(node.behind.id)) {
+        const { element } = mounted(node.behind);
+        element.className = "content-kept-pane";
+        place(parking, element);
+      }
       return one.element;
     }
     let el = nodes.get(node.id);
@@ -557,7 +564,7 @@ export function content(frame: Shell, parts: ContentParts) {
     const active = activeTab(layout);
     for (const id of previousPanes.keys())
       if (!layout.tabs.some((tab) => tab.id === id)) previousPanes.delete(id);
-    const all = layout.tabs.flatMap((tab) => panes(tab.root));
+    const all = everyPane(layout);
     const wanted = new Set(all.map((pane) => pane.id));
     const choices = active ? panes(active.root) : [];
     const focused = choices.find((pane) => pane.id === active?.focused) ?? choices[0];
@@ -860,9 +867,7 @@ export function content(frame: Shell, parts: ContentParts) {
       const one = [...mounts.values()].find((one) => one.center === center);
       if (!one) return;
       const next = replaceResource(layout, one.pane.id, resource);
-      const pane = next.tabs
-        .flatMap((tab) => panes(tab.root))
-        .find((pane) => pane.id === one.pane.id);
+      const pane = everyPane(next).find((pane) => pane.id === one.pane.id);
       if (!pane) return;
       // Rebinding keeps the live chat element and its unsent input in place.
       one.pane = pane;
@@ -872,6 +877,12 @@ export function content(frame: Shell, parts: ContentParts) {
     become(center: HTMLElement, resource: Resource) {
       const one = [...mounts.values()].find((one) => one.center === center);
       if (one) update(replaceResource(layout, one.pane.id, resource));
+    },
+    /** Shows what the view `center` belongs to took the place of, or else opens `resource`. */
+    back(center: HTMLElement, resource: Resource) {
+      const pane = [...mounts.values()].find((one) => one.center === center)?.pane;
+      if (pane?.behind) update(leavePane(layout, pane.id), true);
+      else this.open(resource);
     },
     refresh() {
       render();
@@ -910,7 +921,7 @@ export function content(frame: Shell, parts: ContentParts) {
     },
     closePane() {
       const pane = activePane(layout);
-      if (pane) closes((layout) => closePane(layout, pane.id));
+      if (pane) closes((layout) => leavePane(layout, pane.id));
     },
     /** Closes every pane showing what `keep` turns down. */
     prune(keep: (resource: Resource) => boolean) {

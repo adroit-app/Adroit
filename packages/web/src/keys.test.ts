@@ -206,6 +206,7 @@ describe("the details' keys", () => {
         ["h", "details.tab_prev"],
         ["ArrowLeft", "details.tab_prev"],
         ["3", "details.tab_3"],
+        ["Shift+Enter", "cursor.open_tab"],
       ] as const)
         expect(new Keys().press(keys, area), keys).toEqual({ run });
       const keys = new Keys();

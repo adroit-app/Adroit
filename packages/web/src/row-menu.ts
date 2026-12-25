@@ -1,9 +1,9 @@
 // What a tree row's context menu offers: what its keys and its own buttons
 // already do, and copying what names it.
 
+import type { OpenWhere } from "./dom.ts";
 import type { IconName } from "./icons.ts";
 import type { Action } from "./keys.ts";
-import type { OpenWhere } from "./sidebar.ts";
 
 /** A machine's only environment, its default one among others, or another. */
 export type Held = "only" | "default" | "other";

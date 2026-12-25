@@ -36,6 +36,7 @@ describe("rowChoices", () => {
   it("opens a file and does what is done to files", () => {
     expect(drawn(rowChoices(file, all))).toEqual([
       "Open",
+      "Open in new tab",
       "—",
       "Mark",
       "Copy",
@@ -47,8 +48,9 @@ describe("rowChoices", () => {
   });
 
   it("shows the changes of a changed file", () => {
-    expect(drawn(rowChoices({ ...file, changed: true }, all)).slice(0, 3)).toEqual([
+    expect(drawn(rowChoices({ ...file, changed: true }, all)).slice(0, 4)).toEqual([
       "Open",
+      "Open in new tab",
       "Show its changes",
       "—",
     ]);
@@ -85,6 +87,7 @@ describe("rowChoices", () => {
     const reveal = (directory: boolean) => (directory ? "Open in Finder" : "Show in Finder");
     expect(drawn(rowChoices(file, { ...none, reveal }))).toEqual([
       "Open",
+      "Open in new tab",
       "—",
       "Copy path",
       "Show in Finder",

@@ -6,7 +6,7 @@
 
 import "./detail-rows.css";
 import { type Choice, showContextMenu } from "./context-menu.ts";
-import { element } from "./dom.ts";
+import { askedWhere, element, type OpenWhere, shiftSelectsNothing } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
 
 export type Tone = "run" | "done" | "fail" | "wait" | "coord";
@@ -14,7 +14,8 @@ export type Tone = "run" | "done" | "fail" | "wait" | "coord";
 export interface RowAct {
   icon: IconName;
   title: string;
-  run(button: HTMLElement): void;
+  /** `where` is where the press asks for what it opens. */
+  run(button: HTMLElement, where: OpenWhere): void;
 }
 
 export interface RowShown {
@@ -82,6 +83,7 @@ class DetailRow {
       this.#acts,
     );
     this.element.append(this.#line);
+    shiftSelectsNothing(this.#acts, "button");
     this.#line.addEventListener("click", (event) => {
       if (event.target instanceof Element && event.target.closest("button, a") !== null) return;
       this.#press();
@@ -188,7 +190,9 @@ class DetailRow {
             icon(act.icon, 13),
           );
           // What it does is looked up when pressed: the row outlives what it was drawn with.
-          button.addEventListener("click", () => this.#shown.acts?.[at]?.run(button));
+          button.addEventListener("click", (event) =>
+            this.#shown.acts?.[at]?.run(button, askedWhere(event)),
+          );
           return button;
         }),
       );

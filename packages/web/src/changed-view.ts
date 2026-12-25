@@ -6,7 +6,7 @@ import { answers, changeName } from "./changes.ts";
 import { DetailSection, type KeyedRow, openWords, type RowShown } from "./detail-rows.ts";
 import type { DetailView } from "./details.ts";
 import { diffLines } from "./diff-lines.ts";
-import { element } from "./dom.ts";
+import { element, type OpenWhere } from "./dom.ts";
 import type { BranchFile, DiffLine, FileChange, Look, WorkWatch } from "./work.ts";
 
 /** How many files are listed before the rest is asked for. */
@@ -16,7 +16,7 @@ const MOST = 8;
 export function changedView(
   branch: BranchWatch,
   read: () => WorkWatch,
-  file: (path: string) => void,
+  file: (path: string, where: OpenWhere) => void,
 ): DetailView & { close(): void } {
   const list = new DetailSection(null, MOST);
   const more = element(
@@ -75,7 +75,8 @@ export function changedView(
               {
                 icon: "arrow-up-right",
                 title: "Open the file",
-                run: () => file(`${branch.told?.root ?? branch.path}/${one.path}`),
+                run: (_button, where) =>
+                  file(`${branch.told?.root ?? branch.path}/${one.path}`, where),
               },
             ],
         opens: {

@@ -5,6 +5,7 @@ import type { Action } from "./keys.ts";
 
 export type FileAct =
   | "open"
+  | "tab"
   | "changes"
   | "file"
   | "directory"
@@ -103,7 +104,8 @@ export function rowChoices(row: FileRow, can: TreeAbilities): FileChoice[] {
           ...(can.operates ? [paste(can.held)] : []),
         ]
       : [
-          { act: "open", label: "Open", icon: "arrow-up-right" },
+          { act: "open", label: "Open", icon: "arrow-right" },
+          { act: "tab", label: "Open in new tab", icon: "browser-plus", action: "cursor.open_tab" },
           ...(row.changed
             ? ([
                 { act: "changes", label: "Show its changes", icon: "file-diff" },

@@ -9,9 +9,12 @@ import {
   describedBy,
   edgePane,
   equalize,
+  everyPane,
   exchangeFocused,
   exchangePanes,
   focusPane,
+  type Layout,
+  leavePane,
   mergeTabs,
   movePane,
   movePaneToEdge,
@@ -461,4 +464,98 @@ it("shows a session from the environment it moved to, wherever it was shown, and
   ]);
   expect(next.active).toBe(layout.active);
   expect(moveSession(next, "m", "m@work", "s1")).toBe(next);
+});
+
+describe("a file opened in place of the session it was opened from", () => {
+  const file = (path: string, from = "session-a"): Resource => ({
+    kind: "file",
+    machine: "local",
+    path,
+    from,
+  });
+  const a = file("/a.ts");
+  const start = openResource(createLayout(), session, { tab: "t1", pane: "p1" });
+  const inPlace = openInPlace(start, a, { tab: "t2", pane: "p2" });
+  const panesOf = (layout: Layout) =>
+    layout.tabs.flatMap((tab) => panes(tab.root)).map((pane) => [pane.id, pane.resource]);
+  const behind = (layout: Layout) => activePane(layout)?.behind;
+
+  it("takes the session's place and keeps the session's own pane behind it", () => {
+    expect(panesOf(inPlace)).toEqual([["p2", a]]);
+    expect(activePane(inPlace)?.id).toBe("p2");
+    expect(behind(inPlace)).toEqual({ kind: "pane", id: "p1", resource: session });
+    expect(everyPane(inPlace).map((pane) => pane.id)).toEqual(["p2", "p1"]);
+  });
+
+  it("keeps the session behind through further files of the same session", () => {
+    const next = openInPlace(inPlace, file("/b.ts"), { tab: "t3", pane: "p3" });
+    expect(panesOf(next)).toEqual([["p2", file("/b.ts")]]);
+    expect(behind(next)?.id).toBe("p1");
+  });
+
+  it("lets the session go once something else takes the place", () => {
+    for (const other of [terminal, file("/c.ts", "session-b")]) {
+      const next = openInPlace(inPlace, other, { tab: "t3", pane: "p3" });
+      expect(panesOf(next)).toEqual([["p2", other]]);
+      expect(behind(next)).toBeUndefined();
+    }
+  });
+
+  it("brings the session back in its own pane when it is opened again, or the file is left", () => {
+    for (const back of [
+      openResource(inPlace, session, { tab: "t3", pane: "p3" }),
+      openInPlace(inPlace, session, { tab: "t3", pane: "p3" }),
+      leavePane(inPlace, "p2"),
+    ])
+      expect(back).toEqual(start);
+  });
+
+  it("is closed whole with its tab, and left as any other pane with nothing behind", () => {
+    expect(closeTab(inPlace, "t1")).toEqual(createLayout());
+    expect(leavePane(start, "p1")).toEqual(createLayout());
+  });
+
+  it("leaves a session shown beside it where it is", () => {
+    const split = splitPane(start, "p1", "columns", { split: "s1", pane: "p2" }, terminal);
+    const next = openInPlace(split, a, { tab: "t3", pane: "p3" });
+    expect(panesOf(next)).toEqual([
+      ["p1", session],
+      ["p2", a],
+    ]);
+    expect(behind(next)).toBeUndefined();
+  });
+
+  it("comes back with its session when the layout is read back, but not with anything else", () => {
+    expect(parseLayout(serializeLayout(inPlace))).toEqual(inPlace);
+    const text = serializeLayout(inPlace);
+    for (const broken of [
+      text.replace('"id":"p1"', '"id":"p2"'),
+      text.replace('"id":"session-a"', '"id":""'),
+      text.replace('"kind":"session"', '"kind":"terminal"'),
+    ]) {
+      expect(broken).not.toBe(text);
+      expect(parseLayout(broken)).toEqual(createLayout());
+    }
+  });
+
+  it("follows the session behind it to another environment and to a continued execution", () => {
+    const moved = moveSession(inPlace, "local", "local@work", "session-a");
+    expect(behind(moved)?.resource).toEqual({ ...session, machine: "local@work" });
+    const continued: Resource = { ...session, id: "session-b" };
+    const rebound = replaceResource(inPlace, "p1", continued);
+    expect(behind(rebound)?.resource).toEqual(continued);
+    expect(panesOf(rebound)).toEqual([["p2", file("/a.ts", "session-b")]]);
+  });
+
+  it("stays when only the session behind it is pruned", () => {
+    const next = pruneLayout(inPlace, (one) => one.kind !== "session");
+    expect(panesOf(next)).toEqual([["p2", a]]);
+    expect(behind(next)).toBeUndefined();
+    expect(pruneLayout(inPlace, () => true)).toBe(inPlace);
+    expect(pruneLayout(inPlace, (one) => one.kind === "session")).toEqual(start);
+  });
+
+  it("never gives a new pane the id of the one behind", () => {
+    expect(() => splitPane(inPlace, "p2", "rows", { split: "s1", pane: "p1" })).toThrow();
+  });
 });

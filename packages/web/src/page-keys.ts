@@ -2,14 +2,13 @@
 
 import { moveInChat } from "./chat-keys.ts";
 import { entryRow, stepDetails } from "./detail-cursor.ts";
-import { shiftClick } from "./dom.ts";
+import { type OpenWhere, shiftClick } from "./dom.ts";
 import { focusMode, insideChat } from "./focus-mode.ts";
 import { showKeyList } from "./key-list.ts";
 import { pageFirst } from "./key-order.ts";
 import { type Action, type Area, Keys, keyName } from "./keys.ts";
 import type { Restarted } from "./server.ts";
 import { detailsTabs, type Shell } from "./shell.ts";
-import type { OpenWhere } from "./sidebar.ts";
 import { SAVE_EVENT } from "./text-editor.ts";
 
 /** The tree row the keys are on: a session, a folder to start terminals in, or neither. */
