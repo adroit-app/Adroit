@@ -463,7 +463,7 @@ export async function fakeFind(): Promise<FileReply> {
 
 export const README = `# Adroit
 
-Drive any coding agent over ACP, from the desktop, a browser or an iPhone.
+Drive any coding agent over ACP, from the desktop or a browser, a phone's included.
 
 ## How it is built
 

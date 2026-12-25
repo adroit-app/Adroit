@@ -1,5 +1,5 @@
 {
-  description = "Drive any coding agent over ACP, from the desktop, a browser or an iPhone";
+  description = "Drive any coding agent over ACP, from the desktop or a browser, a phone's included";
 
   # What releases are built into.
   nixConfig = {

@@ -33,7 +33,7 @@ settings of its own. Until you make a second one, there is nothing to choose.
 
 The work runs on a machine of your choosing: the one in front of you, a
 desktop at home, a server in the next room. The same Adroit reaches it from
-the desktop, from a browser and from an iPhone, over the local network or over
+the desktop and from a browser, on a phone too, over the local network or over
 Tailscale.
 
 ## Who it is for
