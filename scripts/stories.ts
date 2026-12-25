@@ -128,5 +128,12 @@ async function opened(page: Page, { id, theme }: StoryView): Promise<string[]> {
     .then((handle) => handle.jsonValue())
     .catch((error: Error) => [`did not end: ${error.message}`]);
   page.off("pageerror", caught);
-  return [...(ended ?? []), ...uncaught];
+  return [...(ended ?? []), ...uncaught, ...(await page.evaluate(plainButtons))];
+}
+
+/** The buttons in sight that no rule draws, by the border only the browser's own have. */
+function plainButtons(): string[] {
+  return [...document.querySelectorAll("button")]
+    .filter((one) => one.checkVisibility() && getComputedStyle(one).borderStyle === "outset")
+    .map((one) => `drawn as the browser's own button: ${one.outerHTML.slice(0, 200)}`);
 }
