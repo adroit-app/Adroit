@@ -20,7 +20,7 @@
     "packages/chat": {
       "name": "@adroit/chat",
       "dependencies": {
-        "@adroit-app/chat-core": "0.22.7",
+        "@adroit-app/chat-core": "0.23.1",
       },
     },
     "packages/link": {
@@ -32,8 +32,8 @@
     "packages/web": {
       "name": "@adroit/web",
       "dependencies": {
-        "@adroit-app/chat-core": "0.22.7",
-        "@adroit-app/chat-ui": "0.22.7",
+        "@adroit-app/chat-core": "0.23.1",
+        "@adroit-app/chat-ui": "0.23.1",
         "@adroit/chat": "workspace:*",
         "@adroit/link": "workspace:*",
         "@adroit/term": "workspace:*",
@@ -46,9 +46,9 @@
     },
   },
   "packages": {
-    "@adroit-app/chat-core": ["@adroit-app/chat-core@0.22.7", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.12.1" } }, "sha512-JiA8KUqYPVNw9lpSXtTJ8jEaWgekRQNMb2/wHC6NUi5nYUsYsv/fq5jfBuMz2F+ACwpvIe83YMzZGcKLKP37DQ=="],
+    "@adroit-app/chat-core": ["@adroit-app/chat-core@0.23.1", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.15.0" } }, "sha512-LcAGRnLo6ZnKw66lQzIOw5eymP9gT5OJCoqWIWHUpsCyPrARKDSjobCqG5icq1wVPMwkQ3+xrB4mJp0c8RIp0w=="],
 
-    "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.22.7", "", { "dependencies": { "@adroit-app/chat-core": "0.22.7", "@agentclientprotocol/sdk": "^2.12.1", "@arto-app/markdown": "^0.50.2", "@tabler/icons": "^3.55.0", "lit": "^3.3.3" } }, "sha512-bY4ob9tEWAQk9pV1v4pkDA87TO/wrJBWgM34neFTe4vlKZmJWmQaT5ers4KIi1aJ7YBjiMlGH0BIjHcdtPovaA=="],
+    "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.23.1", "", { "dependencies": { "@adroit-app/chat-core": "0.23.1", "@agentclientprotocol/sdk": "^2.15.0", "@arto-app/markdown": "^0.50.2", "@tabler/icons": "^3.58.0", "lit": "^3.3.3" } }, "sha512-81Htpmj3E2qzXzp+v7qCwQmhZLZx/SJL/h3MnD0KBHctl/Ec2VmtbuNonmbk1VRxheeBnccE90it7dtliQdxQw=="],
 
     "@adroit/chat": ["@adroit/chat@workspace:packages/chat"],
 
@@ -58,7 +58,7 @@
 
     "@adroit/web": ["@adroit/web@workspace:packages/web"],
 
-    "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.12.1", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-STHv/LxeTJaJyZkEsz0HxMxNY3Vmqflh4IZiJcmn/1XdzVRtV8Mte5AKbyNycK4eNav8/B20ThkzVxi2E8jmEg=="],
+    "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.16.1", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-3+rJtBJ5DIKW6pqMV1Ny1rLi3SNlnOrvOZleS5TzFHpj/kvzqhrqIjW6duuroxxy0Wluiykw6uOM487Qda78QA=="],
 
     "@arto-app/markdown": ["@arto-app/markdown@0.50.2", "", { "dependencies": { "@primer/css": "^22.3.3", "@primer/primitives": "^11.10.0", "@tabler/icons": "^3.52.0", "highlight.js": "^11.12.0", "html2canvas": "^1.4.1", "katex": "^0.19.1", "pele": "^1.13.0" } }, "sha512-POqCKBeZvGLhPhkJ2F4AS6zjbqz6uvFpf9/UT/OB312ZsQ1mwkka2S5RVnx+IqnB5z1LU4hUGXdc8IfHqSusPQ=="],
 
