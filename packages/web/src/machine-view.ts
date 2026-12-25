@@ -30,7 +30,7 @@ export function machineView(
   const program = element("span", { className: "machine-program" });
   const restart = element(
     "button",
-    { type: "button", className: "settings-button", hidden: true },
+    { type: "button", className: "button", hidden: true },
     "Restart…",
   );
   const server = element("div", { className: "machine-server" }, program, restart);
