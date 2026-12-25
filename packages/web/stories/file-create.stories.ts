@@ -1,6 +1,7 @@
 import type { Meta, StoryContext, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import type { CreateEntry } from "../src/file-creation.ts";
+import { FileClipboard } from "../src/file-clipboard.ts";
 import type { EntryOperations } from "../src/file-operations.ts";
 import { type FileTree, fileTree } from "../src/file-tree.ts";
 import { shell } from "../src/shell.ts";
@@ -47,7 +48,9 @@ class SnapshotWork implements WorkWatch {
   }
 }
 type Mode = "normal" | "stale" | "capacity" | "refused";
+type Copied = { system: string[]; texts: string[] };
 type Fixture = {
+  copied: Copied;
   element: HTMLElement;
   work: SnapshotWork;
   tree: FileTree;
@@ -61,10 +64,26 @@ function fixture(mode: Mode): HTMLElement {
   const work = new SnapshotWork();
   const calls: Fixture["calls"] = [];
   const operations: Fixture["operations"] = [];
+  const copied: Copied = { system: [], texts: [] };
   const operate: EntryOperations = {
-    held: {},
-    transfer: async (paths, folder, moving) => {
-      operations.push(["transfer", paths, folder, moving]);
+    machine: "here",
+    called: (machine) => machine,
+    clipboard: new FileClipboard(async (text) => void copied.texts.push(text), {
+      machine: () => "here",
+      write: async (paths) => {
+        copied.system = [...paths];
+        return { files: copied.system, change: null };
+      },
+      read: async () => ({ files: copied.system, change: null }),
+    }),
+    transfer: async ({ machine, paths, moving }, folder) => {
+      operations.push([
+        ...(machine === "here" ? [] : [machine]),
+        "transfer",
+        paths,
+        folder,
+        moving,
+      ]);
       const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
       return {
         op: "transferred",
@@ -119,7 +138,7 @@ function fixture(mode: Mode): HTMLElement {
   frame.describes(true);
   frame.center.textContent = "File creation in an owned worktree";
   frame.sidebar.textContent = "Owned fixture";
-  fixtures.set(frame.element, { element: frame.element, work, tree, calls, operations });
+  fixtures.set(frame.element, { element: frame.element, work, tree, calls, operations, copied });
   return frame.element;
 }
 function mounted(canvas: HTMLElement): Fixture {
@@ -348,6 +367,7 @@ export const MarkCopyPasteAndTrash: StoryObj = {
     await waitFor(() => expect(row(state, seed)?.classList.contains("marked")).toBe(true));
     await pickIn(context.canvasElement, "Copy", seed);
     await waitFor(() => expect(row(state, seed)?.classList.contains("marked")).toBe(false));
+    expect(state.copied.system).toEqual([seed]);
     await pickIn(context.canvasElement, "Paste here", clicked);
     await waitFor(() =>
       expect(state.operations).toContainEqual(["transfer", [seed], clicked, false]),
@@ -356,6 +376,15 @@ export const MarkCopyPasteAndTrash: StoryObj = {
       expect(state.element.querySelector(".files .list-row.note")?.textContent).toBe(
         `Copied seed.txt into ${clicked}`,
       ),
+    );
+
+    // What another program copied since is what is pasted.
+    state.copied.system = ["/elsewhere/photo.png"];
+    await pickIn(context.canvasElement, "Paste here", clicked);
+    await waitFor(() =>
+      expect(state.operations.splice(1)).toEqual([
+        ["transfer", ["/elsewhere/photo.png"], clicked, false],
+      ]),
     );
 
     await pickIn(context.canvasElement, "Move to the trash", seed);

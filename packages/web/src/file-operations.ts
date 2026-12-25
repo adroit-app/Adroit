@@ -2,30 +2,33 @@
 // the entries marked, or the one selected when none is.
 
 import type { SelectedEntry } from "./file-creation.ts";
+import type { FileClipboard } from "./file-clipboard.ts";
 import type { FileReply } from "./folders.ts";
 
+/** Puts what `clip` holds into `folder`, telling `progress` how many bytes went, if it can. */
 export type TransferEntries = (
-  paths: string[],
+  clip: Clip,
   folder: string,
-  moving: boolean,
+  progress: (bytes: number) => void,
 ) => Promise<FileReply>;
 export type TrashEntries = (paths: string[]) => Promise<FileReply>;
 
 /** What was copied or cut, to be put where it is pasted. */
 export interface Clip {
+  /** The machine the paths are on. */
+  machine: string;
   paths: string[];
   moving: boolean;
 }
 
-/** Where a machine's trees keep what was copied or cut, shared among them. */
-export interface ClipHolder {
-  clip?: Clip;
-}
-
 export interface EntryOperations {
+  /** The machine the tree is of. */
+  machine: string;
+  /** What a machine is called. */
+  called(machine: string): string;
   transfer: TransferEntries;
   trash: TrashEntries;
-  held: ClipHolder;
+  clipboard: FileClipboard;
 }
 
 export function chosenPaths(marked: ReadonlySet<string>, selected?: SelectedEntry): string[] {
@@ -39,7 +42,7 @@ export function toggledMark(marked: ReadonlySet<string>, path: string): Set<stri
   return next;
 }
 
-const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+export const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const parentOf = (path: string) => {
   const cut = path.lastIndexOf("/");
   return cut <= 0 ? "/" : path.slice(0, cut);
@@ -61,6 +64,9 @@ export function transferNotice(reply: FileReply, moving: boolean): string {
           `${reply.skipped.map(baseName).join(", ")} ${reply.skipped.length === 1 ? "is" : "are"} taken there already`,
         ];
   const failures = (reply.failed ?? []).map((one) => `${baseName(one.path)}: ${one.reason}`);
+  const kept = (reply.kept ?? []).map(
+    (one) => `${baseName(one.path)} stays where it was too: ${one.reason}`,
+  );
   const [first] = reply.paths;
   const done =
     first === undefined
@@ -68,7 +74,7 @@ export function transferNotice(reply: FileReply, moving: boolean): string {
         ? []
         : [`Nothing ${verb.toLowerCase()}`]
       : [`${verb} ${countedName(reply.paths)} into ${parentOf(first)}`];
-  const [head = "", ...rest] = [...done, ...taken, ...failures];
+  const [head = "", ...rest] = [...done, ...taken, ...failures, ...kept];
   if (first === undefined && failures.length === 0) return `${head}: ${rest.join("; ")}`;
   return [head, ...rest].join("; ");
 }
@@ -77,7 +83,18 @@ export function transferNotice(reply: FileReply, moving: boolean): string {
 export function leftToMove(clip: Clip, reply: FileReply): Clip | undefined {
   if (reply.op !== "transferred") return clip;
   const paths = [...reply.skipped, ...(reply.failed ?? []).map((one) => one.path)];
-  return paths.length === 0 ? undefined : { paths, moving: true };
+  return paths.length === 0 ? undefined : { ...clip, paths };
+}
+
+/** How far a transfer to another machine is. */
+export function progressNotice(clip: Clip, bytes: number): string {
+  const size =
+    bytes < 1e6
+      ? `${Math.ceil(bytes / 1e3)} kB`
+      : bytes < 1e9
+        ? `${(bytes / 1e6).toFixed(1)} MB`
+        : `${(bytes / 1e9).toFixed(2)} GB`;
+  return `${clip.moving ? "Moving" : "Copying"} ${countedName(clip.paths)}… ${size}`;
 }
 
 export function trashNotice(reply: FileReply): string {

@@ -285,10 +285,6 @@
   padding: 2px 0;
   font-size: 12px;
 }
-.detail-row:has(.detail-title a:focus-visible) {
-  outline: 2px solid var(--run);
-  outline-offset: -2px;
-}
 .detail-clipped {
   max-height: 200px;
   overflow: auto;

@@ -49,8 +49,11 @@ export type FileReply =
       paths: string[];
       skipped: string[];
       failed?: { path: string; reason: string }[];
+      /** Those moved to another machine that are still on their own too, and why. */
+      kept?: { path: string; reason: string }[];
     }
   | { op: "trashed"; paths: string[]; failed?: { path: string; reason: string }[] }
+  | { op: "receiving"; taken: string[]; stage: string }
   | { op: "scratch"; path: string }
   | ({ op: "repository_choices" } & RepositoryChoices)
   | { op: "clone_offer"; repository: CloneOffer | null }

@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 adroit-protocol.workspace = true
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde_json.workspace = true
 serde.workspace = true
 

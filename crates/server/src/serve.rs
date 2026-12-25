@@ -1225,6 +1225,30 @@ async fn answer_file(mut stream: Stream, shared: &Shared) {
             });
             send(&stream, &reply).await;
         }
+        FileRequest::Send { paths, stage } => {
+            let (put, mut messages) = tokio::sync::mpsc::channel(2);
+            let reading = tokio::task::spawn_blocking(move || {
+                let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+                adroit_files::send(&paths, stage.as_deref(), |message| {
+                    put.blocking_send(message).is_ok()
+                });
+            });
+            while let Some(message) = messages.recv().await {
+                if stream.send(message).await.is_err() {
+                    return;
+                }
+            }
+            if let Err(error) = reading.await {
+                stream.reset(error.to_string());
+                return;
+            }
+        }
+        FileRequest::Receive { folder, names } => {
+            let reply = receive(&mut stream, folder, names)
+                .await
+                .unwrap_or_else(|reason| FileReply::Refused { reason });
+            send(&stream, &reply).await;
+        }
         FileRequest::Trash { paths } => {
             let reply = tokio::task::spawn_blocking(move || {
                 let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
@@ -1338,6 +1362,44 @@ async fn answer_file(mut stream: Stream, shared: &Shared) {
         }
     }
     stream.finish();
+}
+
+/// Takes into `folder` the files the client passes on until it ends its side.
+async fn receive(
+    stream: &mut Stream,
+    folder: String,
+    names: Vec<String>,
+) -> Result<FileReply, String> {
+    let (receiver, taken) = tokio::task::spawn_blocking(move || {
+        adroit_files::Receiver::begin(Path::new(&folder), &names)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let stage = receiver.stage();
+    let (put, mut messages) = tokio::sync::mpsc::channel::<Vec<u8>>(2);
+    let writing = tokio::task::spawn_blocking(move || {
+        let mut receiver = receiver;
+        while let Some(message) = messages.blocking_recv() {
+            receiver.take(&message)?;
+        }
+        Ok::<_, String>(receiver.finish())
+    });
+    if !send(stream, &FileReply::Receiving { taken, stage }).await {
+        return Err("the client left".into());
+    }
+    loop {
+        match stream.recv().await {
+            Ok(Some(message)) => {
+                if put.send(message).await.is_err() {
+                    break;
+                }
+            }
+            Ok(None) => break,
+            Err(e) => return Err(format!("the files did not all arrive: {e}")),
+        }
+    }
+    drop(put);
+    writing.await.map_err(|e| e.to_string())?
 }
 
 /// Receives the image's bytes until the client ends its side, and keeps it.
