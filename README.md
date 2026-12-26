@@ -71,19 +71,21 @@ just app      # the desktop app, bundled with the server it starts
 
 ### CI platforms
 
-Routine CI runs on Linux. It also compiles and links macOS-native Rust binaries
+Routine CI runs on Linux. It also lints, compiles and links macOS-native Rust binaries
 and tests on Linux with `nix develop .#cross -c just darwin`; this does not
-run the resulting programs. The cross shell pins Zig through nixpkgs and a
+run the resulting programs. The cross shell takes Clang and LLD from nixpkgs and a
 checksum-verified macOS SDK, with macOS 11 as the deployment target.
 
 Use the **Native verification** workflow on the intended branch to run the
-macOS tests and desktop bundle. There is no scheduled native build. Run it before releasing
+Rust tests on macOS. There is no scheduled native build. Run it before releasing
 changes that need native execution coverage; a Linux cross-build cannot
-verify AppKit, system integration or runtime behavior.
+verify AppKit, system integration or runtime behavior. The page and its
+TypeScript are checked on Linux alone. The workflow's inputs add the desktop
+bundle and the Darwin Nix build.
 
-Routine bundles cover both Linux architectures. Release desktop bundles
-still include the signed macOS DMG. Darwin Nix builds are available through
-the native workflow.
+Routine bundles cover both Linux architectures, and the `adroit` the macOS
+bundle carries, which is cross-built on Linux for releases too. A Mac builds
+only the desktop app around it, signs both and makes the disk image.
 
 GitHub gives up a macOS job no machine took. The **Rerun** workflow then runs
 such jobs of a release or a native verification again, for up to a few hours;
@@ -91,7 +93,8 @@ a job that failed on a machine is left as it is.
 
 ### Releasing
 
-Run the **Native verification** workflow on main first: pull requests do not
+Run the **Native verification** workflow on main first, with the desktop
+bundle when what goes into it or how it is made changed: pull requests do not
 build the macOS disk image. Then write the notes and publish a GitHub release
 with a new tag `vX.Y.Z` on main; a tag such as `v0.1.0-rc.1`, marked as a
 pre-release, tries the whole path out.

@@ -95,7 +95,7 @@ jobs:
     with:
       macos: false
 
-  # Apple-specific Rust code is compiled and linked without acquiring a Mac.
+  # Apple-specific Rust code is linted, compiled and linked without acquiring a Mac.
   darwin:
     runs-on: ubuntu-latest
     timeout-minutes: 45
