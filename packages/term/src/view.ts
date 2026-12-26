@@ -28,6 +28,8 @@ export class TerminalView {
   #attachment?: ReturnType<typeof attachTerminal>;
   #observer?: ResizeObserver;
   #model?: Model;
+  /** The animation frame the screen is next drawn in, while it is not up to date. */
+  #frame?: number;
   #metrics: Metrics = { fontSize: 14, cellWidth: 8.4, cellHeight: 20 };
   #closed = false;
   #composing = false;
@@ -118,6 +120,8 @@ export class TerminalView {
     if (this.#closed) return;
     this.#release();
     this.#releasePointers();
+    // An ended terminal stays on screen as its program left it.
+    if (this.#frame !== undefined) this.#draw();
     this.#closed = true;
     this.#events.abort();
     this.#input.disabled = true;
@@ -169,36 +173,13 @@ export class TerminalView {
       rows: 24,
       cols: 80,
       cellSize: { width: this.#metrics.cellWidth, height: this.#metrics.cellHeight },
-      draw: (update, signal) =>
-        new Promise<void>((resolve) => {
-          if (signal.aborted || this.#closed) {
-            resolve();
-            return;
-          }
-          const cancel = () => {
-            cancelAnimationFrame(frame);
-            resolve();
-          };
-          const frame = requestAnimationFrame(() => {
-            signal.removeEventListener("abort", cancel);
-            if (!signal.aborted && !this.#closed) {
-              this.#model = apply(this.#model, update);
-              if (this.#model) {
-                this.element.style.backgroundColor = this.#model.background;
-                this.element.dataset.mouseReporting = String(this.#model.mouse);
-                const viewport = this.#model.viewport;
-                this.element.dataset.viewportOffset = String(viewport.offset);
-                this.element.dataset.viewportMax = String(viewport.max);
-                this.#history.hidden = viewport.offset === 0;
-                this.#history.textContent = `Back to live (${viewport.offset} lines)`;
-                this.#screen.draw(this.#model, this.#metrics);
-                this.#positionInput();
-              }
-            }
-            resolve();
-          });
-          signal.addEventListener("abort", cancel, { once: true });
-        }),
+      update: (update) => {
+        if (this.#closed) return;
+        const next = apply(this.#model, update);
+        if (next === this.#model) return;
+        this.#model = next;
+        this.#frame ??= requestAnimationFrame(() => this.#draw());
+      },
     });
     this.#observer = new ResizeObserver(() => {
       this.#dropLeftComposition();
@@ -216,6 +197,23 @@ export class TerminalView {
       type: "focus_change",
       focused: document.activeElement === this.#input && document.hasFocus(),
     });
+  }
+
+  /** Draws the screen as it is now, whatever number of changes led to it. */
+  #draw(): void {
+    if (this.#frame !== undefined) cancelAnimationFrame(this.#frame);
+    this.#frame = undefined;
+    const model = this.#model;
+    if (!model) return;
+    this.element.style.backgroundColor = model.background;
+    this.element.dataset.mouseReporting = String(model.mouse);
+    const viewport = model.viewport;
+    this.element.dataset.viewportOffset = String(viewport.offset);
+    this.element.dataset.viewportMax = String(viewport.max);
+    this.#history.hidden = viewport.offset === 0;
+    this.#history.textContent = `Back to live (${viewport.offset} lines)`;
+    this.#screen.draw(model, this.#metrics);
+    this.#positionInput();
   }
 
   #send(input: unknown): void {

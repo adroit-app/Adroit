@@ -91,34 +91,119 @@ const tick = async () => {
 };
 
 describe("a live terminal byte stream", () => {
-  it("applies fragments in order and waits for drawing before reading more wire", async () => {
+  it("goes on reading while a piece is taken in, and takes what arrived meanwhile in one piece", async () => {
     const f = fixture();
-    const paint = deferred<void>();
-    const drawn: Update[] = [];
+    const busy = deferred<void>();
+    f.worker.feed = async (bytes) => {
+      f.fed.push([...bytes]);
+      if (f.fed.length === 1) await busy.promise;
+      return { update: { ...update, title: String(f.fed.length) }, ms: 0 };
+    };
+    const shown: (string | null)[] = [];
     const view = attachTerminal(f.channel, f.worker, {
       rows: 24,
       cols: 80,
-      async draw(next) {
-        drawn.push(next);
-        await paint.promise;
-      },
+      update: (next) => shown.push(next.title),
     });
-    await tick();
-    f.incoming[0]?.resolve(new Uint8Array([1, 2]));
+    for (const [at, bytes] of [[1, 2], [3], [4, 5], [6]].entries()) {
+      await tick();
+      f.incoming[at]?.resolve(new Uint8Array(bytes));
+    }
     await tick();
     expect(f.fed).toEqual([[1, 2]]);
-    expect(drawn).toEqual([update]);
-    expect(f.incoming).toHaveLength(1);
+    expect(shown).toEqual([]);
+    busy.resolve();
+    await tick();
+    expect(f.fed).toEqual([
+      [1, 2],
+      [3, 4, 5, 6],
+    ]);
+    expect(shown).toEqual(["1", "2"]);
     expect(f.sent).toEqual([]);
-    paint.resolve();
-    await tick();
-    expect(f.encoded).toEqual([]);
-    expect(f.incoming).toHaveLength(2);
-    f.incoming[1]?.resolve(new Uint8Array([3]));
-    await tick();
-    expect(f.fed).toEqual([[1, 2], [3]]);
     view.close();
     await view.done;
+    expect(f.closed).toBe(1);
+  });
+  it("stops reading while more waits to be taken in than it may hold", async () => {
+    const f = fixture();
+    const busy = deferred<void>();
+    f.worker.feed = async (bytes) => {
+      f.fed.push([...bytes]);
+      if (f.fed.length === 1) await busy.promise;
+      return { update, ms: 0 };
+    };
+    const view = attachTerminal(f.channel, f.worker, {
+      rows: 24,
+      cols: 80,
+      maxUnread: 3,
+      update() {},
+    });
+    for (const [at, bytes] of [[1], [2, 3], [4, 5]].entries()) {
+      await tick();
+      f.incoming[at]?.resolve(new Uint8Array(bytes));
+    }
+    await tick();
+    expect(f.incoming).toHaveLength(3);
+    busy.resolve();
+    await tick();
+    expect(f.fed).toEqual([[1], [2, 3, 4, 5]]);
+    expect(f.incoming).toHaveLength(4);
+    view.close();
+    await view.done;
+  });
+  it("takes in all that arrived before the terminal ended", async () => {
+    const f = fixture();
+    const busy = deferred<void>();
+    const order: string[] = [];
+    f.worker.feed = async (bytes) => {
+      order.push(`feed ${bytes}`);
+      if (order.length === 1) await busy.promise;
+      return { update, ms: 0 };
+    };
+    f.worker.finish = async () => {
+      order.push("finish");
+    };
+    const view = attachTerminal(f.channel, f.worker, {
+      rows: 24,
+      cols: 80,
+      update: () => order.push("update"),
+    });
+    await tick();
+    f.incoming[0]?.resolve(new Uint8Array([1]));
+    await tick();
+    f.incoming[1]?.resolve(new Uint8Array([2]));
+    await tick();
+    f.incoming[2]?.resolve(undefined);
+    await tick();
+    busy.resolve();
+    expect(await view.done).toBeUndefined();
+    expect(order).toEqual(["feed 1", "update", "feed 2", "update", "finish"]);
+  });
+  it("takes in all that arrived before the stream failed, then tells why", async () => {
+    const f = fixture();
+    const busy = deferred<void>();
+    const order: string[] = [];
+    f.worker.feed = async (bytes) => {
+      order.push(`feed ${bytes}`);
+      if (order.length === 1) await busy.promise;
+      return { update, ms: 0 };
+    };
+    const view = attachTerminal(f.channel, f.worker, {
+      rows: 24,
+      cols: 80,
+      update: () => order.push("update"),
+    });
+    await tick();
+    f.incoming[0]?.resolve(new Uint8Array([1]));
+    await tick();
+    f.incoming[1]?.resolve(new Uint8Array([2]));
+    await tick();
+    f.incoming[2]?.reject(new Error("the link was lost"));
+    await tick();
+    busy.resolve();
+    expect(await view.done).toBe("the link was lost");
+    expect(order).toEqual(["feed 1", "update", "feed 2", "update"]);
+    expect(f.finished).toBe(0);
     expect(f.closed).toBe(1);
   });
   it("keeps key input ordered while an earlier send is blocked", async () => {
@@ -129,7 +214,7 @@ describe("a live terminal byte stream", () => {
       f.sent.push([...bytes]);
       if (++sends === 1) await blocked.promise;
     };
-    const view = attachTerminal(f.channel, f.worker, { rows: 24, cols: 80, async draw() {} });
+    const view = attachTerminal(f.channel, f.worker, { rows: 24, cols: 80, update() {} });
     const first = view.input({ type: "key_bytes", bytes: "YQ==" });
     const second = view.input({ type: "key_bytes", bytes: "Yg==" });
     await tick();
@@ -154,7 +239,7 @@ describe("a live terminal byte stream", () => {
       scrolled.push(rows);
       return new Uint8Array([10 + scrolled.length]);
     };
-    const view = attachTerminal(f.channel, f.worker, { rows: 24, cols: 80, async draw() {} });
+    const view = attachTerminal(f.channel, f.worker, { rows: 24, cols: 80, update() {} });
     const first = view.input({ type: "key_bytes", bytes: "YQ==" });
     const step1 = view.scroll(3);
     const step2 = view.scroll(3);
@@ -179,7 +264,7 @@ describe("a live terminal byte stream", () => {
       rows: 24,
       cols: 80,
       maxPending: 17,
-      async draw() {},
+      update() {},
     });
     const first = view.scroll(3);
     await expect(view.scroll(3)).rejects.toThrow("queue");
@@ -189,7 +274,7 @@ describe("a live terminal byte stream", () => {
   });
   it("rejects non-native viewport step values without damaging the attachment", async () => {
     const f = fixture();
-    const view = attachTerminal(f.channel, f.worker, { rows: 24, cols: 80, async draw() {} });
+    const view = attachTerminal(f.channel, f.worker, { rows: 24, cols: 80, update() {} });
     for (const rows of [NaN, Infinity, 0.5, 2147483648, -2147483649])
       await expect(view.scroll(rows)).rejects.toThrow("32-bit");
     await view.scroll(1);
@@ -197,40 +282,12 @@ describe("a live terminal byte stream", () => {
     view.close();
     expect(await view.done).toBeUndefined();
   });
-  it("aborts a pending paint on detach without asking to stop the terminal", async () => {
-    const f = fixture();
-    let aborted = false;
-    const view = attachTerminal(f.channel, f.worker, {
-      rows: 24,
-      cols: 80,
-      draw(_update, signal) {
-        return new Promise<void>((resolve) =>
-          signal.addEventListener(
-            "abort",
-            () => {
-              aborted = true;
-              resolve();
-            },
-            { once: true },
-          ),
-        );
-      },
-    });
-    await tick();
-    f.incoming[0]?.resolve(new Uint8Array([1]));
-    await tick();
-    view.close();
-    expect(await view.done).toBeUndefined();
-    expect(aborted).toBe(true);
-    expect(f.sent).toEqual([]);
-    expect(f.closed).toBe(1);
-  });
   it("checks the final frame boundary and reports a truncated attachment", async () => {
     const f = fixture();
     f.worker.finish = async () => {
       throw new Error("partial felis frame");
     };
-    const view = attachTerminal(f.channel, f.worker, { rows: 24, cols: 80, async draw() {} });
+    const view = attachTerminal(f.channel, f.worker, { rows: 24, cols: 80, update() {} });
     await tick();
     f.incoming[0]?.resolve(undefined);
     expect(await view.done).toBe("partial felis frame");
@@ -244,7 +301,7 @@ describe("a live terminal byte stream", () => {
       rows: 24,
       cols: 80,
       maxPending: 80,
-      async draw() {},
+      update() {},
     });
     const first = view.input({ type: "key_bytes", bytes: "x".repeat(40) });
     const rejected = expect(
@@ -272,7 +329,7 @@ describe("a terminal's theme", () => {
       rows: 24,
       cols: 80,
       palette,
-      async draw(next) {
+      update(next) {
         drawn.push(next.background);
       },
     });

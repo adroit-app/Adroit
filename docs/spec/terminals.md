@@ -46,6 +46,9 @@ when it is empty. Both can be changed on the machine's Programs settings
 page; the change is written into the settings file and terminals started
 after it take it.
 
+However fast a program writes, a view keeps up with it: it shows the screen as
+it is at each frame it draws, and leaves out the states in between.
+
 Each open view sends its keyboard input, committed composition text, paste
 and size to the same program. Text can be selected and copied from its
 screen. Adroit's pane navigation remains available while input is in the

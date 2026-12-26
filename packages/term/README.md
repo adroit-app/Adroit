@@ -12,8 +12,11 @@ await view.ready;
 view.focus();
 ```
 
-The machine uses felis's eager window offer. The reader waits for drawing
-before receiving more wire; it sends no pull requests. Input frames are
+The machine uses felis's eager window offer, which sends each change as it
+happens and sends no fewer to a window that reads slowly. So the reader never
+waits for drawing: what arrives while the worker is busy goes to it in one
+piece, and each animation frame draws the screen as it is by then. It sends
+no pull requests. Input frames are
 encoded by felis in the worker, ordered independently of incoming output,
 and bounded while a send waits. Keyboard composition commits and paste stay
 separate operations. The Live Input story exercises the view against the
