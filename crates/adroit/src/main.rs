@@ -630,7 +630,7 @@ enum SessionCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Let an ended or sleeping session go: listed no longer, and its log gone.
+    /// Delete an ended or sleeping session: listed no longer, and its log gone.
     Forget {
         #[command(flatten)]
         state: State,
@@ -670,6 +670,15 @@ enum SessionCommand {
     Changes {
         #[command(flatten)]
         state: State,
+        session: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Put a running session to sleep, for its next prompt to wake.
+    Sleep {
+        #[command(flatten)]
+        state: State,
+        /// Its id, its code, or while it runs its name.
         session: String,
         #[arg(long)]
         json: bool,
@@ -951,6 +960,14 @@ fn session(command: SessionCommand) -> Result<(), session_cli::Failure> {
         } => {
             let state = state.resolve()?;
             runtime.block_on(session_cli::changes(&state, &session, json))
+        }
+        SessionCommand::Sleep {
+            state,
+            session,
+            json,
+        } => {
+            let state = state.resolve()?;
+            runtime.block_on(session_cli::sleep(&state, &session, json))
         }
         SessionCommand::End {
             state,

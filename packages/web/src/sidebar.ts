@@ -1,7 +1,7 @@
 // One environment's part of the tree in the sidebar: its heading, its workspaces, their sessions and worktrees, and the
 // sessions that need the user below.
 
-import { closesAny, closings, FORGET_CLOSED } from "./close-all.ts";
+import { closesAny, closings } from "./close-all.ts";
 import { askedWhere, element, type OpenWhere } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
 import { keysOf } from "./keys.ts";
@@ -14,7 +14,6 @@ import {
   baseName,
   type Closable,
   closable,
-  closed,
   type KnownWorktree,
   needing,
   type Part,
@@ -42,8 +41,8 @@ export interface Sidebar {
   unfold(workspace: string): void;
   /** What can be closed in the environment. */
   closable(): Closable;
-  /** The closed sessions of the environment, by id. */
-  closed(): string[];
+  /** The closed sessions of the environment the filter finds, by id. */
+  archived(): string[];
   /** Draws `sessions`, the one `shown` marked as the one the content shows. */
   update(
     sessions: readonly Session[],
@@ -98,8 +97,8 @@ export interface SidebarMachine {
   moveFolder?(path: string, to: string): void;
   /** Closes, after asking, what `closes` names in the folder called `name`. */
   closeAll?(name: string, closes: Closable): void;
-  /** Forgets, after asking, the closed sessions `ids` of the folder called `name`. */
-  forgetClosed?(name: string, ids: readonly string[]): void;
+  /** Deletes, after asking, the closed sessions `ids`, which `which` says in words. */
+  deleteArchived?(which: string, ids: readonly string[]): void;
   /** Deletes, after asking, the worktree `path` called `name`, closing first what `closes` names in it. */
   deleteWorktree?(path: string, name: string, closes: Closable): void;
   /** Asks for a folder to add to the tree as a workspace. */
@@ -198,6 +197,7 @@ export function sidebar(
     treeRows(sessions, {
       machine: headed.name,
       filter: words,
+      now: now(),
       ...as,
       terminals,
       folders,
@@ -233,7 +233,7 @@ export function sidebar(
       place,
       headed,
       closable: closable(sessions, terminals),
-      closed: closed(sessions),
+      archive: listed.find((row) => row.kind === "archive")?.ids ?? [],
     };
     const made = listed.map((row) =>
       drawRow(
@@ -261,10 +261,15 @@ export function sidebar(
       active instanceof HTMLElement && (panel.contains(active) || inbox.contains(active))
         ? active.dataset.key
         : undefined;
+    const nth = active instanceof HTMLElement ? [...rows.children].indexOf(active) : -1;
     rows.replaceChildren(...made);
     inbox.replaceChildren(...waiting(sessions, shown, at));
     if (focused !== undefined)
-      focusedIn.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+      (
+        focusedIn.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`) ??
+        // One that left, as a session closed does, leaves the keys to the row in its place.
+        made[Math.min(nth, made.length - 1)]
+      )?.focus();
   };
   const turn = (key: string, opened: boolean) => {
     (filtering() ? narrowed : turned).set(key, opened);
@@ -287,7 +292,9 @@ export function sidebar(
       const kept = filtering() ? narrowed : turned;
       if (opened) for (const [key, open] of kept) if (!open) kept.delete(key);
       if (!opened)
-        for (const row of list({})) if (row.kind === "workspace") kept.set(row.key, false);
+        for (const row of list({}))
+          if (row.kind === "workspace" || (row.kind === "archive" && !row.period))
+            kept.set(row.key, false);
       if (!filtering()) unfolded = opened;
       paint();
     },
@@ -296,7 +303,7 @@ export function sidebar(
       draw();
     },
     closable: () => closable(sessions, terminals),
-    closed: () => closed(sessions),
+    archived: () => list({}).find((row) => row.kind === "archive")?.ids ?? [],
     error(reason) {
       listError.textContent = reason ?? "";
       listError.hidden = !reason;
@@ -331,14 +338,15 @@ function drawRow(
     place,
     headed,
     closable: every,
-    closed: everyClosed,
+    archive,
   }: {
     at(hash: string): string;
     standing?: string;
     place: SidebarMachine;
     headed: Heading;
     closable: Closable;
-    closed: readonly string[];
+    /** The closed sessions the tree lists, by id, the last closed first. */
+    archive: readonly string[];
   },
   row: TreeRow,
   shown: boolean,
@@ -380,21 +388,36 @@ function drawRow(
       {
         className: `list-row session${shown ? " shown" : ""}`,
         href: at(`#/session/${encodeURIComponent(row.id)}`),
-        title: row.id,
+        title: row.from === undefined ? row.id : `${row.id}, ${row.agent}`,
       },
       glyph(row.state, 13, row.unread),
       ...(row.code ? [element("span", { className: "session-code" }, row.code)] : []),
       element("span", { className: "list-row-name" }, row.name),
       ...inWorktree(row.within),
-      element("span", { className: "list-row-meta" }, when(row.started, now)),
-      element("span", { className: "agent-badge" }, row.agent),
+      ...(row.from === undefined
+        ? []
+        : [
+            element(
+              "span",
+              { className: "list-row-meta list-row-from", title: `In ${row.from.path}` },
+              row.from.name,
+            ),
+          ]),
+      element("span", { className: "list-row-meta" }, when(row.at, now)),
+      // The archive's rows say where each worked in its place.
+      ...(row.from === undefined ? [element("span", { className: "agent-badge" }, row.agent)] : []),
     );
     indent(link, row.depth);
     link.dataset.key = row.key;
     link.dataset.session = row.id;
     link.dataset.kind = "session";
     if (row.code !== undefined) link.dataset.conversation = row.code;
-    if (row.ended) link.dataset.ended = "";
+    link.dataset.stage = row.stage;
+    if (row.stage === "closed")
+      offerActs(
+        link,
+        olderActs("Delete this and older…", `${row.name} and older`, row.id, archive, place),
+      );
     if (row.startIn !== undefined) link.dataset.start = at(newSessionHref(row.startIn));
     if (shown) link.ariaCurrent = "page";
     return link;
@@ -454,7 +477,6 @@ function drawRow(
           ? [{ label: "Rename this machine…", icon: "pencil" as const, run: place.rename }]
           : []),
         ...closeActs(row.name, every, place),
-        ...forgetActs(row.name, everyClosed, place),
         ...(place.remove
           ? [
               {
@@ -480,7 +502,6 @@ function drawRow(
       drawn.append(rowMenu());
       offerActs(drawn, [
         ...closeActs(row.name, row.closable, place),
-        ...forgetActs(row.name, row.closed, place),
         ...(place.moveFolder && !row.scratch
           ? (place.elsewhere?.() ?? []).map(({ key, name }) => ({
               label: `Move to ${name}`,
@@ -511,6 +532,22 @@ function drawRow(
       if (row.session !== undefined) drawn.dataset.conversation = row.session;
       if (row.startTerminal !== undefined) drawn.append(rowMenu());
       break;
+    case "archive":
+      drawn.classList.add(row.period ? "group" : "head");
+      drawn.append(
+        row.period ? chevron() : mark("archive", 14),
+        element("span", { className: "list-row-name" }, row.name),
+        ...counts([
+          countOf(
+            "message",
+            row.ids.length,
+            `${row.ids.length} closed ${row.ids.length === 1 ? "session" : "sessions"}`,
+          ),
+        ]),
+        rowMenu(),
+      );
+      offerActs(drawn, archiveActs(row, archive, place));
+      break;
     case "worktree":
       drawn.classList.add("dim", "mono");
       drawn.dataset.terminalCwd = row.path;
@@ -526,7 +563,6 @@ function drawRow(
       drawn.dataset.start = at(newSessionHref(row.path));
       offerActs(drawn, [
         ...closeActs(row.name, row.closable, place),
-        ...forgetActs(row.name, row.closed, place),
         ...(place.deleteWorktree && !row.scratch
           ? [
               {
@@ -596,20 +632,47 @@ function closeActs(
   }));
 }
 
-/** Forgetting the closed sessions `ids` of the folder called `name`; disabled with none. */
-function forgetActs(
-  name: string,
-  ids: readonly string[],
+/** Deleting what is in the archive, or in a period of it, and what was closed before that. */
+function archiveActs(
+  { name, period, ids }: Extract<TreeRow, { kind: "archive" }>,
+  archive: readonly string[],
   place: SidebarMachine,
 ): (RowAct & { run(): void })[] {
-  const { forgetClosed } = place;
-  if (!forgetClosed) return [];
+  const { deleteArchived } = place;
+  if (!deleteArchived) return [];
+  if (!period)
+    return [
+      {
+        label: "Delete archived sessions…",
+        icon: "trash",
+        run: () => deleteArchived("archived sessions", ids),
+      },
+    ];
   return [
     {
-      label: FORGET_CLOSED,
+      label: `Delete ${name}…`,
       icon: "trash",
-      disabled: ids.length === 0,
-      run: () => forgetClosed(name, ids),
+      run: () => deleteArchived(name, ids),
+    },
+    ...olderActs(`Delete ${name} and older…`, `${name} and older`, ids[0], archive, place),
+  ];
+}
+
+/** Deleting the session `from` of the archive and all closed before it. */
+function olderActs(
+  label: string,
+  which: string,
+  from: string | undefined,
+  archive: readonly string[],
+  place: SidebarMachine,
+): (RowAct & { run(): void })[] {
+  const { deleteArchived } = place;
+  if (!deleteArchived || from === undefined) return [];
+  return [
+    {
+      label,
+      icon: "trash",
+      run: () => deleteArchived(which, archive.slice(archive.indexOf(from))),
     },
   ];
 }

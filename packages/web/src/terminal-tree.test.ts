@@ -3,6 +3,8 @@ import type { Session } from "./sessions.ts";
 import type { Terminal } from "./terminals.ts";
 import { treeRows } from "./tree-rows.ts";
 
+const NOW = 0;
+
 const terminal: Terminal = {
   id: "term",
   title: "Neovim",
@@ -31,7 +33,7 @@ const folded = (...keys: string[]) => new Map(keys.map((key) => [key, false]));
 
 describe("terminals in the work tree", () => {
   it("keeps an origin worktree visible even without sessions and despite a new cwd", () => {
-    const rows = treeRows([], { machine: "Local", filter: "", terminals: [terminal] });
+    const rows = treeRows([], { machine: "Local", filter: "", now: NOW, terminals: [terminal] });
     expect(rows.find((row) => row.kind === "workspace")).toMatchObject({ path: "/repo" });
     expect(rows.find((row) => row.kind === "worktree")).toMatchObject({
       path: "/repo/topic",
@@ -51,6 +53,7 @@ describe("terminals in the work tree", () => {
       ],
       {
         machine: "Local",
+        now: NOW,
         filter: "",
         terminals: [
           { ...terminal, id: "of-main", session: "k7f3" },
@@ -97,6 +100,7 @@ describe("terminals in the work tree", () => {
         ],
         {
           machine: "Local",
+          now: NOW,
           filter: "",
           terminals: [{ ...terminal, session: "k7f3" }],
           turned,
@@ -117,6 +121,7 @@ describe("terminals in the work tree", () => {
   it("keeps a workspace without sessions whose terminal is listed under another's session", () => {
     const rows = treeRows([session({ code: "k7f3" })], {
       machine: "Local",
+      now: NOW,
       filter: "",
       folders: [{ path: "/left", workspace: "/left", agent: "claude", started: 1 }],
       terminals: [{ ...terminal, session: "k7f3", workspace: "/left", worktree: "/left" }],
@@ -132,6 +137,7 @@ describe("terminals in the work tree", () => {
     const found = (filter: string) =>
       treeRows([], {
         machine: "Local",
+        now: NOW,
         filter,
         terminals: [{ ...terminal, worktree: "/repo", name: "Watch the tests", program: "cargo" }],
       }).flatMap((row) => (row.kind === "terminal" ? [row.name] : []));
@@ -142,6 +148,7 @@ describe("terminals in the work tree", () => {
   it("lists a terminal by its folder once the session it was opened from is gone", () => {
     const rows = treeRows([], {
       machine: "Local",
+      now: NOW,
       filter: "",
       terminals: [{ ...terminal, session: "gone" }],
     });
@@ -154,6 +161,7 @@ describe("terminals in the work tree", () => {
         [session({ id: "s", code: "k7f3", title: "Login" }), session({ id: "other", title: "x" })],
         {
           machine: "Local",
+          now: NOW,
           filter,
           terminals: [{ ...terminal, session: "k7f3", worktree: "/repo", cwd: "/repo" }],
         },
@@ -164,6 +172,7 @@ describe("terminals in the work tree", () => {
   it("folds the terminals independently of sessions and expands matching filters", () => {
     const options = {
       machine: "Local",
+      now: NOW,
       terminals: [terminal],
       turned: folded("terminals:/repo"),
     };
@@ -181,6 +190,7 @@ describe("terminals in the work tree", () => {
     const editor = { ...terminal, id: "ed", title: "main.rs", editor: "Helix" };
     const rows = treeRows([session({ id: "s", code: "k7f3" })], {
       machine: "Local",
+      now: NOW,
       filter: "",
       terminals: [terminal, editor, { ...editor, id: "ed2", session: "k7f3" }],
     });
@@ -208,6 +218,7 @@ describe("terminals in the work tree", () => {
       [session({ id: "main" }), session({ id: "fix", worktree: "/repo/fix" })],
       {
         machine: "Local",
+        now: NOW,
         filter: "",
         terminals: [terminal],
       },
@@ -225,6 +236,7 @@ describe("terminals in the work tree", () => {
   it("gives every row a key of its own, wherever a session and its terminals are listed", () => {
     const rows = treeRows([session({ id: "fix", code: "k7f3", worktree: "/repo/fix" })], {
       machine: "Local",
+      now: NOW,
       filter: "",
       terminals: [{ ...terminal, session: "k7f3" }],
       turned: new Map([["worktree:/repo/fix", true]]),
@@ -236,6 +248,7 @@ describe("terminals in the work tree", () => {
   it("hides the editors without hiding the terminals", () => {
     const rows = treeRows([], {
       machine: "Local",
+      now: NOW,
       filter: "",
       terminals: [terminal, { ...terminal, id: "ed", editor: "Helix" }],
       hidden: new Set(["editors"]),
@@ -244,7 +257,7 @@ describe("terminals in the work tree", () => {
   });
   it("keeps terminals with an unknown origin at the machine instead of inventing a workspace", () => {
     const unknown = { ...terminal, workspace: undefined, worktree: undefined };
-    const rows = treeRows([], { machine: "Local", filter: "", terminals: [unknown] });
+    const rows = treeRows([], { machine: "Local", filter: "", now: NOW, terminals: [unknown] });
     expect(rows.some((row) => row.kind === "workspace")).toBe(false);
     expect(rows.find((row) => row.kind === "terminal")).toMatchObject({ id: "term" });
   });

@@ -250,11 +250,13 @@ try {
     await page.getByText(label, { exact: true }).click();
   };
   const closed = page.locator(
-    '.list-rows:not(.sidebar-inbox) > [aria-expanded="false"]:not([data-kind="directory"])',
+    '.list-rows:not(.sidebar-inbox) > [aria-expanded="false"]:not([data-kind="directory"], [data-key="archive"])',
   );
+  const archive = page.locator('[data-key="archive"]');
   assert.notEqual(await closed.count(), 0);
   await all("Unfold all");
   assert.equal(await closed.count(), 0, "everything in the workspaces is unfolded with them");
+  assert.equal(await opened(archive), "false", "the archive, outside the workspaces, stays folded");
   assert.notEqual(await page.locator('[data-kind="directory"]').count(), 0);
   await all("Fold all");
   assert.equal(await opened(workspace), "false", "every workspace folds");

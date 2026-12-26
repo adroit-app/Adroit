@@ -9,6 +9,7 @@ pub trait Source: Send + Sync {
     fn read(&self) -> Result<Scratch, String>;
 }
 
+#[derive(Clone, PartialEq, Eq)]
 pub struct Scratch {
     pub root: PathBuf,
     pub temporary: Vec<PathBuf>,

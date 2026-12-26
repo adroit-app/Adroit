@@ -4,6 +4,7 @@
 import type { OpenWhere } from "./dom.ts";
 import type { IconName } from "./icons.ts";
 import type { Action } from "./keys.ts";
+import type { Stage } from "./sessions.ts";
 
 /** A machine's only environment, its default one among others, or another. */
 export type Held = "only" | "default" | "other";
@@ -29,12 +30,15 @@ export interface RowShape {
     | "environment"
     | "workspace"
     | "group"
+    | "archive"
     | "worktree"
     | "file"
     | "directory";
   name: string;
   path?: string;
-  /** Whether no agent of a session runs, so it can be forgotten rather than stopped, or a terminal's program has ended. */
+  /** What can be done to a session. */
+  stage?: Stage;
+  /** Whether a terminal's program has ended. */
   ended?: boolean;
   /** Whether a row that folds is open. */
   open?: boolean;
@@ -49,13 +53,13 @@ export interface RowShape {
 }
 
 /**
- * One choice: an action as its key runs it, what the tree does to the row, a copy,
+ * One choice: an action, shown with the keys of `keys` where those do it on the row too and `mild` where it ends nothing, what the tree does to the row, a copy,
  * revealing a file or a folder, starting a session where the row is, changing the
  * machine's environments, or opening or folding the row. `apart` begins a
  * group the menu draws apart from the one before.
  */
 export type Entry = (
-  | { label: string; action: Action }
+  | { label: string; action: Action; keys?: Action; icon?: IconName; mild?: true }
   | { label: string; act: string; icon: IconName; disabled?: boolean }
   | { label: string; copy: string }
   | { label: string; reveal: string }
@@ -92,6 +96,16 @@ const ENVIRONMENTS: Readonly<Record<Held, readonly Entry[]>> = {
   ],
 };
 
+/** What ends a session at each stage, the one its keys do first. */
+const ENDINGS: Readonly<Record<Stage, readonly Entry[]>> = {
+  running: [
+    { label: "Sleep", action: "program.stop", icon: "moon", mild: true },
+    { label: "Close", action: "session.close" },
+  ],
+  resting: [{ label: "Close", action: "session.close", keys: "program.stop" }],
+  closed: [{ label: "Delete…", action: "session.forget", keys: "program.stop" }],
+};
+
 export function rowEntries(row: RowShape): Entry[] {
   switch (row.kind) {
     case "session":
@@ -101,9 +115,10 @@ export function rowEntries(row: RowShape): Entry[] {
         { label: "Rename", action: "session.rename", apart: true },
         { label: "Copy name", copy: row.name },
         ...HERE,
-        row.ended
-          ? { label: "Forget…", action: "session.forget", apart: true }
-          : { label: "Stop", action: "program.stop", apart: true },
+        ...ENDINGS[row.stage ?? "running"].map((entry, at) =>
+          at === 0 ? { ...entry, apart: true as const } : entry,
+        ),
+        ...acts(row, false),
       ];
     case "terminal":
       return [
@@ -138,12 +153,7 @@ export function rowEntries(row: RowShape): Entry[] {
 
 /** What swiping a row offers beside its menu; undefined for a row that is not swiped. */
 export function swipeEntries(row: RowShape): Entry[] | undefined {
-  if (row.kind === "session")
-    return [
-      row.ended
-        ? { label: "Forget…", action: "session.forget" }
-        : { label: "Stop", action: "program.stop" },
-    ];
+  if (row.kind === "session") return [...ENDINGS[row.stage ?? "running"]];
   if (row.kind === "terminal") return row.ended ? [] : [{ label: "Stop", action: "program.stop" }];
   return undefined;
 }
@@ -195,6 +205,7 @@ const ACTION_ICONS: Partial<Record<Action, IconName>> = {
   "terminal.new_tab": "terminal",
   "session.rename": "pencil",
   "program.stop": "player-stop",
+  "session.close": "archive",
   "session.forget": "trash",
   "server.restart": "refresh",
   "terminal_host.restart": "refresh",
@@ -209,15 +220,14 @@ const ENVIRONMENT_ICONS: Readonly<Record<EnvironmentChange, IconName>> = {
 
 /** The action whose keys do what `entry` does. */
 export function entryAction(entry: Entry): Action | undefined {
-  // The keys that stop a session forget one already stopped.
-  if ("action" in entry) return entry.action === "session.forget" ? "program.stop" : entry.action;
+  if ("action" in entry) return entry.keys ?? entry.action;
   return "start" in entry ? "session.new_tab" : undefined;
 }
 
 /** The icon drawn before `entry`. */
 export function entryIcon(entry: Entry): IconName | undefined {
   if ("act" in entry) return entry.icon;
-  if ("action" in entry) return ACTION_ICONS[entry.action];
+  if ("action" in entry) return entry.icon ?? ACTION_ICONS[entry.action];
   if ("environment" in entry) return ENVIRONMENT_ICONS[entry.environment];
   if ("copy" in entry) return "copy";
   if ("reveal" in entry) return "folder-open";

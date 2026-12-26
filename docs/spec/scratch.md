@@ -16,7 +16,7 @@ again. The machine's General settings change it, writing it into the
 settings file. Adroit creates a missing folder privately and preserves the contents
 and permissions of an existing one.
 
-The tree gathers scratch work under Scratch after the projects, including
+The tree gathers scratch work not yet closed under Scratch after the projects, including
 repositories nested in the scratch folder. Throwaway work outside version
 control in the machine's temporary directories also belongs there while it
 runs. A repository in a temporary directory stays with the projects. Grouping

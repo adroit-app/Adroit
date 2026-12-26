@@ -478,6 +478,12 @@ button.list-row:hover {
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
+.list-row-from {
+  flex: 0 1 auto;
+  max-width: 35%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .list-row.head {
   font-weight: 500;
 }

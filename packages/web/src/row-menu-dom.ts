@@ -17,6 +17,7 @@ import {
   swipeEntries,
 } from "./row-menu.ts";
 import { bindRowSwipe } from "./row-swipe.ts";
+import type { Stage } from "./sessions.ts";
 import { status } from "./status-line.ts";
 
 const KINDS: readonly string[] = [
@@ -25,6 +26,7 @@ const KINDS: readonly string[] = [
   "environment",
   "workspace",
   "group",
+  "archive",
   "worktree",
   "file",
   "directory",
@@ -61,6 +63,10 @@ function isHeld(held: string | undefined): held is Held {
   return held === "only" || held === "default" || held === "other";
 }
 
+function isStage(stage: string | undefined): stage is Stage {
+  return stage === "running" || stage === "resting" || stage === "closed";
+}
+
 /** What the row menu does beyond the page's actions. */
 export interface RowMenuParts {
   /** Runs one of the page's actions on the focused row. */
@@ -80,9 +86,8 @@ function shapeOf(row: HTMLElement, kind: RowShape["kind"], parts: RowMenuParts):
     name: row.querySelector(".list-row-name")?.textContent ?? "",
     ...(PLACED.includes(kind) ? { path: row.title } : {}),
     ...(isHeld(row.dataset.environment) ? { environment: row.dataset.environment } : {}),
-    ...(kind === "session" || kind === "terminal"
-      ? { ended: row.dataset.ended !== undefined }
-      : {}),
+    ...(isStage(row.dataset.stage) ? { stage: row.dataset.stage } : {}),
+    ...(kind === "terminal" ? { ended: row.dataset.ended !== undefined } : {}),
     open: row.ariaExpanded === "true",
     ...(kind === "workspace" || kind === "worktree"
       ? { starts: "all" as const }
@@ -154,7 +159,7 @@ export function bindRowMenu(tree: HTMLElement, parts: RowMenuParts, signal?: Abo
           ...entries.map((entry) => ({
             label: entry.label,
             icon: entryIcon(entry),
-            danger: true,
+            danger: !("mild" in entry),
             run: () => choose(tree, at, entry, parts),
           })),
         ];

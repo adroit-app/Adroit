@@ -1070,7 +1070,7 @@ async fn disabling_ghq_leaves_no_clone_offer_and_refuses_direct_clone_requests()
 }
 
 #[tokio::test]
-async fn a_session_stopped_long_ago_is_gone_once_the_server_starts() {
+async fn a_session_interrupted_long_ago_is_closed_and_kept_once_the_server_starts() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
     let sessions = adroit_server::serve::sessions_in(&state);
@@ -1081,7 +1081,13 @@ async fn a_session_stopped_long_ago_is_gone_once_the_server_starts() {
         r#"{"id":"old","cwd":"/w","agent":"claude","started":0}"#,
     )
     .unwrap();
-    for path in [record.clone(), sessions.join("old.blobs")] {
+    let told = sessions.join("old.host.json");
+    std::fs::write(
+        &told,
+        r#"{"hello":{"session":"kept"},"activity":{"state":"idle","completed":1}}"#,
+    )
+    .unwrap();
+    for path in [record.clone(), told, sessions.join("old.blobs")] {
         std::fs::File::open(path)
             .unwrap()
             .set_modified(std::time::SystemTime::now() - Duration::from_secs(400 * 24 * 60 * 60))
@@ -1091,8 +1097,10 @@ async fn a_session_stopped_long_ago_is_gone_once_the_server_starts() {
     tokio::spawn(serve(config(&state)));
     let _connection = link(&state).await;
 
-    assert!(!record.exists());
-    assert!(!sessions.join("old.blobs").exists());
+    let kept: serde_json::Value = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+    assert_eq!(kept["stopped"], true);
+    assert!(kept["closed"].is_u64());
+    assert!(sessions.join("old.blobs").exists());
 }
 
 async fn agent_link(state: &Path, identity: &Identity) -> Result<Connection, Error> {

@@ -1,14 +1,14 @@
 import { init } from "@adroit/link";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { closeAsked } from "../src/close-all.ts";
+import { closeAsked, closeInsteadAsked } from "../src/close-all.ts";
 import { element } from "../src/dom.ts";
-import { forgetAsked, forgetClosedAsked } from "../src/forget.ts";
+import { deleteArchivedAsked, deleteSessionAsked } from "../src/forget.ts";
 import { addPrompts, askDialog, environmentDialog, machineDialog } from "../src/machine-add.ts";
 import { bindKeys, type Row } from "../src/page-keys.ts";
 import { revealLabel } from "../src/row-menu.ts";
 import { bindRowMenu } from "../src/row-menu-dom.ts";
-import { rememberAgentLabels, type Session } from "../src/sessions.ts";
+import { rememberAgentLabels, type Session, stageOf } from "../src/sessions.ts";
 import { shell } from "../src/shell.ts";
 import { type Places, sidebar } from "../src/sidebar.ts";
 import { every, sidebarFrame } from "../src/sidebar-frame.ts";
@@ -73,6 +73,24 @@ const SESSIONS: Session[] = [
     started: NOW - 31 * HOUR,
   }),
 ];
+const ARCHIVED: Session[] = (
+  [
+    ["b3fk", "Sort the reviews by date", APP, 2],
+    ["w9js", "Say which stores have a book", APP, 5],
+    ["p6xc", "Try the new tile format", MAP, 26],
+    ["d2vn", "Plan the garden diary", `${SRC}/garden-diary`, 24 * 5],
+    ["z4hm", "Read recipes from a photo", `${SRC}/recipe-box`, 24 * 6],
+    ["t8qr", "Draw the wind", MAP, 24 * 70],
+    ["g5yb", "Start the bookshop", APP, 24 * 500],
+  ] as const
+).map(([code, title, workspace, hours]) =>
+  session(code, title, workspace, {
+    state: "stopped",
+    running: false,
+    started: NOW - (hours + 1) * HOUR,
+    closed: NOW - hours * HOUR,
+  }),
+);
 const TERMINALS: Terminal[] = [
   terminal("t1", APP, { title: "README.md - nvim", editor: "Neovim", session: "k7f3" }),
   terminal("t2", APP, { title: "npm run dev", worktree: TREE }),
@@ -123,8 +141,8 @@ function tree(name: string, log: (text: string) => void, others: readonly string
     moveFolder: (path, to) => log(`Move ${path} to ${to}`),
     closeAll: (folder, closes) =>
       askDialog(closeAsked(folder, closes), () => log(`Closed ${JSON.stringify(closes)}`)),
-    forgetClosed: (folder, ids) =>
-      askDialog(forgetClosedAsked(folder, ids.length), () => log(`Forgot ${ids.join(", ")}`)),
+    deleteArchived: (which, ids) =>
+      askDialog(deleteArchivedAsked(which, ids.length), () => log(`Deleted ${ids.join(", ")}`)),
     deleteWorktree: (path, called, closes) =>
       askDialog(deleteWorktreeAsked(called, closes), () => log(`Delete ${path}`)),
     addWorkspace: () => log(`Add a workspace to ${name}`),
@@ -154,10 +172,10 @@ function page(width: number, names: readonly string[], storage?: Storage) {
       askDialog(closeAsked("every environment", every([...closes.values()])), () =>
         log(`Closed in ${[...closes.keys()].map((one) => environments.get(one)).join(", ")}`),
       ),
-    forgetClosed: (closed) => {
-      const ids = [...closed.values()].flat();
-      askDialog(forgetClosedAsked("every environment", ids.length), () =>
-        log(`Forgot ${ids.join(", ")}`),
+    deleteArchived: (archived) => {
+      const ids = [...archived.values()].flat();
+      askDialog(deleteArchivedAsked("the archived sessions of every environment", ids.length), () =>
+        log(`Deleted ${ids.join(", ")}`),
       );
     },
   });
@@ -170,12 +188,21 @@ function page(width: number, names: readonly string[], storage?: Storage) {
     }),
   );
   frame.center.append(told);
-  let sessions = SESSIONS;
+  let sessions = [...SESSIONS, ...ARCHIVED];
   const on = (id: string | undefined) => sessions.find((one) => one.id === (id ?? "k7f3"));
+  const close = (row?: Row) => {
+    const one = on(row?.session);
+    sessions = sessions.map((other) =>
+      other.id === one?.id
+        ? { ...other, running: false, state: "stopped" as const, closed: NOW }
+        : other,
+    );
+    draw();
+  };
   const forget = (row?: Row) => {
     const one = on(row?.session);
     if (one)
-      askDialog(forgetAsked(one.title ?? one.id), () => {
+      askDialog(deleteSessionAsked(one.title ?? one.id), () => {
         sessions = sessions.filter((other) => other.id !== one.id);
         draw();
       });
@@ -189,15 +216,24 @@ function page(width: number, names: readonly string[], storage?: Storage) {
     draft: (row) => log(`Start a session in ${where(row)}`),
     terminal: (command, row) => log(`Open ${command[0] ?? "a terminal"} in ${where(row)}`),
     rename: (id) => log(`Rename ${on(id)?.title}`),
-    stop(row) {
+    stop(row, area) {
       const one = on(row?.session);
       if (!one) return;
-      if (!one.running) return forget(row);
+      if (stageOf(one) === "closed") return forget(row);
+      if (stageOf(one) === "resting") return close(row);
+      if (one.state === "working") {
+        const { title, lost, go } = closeInsteadAsked(one.title ?? one.id, "its agent is working");
+        return askDialog({ title, body: lost, go, risk: "danger" }, () => close(row), {
+          action: "program.stop",
+          area,
+        });
+      }
       sessions = sessions.map((other) =>
-        other.id === one.id ? { ...other, running: false, state: "stopped" as const } : other,
+        other.id === one.id ? { ...other, running: false, state: "sleeping" as const } : other,
       );
       draw();
     },
+    close,
     forget,
     signal: bound.signal,
   });
@@ -312,79 +348,124 @@ export const WorktreeMenu: StoryObj = {
   },
 };
 
-/** The keys that stop a session pressed twice: stopped first, then asked whether to forget it. */
-export const StoppedTwice: StoryObj = {
+/** Presses the keys that put a session to sleep on the row `key`. */
+function endByKeys(canvas: HTMLElement, key: string, repeat = false) {
+  const row = canvas.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+  if (!row) throw new Error(`no row ${key}`);
+  row.focus();
+  for (const pressed of [
+    { key: "q", ctrlKey: true },
+    { key: "C", shiftKey: true, repeat },
+  ])
+    row.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...pressed }),
+    );
+}
+
+const asked = () => document.querySelector("dialog[open]")?.textContent;
+
+/** The menu of the row `key`, or its entry `label`. */
+function rowMenuEntry(canvas: HTMLElement, key: string, label: string) {
+  const row = canvas.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+  if (!row) throw new Error(`no row ${key}`);
+  const at = row.getBoundingClientRect();
+  row.dispatchEvent(
+    new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: at.left + 60,
+      clientY: at.bottom,
+    }),
+  );
+  const menu = document.querySelector<HTMLElement>(".context-menu");
+  if (!menu) throw new Error(`the row ${key} shows no menu`);
+  return within(menu).getByRole("menuitem", { name: label });
+}
+
+/** A session put to sleep, closed and deleted by the same keys, which held down do only the first. */
+export const EndedStepByStep: StoryObj = {
   render: () => page(420, ["workstation"]).frame.element,
   play: async ({ canvasElement }) => {
     const row = () => canvasElement.querySelector<HTMLElement>('[data-key="session:c8wd"]');
-    const stop = (repeat: boolean) => {
-      row()?.focus();
-      for (const pressed of [
-        { key: "q", ctrlKey: true },
-        { key: "C", shiftKey: true, repeat },
-      ])
-        row()?.dispatchEvent(
-          new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...pressed }),
-        );
-    };
-    const asked = () => document.querySelector("dialog[open]") !== null;
-    stop(false);
-    if (row()?.dataset.ended === undefined) throw new Error("the session was not stopped");
-    stop(true);
-    if (asked()) throw new Error("holding the keys asked to forget it");
-    stop(false);
-    if (!asked()) throw new Error("the second press did not ask to forget it");
+    endByKeys(canvasElement, "session:c8wd");
+    expect(row()?.dataset.stage).toBe("resting");
+    endByKeys(canvasElement, "session:c8wd", true);
+    expect(row()?.dataset.stage).toBe("resting");
+    endByKeys(canvasElement, "session:c8wd");
+    expect(row()).toBeNull();
+    expect(asked()).toBeUndefined();
+    // The keys go on from the row that took its place.
+    expect(document.activeElement?.closest("[data-key]")).not.toBeNull();
+    press(canvasElement, "archive");
+    expect(row()?.dataset.stage).toBe("closed");
+    endByKeys(canvasElement, "session:c8wd");
+    expect(asked()).toContain("Delete Cache the map tiles");
   },
 };
 
-/** The keys that stop a session, on one asleep: asked at once whether to forget it. */
-export const ForgettingASleepingOne: StoryObj = {
+/** The keys that put a session to sleep, on one that works: offered to be closed instead, by the same keys. */
+export const ClosingAWorkingOne: StoryObj = {
   render: () => page(420, ["workstation"]).frame.element,
   play: async ({ canvasElement }) => {
-    const row = canvasElement.querySelector<HTMLElement>('[data-key="session:h4xz"]');
-    row?.focus();
-    for (const pressed of [
-      { key: "q", ctrlKey: true },
-      { key: "C", shiftKey: true },
-    ])
-      row?.dispatchEvent(
-        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...pressed }),
-      );
-    const title = document.querySelector("dialog[open]")?.textContent;
-    if (!title?.includes("Forget Explain the forecast service")) throw new Error(`asked: ${title}`);
+    endByKeys(canvasElement, "session:m2pq");
+    expect(asked()).toContain("Keep the cart after signing in cannot sleep now");
   },
 };
 
-/** Forgetting the closed sessions of a workspace: disabled with none, then asked once one is stopped. */
-export const ForgettingClosedOnes: StoryObj = {
-  render: () => page(420, ["workstation"]).frame.element,
+/** The closed sessions of every workspace, by when each was closed. */
+export const Archived: StoryObj = {
+  render: () => {
+    const { frame, trees } = page(420, ["workstation"]);
+    press(trees, ...[APP, `${SRC}/recipe-box`, MAP].map((path) => `workspace:${path}`), "archive");
+    press(trees, "archive:last-week");
+    return frame.element;
+  },
+};
+
+/** The same in the width the sidebar starts with. */
+export const ArchivedStartingWidth: StoryObj = {
+  render: () => {
+    const { frame, trees } = page(280, ["workstation"]);
+    press(trees, ...[APP, `${SRC}/recipe-box`, MAP].map((path) => `workspace:${path}`), "archive");
+    return frame.element;
+  },
+};
+
+/** A range of the archive deleted at once, from the menu of a period or of a session. */
+export const DeletingARange: StoryObj = {
+  render: Archived.render,
   play: async ({ canvasElement }) => {
-    const offered = () => {
-      canvasElement
-        .querySelector<HTMLElement>(`[data-key="workspace:${CSS.escape(MAP)}"] [title="More"]`)
-        ?.click();
-      const found = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
-        (one) => one.textContent?.includes("Forget closed sessions…"),
-      );
-      if (!found) throw new Error("the menu does not offer to forget closed sessions");
-      return found;
+    const told = () => canvasElement.querySelector(".center-content")?.textContent;
+    const go = async (key: string, label: string) => {
+      await userEvent.click(rowMenuEntry(canvasElement, key, label));
+      const dialog = document.querySelector<HTMLElement>("dialog[open]");
+      if (!dialog) throw new Error(`${label} asked nothing`);
+      await userEvent.click(within(dialog).getByRole("button", { name: /^Delete/ }));
+      return told();
     };
-    const none = offered();
-    if (!none.disabled && none.ariaDisabled !== "true")
-      throw new Error("offered though no session is closed");
+    expect(await go("archive:last-week", "Delete Last week…")).toBe("Deleted d2vn, z4hm");
+    expect(await go("archive:last-week", "Delete Last week and older…")).toBe(
+      "Deleted d2vn, z4hm, t8qr, g5yb",
+    );
+    expect(await go("session:z4hm", "Delete this and older…")).toBe("Deleted z4hm, t8qr, g5yb");
+    await userEvent.click(rowMenuEntry(canvasElement, "archive", "Delete archived sessions…"));
+    expect(asked()).toContain("7 sessions' logs are deleted");
     await userEvent.keyboard("{Escape}");
-    const row = canvasElement.querySelector<HTMLElement>('[data-key="session:c8wd"]');
-    row?.focus();
-    for (const pressed of [
-      { key: "q", ctrlKey: true },
-      { key: "C", shiftKey: true },
-    ])
-      row?.dispatchEvent(
-        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...pressed }),
-      );
-    offered().click();
-    const asked = document.querySelector("dialog[open]")?.textContent;
-    if (!asked?.includes("1 session leaves the tree")) throw new Error(`asked: ${asked}`);
+    // Filtered, every way to delete leaves what is not shown.
+    await userEvent.type(within(canvasElement).getByPlaceholderText("Filter"), "wind");
+    canvasElement.querySelector<HTMLElement>('[aria-label="More for every environment"]')?.click();
+    await userEvent.click(
+      within(document.body).getByRole("menuitem", { name: "Delete archived sessions…" }),
+    );
+    expect(asked()).toContain("1 session's log is deleted");
+  },
+};
+
+/** The menu of a period of the archive. */
+export const ArchivePeriodMenu: StoryObj = {
+  render: Archived.render,
+  play: async ({ canvasElement }) => {
+    rowMenuEntry(canvasElement, "archive:last-week", "Delete Last week…");
   },
 };
 

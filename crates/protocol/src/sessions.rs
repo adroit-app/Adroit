@@ -88,11 +88,21 @@ pub enum SessionsRequest {
     /// Ends the running session `id` so another client can continue it: its
     /// agent stops, and the record stays, marked as released.
     Release { id: String },
-    /// Stops the agent and keeps the conversation available in Adroit.
+    /// Puts the running session to sleep now: its agent stops, and the next
+    /// input wakes it where it was.
+    Sleep { id: String },
+    /// Closes the session: its agent stops when it runs, and the conversation
+    /// stays, to be read and continued.
     Stop { id: String },
-    /// Lets an ended or sleeping session go: listed no longer, and its log
+    /// Deletes an ended or sleeping session: listed no longer, and its log
     /// gone. Its agent's own record stays, for a new session to resume.
-    Forget { id: String },
+    Forget {
+        id: String,
+        /// Others to delete with it. One that cannot be is left out of the
+        /// answer, and is told why when it is asked for by itself.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        more: Vec<String>,
+    },
     /// Takes the workspace `path`, where no session works any more, out of
     /// the tree. It stays among the folders offered to start in, and is in
     /// the tree again once a session starts there.
@@ -236,12 +246,16 @@ pub enum SessionsReply {
         cwd: String,
         session: String,
     },
+    Slept {
+        id: String,
+    },
     Stopped {
         id: String,
     },
     Forgotten {
         id: String,
-        /// The ended sessions its conversation went on from, forgotten with it.
+        /// The others gone with it: those asked for, and the ended sessions
+        /// the conversations went on from.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         earlier: Vec<String>,
     },
@@ -401,6 +415,10 @@ pub struct Session {
     /// record goes on there, not here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub released: bool,
+    /// When it was closed, in milliseconds since the Unix epoch; none while
+    /// it is not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<u64>,
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -449,6 +467,7 @@ mod tests {
                 running: true,
                 waiting: false,
                 released: false,
+                closed: None,
             },
             json!({"id": "s1", "cwd": "/src/adroit", "workspace": "/src/adroit", "worktree": "/src/adroit", "agent": "claude", "started": 1_700_000_000_000u64, "running": true, "waiting": false}),
         )
@@ -567,8 +586,18 @@ mod tests {
     #[test]
     fn an_ended_session_is_forgotten_by_its_id() {
         round_trip_request(
-            SessionsRequest::Forget { id: "s1".into() },
+            SessionsRequest::Forget {
+                id: "s1".into(),
+                more: vec![],
+            },
             json!({"op": "forget", "id": "s1"}),
+        );
+        round_trip_request(
+            SessionsRequest::Forget {
+                id: "s1".into(),
+                more: vec!["s2".into()],
+            },
+            json!({"op": "forget", "id": "s1", "more": ["s2"]}),
         );
         round_trip_reply(
             SessionsReply::Forgotten {
@@ -765,6 +794,18 @@ mod tests {
             },
             json!({"op": "agents", "agents": ["claude", "work"],
                    "labels": {"claude": "Claude Code", "work": "Codex (work)"}}),
+        );
+    }
+
+    #[test]
+    fn a_session_is_put_to_sleep_by_its_id() {
+        round_trip_request(
+            SessionsRequest::Sleep { id: "s1".into() },
+            json!({"op":"sleep", "id":"s1"}),
+        );
+        round_trip_reply(
+            SessionsReply::Slept { id: "s1".into() },
+            json!({"op":"slept", "id":"s1"}),
         );
     }
 

@@ -233,6 +233,41 @@ async fn a_sleeping_session_is_forgotten_without_being_ended_first() {
     assert!(!marker.exists());
 }
 
+#[tokio::test]
+async fn a_session_sleeps_when_asked_and_one_that_cannot_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    // It is not put to sleep unasked within the test.
+    let (state, _server) = serve_with(
+        dir.path(),
+        ", \"checkpoint\", \"idle\"",
+        "[sessions]\nidle_seconds = 0\n",
+    );
+    let id = start(&state, dir.path()).await;
+    // The agent can sleep once its setup has settled.
+    let mut asked = session(&state, &["sleep", &id, "--json"]);
+    for _ in 0..100 {
+        if asked.status.success() {
+            break;
+        }
+        assert_eq!(asked.status.code(), Some(1));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        asked = session(&state, &["sleep", &id, "--json"]);
+    }
+    assert_eq!(json(&asked)["id"], id.as_str());
+    let marker = state.join("sessions").join(format!("{id}.sleeping.json"));
+    assert!(marker.exists());
+    // Asleep, it is not among the ended.
+    assert_eq!(
+        json(&session(&state, &["list", "--json"]))[0]["id"],
+        id.as_str()
+    );
+
+    json(&session(&state, &["end", &id, "--json"]));
+    let refused = session(&state, &["sleep", &id]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(!refused.stderr.is_empty());
+}
+
 #[test]
 fn a_command_not_asked_properly_exits_with_2_and_one_that_fails_with_1() {
     let dir = tempfile::tempdir().unwrap();

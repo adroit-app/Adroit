@@ -1,64 +1,70 @@
-// Forgetting a stopped or sleeping session: it leaves the tree and its log goes, while
-// its agent's own record stays for a new session to resume.
+// Deleting closed sessions: they leave the archive and their logs go, while
+// their agents' own records stay for new sessions to resume.
 
 import type { Asked } from "./machine-add.ts";
 import type { SessionsReply } from "./sessions.ts";
 
-export type AskSessions = (request: { op: "forget"; id: string }) => Promise<SessionsReply>;
+export type AskSessions = (request: {
+  op: "forget";
+  id: string;
+  more?: string[];
+}) => Promise<SessionsReply>;
 
-/** What the window asks before forgetting the session called `name`. */
-export function forgetAsked(name: string): Asked {
+/** The most sessions one request deletes, so that a long archive shows it is going. */
+const AT_ONCE = 500;
+
+/** What the window asks before deleting the session called `name`. */
+export function deleteSessionAsked(name: string): Asked {
   return {
-    title: `Forget ${name}`,
-    body: "It leaves the tree and its log is deleted. Its agent keeps the conversation, for a new session to resume.",
-    go: "Forget",
+    title: `Delete ${name}`,
+    body: "Its log is deleted, and it can no longer be read or continued here. Its agent keeps the conversation, for a new session to resume.",
+    go: "Delete",
+    risk: "danger",
+  };
+}
+
+/** What the window asks before deleting `count` closed sessions, which `which` says in words. */
+export function deleteArchivedAsked(which: string, count: number): Asked {
+  return {
+    title: `Delete ${which}`,
+    body:
+      count === 1
+        ? "1 session's log is deleted, and it can no longer be read or continued here. Its agent keeps the conversation, for a new session to resume."
+        : `${count} sessions' logs are deleted, and they can no longer be read or continued here. Their agents keep the conversations, for new sessions to resume.`,
+    go: "Delete",
     risk: "danger",
   };
 }
 
 /**
- * Forgets the session `id`: every session that went with it, or why none did,
- * when its machine did not say it had.
+ * Deletes the sessions `ids`: every one that went, with those that went with
+ * them, and why any did not, when its machine did not say it had.
  */
-export async function forgetSession(
-  ask: AskSessions,
-  id: string,
-): Promise<{ forgotten: string[] } | { refused: string }> {
-  let reply: SessionsReply;
-  try {
-    reply = await ask({ op: "forget", id });
-  } catch (error) {
-    return { refused: error instanceof Error ? error.message : String(error) };
-  }
-  if (reply.op === "forgotten") return { forgotten: [id, ...(reply.earlier ?? [])] };
-  return { refused: reply.op === "refused" ? reply.reason : `the machine answered ${reply.op}` };
-}
-
-/** What the window asks before forgetting the `count` closed sessions in the folder called `name`. */
-export function forgetClosedAsked(name: string, count: number): Asked {
-  return {
-    title: `Forget closed sessions in ${name}`,
-    body:
-      count === 1
-        ? "1 session leaves the tree and its log is deleted. Its agent keeps the conversation, for a new session to resume."
-        : `${count} sessions leave the tree and their logs are deleted. Their agents keep the conversations, for new sessions to resume.`,
-    go: "Forget",
-    risk: "danger",
-  };
-}
-
-/** Forgets each session of `ids`; every one that went, and why any did not. */
-export async function forgetSessions(
+export async function deleteSessions(
   ask: AskSessions,
   ids: readonly string[],
-): Promise<{ forgotten: string[]; refused: string[] }> {
-  const forgotten: string[] = [];
+): Promise<{ deleted: string[]; refused: string[] }> {
+  const deleted: string[] = [];
   const refused: string[] = [];
-  // One at a time: for each, the machine asks every session's host how it stands.
-  for (const id of ids) {
-    const answer = await forgetSession(ask, id);
-    if ("refused" in answer) refused.push(answer.refused);
-    else forgotten.push(...answer.forgotten);
+  let rest = [...ids];
+  for (let id = rest.shift(); id !== undefined; id = rest.shift()) {
+    const more = rest.slice(0, AT_ONCE - 1);
+    let reply: SessionsReply;
+    try {
+      reply = await ask({ op: "forget", id, ...(more.length > 0 ? { more } : {}) });
+    } catch (error) {
+      refused.push(error instanceof Error ? error.message : String(error));
+      // The link is what failed, and would for each of the rest.
+      break;
+    }
+    if (reply.op !== "forgotten") {
+      refused.push(reply.op === "refused" ? reply.reason : `the machine answered ${reply.op}`);
+      continue;
+    }
+    // One not deleted along is asked for by itself, which says why it is not.
+    const gone = new Set([id, ...(reply.earlier ?? [])]);
+    deleted.push(...gone);
+    rest = rest.filter((one) => !gone.has(one));
   }
-  return { forgotten, refused };
+  return { deleted, refused };
 }

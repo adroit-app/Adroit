@@ -38,6 +38,8 @@ export interface Session {
   waiting: boolean;
   /** Released to be continued elsewhere: the agent's own record goes on there. */
   released?: boolean;
+  /** When it was closed; none while it is not. */
+  closed?: number;
 }
 
 /** Whether its agent has ended for good, neither running nor sleeping to be woken. */
@@ -46,11 +48,19 @@ export function hasEnded(session: Pick<Session, "running" | "state">): boolean {
 }
 
 /**
- * Whether the user closed it, and so may let it go among others unnamed: one
- * that failed or was interrupted may still be waited for.
+ * Whether it is closed, or went on elsewhere, and so is kept in the archive:
+ * one that failed or was interrupted may still be waited for.
  */
 export function isClosed(session: Pick<Session, "running" | "state">): boolean {
-  return !session.running && session.state === "stopped";
+  return !session.running && (session.state === "stopped" || session.state === "released");
+}
+
+/** What can be done to a session: put to sleep or closed while it runs, closed while it rests, deleted once closed. */
+export type Stage = "running" | "resting" | "closed";
+
+export function stageOf(session: Pick<Session, "running" | "state">): Stage {
+  if (session.running) return "running";
+  return isClosed(session) ? "closed" : "resting";
 }
 
 /** A folder a session worked in, which the machine keeps beyond the session. */
@@ -94,6 +104,7 @@ export type SessionsReply =
   | { op: "worktree_deleted"; path: string }
   | { op: "started"; session: Session }
   | { op: "stopped"; id: string }
+  | { op: "slept"; id: string }
   | { op: "forgotten"; id: string; earlier?: string[] }
   | { op: "renamed"; session: Session }
   | { op: "seen"; id: string }

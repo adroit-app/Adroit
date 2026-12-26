@@ -18,6 +18,7 @@ $ adroit session watch [--since <seq>] [--once]
 $ adroit session events <session> [--from <seq>] [--follow]
 $ adroit session answer <session> [--question <id>] (--allow | --deny | --option <id> | --reply <text>...) [--json]
 $ adroit session interrupt <session> [--json]
+$ adroit session sleep <session> [--json]
 $ adroit session end <session> [--json]
 $ adroit session rename <session> <name> [--json]
 $ adroit session resume <session> [--json]
@@ -100,9 +101,11 @@ bare text when it asks one thing; a permission takes the name of one of its
 options. `--deny` declines a form. `interrupt` stops the session's turn,
 as the stop in a window does. Both return once the session has taken them.
 
-`end` stops the session's agent and keeps its conversation; `resume` runs it
-on in a new session of the same conversation. `forget` lets an ended or
-sleeping session go: listed no longer, and its log gone; its agent's own
+`sleep` ends the session's agent until the session is next sent something, and
+is refused where it cannot sleep now. `end` closes the session, ending its
+agent and keeping its conversation in the archive; `resume` runs it
+on in a new session of the same conversation. `forget` deletes an ended or
+sleeping session: listed no longer, and its log gone; its agent's own
 record stays, for a new session to resume. `tui` continues the conversation in its agent's
 own interface, in a terminal the machine keeps, and prints that
 terminal's id for the terminal commands below; it is refused for an agent

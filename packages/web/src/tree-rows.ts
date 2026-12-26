@@ -1,13 +1,17 @@
 // The rows of the sidebar's tree: the machine, each workspace on it, the
 // sessions in the workspace's own folder under a heading, then its worktrees
 // with the sessions in each. A session holds the terminals opened from it.
+// Below them all are the closed sessions, whatever workspace they were in.
 
+import { archivePeriod } from "./archive.ts";
 import {
   agentLabel,
   hasEnded,
   isClosed,
   type Session,
+  type Stage,
   sessionTree,
+  stageOf,
   withoutContinued,
   type WorkedFolder,
   worktreeName,
@@ -37,7 +41,7 @@ export interface Running {
   editors: number;
 }
 
-/** What can be closed in a folder, by id: sessions not ended, and terminals and editors running. */
+/** What can be closed in a folder, by id: sessions not closed, and terminals and editors running. */
 export interface Closable {
   sessions: string[];
   terminals: string[];
@@ -62,8 +66,6 @@ export type TreeRow =
       open: boolean;
       running: Running;
       closable: Closable;
-      /** Its closed sessions, by id. */
-      closed: string[];
       scratch?: boolean;
       /** Where its buttons start a terminal. */
       startTerminal?: string;
@@ -125,9 +127,19 @@ export type TreeRow =
       vacant: boolean;
       running: Running;
       closable: Closable;
-      /** Its closed sessions, by id. */
-      closed: string[];
       scratch?: boolean;
+    }
+  | {
+      /** The archive, or a period of it. */
+      kind: "archive";
+      depth: number;
+      key: string;
+      name: string;
+      open: boolean;
+      /** The closed sessions in it the filter finds, by id, the last closed first. */
+      ids: string[];
+      /** Whether it is a period, and not the whole archive. */
+      period: boolean;
     }
   | {
       kind: "session";
@@ -140,9 +152,11 @@ export type TreeRow =
       state: SessionState;
       /** Whether its last turn ended and has not been looked at. */
       unread: boolean;
-      /** Whether no agent of it runs, ended or asleep, so that it can be forgotten. */
-      ended: boolean;
-      started: number;
+      stage: Stage;
+      /** When it started, or was closed. */
+      at: number;
+      /** Where a closed one worked, as the archive names it: its workspace's name and its folder. */
+      from?: { name: string; path: string };
       /** The worktree it is in, where a workspace lists it. */
       within?: string;
       /** Where a new session beside this one starts; a scratch one's starts in scratch. */
@@ -159,6 +173,8 @@ export interface TreeOptions {
   machine: string;
   /** Words that keep only the sessions they find. */
   filter: string;
+  /** The time, by which the closed sessions are put in periods. */
+  now: number;
   /** Whether each row the user opened or folded is open, by its key; the rest are as they start. */
   turned?: ReadonlyMap<string, boolean>;
   /** What the user opened or folded of what the filter found, which starts open whatever `turned` says. */
@@ -284,11 +300,13 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
   const unfolded = options.unfolded === true;
   const open = (key: string, first: boolean) =>
     words === "" ? (turned.get(key) ?? (unfolded || first)) : (options.narrowed?.get(key) ?? true);
-  const placed = listed(sessions).map((session) =>
-    session.scratch
-      ? { ...session, workspace: session.scratch.root, worktree: session.scratch.directory }
-      : session,
-  );
+  const placed = listed(sessions)
+    .filter((session) => !isClosed(session))
+    .map((session) =>
+      session.scratch
+        ? { ...session, workspace: session.scratch.root, worktree: session.scratch.directory }
+        : session,
+    );
   const shows = (part: Part) => options.hidden?.has(part) !== true;
   // With the sessions hidden, the terminals opened from them are listed by their folder.
   const codes = new Set(shows("sessions") ? placed.map((session) => session.code) : []);
@@ -415,8 +433,8 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
           agent: agentLabel(session.agent),
           state: sessionState(session),
           unread: session.unread === true,
-          ended: !session.running,
-          started: session.started,
+          stage: stageOf(session),
+          at: session.started,
           ...inWorktree(session),
           ...(session.scratch ? {} : { startIn: session.worktree }),
         });
@@ -490,7 +508,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
       workspace.worktrees.push({ worktree: terminal.worktree, sessions: [] });
   }
   const occupied = new Set([
-    ...sessions.filter((one) => !one.scratch).map((one) => one.workspace),
+    ...placed.filter((one) => !one.scratch).map((one) => one.workspace),
     // One opened from a conversation is listed under it, wherever it works.
     ...(options.terminals ?? [])
       .filter((one) => !one.scratch && !(one.session !== undefined && codes.has(one.session)))
@@ -566,7 +584,6 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
       open: opened,
       running: runningIn(all),
       closable: closable(all.sessions, all.terminals),
-      closed: closed(all.sessions),
       startTerminal: scratch ? "" : workspace,
     });
     if (!opened) continue;
@@ -628,7 +645,6 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         open: treeOpen,
         running: runningIn(all),
         closable: closable(all.sessions, all.terminals),
-        closed: closed(all.sessions),
         vacant: sessions.every(hasEnded) && !terminals.some(({ terminal }) => terminal.running),
       });
       if (!treeOpen) continue;
@@ -636,29 +652,119 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
       workRows(4, "worktree-", `${scope}${worktree}`, sessions, terminals, worktree);
     }
   }
+  if (shows("sessions"))
+    rows.push(
+      ...archiveRows(
+        archived(sessions).filter((session) => finds(session, words)),
+        options.now,
+        // Opening everything opens what is worked on; the archive only grows.
+        (key, first) => (words === "" ? (turned.get(key) ?? first) : open(key, true)),
+      ),
+    );
   return rows;
 }
 
-function runningIn(all: { sessions: readonly Session[]; terminals: readonly Terminal[] }): Running {
-  const { sessions, terminals, editors } = closable(all.sessions, all.terminals);
-  return { sessions: sessions.length, terminals: terminals.length, editors: editors.length };
+/** The archive of the sessions `kept`, the last closed first, in periods. */
+function archiveRows(
+  kept: readonly Session[],
+  now: number,
+  open: (key: string, first: boolean) => boolean,
+): TreeRow[] {
+  if (kept.length === 0) return [];
+  const all = { key: "archive", open: open("archive", false) };
+  const rows: TreeRow[] = [
+    {
+      kind: "archive",
+      depth: 1,
+      name: "Archived",
+      ids: kept.map((one) => one.id),
+      period: false,
+      ...all,
+    },
+  ];
+  if (!all.open) return rows;
+  const periods = new Map<string, { name: string; recent: boolean; sessions: Session[] }>();
+  for (const session of kept) {
+    const { key, name, recent } = archivePeriod(closedAt(session), now);
+    const held = periods.get(key) ?? { name, recent, sessions: [] };
+    periods.set(key, held);
+    held.sessions.push(session);
+  }
+  for (const [period, { name, recent, sessions }] of periods) {
+    const key = `archive:${period}`;
+    const opened = open(key, recent);
+    rows.push({
+      kind: "archive",
+      depth: 2,
+      key,
+      name,
+      open: opened,
+      ids: sessions.map((one) => one.id),
+      period: true,
+    });
+    for (const session of opened ? sessions : [])
+      rows.push({
+        kind: "session",
+        depth: 3,
+        key: `session:${session.id}`,
+        id: session.id,
+        code: session.code,
+        name: session.title || withinWorktree(session) || "Session",
+        agent: agentLabel(session.agent),
+        state: sessionState(session),
+        unread: session.unread === true,
+        stage: "closed",
+        at: closedAt(session),
+        from: {
+          name: session.scratch ? "Scratch" : baseName(session.workspace),
+          path: session.cwd,
+        },
+        ...(session.scratch ? {} : { startIn: session.worktree }),
+      });
+  }
+  return rows;
+}
+
+/** When `session` was closed; a server from before it was kept tells only when it started. */
+function closedAt(session: Session): number {
+  return session.closed ?? session.started;
+}
+
+function runningIn({
+  sessions,
+  terminals,
+}: {
+  sessions: readonly Session[];
+  terminals: readonly Terminal[];
+}): Running {
+  const running = closable([], terminals);
+  return {
+    sessions: sessions.filter((one) => !hasEnded(one)).length,
+    terminals: running.terminals.length,
+    editors: running.editors.length,
+  };
 }
 
 /** What of `sessions` and `terminals` can be closed. */
 export function closable(sessions: readonly Session[], terminals: readonly Terminal[]): Closable {
   const running = terminals.filter((one) => one.running);
   return {
-    sessions: sessions.filter((one) => !hasEnded(one)).map((one) => one.id),
+    sessions: withoutContinued(sessions)
+      .filter((one) => !isClosed(one))
+      .map((one) => one.id),
     terminals: running.filter((one) => one.editor === undefined).map((one) => one.id),
     editors: running.filter((one) => one.editor !== undefined).map((one) => one.id),
   };
 }
 
-/** The closed ones of `sessions` the tree lists, by id. */
-export function closed(sessions: readonly Session[]): string[] {
-  return listed(sessions)
+/**
+ * The closed ones of `sessions`, the last closed first: a conversation once,
+ * and temporary scratch ones too, which could not be deleted unseen.
+ */
+function archived(sessions: readonly Session[]): Session[] {
+  return withoutContinued(sessions)
     .filter(isClosed)
-    .map((one) => one.id);
+    .sort((a, b) => closedAt(b) - closedAt(a) || b.started - a.started);
 }
 
 /** Those of `sessions` the tree lists: a conversation once, where it last went on, and no temporary scratch one that ended. */

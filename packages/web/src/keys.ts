@@ -26,6 +26,7 @@ export type Action =
   | "terminal.new_tab"
   | "editor.save"
   | "program.stop"
+  | "session.close"
   | "session.forget"
   | "server.restart"
   | "terminal_host.restart"
@@ -583,9 +584,11 @@ const DOES: Readonly<Record<Action, string>> = {
   "terminal.new_tab": "Open a terminal in the directory selected or shown, in a tab of its own",
   "editor.save": "Save the file written in Monaco",
   "program.stop":
-    "Stop the session, keeping its conversation, or forget one stopped or asleep, after asking; end the terminal or editor, asking first when something runs or is not saved in it, where pressing it again says yes",
+    "Put the session to sleep, close one asleep or ended, or delete one closed, after asking; end the terminal or editor, asking first when something runs or is not saved in it, where pressing it again says yes",
+  "session.close":
+    "Close the session selected in the tree, or else the one shown, ending its agent; it goes to Archived, where it can be continued",
   "session.forget":
-    "Forget the stopped or sleeping session selected in the tree, or else the one shown, after asking; its agent keeps the conversation, for a new session to resume",
+    "Delete the closed session selected in the tree, or else the one shown, after asking; its agent keeps the conversation, for a new session to resume",
   "server.restart":
     "Restart the server of the machine selected in the tree, or else of the window, after asking; sessions and terminals go on",
   "terminal_host.restart":

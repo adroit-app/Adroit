@@ -301,7 +301,7 @@ mod tests {
         let work = files.open("work", Path::new("/state/e/work")).unwrap();
         let fresh = files.open("fresh", Path::new("/state/e/fresh")).unwrap();
 
-        assert_eq!((days(&home), days(&work), days(&fresh)), (1, 2, 30));
+        assert_eq!((days(&home), days(&work), days(&fresh)), (1, 2, 7));
         assert_eq!(env(&home), pairs(&[("ACCOUNT", "home")]));
         assert_eq!(env(&work), pairs(&[("ACCOUNT", "work")]));
         assert_eq!(env(&fresh), []);
