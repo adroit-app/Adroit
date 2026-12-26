@@ -268,6 +268,84 @@ try {
   await all("Fold all");
   assert.equal(await opened(workspace), "false", "every workspace folds");
   assert.equal(await page.locator('[data-kind="group"]').count(), 0);
+
+  const at = () =>
+    page.evaluate(() => {
+      const row = document.activeElement?.closest<HTMLElement>("[data-key]");
+      return row?.dataset.key ?? document.activeElement?.className;
+    });
+  const sequence = async (...keys: string[]) => {
+    for (const key of keys) await page.keyboard.press(key);
+  };
+  const stop = () => sequence("Control+q", "Shift+C");
+  const listed = async () => {
+    await page.goto("about:blank");
+    await page.goto(`${base}?id=tree--workspaces&viewMode=story&globals=theme:light`);
+    await row("m2pq").waitFor();
+  };
+
+  await listed();
+  await row("m2pq").focus();
+  await stop();
+  await page.locator("dialog[open]").waitFor();
+  await page.evaluate(() => dispatchEvent(new Event("fixture-retitle")));
+  await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
+  assert.equal(await at(), "session:m2pq", "a row drawn again while asked about keeps the keys");
+  await stop();
+  await page.evaluate(() => dispatchEvent(new Event("fixture-retitle")));
+  await stop();
+  await page.locator("dialog").waitFor({ state: "detached" });
+  await row("m2pq").waitFor({ state: "detached" });
+  const near = await at();
+  assert.match(near ?? "", /bookshop/, "closed after asking, a session leaves the keys near it");
+
+  await open();
+  await folder.click();
+  await page
+    .locator('.list-rows:not(.sidebar-inbox) > [data-key="session:s-wait"]')
+    .waitFor({ state: "detached" });
+  const waits = page.locator(".sidebar-inbox [data-key]").first();
+  await waits.focus();
+  const asks = await at();
+  await page.evaluate(() => {
+    const dialog = document.createElement("dialog");
+    document.body.append(dialog);
+    dialog.showModal();
+    dispatchEvent(new Event("fixture-retitle"));
+    dialog.close();
+  });
+  await page.waitForFunction(() => document.activeElement?.closest(".sidebar-inbox"));
+  assert.equal(await at(), asks, "a row waiting on the user keeps the keys as a tree's does");
+
+  await listed();
+  await page.evaluate(() =>
+    document.querySelector<HTMLElement>(".center-content")?.parentElement?.focus(),
+  );
+  await stop();
+  await stop();
+  await row("k7f3").waitFor({ state: "detached" });
+  await sequence("Control+q", "h");
+  assert.match(
+    (await at()) ?? "",
+    /m2pq|bookshop/,
+    "the keys come back to the tree near the session shown, closed meanwhile",
+  );
+
+  await listed();
+  await archive.click();
+  await row("c8wd").focus();
+  await stop();
+  await stop();
+  await page.locator('[data-session="c8wd"][data-stage="closed"]').waitFor();
+  assert.equal(await at(), "session:h4xz", "the keys do not follow a session into the archive");
+
+  await open();
+  await row(b).click();
+  await row(b).focus();
+  await stop();
+  await row(b).waitFor({ state: "detached" });
+  assert.equal(await focused(), "row", "closing what is shown from the tree keeps the keys there");
   console.log("Opening from the tree checks passed");
 } finally {
   await browser.close();

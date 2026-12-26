@@ -66,7 +66,16 @@ export const FromTheTree: StoryObj = {
     const all = sidebarFrame({});
     all.list([tree]);
     frame.sidebar.append(all.element);
-    tree.update(SESSIONS, undefined);
+    let sessions = SESSIONS;
+    tree.update(sessions, undefined);
+    addEventListener(
+      "fixture-retitle",
+      () => {
+        sessions = sessions.map((one) => ({ ...one, title: `${one.title}, renamed` }));
+        tree.update(sessions, undefined);
+      },
+      { signal: bound.signal },
+    );
     let started = 0;
     const run = bindKeys(frame, {
       waiting() {},
@@ -75,6 +84,11 @@ export const FromTheTree: StoryObj = {
         const folder = fixture.view?.draft?.folder();
         const id = `terminal-${++started}${folder === undefined ? "" : `@${folder}`}`;
         fixture.open({ kind: "terminal", machine: "fixture", id }, where);
+      },
+      stop(row) {
+        sessions = sessions.filter((one) => one.id !== row?.session);
+        fixture.prune((one) => one.kind !== "session" || one.id !== row?.session);
+        tree.update(sessions, undefined);
       },
       signal: bound.signal,
     });

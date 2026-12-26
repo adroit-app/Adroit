@@ -10,6 +10,7 @@ import { askRowMenu, offerActs } from "./row-menu-dom.ts";
 import type { Session, WorkedFolder } from "./sessions.ts";
 import { glyph, shownKey } from "./shell.ts";
 import type { Terminal } from "./terminals.ts";
+import { keepPlace, nearest, placeKept } from "./tree-place.ts";
 import {
   baseName,
   type Closable,
@@ -240,13 +241,18 @@ export function sidebar(
     };
     const time = now();
     const before = drawn;
+    const order = [...drawn.keys()];
     drawn = new Map();
+    /** The rows closed since: in the archive now, away from where they were. */
+    const archived = new Set<string>();
     const made = listed.map((row) => {
       const current =
         (row.kind === "session" && row.id === shown) ||
         (row.kind === "terminal" && row.id === shownTerminal);
       const of = drawnFrom(every, row, current, time);
       const last = before.get(row.key);
+      if (last && row.kind === "session" && row.stage === "closed")
+        if (last.row.dataset.stage !== "closed") archived.add(row.key);
       before.delete(row.key);
       const one = last?.of === of ? last : { of, row: drawRow(every, row, current, time, turn) };
       drawn.set(row.key, one);
@@ -263,24 +269,32 @@ export function sidebar(
       );
     // A row that changed is drawn afresh, so the one with the focus is found again by its key.
     const active = document.activeElement;
-    const focusedIn = active instanceof HTMLElement && inbox.contains(active) ? inbox : rows;
     const focused =
       active instanceof HTMLElement && (panel.contains(active) || inbox.contains(active))
-        ? active.dataset.key
+        ? active.closest<HTMLElement>("[data-key]")?.dataset.key
         : undefined;
-    const nth = active instanceof HTMLElement ? [...rows.children].indexOf(active) : -1;
+    const inboxed = inbox.contains(active);
+    const placed = placeKept();
+    const placeInboxed = placed !== undefined && inbox.contains(placed);
+    const kept = placeInboxed || (placed && rows.contains(placed)) ? placed.dataset.key : undefined;
+    const current = rows.querySelector<HTMLElement>('[aria-current="page"]')?.dataset.key;
     holdOnly(rows, made);
     const needed = JSON.stringify(waitingFrom(sessions, shown));
     if (needed !== waits) {
       waits = needed;
       inbox.replaceChildren(...waiting(sessions, shown, at));
     }
+    const near = (key: string) => {
+      const stays = nearest(order, key, (one) => drawn.has(one) && !archived.has(one));
+      return stays === undefined ? undefined : drawn.get(stays)?.row;
+    };
+    const again = (key: string, waited: boolean) =>
+      (waited && inbox.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)) || near(key);
+    if (focused === undefined && current !== undefined && !drawn.has(current))
+      keepPlace(near(current));
+    else if (kept !== undefined && !placed?.isConnected) keepPlace(again(kept, placeInboxed));
     if (focused !== undefined && document.activeElement !== active)
-      (
-        focusedIn.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`) ??
-        // One that left, as a session closed does, leaves the keys to the row in its place.
-        made[Math.min(nth, made.length - 1)]
-      )?.focus();
+      again(focused, inboxed)?.focus();
   };
   const turn = (key: string, opened: boolean) => {
     (filtering() ? narrowed : turned).set(key, opened);

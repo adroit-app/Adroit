@@ -10,6 +10,7 @@ import { type Action, type Area, boundAt, Keys, keyName } from "./keys.ts";
 import type { Restarted } from "./server.ts";
 import { detailsTabs, type Shell } from "./shell.ts";
 import { SAVE_EVENT } from "./text-editor.ts";
+import { keepPlace, placeKept } from "./tree-place.ts";
 
 /** The tree row the keys are on: a session, a folder to start terminals in, or neither. */
 export interface Row {
@@ -356,6 +357,29 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
     announce(keys.pending ?? (keys.repeating ? "REPEAT" : undefined));
   };
   document.addEventListener("focusin", focusChanged, { signal: parts.signal });
+  let inTree = false;
+  document.addEventListener(
+    "focusin",
+    ({ target }) => {
+      if (!(target instanceof Element) || target.closest("dialog")) return;
+      inTree = frame.sidebar.contains(target);
+      const row = inTree ? target.closest<HTMLElement>("[data-key]") : null;
+      if (row) keepPlace(row);
+    },
+    { signal: parts.signal },
+  );
+  // A dialog gives the focus back to the row it was opened from, which the
+  // tree may have drawn afresh or taken out meanwhile.
+  document.addEventListener(
+    "close",
+    () => {
+      const active = deepActive();
+      const lost =
+        active === undefined || active === document.body || active.closest("dialog:not([open])");
+      if (inTree && lost && !document.querySelector("dialog[open]")) placeKept()?.focus();
+    },
+    { capture: true, signal: parts.signal },
+  );
   document.addEventListener(
     "pointerdown",
     () => {
@@ -525,6 +549,7 @@ function focusPane(frame: Shell, pane: HTMLElement): void {
   if (pane === frame.sidebar) {
     const row =
       pane.querySelector<HTMLElement>('[data-key][aria-current="page"]') ??
+      placeKept() ??
       pane.querySelector<HTMLElement>("[data-key]");
     if (row) {
       row.focus();
@@ -573,7 +598,7 @@ function moveRow(frame: Shell, step: number): void {
     return;
   }
   const all = rows(frame);
-  const active = deepActive()?.closest<HTMLElement>("[data-key]");
+  const active = deepActive()?.closest<HTMLElement>("[data-key]") ?? placeKept();
   const at = active ? all.indexOf(active) : -1;
   const to =
     step === Infinity

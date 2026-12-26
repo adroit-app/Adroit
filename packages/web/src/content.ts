@@ -318,6 +318,19 @@ export function content(frame: Shell, parts: ContentParts) {
     }
     blurHidden(tree);
   };
+  /** Closes every pane showing what `keep` turns down; only a focus one held moves on. */
+  const prune = (keep: (resource: Resource) => boolean) => {
+    const active = activePane(layout);
+    const focus = document.activeElement;
+    const held =
+      focus === null || focus === document.body
+        ? active !== undefined && !keep(active.resource)
+        : [...mounts.values()].some(
+            (one) => !keep(one.pane.resource) && one.element.contains(focus),
+          );
+    const pruned = pruneLayout(layout, keep);
+    if (pruned !== layout) update(pruned, held);
+  };
   /** Closes what `change` takes out of the layout, unless `parts.closing` asks first. */
   const closes = (change: (layout: Layout) => Layout, focus = true) => {
     const shownIn = (one: Layout) =>
@@ -988,28 +1001,15 @@ export function content(frame: Shell, parts: ContentParts) {
       const pane = activePane(layout);
       if (pane) closes((layout) => leavePane(layout, pane.id));
     },
-    /** Closes every pane showing what `keep` turns down. */
-    prune(keep: (resource: Resource) => boolean) {
-      const pruned = pruneLayout(layout, keep);
-      if (pruned !== layout) update(pruned, true);
-    },
+    prune,
     /** What every pane of every tab shows, drawn yet or not. */
     resources(): Resource[] {
       return layout.tabs.flatMap((tab) => panes(tab.root)).map(({ resource }) => resource);
     },
-    /** Closes every pane showing `resource`, which is over; only a focus it held moves on. */
+    /** Closes every pane showing `resource`, which is over. */
     ended(resource: Resource) {
       const key = resourceKey(resource);
-      const active = activePane(layout);
-      const focus = document.activeElement;
-      const held =
-        focus === null || focus === document.body
-          ? active !== undefined && resourceKey(active.resource) === key
-          : [...mounts.values()].some(
-              (one) => resourceKey(one.pane.resource) === key && one.element.contains(focus),
-            );
-      const pruned = pruneLayout(layout, (one) => resourceKey(one) !== key);
-      if (pruned !== layout) update(pruned, held);
+      prune((one) => resourceKey(one) !== key);
     },
     equalize() {
       if (narrow.matches) return;
