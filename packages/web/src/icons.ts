@@ -210,13 +210,20 @@ const SVGS = {
 
 export type IconName = keyof typeof SVGS;
 
+const drawn = new Map<IconName, HTMLElement>();
+
 /** `name` drawn `size` pixels square, in the colour of the text around it. */
 export function icon(name: IconName, size = 14): HTMLElement {
-  const span = document.createElement("span");
-  span.className = `icon icon-${name}`;
+  let first = drawn.get(name);
+  if (!first) {
+    first = document.createElement("span");
+    first.className = `icon icon-${name}`;
+    first.innerHTML = SVGS[name];
+    first.querySelector("svg")?.setAttribute("aria-hidden", "true");
+    drawn.set(name, first);
+  }
+  const span = document.importNode(first, true);
   span.style.setProperty("--icon", `${size}px`);
-  span.innerHTML = SVGS[name];
-  span.querySelector("svg")?.setAttribute("aria-hidden", "true");
   return span;
 }
 

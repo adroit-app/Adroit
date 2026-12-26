@@ -2750,6 +2750,21 @@ adroit-chat[hidden] {
   min-height: 0;
   display: flex;
 }
+/*
+ * The panels of the tabs lie over one another, the one shown on top; the
+ * others keep their layout, so showing one again lays nothing out.
+ */
+.content-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  content-visibility: hidden;
+  pointer-events: none;
+}
+.content-panel.shown {
+  content-visibility: visible;
+  pointer-events: auto;
+}
 .content-split {
   display: grid;
   min-width: 0;
@@ -2991,8 +3006,8 @@ adroit-chat[hidden] {
   outline-offset: -2px;
 }
 
-.content-tree > .content-pane,
-.content-tree > .content-split {
+.content-panel > .content-pane,
+.content-panel > .content-split {
   flex: 1;
 }
 

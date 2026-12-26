@@ -2,7 +2,7 @@
 // sessions that need the user below.
 
 import { closesAny, closings } from "./close-all.ts";
-import { askedWhere, element, type OpenWhere } from "./dom.ts";
+import { askedWhere, element, holdOnly, type OpenWhere } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
 import { keysOf } from "./keys.ts";
 import type { Held, RowAct } from "./row-menu.ts";
@@ -223,6 +223,9 @@ export function sidebar(
     if (held) stale = true;
     else paint();
   };
+  /** The rows as last drawn, by key, each with all it was drawn from. */
+  let drawn = new Map<string, { of: string; row: HTMLElement }>();
+  let waits = "";
   const paint = () => {
     stale = false;
     const listed = list({ turned, narrowed, unfolded });
@@ -235,16 +238,20 @@ export function sidebar(
       closable: closable(sessions, terminals),
       archive: listed.find((row) => row.kind === "archive")?.ids ?? [],
     };
-    const made = listed.map((row) =>
-      drawRow(
-        every,
-        row,
+    const time = now();
+    const before = drawn;
+    drawn = new Map();
+    const made = listed.map((row) => {
+      const current =
         (row.kind === "session" && row.id === shown) ||
-          (row.kind === "terminal" && row.id === shownTerminal),
-        now(),
-        turn,
-      ),
-    );
+        (row.kind === "terminal" && row.id === shownTerminal);
+      const of = drawnFrom(every, row, current, time);
+      const last = before.get(row.key);
+      before.delete(row.key);
+      const one = last?.of === of ? last : { of, row: drawRow(every, row, current, time, turn) };
+      drawn.set(row.key, one);
+      return one.row;
+    });
     look(listed);
     if (!folded && made.length === 1)
       made.push(
@@ -254,7 +261,7 @@ export function sidebar(
           filtering() ? "No work matches" : "No work yet",
         ),
       );
-    // Every row is drawn afresh, so the one with the focus is found again by its key.
+    // A row that changed is drawn afresh, so the one with the focus is found again by its key.
     const active = document.activeElement;
     const focusedIn = active instanceof HTMLElement && inbox.contains(active) ? inbox : rows;
     const focused =
@@ -262,9 +269,13 @@ export function sidebar(
         ? active.dataset.key
         : undefined;
     const nth = active instanceof HTMLElement ? [...rows.children].indexOf(active) : -1;
-    rows.replaceChildren(...made);
-    inbox.replaceChildren(...waiting(sessions, shown, at));
-    if (focused !== undefined)
+    holdOnly(rows, made);
+    const needed = JSON.stringify(waitingFrom(sessions, shown));
+    if (needed !== waits) {
+      waits = needed;
+      inbox.replaceChildren(...waiting(sessions, shown, at));
+    }
+    if (focused !== undefined && document.activeElement !== active)
       (
         focusedIn.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`) ??
         // One that left, as a session closed does, leaves the keys to the row in its place.
@@ -331,23 +342,42 @@ export function sidebar(
   };
 }
 
+/** What a row is drawn from besides itself. */
+interface Around {
+  at(hash: string): string;
+  standing?: string | undefined;
+  place: SidebarMachine;
+  headed: Heading;
+  closable: Closable;
+  /** The closed sessions the tree lists, by id, the last closed first. */
+  archive: readonly string[];
+}
+
+/** All `drawRow` draws `row` and its menu from: while it is the same, so is the row. */
+function drawnFrom(around: Around, row: TreeRow, shown: boolean, now: number): string {
+  const { place } = around;
+  switch (row.kind) {
+    case "session":
+      return JSON.stringify([
+        { ...row, at: when(row.at, now) },
+        shown,
+        row.stage === "closed" ? around.archive : [],
+      ]);
+    case "environment":
+      return JSON.stringify([row, around.standing, around.headed, around.closable]);
+    case "workspace":
+      return JSON.stringify([row, place.elsewhere?.()]);
+    case "archive":
+      return JSON.stringify([row, around.archive]);
+    case "file":
+      return JSON.stringify([row, row.directory ? [] : place.editors?.()]);
+    default:
+      return JSON.stringify([row, shown]);
+  }
+}
+
 function drawRow(
-  {
-    at,
-    standing,
-    place,
-    headed,
-    closable: every,
-    archive,
-  }: {
-    at(hash: string): string;
-    standing?: string;
-    place: SidebarMachine;
-    headed: Heading;
-    closable: Closable;
-    /** The closed sessions the tree lists, by id, the last closed first. */
-    archive: readonly string[];
-  },
+  { at, standing, place, headed, closable: every, archive }: Around,
   row: TreeRow,
   shown: boolean,
   now: number,
@@ -744,6 +774,23 @@ function action(name: IconName, title: string, act: () => void): HTMLElement {
   );
   button.addEventListener("click", act);
   return button;
+}
+
+/** What `waiting` draws from. */
+function waitingFrom(sessions: readonly Session[], shown: string | undefined): unknown {
+  return [
+    needing(sessions).map((session) => [
+      session.id,
+      session.id === shown,
+      sessionState(session),
+      session.unread,
+      sessionName(session),
+      session.cwd,
+      session.workspace,
+    ]),
+    keysOf("session.prev_waiting"),
+    keysOf("session.next_waiting"),
+  ];
 }
 
 /** The sessions that need the user, under a heading of their own; none, nothing. */

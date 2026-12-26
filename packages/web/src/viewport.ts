@@ -25,7 +25,9 @@ const inPage = (): Typing => ({
 
 export function fitViewport(
   root: HTMLElement,
-  viewport: Viewport | null = window.visualViewport,
+  // Without touch no keyboard covers the page, and asking for the viewport as
+  // the focus moves would lay the whole page out each time.
+  viewport: Viewport | null = navigator.maxTouchPoints > 0 ? window.visualViewport : null,
   page: Typing = inPage(),
 ): () => void {
   if (!viewport) return () => {};

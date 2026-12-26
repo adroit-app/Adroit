@@ -196,7 +196,9 @@ export function showPicker(parts: PickerParts) {
     rows = found.rows.slice(0, LISTED);
     const kept = key === undefined ? -1 : rows.findIndex((row) => row.key === key);
     selected = kept < 0 ? Math.min(found.start, Math.max(0, rows.length - 1)) : kept;
-    const scrolled = reset ? 0 : list.scrollTop;
+    // Opened, it has nothing to be scrolled from, and asking lays the page out.
+    const first = list.childElementCount === 0;
+    const scrolled = reset || first ? 0 : list.scrollTop;
     list.replaceChildren();
     rows.forEach((row, index) => {
       const made = option(row, index, symbolOf(row), kindOf(row), words);
@@ -247,7 +249,7 @@ export function showPicker(parts: PickerParts) {
     input.disabled = busy;
     browse.disabled = busy;
     list.setAttribute("aria-busy", String(loading || searching));
-    list.scrollTop = scrolled;
+    if (!first) list.scrollTop = scrolled;
     highlight(selected);
   };
   const listing = async (typed: string): Promise<PickerListed | undefined> => {
@@ -371,8 +373,19 @@ export function showPicker(parts: PickerParts) {
   dialog.showModal();
   input.focus();
   lookup();
-  highlight(selected, true);
+  if (selected > 0) highlight(selected, true);
+  // Every machine and every list answers on its own, several within a frame:
+  // what they told is drawn once for all of them.
+  let telling = false;
   const told = () => {
+    if (telling) return;
+    telling = true;
+    requestAnimationFrame(() => {
+      telling = false;
+      drawTold();
+    });
+  };
+  const drawTold = () => {
     if (closed) return;
     const homeless = !place?.home;
     gather();

@@ -211,6 +211,13 @@ try {
   await page.goto(`${base}?id=tree-open--from-the-tree&viewMode=story&globals=theme:light`);
   await rows.nth(2).waitFor();
   const folder = page.locator('.list-rows:not(.sidebar-inbox) > [aria-expanded="true"]').first();
+  await row(a).evaluate((one) => one.setAttribute("data-kept", ""));
+  await row(b).click();
+  assert.equal(
+    await row(a).getAttribute("data-kept"),
+    "",
+    "a row nothing changed of is not drawn again when another is opened",
+  );
   await folder.click();
   assert.equal(await focused(), "row", "a click that only folds a row keeps the focus on it");
 
