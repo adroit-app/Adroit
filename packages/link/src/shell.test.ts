@@ -56,14 +56,21 @@ describe("a link through the desktop shell", () => {
   it("opens an environment's streams in it, and the machine's own without it", async () => {
     const { asked, invoke } = shell([]);
     const work = (await linkHome(invoke)).within("work");
-    for (const name of ["sessions", "session/s1", "server", "pairing", "environments"])
+    for (const name of ["sessions", "session/s1", "server", "metrics", "pairing", "environments"])
       work.open(name);
 
     expect(
       asked
         .filter((one) => one.command === "stream_open")
         .map((one) => (one.args as { name: string }).name),
-    ).toEqual(["@work/sessions", "@work/session/s1", "server", "pairing", "environments"]);
+    ).toEqual([
+      "@work/sessions",
+      "@work/session/s1",
+      "server",
+      "metrics",
+      "pairing",
+      "environments",
+    ]);
   });
 
   it("stays linked when what is within an environment is let go", async () => {

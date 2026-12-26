@@ -38,6 +38,7 @@ use adroit_protocol::editing::{EditingReply, EditingRequest};
 use adroit_protocol::environments::{DEFAULT, Environment, EnvironmentsRequest, opened_in};
 use adroit_protocol::extension::{CommandReply, CommandRequest, MachineSettings, SettingsRequest};
 use adroit_protocol::file::{FileReply, FileRequest};
+use adroit_protocol::metrics::{MetricsReply, MetricsRequest};
 use adroit_protocol::server::{ServerReply, ServerRequest};
 use adroit_protocol::sessions::{SessionsReply, SessionsRequest};
 use adroit_protocol::terminals::TerminalsRequest;
@@ -160,6 +161,7 @@ pub(super) struct Served {
     /// Keeps the list of environments, if anything does.
     pub(super) store: Option<Arc<dyn Store>>,
     pub(super) state: PathBuf,
+    metrics: Arc<crate::metrics::Metrics>,
     pub(crate) terminal_host: Arc<crate::terminals::HostProgram>,
     /// Told each time a device may have been forgotten, so the links it holds
     /// are cut rather than kept until it goes.
@@ -387,6 +389,7 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
             terminals_in(&state),
             config.terminal_host,
         )),
+        metrics: Arc::new(crate::metrics::Metrics::new(state.join("metrics"))),
         state: state.to_path_buf(),
         forgotten: tokio::sync::watch::Sender::new(()),
         service: config.service,
@@ -726,6 +729,17 @@ async fn answer(stream: Stream, served: &Arc<Served>, device: Option<Fingerprint
                 .await;
                 served.forgotten.send_replace(());
                 reply
+            })
+            .await;
+        }
+        "metrics" => {
+            answer_once(stream, async |asked: MetricsRequest| {
+                let metrics = served.metrics.clone();
+                tokio::task::spawn_blocking(move || metrics.answer(asked))
+                    .await
+                    .unwrap_or_else(|error| MetricsReply::Refused {
+                        reason: error.to_string(),
+                    })
             })
             .await;
         }

@@ -261,3 +261,8 @@ restart, as happens when the app is updated while its server runs on. When
 the program installed on that machine is the one its server runs already, as
 happens when another machine's app is the newer one, a restart changes
 nothing, and the window asks for Adroit to be updated there first.
+
+## Metrics
+
+`adroit metrics` shows how fast the machine's windows reacted, as
+[Metrics](metrics.md) describes.

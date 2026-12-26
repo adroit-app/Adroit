@@ -136,6 +136,7 @@ import { type PickerFiles, pickable } from "./picker.ts";
 import { showPicker } from "./picker-dialog.ts";
 import { askProfiles } from "./profiles.ts";
 import { bindPromptDraft, PromptDrafts } from "./prompt-drafts.ts";
+import { followReactions } from "./reactions.ts";
 import { relayReview } from "./relay-review.ts";
 import { noteTerminalInput, relayReply } from "./relays.ts";
 import { requestPolicy } from "./requests.ts";
@@ -2377,7 +2378,20 @@ async function main(): Promise<void> {
     reveal: (machine) =>
       machine !== undefined && machineOf(machine) === home ? revealHere() : undefined,
   });
+  // The version of the server that gave a browser this page: the first it linked to, as the page
+  // stays what it is when the server is updated under it.
+  let pageVersion: string | undefined;
+  const reactions = followReactions({
+    busy: () => standing(everySession()).working > 0,
+    async tell(measured) {
+      const version = desktop ? await getVersion() : pageVersion;
+      if (version === undefined) return;
+      const window = desktop ? "desktop" : "browser";
+      await places.get(home)?.link?.ask("metrics", { op: "add", version, window, measured });
+    },
+  });
   runAction = bindKeys(frame, {
+    runs: (action) => reactions.does(action),
     picker: () => pick(current()),
     layout(action) {
       if (settingsWindow) {
@@ -2555,6 +2569,7 @@ async function main(): Promise<void> {
     void made.ask<ServerReply>("server", { op: "about" }).then(
       (about) => {
         if (about.op !== "about" || machine.link !== made) return;
+        if (machine.home) pageVersion ??= about.version;
         const told = serverBehind(__ADROIT_BUILT__ ?? undefined, about, machine.name);
         if (told === undefined) return;
         machine.serverNotice = serverNotice(told, () => restartOn(machine, "server"));

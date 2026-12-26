@@ -11,6 +11,7 @@ pub mod environments;
 pub mod extension;
 pub mod file;
 pub mod host;
+pub mod metrics;
 pub mod pairing;
 pub mod place;
 pub mod profiles;

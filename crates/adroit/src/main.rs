@@ -20,6 +20,7 @@ mod history_import;
 mod kept_settings;
 mod machines;
 mod mcp;
+mod metrics_cli;
 mod operator;
 mod questions;
 mod service;
@@ -234,6 +235,17 @@ enum Command {
     Devices {
         #[command(flatten)]
         state: State,
+    },
+    /// Show how fast this machine's windows reacted, for work on Adroit's speed
+    Metrics {
+        #[command(flatten)]
+        state: State,
+        /// How many days to take together, today included.
+        #[arg(long, default_value_t = 14)]
+        days: u32,
+        /// Print every reaction as JSON.
+        #[arg(long)]
+        json: bool,
     },
     /// Forget a paired device; it must pair again to link.
     Forget {
@@ -1412,6 +1424,10 @@ fn run(command: Command) -> Result<(), String> {
         Command::Devices { state } => {
             let state = state.resolve()?;
             runtime.block_on(operator::devices(&state))
+        }
+        Command::Metrics { state, days, json } => {
+            let state = state.resolve()?;
+            runtime.block_on(metrics_cli::run(&state, days, json))
         }
         Command::Machine { command } => machine(command, &runtime),
         Command::Environment { command } => {
