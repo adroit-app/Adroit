@@ -3478,7 +3478,8 @@ async function showSession(
     },
     focus() {
       if (native.active()) native.focus();
-      else if (!connection.readOnly) chat.focusInput();
+      else if (connection.readOnly) chat.focusTranscript();
+      else chat.focusInput();
     },
     active(on, described = on) {
       native.resize(on);
@@ -3511,7 +3512,10 @@ async function showSession(
   if (pendingRename === id && focused()) {
     pendingRename = undefined;
     screen.rename();
-  } else if (!connection.readOnly && focused()) chat.focusInput();
+  } else if (focused()) {
+    if (connection.readOnly) chat.focusTranscript();
+    else chat.focusInput();
+  }
   return view;
 }
 

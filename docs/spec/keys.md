@@ -8,7 +8,9 @@ mode with the area that now receives the keys.
 The keys that move between panes go to the pane lying that way in the
 content, whatever the one left shows, and to the tree or the details only
 from the content's edge. Coming back from them, the pane along that edge is
-the one selected. Only what is being typed in shows a cursor.
+the one selected. Coming to a conversation so, or leaving its prompt, the keys
+go to what it says, to read back through it at once. Only what is being typed
+in shows a cursor.
 
 The row the keys are on is ringed, in the tree and in the details, apart from
 the one that is shown. In the details, the keys that move in the tree move

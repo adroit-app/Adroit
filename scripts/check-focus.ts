@@ -41,6 +41,22 @@ try {
   await page.getByLabel("Fixture conversation", { exact: true }).focus();
   await mode("CHAT");
   await page.screenshot({ path: "dist/shots/focus-chat.png" });
+  // The keys come to what the conversation says, which takes them, from any
+  // side: from the tree, from the details, and from writing.
+  const reading = () =>
+    page.evaluate(() => {
+      const chat = document.querySelector("adroit-chat");
+      return chat?.shadowRoot?.activeElement?.classList.contains("parts") ?? false;
+    });
+  for (const [from, keys] of [
+    ["Fixture tree", ["Control+q", "l"]],
+    ["Fixture details", ["Control+q", "h"]],
+  ] as const) {
+    await page.getByLabel(from).focus();
+    for (const key of keys) await page.keyboard.press(key);
+    await mode("CHAT");
+    assert.equal(await reading(), true, `the transcript must take the keys from: ${from}`);
+  }
   await page.getByLabel("Prompt, edited in Neovim").focus();
   await mode("INSERT");
   await page.evaluate(() => {
@@ -212,6 +228,20 @@ try {
   await page.getByLabel("editor", { exact: true }).focus();
   await page.getByLabel("Fixture details").focus();
   await walk("the details", ["h", "prompt", "center"], ["h", "stopped", "stopped"]);
+
+  await page.goto(`${base}?id=content--conversation-by-keys&viewMode=story&globals=theme:light`);
+  await page.getByText("Paragraph 119").waitFor();
+  await page.getByLabel("editor", { exact: true }).focus();
+  await step("l");
+  assert.equal(await reading(), true, "the transcript must take the keys from a view beside it");
+  const scrolled = () =>
+    page.evaluate(
+      () => document.querySelector("adroit-chat")?.shadowRoot?.querySelector(".parts")?.scrollTop,
+    );
+  const end = (await scrolled()) ?? 0;
+  assert.ok(end > 0);
+  for (let i = 0; i < 5; i++) await page.keyboard.press("k");
+  assert.ok(((await scrolled()) ?? 0) < end, "k must read back through the conversation");
 
   for (const theme of ["light", "dark"]) {
     await page.goto(`${base}?id=page--session-by-keys&viewMode=story&globals=theme:${theme}`);

@@ -1,3 +1,4 @@
+import type { AdroitChat } from "@adroit-app/chat-ui";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, waitFor } from "storybook/test";
 import { content } from "../src/content.ts";
@@ -395,6 +396,83 @@ export const TabsStepByStep: StoryObj = {
   },
 };
 
+/** A Chat with a conversation longer than its view. */
+async function longConversation(): Promise<AdroitChat> {
+  const { fakeConversation } = await import("./machine.ts");
+  const chat = document.createElement("adroit-chat");
+  chat.style.cssText = "height:100%;min-height:0;flex:1";
+  chat.connection = fakeConversation([
+    {
+      sessionId: "s",
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        messageId: "long",
+        content: {
+          type: "text",
+          text: Array.from(
+            { length: 120 },
+            (_, i) => `Paragraph ${i}: saved reading position.\n\n`,
+          ).join(""),
+        },
+      },
+    },
+  ]);
+  return chat;
+}
+
+/** A conversation beside a file, between the tree and the details. */
+export const ConversationByKeys: StoryObj = {
+  beforeEach: () => () => releaseKeys(),
+  render: () => {
+    releaseKeys();
+    const lifetime = new AbortController();
+    releaseKeys = () => lifetime.abort();
+    const frame = shell();
+    const fixture = content(frame, {
+      key: "fixture.conversation-by-keys",
+      label: (resource) => resource.kind,
+      selected() {},
+      async mount(resource, pane) {
+        if (resource.kind !== "session") {
+          const area = element("textarea", { ariaLabel: "editor", className: "text-editor-text" });
+          pane.center.append(area);
+          return { close: () => area.remove(), focus: () => area.focus() };
+        }
+        const chat = await longConversation();
+        pane.center.append(chat);
+        await chat.updateComplete;
+        return {
+          close() {
+            chat.connection = null;
+            chat.remove();
+          },
+          focus: () => chat.focusInput(),
+        };
+      },
+    });
+    fixture.replace(
+      splitPane(
+        openResource(
+          createLayout(),
+          { kind: "file", machine: "fixture", path: "editor" },
+          { tab: "t1", pane: "editor" },
+        ),
+        "editor",
+        "columns",
+        { split: "s1", pane: "chat" },
+        { kind: "session", machine: "fixture", id: "chat" },
+      ),
+    );
+    bindKeys(frame, {
+      waiting() {},
+      move: (action) => fixture.navigate(action),
+      enter: (action) => fixture.enter(action),
+      signal: lifetime.signal,
+    });
+    return frame.element;
+  },
+};
+
 let closeKeptChat = () => {};
 export const KeptChat: StoryObj = {
   beforeEach: () => () => closeKeptChat(),
@@ -410,25 +488,7 @@ export const KeptChat: StoryObj = {
           pane.center.append(element("p", {}, "Another view"));
           return { close() {} };
         }
-        const { fakeConversation } = await import("./machine.ts");
-        const chat = document.createElement("adroit-chat");
-        chat.style.cssText = "height:100%;min-height:0;flex:1";
-        chat.connection = fakeConversation([
-          {
-            sessionId: "s",
-            update: {
-              sessionUpdate: "agent_message_chunk",
-              messageId: "long",
-              content: {
-                type: "text",
-                text: Array.from(
-                  { length: 120 },
-                  (_, i) => `Paragraph ${i}: saved reading position.\n\n`,
-                ).join(""),
-              },
-            },
-          },
-        ]);
+        const chat = await longConversation();
         pane.center.append(chat);
         await chat.updateComplete;
         return {
