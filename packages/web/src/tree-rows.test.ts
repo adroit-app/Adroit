@@ -44,6 +44,9 @@ function outline(rows: readonly TreeRow[]): string[] {
   });
 }
 
+// A Thursday, at noon.
+const NOW = new Date(2026, 10, 19, 12).getTime();
+
 const FIX = "/src/app/.claude/worktrees/fix";
 
 /** What the user folded, by the keys of its rows. */
@@ -56,46 +59,211 @@ describe("treeRows", () => {
         session({ id: "continued", code: "k5m6", started: 2, running: true }),
         session({ id: "stopped", code: "k5m6", started: 1 }),
       ],
-      { machine: "here", filter: "" },
+      { machine: "here", filter: "", now: NOW },
     );
     expect(rows.flatMap((row) => (row.kind === "session" ? [row.id] : []))).toEqual(["continued"]);
   });
 
-  it("offers to forget a session with no agent running, ended or asleep", () => {
+  it("tells what can be done to each session: put to sleep, closed or deleted", () => {
     const rows = treeRows(
       [
         session({ id: "on", running: true, state: "idle" }),
         session({ id: "asleep", state: "sleeping" }),
-        session({ id: "stopped", state: "stopped" }),
         session({ id: "interrupted", state: "suspended" }),
+        session({ id: "failed", state: "failed" }),
+        session({ id: "closed", state: "stopped", closed: NOW }),
       ],
-      { machine: "mac", filter: "" },
+      { machine: "mac", filter: "", now: NOW, turned: new Map([["archive", true]]) },
     );
-    expect(rows.flatMap((row) => (row.kind === "session" && row.ended ? [row.id] : []))).toEqual([
-      "asleep",
-      "stopped",
-      "interrupted",
-    ]);
+    expect(
+      Object.fromEntries(
+        rows.flatMap((row) => (row.kind === "session" ? [[row.id, row.stage]] : [])),
+      ),
+    ).toEqual({
+      on: "running",
+      asleep: "resting",
+      interrupted: "resting",
+      failed: "resting",
+      closed: "closed",
+    });
   });
 
-  it("names the closed sessions of a workspace and of each worktree, a continued one by its latest", () => {
+  describe("the archive", () => {
+    const DAY = 86_400_000;
+    const closed = (id: string, daysAgo: number, more: Partial<Session> = {}) =>
+      session({ id, state: "stopped", closed: NOW - daysAgo * DAY, ...more });
+    const archive = (
+      sessions: Session[],
+      more: Partial<Parameters<typeof treeRows>[1]> = {},
+    ): TreeRow[] => {
+      const rows = treeRows(sessions, {
+        machine: "mac",
+        filter: "",
+        now: NOW,
+        turned: new Map([["archive", true]]),
+        ...more,
+      });
+      const at = rows.findIndex((row) => row.kind === "archive");
+      return at === -1 ? [] : rows.slice(at);
+    };
+
+    it("lists the closed sessions of every workspace below all of them, by when each was closed", () => {
+      const sessions = [
+        closed("today", 0, { workspace: "/src/b", worktree: "/src/b" }),
+        closed("yesterday", 1, { worktree: FIX }),
+        closed("last week", 7),
+        closed("long ago", 400),
+        session({ id: "on", running: true }),
+      ];
+      const rows = treeRows(sessions, {
+        machine: "mac",
+        filter: "",
+        now: NOW,
+        scratch: "/data/scratch",
+        turned: new Map([["archive", true]]),
+      });
+      expect(outline(rows)).toEqual([
+        "environment mac -",
+        "  workspace app -",
+        "    group Sessions (1) -",
+        "      session on",
+        "  workspace Scratch +",
+        "  archive Archived -",
+        "    archive Today -",
+        "      session today",
+        "    archive Yesterday -",
+        "      session yesterday",
+        "    archive Last week +",
+        "    archive 2025 +",
+      ]);
+    });
+
+    it("says where each worked", () => {
+      const root = "/data/scratch";
+      const rows = archive([
+        closed("a", 0),
+        closed("s", 0, {
+          cwd: `${root}/x`,
+          scratch: { root, directory: `${root}/x`, temporary: false },
+        }),
+      ]);
+      expect(rows.flatMap((row) => (row.kind === "session" ? [row.from] : []))).toEqual([
+        { name: "app", path: "/src/app" },
+        { name: "Scratch", path: `${root}/x` },
+      ]);
+    });
+
+    it("starts folded, and stays so when everything is opened", () => {
+      const [head, ...rest] = archive([closed("a", 0)], { turned: new Map(), unfolded: true });
+      expect(head).toMatchObject({ name: "Archived", open: false, ids: ["a"] });
+      expect(rest).toEqual([]);
+    });
+
+    it("opens on what the filter finds, and names no other", () => {
+      const rows = archive([closed("found", 400, { title: "Fix the cart" }), closed("other", 0)], {
+        filter: "cart",
+        turned: new Map(),
+      });
+      expect(outline(rows)).toEqual([
+        "  archive Archived -",
+        "    archive 2025 -",
+        "      session found",
+      ]);
+      expect(rows[0]).toMatchObject({ ids: ["found"] });
+    });
+
+    it("names the sessions of each period, the last closed first whenever they started", () => {
+      const rows = archive([
+        closed("early", 0, { started: NOW - 1000, closed: NOW - 100 }),
+        closed("late", 0, { started: NOW - 2000, closed: NOW - 50 }),
+        closed("before", 1),
+      ]);
+      const ids = (name: string) =>
+        rows.flatMap((row) => (row.kind === "archive" && row.name === name ? row.ids : []));
+      expect(ids("Archived")).toEqual(["late", "early", "before"]);
+      expect(ids("Today")).toEqual(["late", "early"]);
+      expect(ids("Yesterday")).toEqual(["before"]);
+    });
+
+    it("holds a conversation once, by its latest, and not at all while it goes on", () => {
+      const rows = archive([
+        closed("earlier", 3, { code: "k5m6", started: 1 }),
+        closed("latest", 0, { code: "k5m6", started: 2 }),
+        closed("before", 3, { code: "m2pq", started: 1 }),
+        session({ id: "goes on", code: "m2pq", state: "idle", running: true, started: 2 }),
+      ]);
+      expect(rows[0]).toMatchObject({ ids: ["latest"] });
+    });
+
+    it("holds a temporary scratch session, and one that went on elsewhere", () => {
+      const root = "/data/scratch";
+      const rows = archive([
+        closed("task", 0, { scratch: { root, directory: "/tmp/task", temporary: true } }),
+        session({ id: "moved", state: "released", closed: NOW - DAY }),
+      ]);
+      expect(rows[0]).toMatchObject({ ids: ["task", "moved"] });
+    });
+
+    it("takes one from a server that does not say when it was closed by when it started", () => {
+      const rows = archive([session({ id: "old", state: "stopped", started: NOW - DAY })]);
+      expect(rows[1]).toMatchObject({ name: "Yesterday", ids: ["old"] });
+    });
+
+    it("goes with the sessions when those are hidden, and is not there with none closed", () => {
+      expect(archive([closed("a", 0)], { hidden: new Set(["sessions"]) })).toEqual([]);
+      expect(archive([session({ id: "on", running: true })])).toEqual([]);
+    });
+
+    it("leaves a workspace with only closed sessions free to be taken out of the tree", () => {
+      const rows = treeRows([closed("a", 0)], {
+        machine: "mac",
+        filter: "",
+        now: NOW,
+        folders: [{ path: "/src/app", workspace: "/src/app", agent: "claude", started: 1 }],
+      });
+      expect(rows.find((row) => row.kind === "workspace")).toMatchObject({
+        path: "/src/app",
+        left: true,
+      });
+    });
+
+    it("leaves a terminal opened from a closed session listed by its folder", () => {
+      const rows = treeRows([closed("a", 0, { code: "k7f3" })], {
+        machine: "mac",
+        filter: "",
+        now: NOW,
+        terminals: [
+          {
+            id: "t",
+            cwd: "/src/app",
+            workspace: "/src/app",
+            worktree: "/src/app",
+            title: null,
+            running: true,
+            cols: 80,
+            rows: 24,
+            session: "k7f3",
+          },
+        ],
+      });
+      expect(rows.find((row) => row.kind === "terminal")).toMatchObject({ id: "t", depth: 3 });
+    });
+  });
+
+  it("closes with a workspace what failed or was interrupted too, but counts it as open no more", () => {
     const rows = treeRows(
       [
-        session({ id: "earlier", code: "k5m6", state: "stopped", started: 1 }),
-        session({ id: "latest", code: "k5m6", state: "stopped", started: 2 }),
-        session({ id: "before", code: "m2pq", state: "stopped", started: 1 }),
-        session({ id: "goes on", code: "m2pq", state: "idle", running: true, started: 2 }),
+        session({ id: "on", running: true, state: "idle" }),
         session({ id: "asleep", state: "sleeping" }),
-        session({ id: "fixed", worktree: FIX, state: "stopped" }),
-        session({ id: "elsewhere", workspace: "/src/b", worktree: "/src/b", state: "stopped" }),
+        session({ id: "failed", state: "failed" }),
+        session({ id: "interrupted", state: "suspended" }),
+        session({ id: "closed", state: "stopped" }),
       ],
-      { machine: "mac", filter: "" },
+      { machine: "mac", filter: "", now: NOW },
     );
-    const closed = (kind: "workspace" | "worktree", path: string) =>
-      rows.flatMap((row) => (row.kind === kind && row.path === path ? row.closed : [])).sort();
-    expect(closed("workspace", "/src/app")).toEqual(["fixed", "latest"]);
-    expect(closed("worktree", FIX)).toEqual(["fixed"]);
-    expect(closed("workspace", "/src/b")).toEqual(["elsewhere"]);
+    const workspace = rows.find((row) => row.kind === "workspace");
+    expect(workspace?.closable.sessions.sort()).toEqual(["asleep", "failed", "interrupted", "on"]);
+    expect(workspace?.running.sessions).toBe(2);
   });
 
   it("counts what runs under a heading as its workspace does", () => {
@@ -111,12 +279,13 @@ describe("treeRows", () => {
       [
         session({ id: "on", code: "k7f3", running: true }),
         session({ id: "asleep", state: "sleeping" }),
-        session({ id: "ended", state: "stopped" }),
+        session({ id: "ended", state: "failed" }),
         session({ id: "fixing", worktree: "/src/app/fix", running: true }),
       ],
       {
         machine: "mac",
         filter: "",
+        now: NOW,
         terminals: [
           { ...terminal, id: "t", running: true },
           { ...terminal, id: "e", running: true, editor: "Helix", session: "k7f3" },
@@ -156,6 +325,7 @@ describe("treeRows", () => {
     const rows = treeRows([inside, outside], {
       machine: "mac",
       filter: "",
+      now: NOW,
       terminals: [
         {
           id: "inner-term",
@@ -210,7 +380,7 @@ describe("treeRows", () => {
         .map((row) => row.id),
     ).toEqual(["inner-term"]);
   });
-  describe("a workspace whose sessions are all forgotten", () => {
+  describe("a workspace whose sessions are all closed or deleted", () => {
     const worked = (path: string, more: { workspace?: string; hidden?: boolean } = {}) => ({
       path,
       workspace: path,
@@ -223,8 +393,15 @@ describe("treeRows", () => {
       more: Partial<Parameters<typeof treeRows>[1]> = {},
       sessions: Session[] = [],
     ) =>
-      treeRows(sessions, { machine: "mac", filter: "", folders, terminals: [], ...more }).flatMap(
-        (row) => (row.kind === "workspace" ? [{ path: row.path, left: row.left ?? false }] : []),
+      treeRows(sessions, {
+        machine: "mac",
+        filter: "",
+        now: NOW,
+        folders,
+        terminals: [],
+        ...more,
+      }).flatMap((row) =>
+        row.kind === "workspace" ? [{ path: row.path, left: row.left ?? false }] : [],
       );
 
     it("stays in the tree after those with work, once however many folders it had", () => {
@@ -278,6 +455,7 @@ describe("treeRows", () => {
     const rows = treeRows([nested, temporary, ended, session({ id: "project", running: true })], {
       machine: "mac",
       filter: "",
+      now: NOW,
     });
     expect(rows.filter((row) => row.kind === "workspace").map((row) => row.name)).toEqual([
       "app",
@@ -296,7 +474,7 @@ describe("treeRows", () => {
     expect(nested.worktree).toBe(`${root}/repo`);
     expect(sessionCrumbs("mac", nested).map((one) => one.text)).toContain("Scratch");
     expect(
-      treeRows([nested], { machine: "mac", filter: "scratch" }).some(
+      treeRows([nested], { machine: "mac", filter: "scratch", now: NOW }).some(
         (row) => row.kind === "session",
       ),
     ).toBe(true);
@@ -306,6 +484,7 @@ describe("treeRows", () => {
     const rows = treeRows([], {
       machine: "mac",
       filter: "",
+      now: NOW,
       terminals: [
         {
           id: "t",
@@ -329,6 +508,7 @@ describe("treeRows", () => {
     const ended = treeRows([], {
       machine: "mac",
       filter: "",
+      now: NOW,
       terminals: [
         {
           id: "t",
@@ -347,6 +527,7 @@ describe("treeRows", () => {
     const rows = treeRows([session({ id: "long-id", title: "A useful name", code: "k7f3" })], {
       machine: "mac",
       filter: "k7f3",
+      now: NOW,
     });
     expect(rows.find((row) => row.kind === "session")).toMatchObject({
       id: "long-id",
@@ -355,7 +536,7 @@ describe("treeRows", () => {
     });
   });
   it("lists the machine, then each workspace with its sessions under a heading", () => {
-    const rows = treeRows([session({ id: "a" })], { machine: "mac", filter: "" });
+    const rows = treeRows([session({ id: "a" })], { machine: "mac", filter: "", now: NOW });
 
     expect(outline(rows)).toEqual([
       "environment mac -",
@@ -368,7 +549,7 @@ describe("treeRows", () => {
   it("lists the sessions of a workspace's own folder with those of its worktrees, which rest folded", () => {
     const rows = treeRows(
       [session({ id: "a", started: 2 }), session({ id: "b", started: 1, worktree: FIX, cwd: FIX })],
-      { machine: "mac", filter: "" },
+      { machine: "mac", filter: "", now: NOW },
     );
 
     expect(outline(rows)).toEqual([
@@ -385,7 +566,12 @@ describe("treeRows", () => {
   it("folds a workspace's sessions and its worktrees apart", () => {
     const rows = treeRows(
       [session({ id: "a", started: 2 }), session({ id: "b", started: 1, worktree: FIX, cwd: FIX })],
-      { machine: "mac", filter: "", turned: folded("worktrees:/src/app", "sessions:/src/app") },
+      {
+        machine: "mac",
+        filter: "",
+        now: NOW,
+        turned: folded("worktrees:/src/app", "sessions:/src/app"),
+      },
     );
 
     expect(outline(rows)).toEqual([
@@ -402,6 +588,7 @@ describe("treeRows", () => {
       {
         machine: "mac",
         filter: "",
+        now: NOW,
         turned: new Map([[`worktree:${FIX}`, true]]),
       },
     );
@@ -422,7 +609,12 @@ describe("treeRows", () => {
   it("hides a folded machine's and a folded workspace's rows", () => {
     expect(
       outline(
-        treeRows([session({})], { machine: "mac", filter: "", turned: folded("environment") }),
+        treeRows([session({})], {
+          machine: "mac",
+          filter: "",
+          now: NOW,
+          turned: folded("environment"),
+        }),
       ),
     ).toEqual(["environment mac +"]);
     expect(
@@ -430,6 +622,7 @@ describe("treeRows", () => {
         treeRows([session({})], {
           machine: "mac",
           filter: "",
+          now: NOW,
           turned: folded("workspace:/src/app"),
         }),
       ),
@@ -444,7 +637,7 @@ describe("treeRows", () => {
         session({ id: "i", started: 1 }),
         session({ id: "m", started: 0, released: true }),
       ],
-      { machine: "mac", filter: "" },
+      { machine: "mac", filter: "", now: NOW },
     );
     expect(rows.flatMap((row) => (row.kind === "session" ? [[row.id, row.state]] : []))).toEqual([
       ["w", "wait"],
@@ -460,7 +653,7 @@ describe("treeRows", () => {
         session({ id: "a", started: 2, agent: "codex" }),
         session({ id: "b", started: 1, cwd: "/src/app/crates/web" }),
       ],
-      { machine: "mac", filter: "" },
+      { machine: "mac", filter: "", now: NOW },
     );
     expect(rows.flatMap((row) => (row.kind === "session" ? [[row.name, row.agent]] : []))).toEqual([
       ["Session", "Codex"],
@@ -474,6 +667,7 @@ describe("treeRows", () => {
         treeRows([session({ id: "a" })], {
           machine: "mac",
           filter,
+          now: NOW,
           narrowed: folded("workspace:/src/app"),
         }),
       );
@@ -484,6 +678,7 @@ describe("treeRows", () => {
     const rows = treeRows([session({ id: "a" })], {
       machine: "mac",
       filter: "",
+      now: NOW,
       unfolded: true,
       turned: folded("sessions:/src/app"),
       worktrees: new Map([["/src/app", [{ path: FIX, name: "fix" }]]]),
@@ -518,7 +713,7 @@ describe("treeRows", () => {
         }),
         session({ id: "b", started: 1, worktree: FIX, cwd: FIX }),
       ],
-      { machine: "mac", filter: "CODEX", turned: folded("environment") },
+      { machine: "mac", filter: "CODEX", now: NOW, turned: folded("environment") },
     );
     expect(outline(rows)).toEqual([
       "environment mac -",
@@ -593,7 +788,7 @@ describe("machineName", () => {
 it("uses the session title in the tree and tab and finds it by name", () => {
   const named = { ...session({}), title: "Fix the login" };
   expect(sessionName(named)).toBe("Fix the login");
-  const rows = treeRows([named], { machine: "test", filter: "login" });
+  const rows = treeRows([named], { machine: "test", filter: "login", now: NOW });
   expect(rows.filter((row) => row.kind === "session")).toMatchObject([{ name: "Fix the login" }]);
 });
 
@@ -706,7 +901,7 @@ describe("where a row's new session starts", () => {
           scratch: { root, directory: root, temporary: false },
         }),
       ],
-      { machine: "mac", filter: "" },
+      { machine: "mac", filter: "", now: NOW },
     );
     const startIn = (id: string) => {
       const row = rows.find((one) => one.kind === "session" && one.id === id);

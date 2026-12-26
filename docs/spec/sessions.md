@@ -1,14 +1,29 @@
 # Sessions
 
-Stopping a session ends its agent and keeps the session in the tree. Its
+A running session can be put to sleep, closed, and then deleted. Asleep, it
+stays where it is in the tree and goes on when it is next sent something. Closing a session
+ends its agent and moves the session to the archive. Its
 conversation can still be opened and read after the host has ended or the
-machine has restarted. A stopped conversation accepts no prompts or answers
-to old permission requests. A stopped or sleeping session can be forgotten,
-after the user confirms: it leaves the tree and its log is deleted, while its
-agent's own record stays for a new session to resume. A sleeping one is not
-woken for it.
+machine has restarted. A closed conversation accepts no prompts or answers
+to old permission requests. A closed session can be deleted, after the user
+confirms: it leaves the archive and its log is deleted, while its
+agent's own record stays for a new session to resume.
 
-A workspace stays in the tree once its last session is forgotten, so work can
+The archive, below the workspaces and Scratch in the tree, lists the closed
+sessions of every workspace by when each was closed: in days, then weeks,
+months and years, the longer ago the coarser. Each names the workspace it was
+in, and continuing it brings it back there. All that was closed in one of
+these periods, all that was closed up to one of them or up to one session, or
+the whole archive can be deleted together, after the user confirms. While the
+tree is filtered, that deletes only what the filter shows. The archive
+keeps a session until the user deletes it.
+
+A session that failed or was interrupted stays in its workspace until it is
+continued or closed. One that does not run, asleep or ended, and has been left
+untouched for the days `kept_days` of the `[sessions]` setting says, `7` by
+default, is closed by itself; `0` closes none.
+
+A workspace stays in the tree once its last session is closed, so work can
 start there again, until the user takes it out. It returns when a session
 starts there. Its folder is offered to start in either way, while it exists.
 A folder can also be put in the tree before anything has started in it.
@@ -29,12 +44,12 @@ A conversation offers the session's paths after `@`, opens what the user
 clicks in it, and attaches, opens and copies images, as [the Chat's requests
 of its host](chat-host.md) say.
 
-A stopped conversation can be continued from the agent's own record, in a
+A closed conversation can be continued from the agent's own record, in a
 new running session with the same agent and working folder. The cached
-conversation of the stopped session stays available by its full id. The tree
+conversation of the closed session stays available by its full id. The tree
 and the command picker show the conversation once, as its latest session, and
-the view it was continued from shows that session in its place. Forgetting a
-session also forgets the ended ones its conversation went on from.
+the view it was continued from shows that session in its place. Deleting a
+session also deletes the ended ones its conversation went on from.
 
 Continuing a cached conversation uses the agent program and launch settings it started with,
 even if the machine's named agent configuration has since changed or been
@@ -71,7 +86,7 @@ streams accept the code wherever they accept an Adroit session id; a code
 names the conversation's latest session, while an older session's full id
 still opens that older record.
 
-Under each workspace the tree lists its files, every session, terminal and
+Under each workspace the tree lists its files, every session not closed, terminal and
 [editor](editors.md) in it, its worktrees included, and then its worktrees, each
 with its own. A session holds the terminals and editors opened from it, which
 are listed among the workspace's too. Each of these lists can be left out of
@@ -79,9 +94,8 @@ the tree, which the window remembers. A workspace, a worktree and each list
 tell how many of each kind run in them.
 
 The sessions, terminals or editors that run in a workspace, a worktree or the
-whole tree can be stopped together, after the user confirms. So can the
-stopped sessions there be forgotten together; those asleep, interrupted,
-failed or moved elsewhere stay, to be forgotten one by one.
+whole tree can be closed together, after the user confirms, those asleep,
+interrupted or failed included.
 
 A worktree other than the main one can be deleted from the tree, after the
 user confirms. What is not committed in it goes with it; its branch and
@@ -91,7 +105,7 @@ them cannot be closed. The machine refuses it while a session runs
 or starts in it, and starts none there while it goes.
 
 The tree distinguishes starting a host, working on a turn, waiting for the
-user, idle, sleeping, failed and stopped conversations. A conversation whose
+user, idle, sleeping, failed and closed conversations. A conversation whose
 agent ended its turn but left work running in the background is shown apart
 from an idle one, where the agent reports such work. A host lost unexpectedly is
 shown as interrupted and can be continued from the agent's record.
@@ -107,7 +121,7 @@ The sessions of every machine that need the user stay in sight below the
 tree, whatever is folded or filtered in it: those waiting for an answer and
 those with an unread turn, whether it completed or failed. Keys step through
 them. One leaves the list once it is answered or read, or once its session
-sleeps or is stopped; the tree still marks its unread turn. An interrupted
+sleeps or is closed; the tree still marks its unread turn. An interrupted
 session is not listed there; the tree marks it.
 
 While a window is not focused, it tells the user in a system notification
@@ -137,13 +151,14 @@ again.
 An idle session can sleep without ending its conversation. Its cached history
 stays readable; opening it or initializing a client does not start the agent.
 New input wakes it with the same id and code, saved launch settings and the
-current host program. A stopped conversation stays stopped until explicitly
-continued. Sleeping sessions do not hold a system-sleep inhibitor or expire
-with the stopped-session retention period.
+current host program. A closed conversation stays closed until explicitly
+continued. Sleeping sessions do not hold a system-sleep inhibitor.
 
 The `[sessions]` setting `idle_seconds` defaults to `1800`; `0` disables
-automatic session sleep for newly started hosts. A session can also be put to sleep
-when its workspace moves to another environment, whatever this setting says.
+automatic session sleep for newly started hosts. The user can put a session to
+sleep at any time, and one is put to sleep when its workspace moves to another
+environment, whatever this setting says. One that cannot sleep now says why,
+and the window offers to close it instead.
 Sleeping requires a positive
 adapter checkpoint with no pending requests, user questions or background
 work. Agents without that support stay running.
@@ -163,7 +178,7 @@ generation cannot authorize a terminal that starts late. The runner's death
 alone does not release native children still running in its process group.
 Retention keeps the source session's saved launch and identity until the
 native reservation has been resolved. Once completion is observed, the
-source follows the ordinary stopped-session retention period.
+source is closed after a time untouched as any other session is.
 
 A failed or closed terminal's pending generation can be explicitly revoked
 without restarting its coordinator. Revocation cannot displace a live native
@@ -201,10 +216,10 @@ agent takes it in, while the agent starts and after its conversation opens. One
 the agent refuses stays in the conversation, saying why, to send again.
 
 When an agent needs its account signed in, whether as a session starts, as a
-stopped one is continued or during a turn, the window offers to sign in
+closed one is continued or during a turn, the window offers to sign in
 rather than only saying it failed. The sign-in runs in a terminal, as
 [a profile's](profiles.md) does. Once it ends with the account signed in, the
-window goes on by itself: a stopped session is continued, the offer to sign in
+window goes on by itself: a closed session is continued, the offer to sign in
 goes from every conversation it shows of that account, and the prompt that
 waited for it can be sent again. The offer also goes once the agent works
 again. The user can also say that the sign-in is done, and does so for an

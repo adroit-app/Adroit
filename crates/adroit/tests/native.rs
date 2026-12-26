@@ -56,6 +56,18 @@ fn native_server(state: &State) -> Coordinator {
     )
 }
 
+/// Whether the session `id` could be deleted, and was.
+async fn deleted(sessions: &Sessions, id: &str) -> bool {
+    let request = SessionsRequest::Forget {
+        id: id.into(),
+        more: vec![],
+    };
+    matches!(
+        sessions.answer(request).await,
+        SessionsReply::Forgotten { .. }
+    )
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_machine_opens_and_recovers_native_terminals_without_exposing_provider_commands() {
     let state = State::new().await;
@@ -195,6 +207,7 @@ fn sessions_in(dir: &Path) -> Sessions {
         worktrees: Arc::new(NoWorktrees),
         surroundings: None,
         asked: Default::default(),
+        archive: Default::default(),
     }
 }
 
@@ -525,13 +538,8 @@ async fn a_native_terminal_excludes_acp_writers_survives_ctrl_c_and_preserves_na
             .is_err()
     );
     assert!(
-        !state
-            .sessions
-            .sweep(Duration::ZERO)
-            .await
-            .unwrap()
-            .contains(&original),
-        "retention must keep the native writer's saved launch and conversation identity"
+        !deleted(&state.sessions, &original).await,
+        "a live native writer keeps its saved launch and conversation identity"
     );
     assert!(
         state
@@ -734,14 +742,7 @@ async fn retention_resolves_a_finished_native_generation_that_is_not_resumed() {
     .await;
     eventually(
         "finished native generation retained no longer",
-        async || {
-            state
-                .sessions
-                .sweep(Duration::ZERO)
-                .await
-                .unwrap()
-                .contains(&source)
-        },
+        async || deleted(&state.sessions, &source).await,
     )
     .await;
     assert!(

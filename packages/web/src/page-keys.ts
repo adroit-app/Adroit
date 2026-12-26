@@ -46,10 +46,12 @@ export interface KeyParts {
   /** Restarts, after asking, `what` on the machine `machine`, or else on the window's. */
   restart?(what: Restarted, machine: string | undefined): void;
   /**
-   * Stops the session, terminal or editor of the tree row selected, or the one
-   * shown; forgets a session already stopped. `area` is where it was asked for.
+   * Puts the session of the tree row selected, or the one shown, to sleep, closes
+   * one that rests and deletes one closed; ends a terminal or an editor. `area` is
+   * where it was asked for.
    */
   stop?(row: Row | undefined, area: Area): void;
+  close?(row: Row | undefined): void;
   forget?(row: Row | undefined): void;
   /** Zooms the window a level in or out, or back to the zoom the settings keep. */
   zoom?(step: 1 | -1 | 0): void;
@@ -131,6 +133,8 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         return;
       case "program.stop":
         return parts.stop?.(selectedRow(frame), area);
+      case "session.close":
+        return parts.close?.(selectedRow(frame));
       case "session.forget":
         return parts.forget?.(selectedRow(frame));
       case "server.restart":
@@ -233,7 +237,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       event.preventDefault();
       event.stopPropagation();
       took.add(event);
-      // Held down, the keys that stop a session would go on to forget it.
+      // Held down, the keys that put a session to sleep would go on to close and delete it.
       if ((action === "keys.open" || action === "program.stop") && event.repeat) return;
       run(action, area);
     }

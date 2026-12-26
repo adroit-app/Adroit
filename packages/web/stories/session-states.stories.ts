@@ -37,7 +37,7 @@ const STANDS: Record<SessionState, [Partial<Session>, when: string, Motion]> = {
   ],
   stopped: [
     { state: "stopped", running: false },
-    "The user stopped it; Continue resumes it",
+    "Closed, and kept in the archive; Continue resumes it",
     "never",
   ],
   suspended: [
@@ -141,6 +141,7 @@ export const EveryState: StoryObj = {
   },
   play: ({ canvasElement }) => {
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    canvasElement.querySelector<HTMLElement>('[data-key="archive"]')?.click();
     const shapes = new Set<string | undefined>();
     for (const { stands, motion, unread, read } of ROWS)
       for (const session of [unread, read]) {

@@ -13,28 +13,28 @@ try {
   const asked = page.locator("dialog[open]");
   const session = page.locator('.sidebar [data-key="session:c8wd"]');
   const ask = async (theme = "light") => {
-    await page.goto(`${base}?id=tree--stopped-twice&viewMode=story&globals=theme:${theme}`);
+    await page.goto(`${base}?id=tree--ended-step-by-step&viewMode=story&globals=theme:${theme}`);
     await asked.waitFor();
   };
 
   for (const theme of ["light", "dark"]) {
     await ask(theme);
-    assert.deepEqual(await asked.locator("button kbd").allTextContents(), ["f", "Esc"]);
+    assert.deepEqual(await asked.locator("button kbd").allTextContents(), ["d", "Esc"]);
     await page.screenshot({ path: `dist/shots/answer-keys-${theme}.png` });
   }
   await asked.getByRole("button", { name: "Cancel", exact: true }).waitFor();
 
-  await page.keyboard.press("d");
-  await page.keyboard.press("Control+f");
+  await page.keyboard.press("f");
+  await page.keyboard.press("Control+d");
   assert.equal(await asked.count(), 1, "a key for neither answer leaves it open");
 
   await page.keyboard.press("Escape");
   await asked.waitFor({ state: "detached" });
-  assert.equal(await session.count(), 1, "Escape forgets nothing");
+  assert.equal(await session.count(), 1, "Escape deletes nothing");
 
   await ask();
   await asked.locator(".view-body").click();
-  await page.keyboard.press("f");
+  await page.keyboard.press("d");
   await asked.waitFor({ state: "detached" });
   await session.waitFor({ state: "detached" });
 

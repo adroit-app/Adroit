@@ -305,6 +305,14 @@ pub async fn end(state: &Path, name: &str, as_json: bool) -> Result<(), Failure>
     report(&connection, &id, as_json).await
 }
 
+pub async fn sleep(state: &Path, name: &str, as_json: bool) -> Result<(), Failure> {
+    let connection = link(state).await?;
+    let sessions = listed(&connection).await?;
+    let id = resolve(&sessions, name)?.id.clone();
+    changed(ask(&connection, SessionsRequest::Sleep { id: id.clone() }).await)?;
+    report(&connection, &id, as_json).await
+}
+
 pub async fn events(state: &Path, name: &str, from: u64, follow: bool) -> Result<(), Failure> {
     let connection = link(state).await?;
     let sessions = listed(&connection).await?;
@@ -364,7 +372,16 @@ pub async fn forget(state: &Path, name: &str, as_json: bool) -> Result<(), Failu
         return Err(format!("{name} still runs; end it first").into());
     }
     let id = session.id.clone();
-    changed(ask(&connection, SessionsRequest::Forget { id: id.clone() }).await)?;
+    changed(
+        ask(
+            &connection,
+            SessionsRequest::Forget {
+                id: id.clone(),
+                more: vec![],
+            },
+        )
+        .await,
+    )?;
     if as_json {
         print(&json!({"forgotten": id}));
     }

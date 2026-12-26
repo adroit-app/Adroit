@@ -65,12 +65,16 @@ try {
 
   await tree();
   await swipe(RUNNING, -120);
-  assert.deepEqual(await offered(), ["More", "Stop"], "a swiped session offers its actions");
+  assert.deepEqual(
+    await offered(),
+    ["More", "Sleep", "Close"],
+    "a swiped session offers its actions",
+  );
   assert.equal(await told(), "", "a swipe opens nothing");
   await page.waitForTimeout(250);
   const [rowBox, stopBox] = [
     await row(RUNNING).boundingBox(),
-    await actions.getByRole("button", { name: "Stop" }).boundingBox(),
+    await actions.getByRole("button", { name: "Sleep" }).boundingBox(),
   ];
   assert.ok(rowBox && stopBox);
   assert.ok(stopBox.width >= 44 && stopBox.height >= 44, "the actions are wide enough to tap");
@@ -93,13 +97,22 @@ try {
   await swipe(RUNNING, -120);
   await page.getByPlaceholder("Filter").fill("map");
   await page.waitForTimeout(50);
-  assert.deepEqual(await offered(), ["More", "Stop"], "the actions stay as the tree is redrawn");
-  await actions.getByRole("button", { name: "Stop" }).tap();
+  assert.deepEqual(
+    await offered(),
+    ["More", "Sleep", "Close"],
+    "the actions stay as the tree is redrawn",
+  );
+  await actions.getByRole("button", { name: "Sleep" }).tap();
   await actions.waitFor({ state: "detached" });
-  await page.locator(`${list} > [data-key="${RUNNING}"][data-ended]`).waitFor();
+  await page.locator(`${list} > [data-key="${RUNNING}"][data-stage="resting"]`).waitFor();
   await swipe(RUNNING, -120);
-  assert.deepEqual(await offered(), ["More", "Forget…"], "a stopped session is forgotten instead");
-  await actions.getByRole("button", { name: "Forget…" }).tap();
+  assert.deepEqual(await offered(), ["More", "Close"], "a sleeping session is closed instead");
+  await actions.getByRole("button", { name: "Close" }).tap();
+  await actions.waitFor({ state: "detached" });
+  await page.locator(`${list} > [data-key="${RUNNING}"][data-stage="closed"]`).waitFor();
+  await swipe(RUNNING, -120);
+  assert.deepEqual(await offered(), ["More", "Delete…"], "a closed session is deleted instead");
+  await actions.getByRole("button", { name: "Delete…" }).tap();
   await page.locator("dialog[open]").waitFor();
 
   await tree();

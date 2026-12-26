@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { entryAction, revealLabel, rowEntries, swipeEntries } from "./row-menu.ts";
 
 describe("what a tree row's menu offers", () => {
-  it("opens, names, starts beside and stops a session, in groups drawn apart", () => {
+  it("opens, names, starts beside, puts to sleep and closes a session, in groups drawn apart", () => {
     expect(rowEntries({ kind: "session", name: "Fix the bug" })).toEqual([
       { label: "Open", open: "here" },
       { label: "Open in new tab", open: "tab" },
@@ -10,19 +10,32 @@ describe("what a tree row's menu offers", () => {
       { label: "Copy name", copy: "Fix the bug" },
       { label: "New session here", start: true, apart: true },
       { label: "Terminal here", action: "terminal.new_tab" },
-      { label: "Stop", action: "program.stop", apart: true },
+      { label: "Sleep", action: "program.stop", icon: "moon", mild: true, apart: true },
+      { label: "Close", action: "session.close" },
     ]);
   });
 
-  it("forgets an ended session instead of stopping it, last and apart", () => {
-    expect(rowEntries({ kind: "session", name: "Fix the bug", ended: true }).slice(-1)).toEqual([
-      { label: "Forget…", action: "session.forget", apart: true },
-    ]);
-  });
+  /** What the menu of a session offers below what starts beside it, with the action whose keys it shows. */
+  const last = (stage: "running" | "resting" | "closed") =>
+    rowEntries({
+      kind: "session",
+      name: "Fix the bug",
+      stage,
+      ...(stage === "closed" ? { acts: [{ label: "Delete this and older…", icon: "trash" }] } : {}),
+    })
+      .slice(6)
+      .map((entry) => [entry.label, entryAction(entry)]);
 
-  it("forgets with the keys that stop, as they do to an ended session", () => {
-    expect(entryAction({ label: "Forget…", action: "session.forget" })).toBe("program.stop");
-    expect(entryAction({ label: "Rename", action: "session.rename" })).toBe("session.rename");
+  it("closes a session that rests, and deletes one closed, with the keys that put one to sleep", () => {
+    expect(last("running")).toEqual([
+      ["Sleep", "program.stop"],
+      ["Close", "session.close"],
+    ]);
+    expect(last("resting")).toEqual([["Close", "program.stop"]]);
+    expect(last("closed")).toEqual([
+      ["Delete…", "program.stop"],
+      ["Delete this and older…", undefined],
+    ]);
   });
 
   it("names the keys that start in a tab, as it does", () => {
@@ -159,13 +172,12 @@ describe("what the file manager is asked for", () => {
 });
 
 describe("what swiping a tree row offers", () => {
-  it("stops a session, and forgets one that has ended", () => {
-    expect(swipeEntries({ kind: "session", name: "Fix the bug" })).toEqual([
-      { label: "Stop", action: "program.stop" },
-    ]);
-    expect(swipeEntries({ kind: "session", name: "Fix the bug", ended: true })).toEqual([
-      { label: "Forget…", action: "session.forget" },
-    ]);
+  it("puts to sleep or closes a session, closes one that rests, and deletes one closed", () => {
+    const offered = (stage: "running" | "resting" | "closed") =>
+      swipeEntries({ kind: "session", name: "Fix the bug", stage })?.map((entry) => entry.label);
+    expect(offered("running")).toEqual(["Sleep", "Close"]);
+    expect(offered("resting")).toEqual(["Close"]);
+    expect(offered("closed")).toEqual(["Delete…"]);
   });
 
   it("stops a terminal while it runs", () => {
@@ -180,6 +192,7 @@ describe("what swiping a tree row offers", () => {
       "environment",
       "workspace",
       "group",
+      "archive",
       "worktree",
       "file",
       "directory",

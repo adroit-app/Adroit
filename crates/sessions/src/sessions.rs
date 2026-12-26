@@ -30,6 +30,7 @@ use adroit_processes::Stop;
 use crate::refusal::Refusal;
 use crate::worktrees::Worktrees;
 
+mod archive;
 mod native;
 mod processes;
 mod profiles;
@@ -97,6 +98,7 @@ pub struct Sessions {
     /// The environment these sessions are in, when a server keeps one.
     pub surroundings: Option<Arc<dyn crate::surroundings::Surroundings>>,
     pub asked: processes::Asked,
+    pub archive: archive::Archive,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -158,6 +160,9 @@ struct Record {
     // Older hosts cannot retain their own stop reason.
     #[serde(default)]
     stopped: bool,
+    /// When it was closed, in milliseconds since the Unix epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    closed: Option<u64>,
 }
 
 #[derive(Default)]
@@ -372,7 +377,7 @@ impl Sessions {
                 Ok(session) => SessionsReply::Renamed { session },
                 Err(reason) => SessionsReply::Refused { reason },
             },
-            SessionsRequest::Forget { id } => match self.forget_ended(&id).await {
+            SessionsRequest::Forget { id, more } => match self.forget_ended(&id, &more).await {
                 Ok((id, earlier)) => SessionsReply::Forgotten { id, earlier },
                 Err(reason) => SessionsReply::Refused { reason },
             },
@@ -392,8 +397,12 @@ impl Sessions {
                 Ok(()) => SessionsReply::WorktreeDeleted { path },
                 Err(reason) => SessionsReply::Refused { reason },
             },
-            SessionsRequest::Stop { id } => match self.end(&id, false).await {
-                Ok(_) => SessionsReply::Stopped { id },
+            SessionsRequest::Sleep { id } => match self.sleep(&id).await {
+                Ok(()) => SessionsReply::Slept { id },
+                Err(reason) => SessionsReply::Refused { reason },
+            },
+            SessionsRequest::Stop { id } => match self.close(&id).await {
+                Ok(()) => SessionsReply::Stopped { id },
                 Err(reason) => SessionsReply::Refused { reason },
             },
             SessionsRequest::Processes { id } => self
@@ -494,21 +503,33 @@ impl Sessions {
         if let Some(viewer) = viewer {
             crate::views::validate(viewer)?;
         }
-        let statuses = self.statuses().await?;
-        let mut codes = crate::codes::by_session(&self.dir)?;
         let grouping = self.groups();
+        let mut known = self.archive.known(&self.dir, grouping.as_ref())?;
+        let statuses = statuses_but(&self.dir, &known.sessions).await?;
+        let mut codes = crate::codes::by_session(&self.dir)?;
         let mut sessions: Vec<Session> = statuses
             .into_iter()
             .map(|(record, status)| {
                 let code = codes.remove(&record.id);
                 let mut session = session(record, status, &self.dir, code, grouping.as_ref());
-                if let Some(viewer) = viewer {
+                // What windows read is remembered for a while only, and a closed
+                // session is kept past that.
+                if let Some(viewer) = viewer.filter(|_| session.closed.is_none()) {
                     session.unread =
                         session.completed > crate::views::read(&self.dir, &session.id, viewer)?;
                 }
                 Ok(session)
             })
             .collect::<io::Result<Vec<_>>>()?;
+        self.archive.keep(&known, &sessions);
+        sessions.extend(
+            std::mem::take(&mut known.sessions)
+                .into_values()
+                .map(|mut session| {
+                    session.code = codes.remove(&session.id);
+                    session
+                }),
+        );
         sessions.sort_by(|a, b| (a.started, &a.id).cmp(&(b.started, &b.id)));
         Ok(sessions)
     }
@@ -808,6 +829,7 @@ impl Sessions {
             launch_barrier: false,
             mcp_secret: None,
             stopped: false,
+            closed: None,
         };
         let mut continued_from = name_source.map(str::to_string);
         if let Some(source) = name_source {
@@ -1290,6 +1312,7 @@ impl Sessions {
             .map_err(|_| "the session did not stop in time".to_string())??;
         record.released = released;
         record.stopped = true;
+        record.closed.get_or_insert_with(now);
         record.mcp_secret = None;
         write_record(&path, &record)
             .map_err(|e| format!("the session stopped but could not be marked released: {e}"))?;
@@ -1301,6 +1324,72 @@ impl Sessions {
             cwd: record.cwd,
             session,
         })
+    }
+
+    /// Puts the running session `id` to sleep, or says why it cannot, in
+    /// words for the user.
+    async fn sleep(&self, id: &str) -> Result<(), String> {
+        let id = self.resolve(id)?;
+        let missing = || format!("there is no session {id}");
+        if !moving::plain(&id) {
+            return Err(missing());
+        }
+        let _wake = self.wake_lock(&id).await?;
+        self.recover_wake(&id).await?;
+        let record = self.record(&id).ok_or_else(missing)?;
+        if sleeping::kept(&self.dir, &record).is_some() {
+            return Ok(());
+        }
+        if !listens(&self.socket(&id)) {
+            return Err("it does not run".into());
+        }
+        if record.pid.is_none() {
+            return Err("it was started by an earlier version and cannot sleep".into());
+        }
+        self.put_to_sleep(&record).await
+    }
+
+    /// Closes the session `id`, whether its agent runs, sleeps or has ended.
+    async fn close(&self, id: &str) -> Result<(), String> {
+        let id = self.resolve(id)?;
+        if !moving::plain(&id) {
+            return Err(format!("there is no session {id}"));
+        }
+        if !self.close_ended(&id).await? {
+            self.end(&id, false).await?;
+        }
+        Ok(())
+    }
+
+    /// Closes the session `id` if its agent ended without being told to, as
+    /// one that failed or was interrupted; whether it was such a one.
+    async fn close_ended(&self, id: &str) -> Result<bool, String> {
+        let _wake = self.wake_lock(id).await?;
+        self.recover_wake(id).await?;
+        let mut record = self
+            .record(id)
+            .ok_or_else(|| format!("there is no session {id}"))?;
+        if record.stopped
+            || record.released
+            || sleeping::retained(&self.dir, &record).is_some()
+            || !gone(&self.socket(id))
+            || host_may_run(&record)
+        {
+            return Ok(false);
+        }
+        self.forgettable(&record, None)?;
+        self.remember(&record, false);
+        record.stopped = true;
+        record.closed.get_or_insert_with(now);
+        record.mcp_secret = None;
+        write_record(&self.dir.join(format!("{id}.json")), &record).map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    fn record(&self, id: &str) -> Option<Record> {
+        std::fs::read(self.dir.join(format!("{id}.json")))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
     }
 
     /// Stops the session `id` only if it still sleeps, so that one woken
@@ -1328,6 +1417,7 @@ impl Sessions {
             .ok_or_else(|| "the session has no saved agent identity".to_string())?;
         record.stopped = true;
         record.released = released;
+        record.closed.get_or_insert_with(now);
         record.mcp_secret = None;
         write_record(&self.dir.join(format!("{}.json", record.id)), record)
             .map_err(|e| e.to_string())?;
@@ -1491,30 +1581,33 @@ impl Sessions {
         Ok(found)
     }
 
-    /// Removes every session no host serves whose record and log were last
-    /// written longer than `idle` ago, with its images, and names those
-    /// removed. Its conversation stays in the agent's own record, which a
-    /// new session can resume.
-    pub async fn sweep(&self, idle: Duration) -> io::Result<Vec<String>> {
-        let mut removed = Vec::new();
+    /// Closes every session that sleeps, failed or was interrupted, and whose
+    /// files were last written longer than `idle` ago, and names those closed.
+    pub async fn close_idle(&self, idle: Duration) -> io::Result<Vec<String>> {
+        let mut closed = Vec::new();
         for (record, status) in self.statuses().await? {
             // A host that could not be asked may still run: only one known
-            // gone lets its session go.
-            if sleeping::retained(&self.dir, &record).is_some()
-                || status.is_some()
-                || !gone(&self.socket(&record.id))
-                || moving::journaled(&self.dir, &record.id)
-                || native::keeps_source(&self.dir, &record.id)?
+            // gone lets its session be closed.
+            if self.forgettable(&record, status.as_ref()).is_err()
                 || !self.idle_for(&record.id, idle)
+                || session(record.clone(), None, &self.dir, None, None)
+                    .closed
+                    .is_some()
             {
                 continue;
             }
-            self.remember(&record, false);
-            self.forget(&record.id);
-            removed.push(record.id);
+            let ended = if sleeping::retained(&self.dir, &record).is_some() {
+                self.end_sleeping(&record.id).await.map(|()| true)
+            } else {
+                self.close_ended(&record.id).await
+            };
+            // One that cannot be closed now is looked at again next time.
+            if ended == Ok(true) {
+                closed.push(record.id);
+            }
         }
-        removed.sort();
-        Ok(removed)
+        closed.sort();
+        Ok(closed)
     }
 
     fn add_folder(&self, path: &str) -> Result<String, String> {
@@ -1568,22 +1661,43 @@ impl Sessions {
         Ok(asleep)
     }
 
-    /// Forgets the session `id` as a sweep would, without waiting for it to
-    /// lie idle: only once it has ended or while it sleeps. The ended ones its
-    /// conversation went on from go with it, as the list would show the last
-    /// of them in its place; their ids follow its own.
-    async fn forget_ended(&self, id: &str) -> Result<(String, Vec<String>), String> {
-        let resolved = self.resolve(id)?;
-        let saved = std::fs::read(self.dir.join(format!("{resolved}.json")))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Record>(&bytes).ok());
+    /// Deletes the session `id`, only once it has ended or while it sleeps,
+    /// and those of `more` that can be. The ended ones a conversation went on
+    /// from go with it, as the list would show the last of them in its place.
+    /// The ids of all that went with `id` follow its own.
+    async fn forget_ended(
+        &self,
+        id: &str,
+        more: &[String],
+    ) -> Result<(String, Vec<String>), String> {
         // It is listed as asleep a moment before its host has ended.
-        if let Some(saved) = saved
+        if let Some(saved) = self.record(&self.resolve(id)?)
             && sleeping::kept(&self.dir, &saved).is_some()
         {
             sleeping::wait_ended(&self.dir, &saved).await?;
         }
+        // Every host is asked how it stands once, however many are deleted.
         let mut statuses = self.statuses().await.map_err(|error| error.to_string())?;
+        let codes = crate::codes::by_session(&self.dir).map_err(|error| error.to_string())?;
+        let (id, mut gone_with_it) = self.forget_among(&mut statuses, &codes, id).await?;
+        for other in more {
+            if let Ok((other, earlier)) = self.forget_among(&mut statuses, &codes, other).await {
+                gone_with_it.push(other);
+                gone_with_it.extend(earlier);
+            }
+        }
+        Ok((id, gone_with_it))
+    }
+
+    /// Deletes the session `id` as `statuses` told of it, taking those that
+    /// went out of them.
+    async fn forget_among(
+        &self,
+        statuses: &mut Vec<(Record, Option<HostStatus>)>,
+        codes: &BTreeMap<String, String>,
+        id: &str,
+    ) -> Result<(String, Vec<String>), String> {
+        let resolved = self.resolve(id)?;
         let at = statuses
             .iter()
             .position(|(record, _)| record.id == resolved)
@@ -1593,10 +1707,9 @@ impl Sessions {
         if sleeping::retained(&self.dir, &record).is_some() {
             self.end_sleeping(&record.id).await?;
         }
-        let codes = crate::codes::by_session(&self.dir).map_err(|error| error.to_string())?;
         let code = codes.get(&record.id);
         let mut gone_with_it = Vec::new();
-        for (earlier, status) in &statuses {
+        for (earlier, status) in statuses.iter() {
             if code.is_some()
                 && codes.get(&earlier.id) == code
                 && (earlier.started, &earlier.id) < (record.started, &record.id)
@@ -1608,6 +1721,7 @@ impl Sessions {
                 gone_with_it.push(earlier.id.clone());
             }
         }
+        statuses.retain(|(other, _)| !gone_with_it.contains(&other.id));
         self.remember(&record, false);
         self.forget(&record.id);
         Ok((record.id, gone_with_it))
@@ -1739,10 +1853,23 @@ pub async fn runs_in(dir: impl AsRef<Path>, folder: impl AsRef<Path>) -> io::Res
 
 /// Every session recorded, with what its host tells of itself.
 async fn statuses(dir: &Path) -> io::Result<Vec<(Record, Option<HostStatus>)>> {
+    statuses_but(dir, &BTreeMap::new()).await
+}
+
+/// What `statuses` tells, but for the sessions `known`.
+async fn statuses_but(
+    dir: &Path,
+    known: &BTreeMap<String, Session>,
+) -> io::Result<Vec<(Record, Option<HostStatus>)>> {
     let mut records = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
-        if path.extension().is_none_or(|ext| ext != "json") {
+        if path.extension().is_none_or(|ext| ext != "json")
+            || path
+                .file_name()
+                .and_then(|name| name.to_str()?.split('.').next())
+                .is_some_and(|id| known.contains_key(id))
+        {
             continue;
         }
         let bytes = match std::fs::read(&path) {
@@ -1868,7 +1995,11 @@ fn session(
     } else {
         SessionState::Stopped
     };
+    let closed = matches!(state, SessionState::Stopped | SessionState::Released)
+        .then(|| record.closed.or_else(|| last_written(dir, &record.id)))
+        .flatten();
     Session {
+        closed,
         scratch: grouping.and_then(|grouping| grouping.place(Path::new(&record.cwd))),
         title: crate::labels::title(dir, &record.id),
         code,
@@ -1890,6 +2021,22 @@ fn session(
         waiting,
         released: record.released,
     }
+}
+
+/// When the record of the session `id` or what its host told was last
+/// written, in milliseconds since the Unix epoch: about when it was closed,
+/// for one closed before that was recorded.
+fn last_written(dir: &Path, id: &str) -> Option<u64> {
+    ["json", "host.json"]
+        .iter()
+        .filter_map(|ext| {
+            let at = std::fs::metadata(dir.join(format!("{id}.{ext}")))
+                .and_then(|meta| meta.modified())
+                .ok()?;
+            let since = at.duration_since(UNIX_EPOCH).ok()?;
+            u64::try_from(since.as_millis()).ok()
+        })
+        .max()
 }
 
 /// Reads a live host's identity, including hosts that predate the saved
@@ -2320,6 +2467,7 @@ mod tests {
             worktrees: Arc::new(Made::default()),
             surroundings: None,
             asked: Default::default(),
+            archive: Default::default(),
         };
         std::fs::create_dir(&sessions.dir).unwrap();
         (sessions, dir)
@@ -2548,6 +2696,7 @@ mod tests {
             launch_barrier: false,
             mcp_secret: None,
             stopped: false,
+            closed: None,
         };
         let json = sessions.dir.join(format!("{id}.json"));
         let log = sessions.dir.join(format!("{id}.jsonl"));
@@ -2559,6 +2708,19 @@ mod tests {
         for path in [json, log, blobs] {
             File::open(path).unwrap().set_modified(at).unwrap();
         }
+    }
+
+    /// A session whose host went without closing it, its turn left as `state`.
+    fn interrupted(sessions: &Sessions, id: &str, state: &str, at: SystemTime) {
+        stopped(sessions, id, at);
+        let told = sessions.dir.join(format!("{id}.host.json"));
+        let activity = serde_json::json!({"state": state, "completed": 1});
+        std::fs::write(
+            &told,
+            serde_json::json!({"hello": {"session": "kept"}, "activity": activity}).to_string(),
+        )
+        .unwrap();
+        File::open(told).unwrap().set_modified(at).unwrap();
     }
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -2591,19 +2753,213 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_stopped_session_idle_longer_than_kept_goes_with_its_images() {
+    async fn an_interrupted_or_failed_session_untouched_longer_than_kept_is_closed_and_stays_whole()
+    {
         let (sessions, _dir) = sessions(fake_host());
-        stopped(&sessions, "old", SystemTime::now() - 40 * DAY);
-        stopped(&sessions, "recent", SystemTime::now() - DAY);
+        let long_ago = SystemTime::now() - 40 * DAY;
+        interrupted(&sessions, "old", "idle", long_ago);
+        interrupted(&sessions, "failed", "failed", long_ago);
+        interrupted(&sessions, "recent", "idle", SystemTime::now() - DAY);
+        let before = now();
 
-        let removed = sessions.sweep(30 * DAY).await.unwrap();
+        let closed = sessions.close_idle(7 * DAY).await.unwrap();
 
-        assert_eq!(removed, ["old"]);
-        assert!(!sessions.dir.join("old.json").exists());
-        assert!(!sessions.dir.join("old.jsonl").exists());
-        assert!(!sessions.dir.join("old.blobs").exists());
-        assert!(sessions.dir.join("recent.json").exists());
-        assert!(sessions.dir.join("recent.blobs/a.png").exists());
+        assert_eq!(closed, ["failed", "old"]);
+        let listed = sessions.list().await.unwrap();
+        for one in &listed {
+            let (state, at) = (one.state.unwrap(), one.closed);
+            if one.id == "recent" {
+                assert_eq!((state, at), (SessionState::Suspended, None));
+            } else {
+                assert_eq!(state, SessionState::Stopped);
+                assert!(at.unwrap() >= before);
+            }
+        }
+        assert_eq!(listed.len(), 3);
+        assert!(sessions.dir.join("old.jsonl").exists());
+        assert!(sessions.dir.join("old.blobs/a.png").exists());
+    }
+
+    #[tokio::test]
+    async fn a_closed_session_is_kept_however_old_and_as_closed_when_it_was() {
+        let (sessions, _dir) = sessions(fake_host());
+        let long_ago = SystemTime::now() - 400 * DAY;
+        stopped(&sessions, "old", long_ago);
+
+        assert!(sessions.close_idle(7 * DAY).await.unwrap().is_empty());
+
+        let listed = sessions.list().await.unwrap();
+        let at = long_ago.duration_since(UNIX_EPOCH).unwrap().as_millis();
+        assert_eq!(listed[0].closed.map(u128::from), Some(at));
+        assert!(sessions.dir.join("old.jsonl").exists());
+    }
+
+    #[tokio::test]
+    async fn a_sleeping_session_untouched_longer_than_kept_is_closed_and_wakes_no_more() {
+        let (sessions, dir) = sessions(fake_host());
+        let old = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+        parked(&sessions, &old).await;
+
+        assert!(sessions.close_idle(DAY).await.unwrap().is_empty());
+        assert_eq!(
+            sessions.close_idle(Duration::ZERO).await.unwrap(),
+            [old.id.as_str()]
+        );
+
+        let listed = sessions.list().await.unwrap();
+        assert_eq!(listed[0].state, Some(SessionState::Stopped));
+        assert!(sessions.wake(&old.id).await.is_err());
+        assert!(sessions.dir.join(format!("{}.host.json", old.id)).exists());
+    }
+
+    #[tokio::test]
+    async fn closing_an_interrupted_session_keeps_it_as_closed() {
+        let (sessions, _dir) = sessions(fake_host());
+        interrupted(&sessions, "s", "idle", SystemTime::now());
+
+        let reply = sessions
+            .answer(SessionsRequest::Stop { id: "s".into() })
+            .await;
+
+        assert_eq!(reply, SessionsReply::Stopped { id: "s".into() });
+        let listed = sessions.list().await.unwrap();
+        assert_eq!(listed[0].state, Some(SessionState::Stopped));
+        assert!(listed[0].closed.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_running_session_sleeps_when_asked_and_wakes_as_the_same_session() {
+        let (sessions, dir) = sessions(fake_host());
+        let started = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+        let id = started.id.clone();
+
+        let reply = sessions
+            .answer(SessionsRequest::Sleep { id: id.clone() })
+            .await;
+
+        assert_eq!(reply, SessionsReply::Slept { id: id.clone() });
+        let listed = sessions.list().await.unwrap();
+        assert_eq!(listed[0].state, Some(SessionState::Sleeping));
+        assert_eq!(listed[0].closed, None);
+        assert_eq!(sessions.wake(&id).await.unwrap().id, id);
+        sessions.end(&id, false).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_session_that_cannot_sleep_now_says_why_and_runs_on() {
+        let mut host = fake_host();
+        host.push("--refuse-sleep".into());
+        let (sessions, dir) = sessions(host);
+        let started = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+
+        let refused = sessions.sleep(&started.id).await.unwrap_err();
+
+        assert!(refused.contains("its agent is working"), "{refused}");
+        assert!(sessions.list().await.unwrap()[0].running);
+        sessions.end(&started.id, false).await.unwrap();
+        let ended = sessions.sleep(&started.id).await.unwrap_err();
+        assert!(ended.contains("does not run"), "{ended}");
+    }
+
+    #[tokio::test]
+    async fn a_closed_session_is_unread_in_no_window() {
+        let (sessions, _dir) = sessions(fake_host());
+        interrupted(&sessions, "s", "idle", SystemTime::now());
+        assert!(sessions.list_for(Some("a")).await.unwrap()[0].unread);
+
+        sessions.close("s").await.unwrap();
+
+        assert!(!sessions.list_for(Some("a")).await.unwrap()[0].unread);
+    }
+
+    #[tokio::test]
+    async fn a_closed_session_is_read_once_and_again_only_when_it_changes() {
+        let (sessions, _dir) = sessions(fake_host());
+        let now = SystemTime::now();
+        for id in ["a", "b"] {
+            stopped(&sessions, id, now);
+        }
+        interrupted(&sessions, "lost", "idle", now);
+        let first = sessions.list().await.unwrap();
+        assert_eq!(sessions.archive.ids(), ["a", "b"]);
+        assert_eq!(sessions.list().await.unwrap(), first);
+
+        sessions.rename("a", "Fix the cart", false).await.unwrap();
+        let told = serde_json::json!({
+            "hello": {"session": "kept"},
+            "activity": {"state": "idle", "completed": 1},
+        });
+        std::fs::write(sessions.dir.join("b.host.json"), told.to_string()).unwrap();
+
+        let listed = sessions.list().await.unwrap();
+        let named = |id: &str| listed.iter().find(|one| one.id == id).unwrap();
+        assert_eq!(named("a").title.as_deref(), Some("Fix the cart"));
+        assert_eq!(named("b").state, Some(SessionState::Suspended));
+        assert_eq!(sessions.archive.ids(), ["a"]);
+
+        sessions
+            .answer(SessionsRequest::Forget {
+                id: "a".into(),
+                more: vec![],
+            })
+            .await;
+        assert!(
+            sessions
+                .list()
+                .await
+                .unwrap()
+                .iter()
+                .all(|one| one.id != "a")
+        );
+        assert!(sessions.archive.ids().is_empty());
+    }
+
+    #[tokio::test]
+    async fn several_sessions_are_deleted_at_once_but_for_those_that_run() {
+        let (sessions, dir) = sessions(fake_host());
+        for id in ["a", "b", "c"] {
+            stopped(&sessions, id, SystemTime::now());
+        }
+        let running = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+
+        let reply = sessions
+            .answer(SessionsRequest::Forget {
+                id: "a".into(),
+                more: vec![running.id.clone(), "missing".into(), "b".into()],
+            })
+            .await;
+
+        assert_eq!(
+            reply,
+            SessionsReply::Forgotten {
+                id: "a".into(),
+                earlier: vec!["b".into()]
+            }
+        );
+        let mut left: Vec<_> = sessions
+            .list()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|one| one.id)
+            .collect();
+        left.sort();
+        let mut kept = vec!["c".to_string(), running.id.clone()];
+        kept.sort();
+        assert_eq!(left, kept);
+        sessions.end(&running.id, false).await.unwrap();
     }
 
     #[test]
@@ -2703,14 +3059,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_stopped_session_receiving_an_image_stays() {
+    async fn an_interrupted_session_receiving_an_image_is_not_closed() {
         let (sessions, _dir) = sessions(fake_host());
-        stopped(&sessions, "old", SystemTime::now() - 40 * DAY);
+        interrupted(&sessions, "old", "idle", SystemTime::now() - 40 * DAY);
         std::fs::write(sessions.dir.join("old.blobs/upload.tmp"), "").unwrap();
 
-        let removed = sessions.sweep(30 * DAY).await.unwrap();
+        let closed = sessions.close_idle(30 * DAY).await.unwrap();
 
-        assert!(removed.is_empty());
+        assert!(closed.is_empty());
     }
 
     #[tokio::test]
@@ -2721,9 +3077,9 @@ mod tests {
             .await
             .unwrap();
 
-        let removed = sessions.sweep(Duration::ZERO).await.unwrap();
+        let closed = sessions.close_idle(Duration::ZERO).await.unwrap();
 
-        assert!(removed.is_empty());
+        assert!(closed.is_empty());
         assert!(sessions.dir.join(format!("{}.json", session.id)).exists());
     }
 
@@ -2995,7 +3351,7 @@ mod tests {
             crate::codes::assign(&sessions.dir, id, from).unwrap();
         }
 
-        let forgotten = sessions.forget_ended("a2").await.unwrap();
+        let forgotten = sessions.forget_ended("a2", &[]).await.unwrap();
         assert_eq!(forgotten, ("a2".into(), vec!["a1".into()]));
 
         let left: Vec<_> = sessions
@@ -3019,7 +3375,7 @@ mod tests {
         let state = sessions.list().await.unwrap()[0].state;
         assert_eq!(state, Some(SessionState::Sleeping));
 
-        let forgotten = sessions.forget_ended(&old.id).await.unwrap();
+        let forgotten = sessions.forget_ended(&old.id, &[]).await.unwrap();
 
         assert_eq!(forgotten, (old.id.clone(), vec![]));
         assert_eq!(sessions.list().await.unwrap(), []);
@@ -3046,7 +3402,7 @@ mod tests {
         let state = sessions.list().await.unwrap()[0].state;
         assert_eq!(state, Some(SessionState::Sleeping));
 
-        let (forgotten, ()) = tokio::join!(sessions.forget_ended(&old.id), async {
+        let (forgotten, ()) = tokio::join!(sessions.forget_ended(&old.id, &[]), async {
             tokio::time::sleep(Duration::from_millis(200)).await;
             assert!(sessions.dir.join(format!("{}.json", old.id)).exists());
             host.kill().await.unwrap();
@@ -3064,7 +3420,7 @@ mod tests {
             .await
             .unwrap();
 
-        let refused = sessions.forget_ended(&running.id).await.unwrap_err();
+        let refused = sessions.forget_ended(&running.id, &[]).await.unwrap_err();
 
         assert!(refused.contains("still runs"), "{refused}");
         assert!(sessions.list().await.unwrap()[0].running);
@@ -3116,7 +3472,10 @@ mod tests {
         std::fs::write(&path, record.to_string()).unwrap();
 
         let reply = sessions
-            .answer(SessionsRequest::Forget { id: "old".into() })
+            .answer(SessionsRequest::Forget {
+                id: "old".into(),
+                more: vec![],
+            })
             .await;
         assert_eq!(
             reply,
@@ -3603,7 +3962,7 @@ mod tests {
             sessions.is_sleeping(&old.id),
             "an interrupted wake retains its recovery path"
         );
-        assert!(sessions.sweep(Duration::ZERO).await.unwrap().is_empty());
+        assert!(sessions.close_idle(DAY).await.unwrap().is_empty());
         sessions.host.push("--bind-before-ready".into());
         let waking = tokio::time::timeout(Duration::from_millis(250), sessions.wake(&old.id)).await;
         assert!(

@@ -10,6 +10,7 @@ import pointFilled from "@tabler/icons/filled/point.svg?raw";
 import activity from "@tabler/icons/outline/activity.svg?raw";
 import adjustmentsHorizontal from "@tabler/icons/outline/adjustments-horizontal.svg?raw";
 import alertTriangle from "@tabler/icons/outline/alert-triangle.svg?raw";
+import archive from "@tabler/icons/outline/archive.svg?raw";
 import arrowBarToRight from "@tabler/icons/outline/arrow-bar-to-right.svg?raw";
 import arrowDown from "@tabler/icons/outline/arrow-down.svg?raw";
 import arrowForwardUp from "@tabler/icons/outline/arrow-forward-up.svg?raw";
@@ -126,6 +127,7 @@ const SVGS = {
   "chevron-down": chevronDown,
   "chevron-right": chevronRight,
   circle,
+  archive,
   moon,
   "circle-check": circleCheck,
   "circle-dot": circleDot,

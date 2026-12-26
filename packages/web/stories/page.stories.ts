@@ -427,7 +427,7 @@ function session(
   if (first === undefined) throw new Error("no session to show");
   const displayed: Session = {
     ...first,
-    ...(stopped ? { running: false, waiting: false } : {}),
+    ...(stopped ? { running: false, waiting: false, state: "stopped" as const } : {}),
     ...(title === undefined ? {} : { title }),
     ...extra,
   };
@@ -484,8 +484,9 @@ function session(
       rename: async (title) => {
         screen.update({ ...displayed, title });
       },
-      stop: async () => {
-        screen.update({ ...displayed, running: false, waiting: false });
+      sleep: () => screen.update({ ...displayed, running: false, state: "sleeping" }),
+      shut: async () => {
+        screen.update({ ...displayed, running: false, waiting: false, state: "stopped" });
       },
       forget: stopped ? () => {} : undefined,
       resume: async (values) => {

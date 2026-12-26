@@ -422,7 +422,7 @@ impl Sessions {
 
     /// Asks the host of `record` to sleep now, and answers once it has ended
     /// asleep; or why it would not, in words for the user.
-    async fn put_to_sleep(&self, record: &Record) -> Result<(), String> {
+    pub(super) async fn put_to_sleep(&self, record: &Record) -> Result<(), String> {
         tokio::time::timeout(SLEEP, ask_to_sleep(&self.socket(&record.id)))
             .await
             .map_err(|_| "it did not go to sleep in time".to_string())??;
@@ -472,7 +472,7 @@ fn in_workspace(record: &Record, workspace: &str) -> bool {
         == workspace
 }
 
-fn plain(id: &str) -> bool {
+pub(super) fn plain(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
@@ -977,7 +977,7 @@ mod tests {
         let log = |dir: &Path| dir.join(format!("{}.jsonl", started[0].id));
         std::fs::write(log(&home.dir), "").unwrap();
         std::fs::rename(log(&home.dir), log(&work.dir)).unwrap();
-        assert!(home.sweep(Duration::ZERO).await.unwrap().is_empty());
+        assert!(home.close_idle(Duration::ZERO).await.unwrap().is_empty());
 
         let mut finished = home.finish_moves().unwrap();
 

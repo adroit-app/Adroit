@@ -70,12 +70,15 @@ keeps its comments and order. A binding, an action's
 keys or every binding can be put back to Adroit's own. The file itself can
 still be written by hand there.
 
-The keys that stop a session, pressed on one stopped or asleep, offer to forget
-it, which the user confirms. Holding them down only stops it.
+The keys that stop what is shown or selected end a session step by step: they put a running one to sleep, close
+one asleep, failed or interrupted, and offer to delete one closed, which the
+user confirms. Holding them down takes one step only. Where a running one cannot
+sleep now, the window says why and offers to close it instead, which pressing
+the keys again does.
 They do so wherever the focus is, also while text is being written. Deleting
 with a modifier is always the text's own.
 
-The same keys end a terminal or an editor, shown or selected in the tree. A
+They also end a terminal or an editor, shown or selected in the tree. A
 terminal whose shell waits for a command, and an editor of Adroit's own with
 nothing unsaved, end at once. Otherwise the window says what is running or
 would be lost and asks, and pressing the keys again ends it all the same. An
@@ -84,7 +87,7 @@ opened for a shell or whose program the machine does not tell. What a shell
 runs in the background, or in a script of the same shell, is not noticed.
 
 A confirmation is answered from the keyboard alone: the first letter of what
-it offers to do, such as `f` for Forget, does it, and Escape cancels. Its
+it offers to do, such as `d` for Delete, does it, and Escape cancels. Its
 buttons name these keys. A key still held from before the question was asked
 does not say yes.
 

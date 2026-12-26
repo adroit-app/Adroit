@@ -34,7 +34,7 @@ import { type CarryBack, carryBack } from "./carry-back.ts";
 import { machineHost, offerSessionPaths } from "./chat-host.ts";
 import { offerImagePicker, offerWindowRequests, shellHost } from "./chat-window.ts";
 import { choosingByTouch } from "./choosing-view.ts";
-import { closeAsked } from "./close-all.ts";
+import { closeAsked, closeInsteadAsked } from "./close-all.ts";
 import { type ContentView, content } from "./content.ts";
 import { ConversationCache } from "./conversation-cache.ts";
 import { conversationOpening } from "./conversation-opening.ts";
@@ -86,7 +86,7 @@ import { firstPromptPreview, showFirst } from "./first-prompt-preview.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import { type FolderImages, folderImages } from "./folder-images.ts";
 import type { FilePlaces, FileReply } from "./folders.ts";
-import { forgetAsked, forgetClosedAsked, forgetSessions } from "./forget.ts";
+import { deleteArchivedAsked, deleteSessionAsked, deleteSessions } from "./forget.ts";
 import { InitialPrompts, joinFirst } from "./initial-prompts.ts";
 import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
@@ -163,6 +163,7 @@ import {
   type Session,
   type SessionsReply,
   type SessionsWatch,
+  stageOf,
   startAgents,
   type WorkedFolder,
   withoutContinued,
@@ -828,7 +829,8 @@ async function main(): Promise<void> {
             else if (focused()) contents.open(continued);
           },
           (id) => place.relayNotices?.review(id),
-          (session) => forgetOn(place, session),
+          (session) => sleepOn(place, session, "content"),
+          (session) => deleteOn(place, session),
           signInOn,
           {
             session: (folder) => {
@@ -1705,11 +1707,11 @@ async function main(): Promise<void> {
         () => void closeAllOn(closing),
       );
     },
-    forgetClosed: (closed) =>
-      forgetClosedOn(
-        "every environment",
+    deleteArchived: (archived) =>
+      deleteArchivedOn(
+        "the archived sessions of every environment",
         everyPlace().flatMap((place) => {
-          const ids = closed.get(place.tree);
+          const ids = archived.get(place.tree);
           return ids ? [[place, ids] as const] : [];
         }),
       ),
@@ -1859,36 +1861,62 @@ async function main(): Promise<void> {
       );
     });
   };
-  /** Forgets the sessions `ids` of `place`; resolves with why any was not. */
-  const forgetIn = async (place: Place, ids: readonly string[]): Promise<string[]> => {
+  /** Ends the agent of the session `id` of `place`, and keeps the session in the archive. */
+  const shutOn = async (place: Place, id: string): Promise<void> => {
+    if (!place.link) throw new Error(`${place.name} is not linked`);
+    const reply = await place.link.ask<SessionsReply>("sessions", { op: "stop", id });
+    if (reply.op === "refused") throw new Error(reply.reason);
+  };
+  const shut = (place: Place, id: string) =>
+    void shutOn(place, id).catch((error: unknown) =>
+      status.failed("The session was not closed", error),
+    );
+  /** Puts `session` of `place` to sleep, and asks to close it instead where it cannot sleep. */
+  const sleepOn = (place: Place, session: Session, area: Area) =>
+    void endings.press({
+      key: `session:${place.key}:${session.id}`,
+      area,
+      async end() {
+        if (!place.link) throw new Error(`${place.name} is not linked`);
+        const reply = await place.link.ask<SessionsReply>("sessions", {
+          op: "sleep",
+          id: session.id,
+        });
+        return reply.op === "refused"
+          ? closeInsteadAsked(windowName(session), reply.reason)
+          : undefined;
+      },
+      force: () => shutOn(place, session.id),
+    });
+  /** Deletes the sessions `ids` of `place`; resolves with why any was not. */
+  const deleteIn = async (place: Place, ids: readonly string[]): Promise<string[]> => {
     const link = place.link;
     if (!link) return [`${place.name} is not linked`];
-    const { forgotten, refused } = await forgetSessions(
+    const { deleted, refused } = await deleteSessions(
       (request) => link.ask<SessionsReply>("sessions", request),
       ids,
     );
-    for (const id of forgotten) void conversationCache.remove(place.key, id);
+    for (const id of deleted) void conversationCache.remove(place.key, id);
     contents.prune(
-      (one) => !(one.kind === "session" && one.machine === place.key && forgotten.includes(one.id)),
+      (one) => !(one.kind === "session" && one.machine === place.key && deleted.includes(one.id)),
     );
     return refused;
   };
-  const forgetOn = (place: Place, session: Session) =>
-    askDialog(forgetAsked(windowName(session)), () => {
-      void forgetIn(place, [session.id]).then(([refused]) => {
-        if (refused !== undefined) status.failed("The session was not forgotten", refused);
+  const deleteOn = (place: Place, session: Session) =>
+    askDialog(deleteSessionAsked(windowName(session)), () => {
+      void deleteIn(place, [session.id]).then(([refused]) => {
+        if (refused !== undefined) status.failed("The session was not deleted", refused);
       });
     });
-  const forgetClosedOn = (
-    name: string,
-    closed: readonly (readonly [Place, readonly string[]])[],
+  const deleteArchivedOn = (
+    which: string,
+    archived: readonly (readonly [Place, readonly string[]])[],
   ) => {
-    const count = closed.reduce((all, [, ids]) => all + ids.length, 0);
-    askDialog(forgetClosedAsked(name, count), () => {
-      void Promise.all(closed.map(([place, ids]) => forgetIn(place, ids))).then((every) => {
+    const count = archived.reduce((all, [, ids]) => all + ids.length, 0);
+    askDialog(deleteArchivedAsked(which, count), () => {
+      void Promise.all(archived.map(([place, ids]) => deleteIn(place, ids))).then((every) => {
         const refused = every.flat();
-        if (refused.length > 0)
-          status.failed("Not every closed session was forgotten", refused.join("; "));
+        if (refused.length > 0) status.failed("Not every session was deleted", refused.join("; "));
       });
     });
   };
@@ -2004,7 +2032,7 @@ async function main(): Promise<void> {
         ),
       closeAll: (name, closes) =>
         askDialog(closeAsked(name, closes), () => void closeAllOn([[place, closes]])),
-      forgetClosed: (name, ids) => forgetClosedOn(name, [[place, ids]]),
+      deleteArchived: (which, ids) => deleteArchivedOn(which, [[place, ids]]),
       deleteWorktree: (path, name, closes) =>
         askDialog(
           deleteWorktreeAsked(name, closes),
@@ -2480,21 +2508,27 @@ async function main(): Promise<void> {
       if (program) return void endProgram(program, area);
       const id = row === undefined ? shownId(place) : row.session;
       const session = place.sessions.find((one) => one.id === id);
-      if (session && !session.running) return forgetOn(place, session);
-      const linked = place.link;
-      if (id === undefined || !linked) return;
-      linked
-        .ask<SessionsReply>("sessions", { op: "stop", id })
-        .then((reply) => {
-          if (reply.op === "refused") status.failed("The session was not stopped", reply.reason);
-        })
-        .catch((error: unknown) => status.failed("The session was not stopped", error));
+      if (!session) return;
+      switch (stageOf(session)) {
+        case "running":
+          return sleepOn(place, session, area);
+        case "resting":
+          return shut(place, session.id);
+        case "closed":
+          return deleteOn(place, session);
+      }
+    },
+    close(row) {
+      const place = (row?.machine && places.get(row.machine)) || current();
+      const id = row === undefined ? shownId(place) : row.session;
+      const session = place.sessions.find((one) => one.id === id);
+      if (session && stageOf(session) !== "closed") shut(place, session.id);
     },
     forget(row) {
       const place = (row?.machine && places.get(row.machine)) || current();
       const id = row === undefined ? shownId(place) : row.session;
       const session = place.sessions.find((one) => one.id === id);
-      if (session) forgetOn(place, session);
+      if (session && stageOf(session) === "closed") deleteOn(place, session);
     },
   });
   if (desktop) keysChanged = followMenu(desktop, runAction);
@@ -3089,6 +3123,7 @@ async function showSession(
   retarget: (session: Session) => void,
   become: (session: Session) => void,
   reviewRelay: (id: string) => void,
+  sleep: (session: Session) => void,
   forget: (session: Session) => void,
   signInOn: SignInOn,
   startIn: { session(folder: string): void; terminal(folder: string): void },
@@ -3397,7 +3432,10 @@ async function showSession(
     show: showOn(place),
     rename: renameSession,
     shown,
-    stop: async () => {
+    sleep: () => {
+      if (session) sleep(session);
+    },
+    shut: async () => {
       const reply = await link.ask<SessionsReply>("sessions", { op: "stop", id });
       if (reply.op === "refused") throw new Error(reply.reason);
     },

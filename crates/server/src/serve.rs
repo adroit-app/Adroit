@@ -56,15 +56,18 @@ const UPGRADE: std::time::Duration = std::time::Duration::from_secs(10);
 /// How often a watch looks at the sessions or the terminals again.
 const WATCH: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// How often the sessions stopped longer than they are kept are looked for.
-const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+/// How often the sessions left untouched longer than they are kept open are
+/// looked for.
+const CLOSE_EVERY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 /// How often the sessions are looked at for changes of how they stand.
 const CHANGES_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// Removes the sessions stopped longer than `kept`; one that cannot be read
-/// now is looked at again at the next sweep.
-async fn sweep_sessions(sessions: &Sessions, kept: std::time::Duration) {
-    let _ = sessions.sweep(kept).await;
+/// Closes the sessions left untouched longer than `kept`, or none when it is
+/// zero; one that cannot be read now is looked at again the next time.
+async fn close_idle(sessions: &Sessions, kept: std::time::Duration) {
+    if !kept.is_zero() {
+        let _ = sessions.close_idle(kept).await;
+    }
 }
 
 /// The folder in `state` that holds the copies of the program session hosts
@@ -579,6 +582,7 @@ async fn open_shared(
                 environments: Arc::downgrade(&served.environments),
             })),
             asked: Default::default(),
+            archive: Default::default(),
         },
         terminals: match &opening.keep_settings {
             Some(settings) => terminals.with_settings(settings.clone()),
@@ -597,20 +601,20 @@ async fn open_shared(
         profile_settings: opening.profile_settings,
         places: opening.places,
     });
-    // Before the sweep, which would otherwise find a session half moved.
+    // Before any is closed, which would otherwise find a session half moved.
     if let Err(error) = shared.sessions.finish_moves() {
         eprintln!("a workspace's move out of the environment {id} could not be finished: {error}");
     }
     let kept = opening.sessions_kept;
-    sweep_sessions(&shared.sessions, kept).await;
-    let sweeping = tokio::spawn({
+    close_idle(&shared.sessions, kept).await;
+    let closing = tokio::spawn({
         let shared = shared.clone();
         async move {
-            let mut every = tokio::time::interval(SWEEP_EVERY);
+            let mut every = tokio::time::interval(CLOSE_EVERY);
             every.tick().await;
             loop {
                 every.tick().await;
-                sweep_sessions(&shared.sessions, kept).await;
+                close_idle(&shared.sessions, kept).await;
             }
         }
     });
@@ -632,7 +636,7 @@ async fn open_shared(
     });
     Ok((
         shared,
-        vec![sweeping.abort_handle(), watching.abort_handle()],
+        vec![closing.abort_handle(), watching.abort_handle()],
     ))
 }
 

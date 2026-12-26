@@ -190,7 +190,8 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
                 },
                 Sep,
                 page("session.rename", "Rename…"),
-                page("program.stop", "Stop"),
+                page("program.stop", "Sleep or Stop"),
+                page("session.close", "Close Session"),
             ],
         },
         MenuSpec {

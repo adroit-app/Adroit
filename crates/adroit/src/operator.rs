@@ -445,6 +445,7 @@ mod tests {
             running,
             waiting,
             released: false,
+            closed: None,
         }
     }
 

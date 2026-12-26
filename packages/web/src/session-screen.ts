@@ -48,7 +48,7 @@ import { type PromptsView, promptsView } from "./prompts-view.ts";
 import { resumePicks, resumeValues, type StartValue } from "./resume-picks.ts";
 import type { Reveal } from "./row-menu.ts";
 import { sessionUsage } from "./session-usage.ts";
-import { agentLabel, hasEnded, type Session } from "./sessions.ts";
+import { agentLabel, hasEnded, type Session, stageOf } from "./sessions.ts";
 import { glyph, type Shell, type Winbar, type WinbarHandle } from "./shell.ts";
 import { SignInRequired } from "./sign-in.ts";
 import { type StatusView, statusView } from "./status-view.ts";
@@ -131,9 +131,11 @@ export interface SessionParts {
   run(subject: Subject, extension: string, id: string, argument?: unknown): Promise<CommandReply>;
   /** Shows what a command answered. */
   show: ShowView;
-  /** Stops the agent while retaining its conversation. */
-  stop?(): Promise<void>;
-  /** Forgets the stopped or sleeping session, after asking. */
+  /** Puts the session to sleep, to go on when it is next asked something. */
+  sleep?(): void;
+  /** Ends the agent and keeps the session in the archive. */
+  shut?(): Promise<void>;
+  /** Deletes the closed session, after asking. */
   forget?(): void;
   /** Continues the agent's record in a running session. */
   /** Continues the stopped session, its new agent starting with `values`. */
@@ -187,7 +189,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     problem.append(" ", signIn);
   };
   let acting = false;
-  /** Stops or continues the session, one at a time. */
+  /** Closes or continues the session, one at a time. */
   const act = (run: (() => Promise<void>) | undefined) => {
     if (run === undefined || acting || session.state === "starting") return;
     acting = true;
@@ -212,6 +214,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   const badge = element("span", { className: "native-badge" });
   const menu = (): MenuEntry[] => {
     const native = parts.native?.offered();
+    const stage = stageOf(session);
     return [
       ...(parts.rename
         ? [{ label: "Rename", keys: keysIn("session.rename", "content"), run: () => bar.rename() }]
@@ -221,20 +224,30 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
         run: () => void navigator.clipboard.writeText(windowName(session, parts.chat.sessionTitle)),
       },
       ...(native && !native.disabled ? [{ label: native.label, run: native.run }] : []),
-      ...(session.running && parts.stop && session.state !== "starting"
+      ...(stage === "running" && parts.sleep && session.state !== "starting"
         ? [
             {
-              label: "Stop session",
+              label: "Sleep",
               keys: keysIn("program.stop", "content"),
-              run: () => act(parts.stop),
+              run: () => parts.sleep?.(),
               last: true,
             },
           ]
         : []),
-      ...(!session.running && parts.forget
+      ...(stage !== "closed" && parts.shut && session.state !== "starting"
         ? [
             {
-              label: "Forget session…",
+              label: "Close session",
+              keys: keysIn(stage === "running" ? "session.close" : "program.stop", "content"),
+              run: () => act(parts.shut),
+              last: true,
+            },
+          ]
+        : []),
+      ...(stage === "closed" && parts.forget
+        ? [
+            {
+              label: "Delete session…",
               keys: keysIn("program.stop", "content"),
               run: () => parts.forget?.(),
               last: true,
@@ -331,8 +344,10 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     { type: "button", className: "button primary" },
     "Continue",
   );
-  const forgetButton = element("button", { type: "button", className: "button" }, "Forget…");
+  const forgetButton = element("button", { type: "button", className: "button" }, "Delete…");
   forgetButton.addEventListener("click", () => parts.forget?.());
+  const closeButton = element("button", { type: "button", className: "button" }, "Close");
+  closeButton.addEventListener("click", () => act(parts.shut));
   const chosen = new Map<string, string>();
   const lastPicks = () => settingPicks(parts.chat.controller?.state.configOptions ?? []);
   continueButton.addEventListener("click", () => {
@@ -364,23 +379,20 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   parts.chat.addEventListener("title-change", titled);
   const stoppedHint = element("span", { className: "pane-stopped-hint" });
   const stoppedPicks = element("span", { className: "pane-stopped-picks" });
-  // In the composer's place while the session is stopped: Continue starts a
-  // new agent on the same conversation.
+  const stoppedTitle = element("div", {});
+  // In the composer's place once the agent has ended: Continue starts a new
+  // one on the same conversation.
   const stoppedCard = element(
     "div",
     { slot: "composer", className: "pane-stopped" },
-    element(
-      "div",
-      { className: "pane-stopped-words" },
-      element("div", {}, "This session is stopped."),
-      stoppedHint,
-    ),
+    element("div", { className: "pane-stopped-words" }, stoppedTitle, stoppedHint),
     stoppedPicks,
     element(
       "div",
       { className: "pane-stopped-actions" },
       continueButton,
-      ...(parts.forget ? [forgetButton] : []),
+      closeButton,
+      forgetButton,
     ),
   );
   const draw = () => {
@@ -389,6 +401,11 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
     if (!stoppable()) drawPicks();
     if (!stoppable()) parts.chat.append(stoppedCard);
     else stoppedCard.remove();
+    const closed = stageOf(session) === "closed";
+    stoppedTitle.textContent = closed ? "This session is closed." : "This session has ended.";
+    closeButton.hidden = closed || parts.shut === undefined;
+    closeButton.disabled = acting;
+    forgetButton.hidden = !closed || parts.forget === undefined;
     continueButton.hidden = parts.resume === undefined;
     continueButton.disabled = acting || session.state === "starting";
     continueButton.textContent = session.state === "starting" ? "Starting…" : "Continue";

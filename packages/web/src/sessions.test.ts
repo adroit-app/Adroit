@@ -47,9 +47,10 @@ describe("a conversation continued in a later session", () => {
   });
 });
 
-it("counts as closed only what the user stopped, not what failed, was interrupted or went elsewhere", () => {
-  expect(isClosed({ running: false, state: "stopped" })).toBe(true);
-  for (const state of ["failed", "suspended", "released", "sleeping", "starting"] as const)
+it("counts as closed what was closed or went elsewhere, not what failed or was interrupted", () => {
+  for (const state of ["stopped", "released"] as const)
+    expect(isClosed({ running: false, state })).toBe(true);
+  for (const state of ["failed", "suspended", "sleeping", "starting"] as const)
     expect(isClosed({ running: false, state })).toBe(false);
   expect(isClosed({ running: true, state: "idle" })).toBe(false);
 });
