@@ -10,6 +10,11 @@ content, whatever the one left shows, and to the tree or the details only
 from the content's edge. Coming back from them, the pane along that edge is
 the one selected. Only what is being typed in shows a cursor.
 
+Coming to the tree, the keys are on the row of what is shown, or else on the
+one they were last on. A row that leaves the tree, as a session closed does,
+leaves the keys to one near it, and closing something from the tree keeps them
+in the tree.
+
 The row the keys are on is ringed, in the tree and in the details, apart from
 the one that is shown. In the details, the keys that move in the tree move
 through what can be pressed there, and scroll through what a view has left to

@@ -258,6 +258,14 @@ function page(width: number, names: readonly string[], storage?: Storage) {
       },
     ]);
   draw();
+  addEventListener(
+    "fixture-retitle",
+    () => {
+      sessions = sessions.map((one) => ({ ...one, title: `${one.title}, renamed` }));
+      draw();
+    },
+    { signal: bound.signal },
+  );
   for (const one of made)
     one.places(one === first ? PLACES : { scratch: SCRATCH, files: new Map() });
   return { frame, trees };
