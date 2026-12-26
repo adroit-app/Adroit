@@ -643,10 +643,9 @@ describe("the sessions that need the user", () => {
       session({ id: "finished", running: true, state: "idle", unread: true }),
       session({ id: "failed", running: true, state: "failed", unread: true }),
       session({ id: "asking", running: true, state: "waiting", waiting: true }),
-      session({ id: "asleep, unread", state: "sleeping", unread: true }),
       session({ id: "asking too", running: true, state: "waiting", waiting: true }),
     ];
-    expect(ids(sessions)).toEqual(["asking", "asking too", "failed", "finished", "asleep, unread"]);
+    expect(ids(sessions)).toEqual(["asking", "asking too", "failed", "finished"]);
   });
 
   it("are none of those at work, at rest, stopped, interrupted, seen to fail or moved on", () => {
@@ -662,6 +661,14 @@ describe("the sessions that need the user", () => {
       session({ state: "suspended", unread: true }),
       session({ running: true, state: "failed" }),
       session({ state: "released", released: true }),
+    ];
+    expect(ids(sessions)).toEqual([]);
+  });
+
+  it("leave out those put to sleep or closed before their last turn was read", () => {
+    const sessions = [
+      session({ state: "sleeping", unread: true }),
+      session({ state: "stopped", unread: true }),
     ];
     expect(ids(sessions)).toEqual([]);
   });
