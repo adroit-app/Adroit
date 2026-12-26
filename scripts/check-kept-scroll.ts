@@ -55,6 +55,11 @@ try {
   await page.locator('.content-tab[data-tab-id="t2"]').click();
   assert.equal(await chat.isVisible(), false, "a tab not shown is out of sight");
   assert.equal(
+    await chat.evaluate((view) => view.matches("[inert] *")),
+    true,
+    "a tab not shown is inert before a dialog makes it so",
+  );
+  assert.equal(
     await page.evaluate(() => document.activeElement?.closest("adroit-chat") !== null),
     false,
     "a tab not shown keeps no focus",

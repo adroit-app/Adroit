@@ -234,7 +234,10 @@ export function shell(keep?: Keep, narrow: Narrow = matchMedia(NARROW_QUERY)): S
   };
   for (const side of ["sidebar", "details"] as const) {
     const width = Number(keep?.getItem(`adroit.${side}.width`));
-    app.style.setProperty(`--${side}-width`, `${width >= MIN ? width : WIDTH[side]}px`);
+    (side === "sidebar" ? sidebar : details).style.setProperty(
+      "--panel-width",
+      `${width >= MIN ? width : WIDTH[side]}px`,
+    );
     toggles[side].addEventListener("click", () => made.toggle(side));
   }
 
@@ -247,7 +250,7 @@ export function shell(keep?: Keep, narrow: Narrow = matchMedia(NARROW_QUERY)): S
       const from = panel.getBoundingClientRect().width;
       const move = (event: PointerEvent) => {
         const width = Math.max(MIN, Math.round(from + sign * (event.clientX - down.clientX)));
-        app.style.setProperty(`--${side}-width`, `${width}px`);
+        panel.style.setProperty("--panel-width", `${width}px`);
       };
       const drag = new AbortController();
       const up = () => {

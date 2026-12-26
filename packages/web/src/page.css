@@ -203,14 +203,19 @@ a:hover {
   flex: 1;
 }
 
+/* Not inherited: what is inside a panel would be styled again at each move of its edge. */
+@property --panel-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 280px;
+}
+
 /* The frame: a header over the tree, the content and the details. */
 .app {
   height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--ground);
-  --sidebar-width: 280px;
-  --details-width: 360px;
 }
 .header {
   height: 40px;
@@ -355,7 +360,7 @@ a:hover {
 }
 .sidebar {
   flex: none;
-  width: var(--sidebar-width);
+  width: var(--panel-width);
 }
 .center-panel {
   flex: 1 1 0;
@@ -367,7 +372,7 @@ a:hover {
 }
 .details {
   flex: none;
-  width: var(--details-width);
+  width: var(--panel-width);
 }
 .app.no-sidebar .sidebar,
 .app.no-sidebar .sidebar-splitter,

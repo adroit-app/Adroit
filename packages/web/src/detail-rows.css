@@ -196,7 +196,7 @@
   pointer-events: auto;
 }
 @media (hover: hover) {
-  .detail-row:is(:hover, :focus-within, .opened):has(> .detail-acts:not([hidden])) .detail-end {
+  .detail-row:is(:hover, :focus-within, .opened):has(> .detail-acts:not([hidden])) > .detail-end {
     visibility: hidden;
   }
 }
