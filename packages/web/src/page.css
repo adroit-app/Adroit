@@ -546,18 +546,9 @@ button.list-row:hover {
   .state-glyph.run svg {
     animation: spin 1.8s linear infinite;
   }
-  /* As a heart monitor draws: a bright head sweeps over the line, wiping what is just ahead, and its trace fades to the faint line. */
+  /* As a heart beats: the line lights up and fades. A light swept along it would be painted again at every frame. */
   .state-glyph.background svg {
-    mask-image: linear-gradient(
-      to right,
-      rgb(0 0 0 / 0.4) 50%,
-      #000 88%,
-      transparent 88%,
-      transparent 94%,
-      rgb(0 0 0 / 0.4) 94%
-    );
-    mask-size: 300% 100%;
-    animation: glyph-sweep 2s linear infinite;
+    animation: glyph-beat 1s ease-in-out infinite alternate;
   }
   /* The three dots light up one after another. */
   .state-glyph.start path {
@@ -639,13 +630,9 @@ button.list-row:hover {
     transform: scale(0.92);
   }
 }
-/* From one of the mask to the next, which are thrice as wide as the icon. */
-@keyframes glyph-sweep {
+@keyframes glyph-beat {
   from {
-    mask-position: 150% 0;
-  }
-  to {
-    mask-position: 0 0;
+    opacity: 0.4;
   }
 }
 @keyframes glyph-dot {
