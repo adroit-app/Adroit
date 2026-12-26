@@ -791,6 +791,16 @@ async fn a_server_in_a_terminal_restarts_in_its_own_process_and_its_terminals_go
         server.0.try_wait().unwrap().is_none(),
         "the process that was asked serves again"
     );
+    assert!(
+        matches!(
+            ask_server(&connection, ServerRequest::About).await,
+            ServerReply::About {
+                replaced: Some(false),
+                ..
+            }
+        ),
+        "it runs the program installed now"
+    );
     assert!(list(&connection).await.iter().any(|t| t.id == terminal.id));
 }
 

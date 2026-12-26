@@ -88,6 +88,7 @@ async fn start_with(
         web: Some(web),
         page,
         service: false,
+        installed: None,
     }));
     for _ in 0..250 {
         if state.join(local::SOCKET_FILE).exists() {

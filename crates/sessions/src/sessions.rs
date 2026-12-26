@@ -1574,6 +1574,15 @@ impl Sessions {
     /// of them in its place; their ids follow its own.
     async fn forget_ended(&self, id: &str) -> Result<(String, Vec<String>), String> {
         let resolved = self.resolve(id)?;
+        let saved = std::fs::read(self.dir.join(format!("{resolved}.json")))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Record>(&bytes).ok());
+        // It is listed as asleep a moment before its host has ended.
+        if let Some(saved) = saved
+            && sleeping::kept(&self.dir, &saved).is_some()
+        {
+            sleeping::wait_ended(&self.dir, &saved).await?;
+        }
         let mut statuses = self.statuses().await.map_err(|error| error.to_string())?;
         let at = statuses
             .iter()
@@ -3016,6 +3025,35 @@ mod tests {
         assert_eq!(sessions.list().await.unwrap(), []);
         assert!(sessions.wake(&old.id).await.is_err());
         assert!(!sessions.dir.join(format!("{}.jsonl", old.id)).exists());
+    }
+
+    #[tokio::test]
+    async fn a_session_whose_host_is_still_going_to_sleep_is_forgotten_once_it_ended() {
+        let (sessions, dir) = sessions(fake_host());
+        let old = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+        let mut record = parked(&sessions, &old).await;
+        let mut host = tokio::process::Command::new("sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        record.pid = host.id();
+        record.pid_identity = Some(crate::process::identity(host.id().unwrap()).unwrap());
+        write_record(&sessions.dir.join(format!("{}.json", old.id)), &record).unwrap();
+        let state = sessions.list().await.unwrap()[0].state;
+        assert_eq!(state, Some(SessionState::Sleeping));
+
+        let (forgotten, ()) = tokio::join!(sessions.forget_ended(&old.id), async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert!(sessions.dir.join(format!("{}.json", old.id)).exists());
+            host.kill().await.unwrap();
+        });
+
+        assert_eq!(forgotten.unwrap(), (old.id.clone(), vec![]));
+        assert_eq!(sessions.list().await.unwrap(), []);
     }
 
     #[tokio::test]

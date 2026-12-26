@@ -141,6 +141,7 @@ async fn start(dir: &Path, listed: Listed) -> (PathBuf, Connection) {
         web: None,
         page: None,
         service: false,
+        installed: None,
     }));
     let connection = link(&state, local::SOCKET_FILE, &Identity::generate())
         .await

@@ -111,6 +111,37 @@ pub struct Config {
     /// Whether it runs as the user's service, which starts it again once
     /// it ends.
     pub service: bool,
+    /// The program a restart runs, if it is known.
+    pub installed: Option<Installed>,
+}
+
+/// The program a restart runs, and the file it was when this was made: as
+/// the process starts, for an update while it prepares to be told too.
+pub struct Installed {
+    program: PathBuf,
+    started: ProgramFile,
+}
+
+/// What tells one program file from another put in its place.
+type ProgramFile = (u64, u64, u64, std::time::SystemTime);
+
+impl Installed {
+    pub fn new(program: PathBuf) -> Option<Self> {
+        let started = Self::file(&program)?;
+        Some(Self { program, started })
+    }
+
+    fn file(program: &Path) -> Option<ProgramFile> {
+        use std::os::unix::fs::MetadataExt;
+        let file = std::fs::metadata(program).ok()?;
+        Some((file.dev(), file.ino(), file.len(), file.modified().ok()?))
+    }
+
+    /// Whether another program is installed since; none while there is none,
+    /// as in the middle of an update.
+    fn replaced(&self) -> Option<bool> {
+        Some(Self::file(&self.program)? != self.started)
+    }
 }
 
 /// What every link of the machine is served with, whichever of its
@@ -131,6 +162,7 @@ pub(super) struct Served {
     /// are cut rather than kept until it goes.
     forgotten: tokio::sync::watch::Sender<()>,
     service: bool,
+    installed: Option<Installed>,
     /// Set once a client asks the server to restart.
     restarting: tokio::sync::watch::Sender<bool>,
     /// Set once the server stops listening, which is when its links close.
@@ -355,6 +387,7 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
         state: state.to_path_buf(),
         forgotten: tokio::sync::watch::Sender::new(()),
         service: config.service,
+        installed: config.installed,
         restarting: tokio::sync::watch::Sender::new(false),
         closing: tokio::sync::watch::Sender::new(false),
     });
@@ -715,6 +748,7 @@ async fn answer_server(stream: Stream, served: &Served) {
             version: env!("CARGO_PKG_VERSION").into(),
             service: served.service,
             built: BUILT.and_then(|built| built.parse().ok()),
+            replaced: served.installed.as_ref().and_then(Installed::replaced),
         },
         ServerRequest::Restart => {
             restarting.store(true, std::sync::atomic::Ordering::Relaxed);

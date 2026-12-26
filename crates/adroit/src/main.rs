@@ -1268,6 +1268,9 @@ fn run(command: Command) -> Result<(), String> {
             // felis's own binary, so the felis it speaks is the felis the
             // server attaches with, and nothing else needs installing.
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let installed = invoked()
+                .ok()
+                .and_then(adroit_server::serve::Installed::new);
             let bind = |address: SocketAddr, off: bool| {
                 (!off)
                     .then(|| {
@@ -1312,6 +1315,7 @@ fn run(command: Command) -> Result<(), String> {
                             .map(Page::Folder)
                             .or((!PAGE.is_empty()).then_some(Page::Built(PAGE))),
                         service,
+                        installed,
                     },
                 ))
                 .map_err(|e| e.to_string())?;
