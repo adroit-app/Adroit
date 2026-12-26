@@ -175,22 +175,6 @@ fn reveal(path: PathBuf) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-/// The folder the user chooses in the system's folder dialog, opened in
-/// `from`; none when they cancel. The dialog shows this computer's folders,
-/// so the page asks for it only for the machine the app runs on.
-#[tauri::command]
-async fn pick_folder(
-    window: Window,
-    from: Option<PathBuf>,
-    title: Option<String>,
-) -> Result<Option<PathBuf>, String> {
-    let title = title.as_deref().unwrap_or("Where the session starts");
-    let from = from.filter(|path| !path.as_os_str().is_empty());
-    adroit_chat::dialog::pick_folder(Some(&window), title, from.as_deref())
-        .await
-        .map_err(|unopened| unopened.to_string())
-}
-
 /// Answers what the Chat asks of the window it is in, as adroit-chat serves it
 /// beside a window: the file dialog, the clipboard, the share sheet, and
 /// opening what the user clicks with this machine's programs.
@@ -345,7 +329,6 @@ fn main() {
             reveal,
             clipboard::clipboard_write_files,
             clipboard::clipboard_read_files,
-            pick_folder,
             server_start,
             server_starts_at_login,
             server_set_starts_at_login,

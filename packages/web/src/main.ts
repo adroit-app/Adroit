@@ -3071,28 +3071,8 @@ function transferTo(
   );
 }
 
-/**
- * Asks for a folder on `place`: in the system's dialog when it is the machine
- * the app runs on, whose folders that dialog shows, else by walking the
- * machine's folders in the page.
- */
-async function chooseDirectory(
-  place: Place,
-  link: Link,
-  from: string,
-  title?: string,
-): Promise<string | null> {
-  if (desktop && place.machine.home) {
-    try {
-      return await desktop<string | null>("pick_folder", { from: from || null, title });
-    } catch (error) {
-      console.debug("The system's folder dialog did not open; the page's is shown", error);
-    }
-  }
-  return chooseFolderInPage(place, link, from, title);
-}
-
-function chooseFolderInPage(
+/** Asks for a folder on `place`; null when the user cancels. */
+function chooseDirectory(
   place: Place,
   link: Link,
   from: string,
