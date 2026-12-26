@@ -388,11 +388,12 @@ pub(crate) fn line(session: &Session) -> String {
 
 /// How a session stands, in a word.
 pub(crate) fn state_name(session: &Session) -> &'static str {
-    use adroit_protocol::sessions::SessionState;
+    use adroit_protocol::sessions::{SessionState, TurnEnding};
     match session.state {
         Some(SessionState::Starting) => "starting",
         Some(SessionState::Working) => "working",
         Some(SessionState::Waiting) => "waiting",
+        Some(SessionState::Idle) if session.ending == Some(TurnEnding::Asked) => "waiting",
         Some(SessionState::Idle) => "idle",
         Some(SessionState::Sleeping) => "sleeping",
         Some(SessionState::Stopped) => "stopped",
@@ -435,6 +436,7 @@ mod tests {
             state: None,
             completed: 0,
             background: false,
+            ending: None,
             unread: false,
             id: "s1".into(),
             cwd: "/work".into(),
@@ -464,6 +466,12 @@ mod tests {
         assert_eq!(line(&session(true, false)), "s1  running  claude  /work");
         assert_eq!(line(&session(true, true)), "s1  waiting  claude  /work");
         assert_eq!(line(&session(false, false)), "s1  stopped  claude  /work");
+        let asked = Session {
+            state: Some(adroit_protocol::sessions::SessionState::Idle),
+            ending: Some(adroit_protocol::sessions::TurnEnding::Asked),
+            ..session(true, false)
+        };
+        assert_eq!(line(&asked), "s1  waiting  claude  /work");
         let released = Session {
             released: true,
             ..session(false, false)

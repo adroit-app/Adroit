@@ -802,9 +802,8 @@ it("names a session's window by its own name, else by the conversation's title",
 });
 
 describe("reported session activity", () => {
-  it("does not call a listening idle agent working and keeps unseen completion distinct", () => {
+  it("does not call a listening idle agent working", () => {
     expect(sessionState(session({ running: true, state: "idle" }))).toBe("idle");
-    expect(sessionState(session({ running: true, state: "idle", unread: true }))).toBe("done");
     expect(sessionState(session({ running: true, state: "failed", unread: true }))).toBe("fail");
     expect(sessionState(session({ running: false, state: "suspended" }))).toBe("suspended");
     expect(sessionState(session({ state: "suspended", unread: true }))).toBe("suspended");
@@ -815,30 +814,41 @@ describe("reported session activity", () => {
 it("tells an idle agent that left work running in the background from one with nothing to do", () => {
   const left = { running: true, state: "idle", background: true } as const;
   expect(sessionState(session(left))).toBe("background");
-  expect(sessionState(session({ ...left, unread: true }))).toBe("done");
+  expect(sessionState(session({ ...left, ending: "finished", unread: true }))).toBe("background");
+  expect(sessionState(session({ ...left, ending: "asked" }))).toBe("wait");
   expect(sessionState(session({ ...left, state: "working" }))).toBe("run");
   expect(sessionState(session({ ...left, waiting: true }))).toBe("wait");
   expect(standing([session(left)])).toEqual({ waiting: 0, working: 0 });
 });
 
-it("keeps telling how the last turn ended once it was looked at", () => {
-  const ended = { running: true, state: "idle", completed: 4 } as const;
-  expect(sessionState(session(ended))).toBe("done");
-  expect(sessionState(session({ ...ended, background: true }))).toBe("background");
-  expect(sessionState(session({ ...ended, state: "failed" }))).toBe("fail");
-  expect(sessionState(session({ ...ended, running: false, state: "sleeping" }))).toBe("sleep");
-  expect(sessionState(session({ ...ended, running: false, state: "stopped" }))).toBe("stopped");
-});
+it.each([true, false])(
+  "tells how the last turn ended whether or not it is unread: %s",
+  (unread) => {
+    const ended = { running: true, state: "idle", completed: 4, unread } as const;
+    expect(sessionState(session({ ...ended, ending: "finished" }))).toBe("done");
+    expect(sessionState(session({ ...ended, ending: "asked" }))).toBe("wait");
+    expect(sessionState(session(ended))).toBe("idle");
+    expect(sessionState(session({ ...ended, state: "failed" }))).toBe("fail");
+    expect(sessionState(session({ ...ended, running: false, state: "sleeping" }))).toBe("sleep");
+    expect(sessionState(session({ ...ended, running: false, state: "stopped" }))).toBe("stopped");
+  },
+);
 
 describe("the sessions that need the user", () => {
   const ids = (sessions: Session[]) => needing(sessions).map((one) => one.id);
 
   it("are those asking, then those failed unread, then those finished unread", () => {
     const sessions = [
-      session({ id: "finished", running: true, state: "idle", unread: true }),
+      session({
+        id: "finished",
+        running: true,
+        state: "idle",
+        ending: "finished",
+        unread: true,
+      }),
       session({ id: "failed", running: true, state: "failed", unread: true }),
       session({ id: "asking", running: true, state: "waiting", waiting: true }),
-      session({ id: "asking too", running: true, state: "waiting", waiting: true }),
+      session({ id: "asking too", running: true, state: "idle", ending: "asked" }),
     ];
     expect(ids(sessions)).toEqual(["asking", "asking too", "failed", "finished"]);
   });
@@ -848,7 +858,8 @@ describe("the sessions that need the user", () => {
       session({ running: true, state: "starting" }),
       session({ running: true, state: "working", unread: true }),
       session({ running: true, state: "idle" }),
-      session({ running: true, state: "idle", completed: 4 }),
+      session({ running: true, state: "idle", completed: 4, ending: "finished" }),
+      session({ running: true, state: "idle", completed: 4, unread: true }),
       session({ running: true, state: "idle", background: true }),
       session({ state: "sleeping" }),
       session({ state: "stopped" }),
@@ -880,11 +891,6 @@ describe("the sessions that need the user", () => {
     const scratch = { root: "/scratch", directory: "/scratch/a", temporary: true };
     expect(ids([session({ state: "stopped", unread: true, scratch })])).toEqual([]);
   });
-});
-
-it("distinguishes a sleeping conversation from a stop and keeps unread completion visible", () => {
-  expect(sessionState(session({ running: false, state: "sleeping" }))).toBe("sleep");
-  expect(sessionState(session({ running: false, state: "sleeping", unread: true }))).toBe("done");
 });
 
 describe("where a row's new session starts", () => {

@@ -8,6 +8,7 @@
 # update N bytes long. Each prompt's first update names, as `mcp`, the MCP
 # servers the session was opened with, and as `account` its FAKE_ACCOUNT. It keeps one earlier session, `kept-1`, which
 # `session/list` names and `session/resume` opens, replaying one update.
+# With `asks`, it runs a turn by itself that ends with a question.
 # With `session-bytes=N`, the session it opens has an id N bytes long instead;
 # with `early-tui`, it answers the request for its native interface once it
 # knows the request's id, and reads nothing more.
@@ -69,6 +70,13 @@ while (defined(my $line = next_line())) {
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {sessionId => $session, cwd => $msg->{params}{cwd}}}), "\n";
         select undef, undef, undef, $mode{'idle-delay'} if $mode{'idle-delay'};
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => $session, update => {sessionUpdate => 'state_update', state => 'idle', background => []}}}), "\n" if $mode{idle};
+        if ($mode{asks}) {
+            for my $update ({sessionUpdate => 'state_update', state => 'running', background => []},
+                {sessionUpdate => 'agent_message_chunk', messageId => 'a', content => {type => 'text', text => 'Shall I go on?'}},
+                {sessionUpdate => 'state_update', state => 'idle', stopReason => 'end_turn', background => []}) {
+                print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => $session, update => $update}}), "\n";
+            }
+        }
         sleep 30 if $mode{deaf};
     } elsif ($method eq 'session/list') {
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {sessions => [{sessionId => 'kept-1', cwd => $msg->{params}{cwd}, title => 'earlier'}]}}), "\n";

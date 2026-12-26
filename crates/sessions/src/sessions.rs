@@ -1361,6 +1361,18 @@ impl Sessions {
             .map_err(|_| "the session did not answer in time".to_string())?
     }
 
+    /// Has the running session `id` stand as waiting on the user once the turn
+    /// it is in is over, as its agent says it will.
+    pub async fn await_user_after_turn(&self, id: &str) -> Result<(), String> {
+        let id = self.resolve(id)?;
+        if !moving::plain(&id) {
+            return Err(format!("there is no session {id}"));
+        }
+        tokio::time::timeout(RELEASE, moving::await_user(&self.socket(&id)))
+            .await
+            .map_err(|_| "the session did not answer in time".to_string())?
+    }
+
     /// Closes the session `id`, whether its agent runs, sleeps or has ended.
     async fn close(&self, id: &str) -> Result<(), String> {
         let id = self.resolve(id)?;
@@ -2017,6 +2029,10 @@ fn session(
         code,
         state: Some(state),
         completed: activity.as_ref().map_or(0, |activity| activity.completed),
+        ending: activity
+            .as_ref()
+            .filter(|_| matches!(state, SessionState::Idle | SessionState::Sleeping))
+            .and_then(|activity| activity.ending),
         background: status.is_some() && activity.is_some_and(|activity| activity.background),
         unread: false,
         id: record.id,
@@ -2439,6 +2455,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use adroit_protocol::sessions::TurnEnding;
 
     pub(super) fn fake_host() -> Vec<String> {
         let script: PathBuf = [env!("CARGO_MANIFEST_DIR"), "tests", "fake-host.pl"]
@@ -3052,9 +3069,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_running_session_tells_of_work_left_in_the_background_and_an_ended_one_does_not() {
+    async fn a_running_session_tells_what_its_last_turn_left_and_an_ended_one_does_not() {
         let (sessions, dir) = sessions(fake_host());
-        let left = serde_json::json!({"hello":{"session":"kept"},"activity":{"state":"idle","completed":7,"background":true}}).to_string();
+        let left = serde_json::json!({"hello":{"session":"kept"},"activity":{"state":"idle","completed":7,"background":true,"ending":"asked"}}).to_string();
         let running = sessions
             .start(&workspace(&dir), "claude", None)
             .await
@@ -3064,9 +3081,12 @@ mod tests {
             std::fs::write(sessions.dir.join(format!("{id}.host.json")), &left).unwrap();
         }
         let listed = sessions.list().await.unwrap();
-        let told = |id: &str| listed.iter().find(|one| one.id == id).unwrap().background;
-        assert!(told(&running.id));
-        assert!(!told("ended"));
+        let told = |id: &str| {
+            let session = listed.iter().find(|one| one.id == id).unwrap();
+            (session.background, session.ending)
+        };
+        assert_eq!(told(&running.id), (true, Some(TurnEnding::Asked)));
+        assert_eq!(told("ended"), (false, None));
         sessions.release(&running.id).await.unwrap();
     }
 

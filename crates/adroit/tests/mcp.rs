@@ -1177,6 +1177,10 @@ async fn an_agent_done_with_its_work_sleeps_after_its_turn_and_wakes_when_sent_s
     .unwrap();
     let mut mcp = Mcp::run(&state, record["mcp_secret"].as_str().unwrap());
 
+    let (reply, failed) = mcp.call("wait_for_user", json!({})).await;
+    assert!(!failed, "{reply}");
+    assert_eq!(state_of().await, "working");
+
     let (reply, failed) = mcp.call("sleep_session", json!({})).await;
 
     assert!(!failed, "{reply}");

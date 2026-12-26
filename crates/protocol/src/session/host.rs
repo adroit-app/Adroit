@@ -94,6 +94,10 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         after_turn: bool,
     },
+    /// The agent says that the turn under way ends with the user needed:
+    /// answered with `AwaitsUser`, or with why not.
+    #[serde(rename = "host_await_user")]
+    AwaitUser,
     #[serde(rename = "host_attach")]
     Attach {
         version: u32,
@@ -130,6 +134,10 @@ pub enum Reply {
     SleepPlanned,
     #[serde(rename = "host_sleep_refused")]
     SleepRefused { reason: String },
+    #[serde(rename = "host_awaits_user")]
+    AwaitsUser,
+    #[serde(rename = "host_await_user_refused")]
+    AwaitUserRefused { reason: String },
     #[serde(rename = "host_attached")]
     Attached {
         version: u32,

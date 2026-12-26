@@ -109,8 +109,12 @@ user, idle, sleeping, failed and closed conversations. A conversation whose
 agent ended its turn but left work running in the background is shown apart
 from an idle one, where the agent reports such work. A host lost unexpectedly is
 shown as interrupted and can be continued from the agent's record.
-An agent at rest shows whether its last turn completed or failed, also once that
-was read; it is idle when it has had no turn yet.
+An agent at rest shows how its last turn ended, whether or not that was read.
+It waits for the user when the agent said that it needs them, or when its answer
+ends with a question. It completed only when the turn ran to its end with
+nothing asked, no goal of the session's timeline left open, and no work reported
+in the background. A turn that was cut short or left its plan unfinished leaves
+the session idle, as one that has had no turn yet is.
 
 A completed turn is marked unread in each window until that window shows
 its conversation in the foreground. Opening another window or leaving a
@@ -160,8 +164,9 @@ sleep at any time, its agent does so once its work is over, and one is put to
 sleep when its workspace moves to another environment, whatever this setting
 says. One that cannot sleep now says why, and the window offers to close it
 instead. Sleeping requires a positive adapter checkpoint with no pending
-requests, user questions or background work. Agents without that support stay
-running.
+requests, user questions or background work. A session whose last turn ended
+waiting for the user does not go to sleep by itself. Agents without that
+support stay running.
 
 ## Native terminal continuations
 

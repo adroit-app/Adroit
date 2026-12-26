@@ -357,6 +357,17 @@ pub enum SessionState {
     Released,
 }
 
+/// How a conversation's last turn ended, where it ended by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnEnding {
+    /// The agent needs the user to answer, decide or do something: it said so
+    /// itself, or its answer ends with a question.
+    Asked,
+    /// Nothing the agent planned is left to do.
+    Finished,
+}
+
 /// The host's root turn state and the last completed turn's log position.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionActivity {
@@ -366,6 +377,10 @@ pub struct SessionActivity {
     /// idle agent can leave behind its turn.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub background: bool,
+    /// How the last turn ended; none while one runs, when it was cut short
+    /// or left its plan unfinished, and from a host too old to tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ending: Option<TurnEnding>,
 }
 
 /// A session as the machine keeps it.
@@ -388,6 +403,10 @@ pub struct Session {
     /// for a session that is not running.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub background: bool,
+    /// How the last turn of an idle or sleeping session ended, as its host
+    /// tells it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ending: Option<TurnEnding>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unread: bool,
     /// The directory it works in.
@@ -458,6 +477,7 @@ mod tests {
                 state: None,
                 completed: 0,
                 background: false,
+                ending: None,
                 unread: false,
                 cwd: "/src/adroit".into(),
                 workspace: "/src/adroit".into(),
@@ -494,6 +514,24 @@ mod tests {
         let older: SessionActivity =
             serde_json::from_value(json!({"state": "idle", "completed": 3})).unwrap();
         assert!(!older.background);
+    }
+
+    #[test]
+    fn how_the_last_turn_ended_is_told_beside_the_state() {
+        for (ending, told) in [
+            (TurnEnding::Asked, "asked"),
+            (TurnEnding::Finished, "finished"),
+        ] {
+            let (_, mut wire) = session();
+            wire["state"] = json!("idle");
+            wire["ending"] = json!(told);
+            let parsed: Session = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(parsed.ending, Some(ending));
+            assert_eq!(serde_json::to_value(parsed).unwrap(), wire);
+        }
+        let older: SessionActivity =
+            serde_json::from_value(json!({"state": "idle", "completed": 3})).unwrap();
+        assert_eq!(older.ending, None);
     }
 
     #[test]

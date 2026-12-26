@@ -57,9 +57,12 @@ export function sessionStatus(
   const began = digest?.prompts.findLast((one) => one.startedAt !== null);
   const waiting = digest?.waiting ?? null;
   const working = state === "run";
+  // In its answer, not by a request that waits to be answered.
+  const asked = state === "wait" && waiting === null && session.ending === "asked";
   const failed = last?.outcome === "failed" && last.failure !== null;
   const since = (): string | null => {
-    if (state === "wait") return waiting?.at == null ? null : formatElapsed(now - waiting.at);
+    if (state === "wait" && !asked)
+      return waiting?.at == null ? null : formatElapsed(now - waiting.at);
     if (began?.startedAt == null) return null;
     if (working) return formatElapsed(now - began.startedAt);
     return began.took === null || began !== last
@@ -69,7 +72,8 @@ export function sessionStatus(
   const says = (): string | null => {
     if (waiting !== null) return null;
     if (working) return digest?.doing ?? null;
-    if (state === "wait" || state === "start") return null;
+    if (state === "start") return null;
+    if (state === "wait") return asked ? lastLine(plainWords(last?.answer ?? "")) || null : null;
     if (failed) return last?.failure ?? null;
     const answer = last?.answer == null ? "" : firstLine(plainWords(last.answer));
     return answer === "" ? null : `Answered: ${answer}`;
@@ -91,6 +95,15 @@ export function sessionStatus(
         : [{ key: "Workspace", value: session.workspace }]),
     ],
   };
+}
+
+function lastLine(text: string): string {
+  return (
+    text
+      .split("\n")
+      .findLast((line) => line.trim() !== "")
+      ?.trim() ?? ""
+  );
 }
 
 function firstLine(text: string): string {

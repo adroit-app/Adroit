@@ -423,7 +423,7 @@ export function glyph(state: SessionState, size = 14, unread = false): HTMLEleme
     "span",
     {
       className: `state-glyph ${state}${unread ? " unread" : ""}`,
-      title: unread && (state === "done" || state === "fail") ? `${words}, unread` : words,
+      title: unread && ["done", "fail", "sleep"].includes(state) ? `${words}, unread` : words,
     },
     icon(name, size),
   );

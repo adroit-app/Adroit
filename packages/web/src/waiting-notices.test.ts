@@ -32,9 +32,38 @@ describe("what the user is told of sessions", () => {
   it("tells of a session whose turn finished unread", () => {
     const notices = new WaitingNotices();
     notices.seen([session("a", { code: "zvpw" })]);
-    expect(notices.seen([session("a", { code: "zvpw", state: "idle", unread: true })])).toEqual([
-      { session: "a", title: "zvpw", need: "done", body: "Completed" },
+    expect(
+      notices.seen([
+        session("a", { code: "zvpw", state: "idle", ending: "finished", unread: true }),
+      ]),
+    ).toEqual([{ session: "a", title: "zvpw", need: "done", body: "Completed" }]);
+  });
+
+  it("tells of a session whose answer ended with a question", () => {
+    const notices = new WaitingNotices();
+    notices.seen([session("a", { title: "Fix the bug" })]);
+    const asked = session("a", { title: "Fix the bug", state: "idle", ending: "asked" });
+    expect(notices.seen([asked])).toEqual([
+      { session: "a", title: "Fix the bug", need: "wait", body: "Waiting on you" },
     ]);
+  });
+
+  it("tells once of a turn finished unread, though it was asleep before it was seen", () => {
+    const done = { ending: "finished", completed: 4, unread: true } as const;
+    const asleep = { running: false, state: "sleeping" } as const;
+    const notices = new WaitingNotices();
+    notices.seen([session("a"), session("b"), session("c")]);
+    const idle = session("b", { state: "idle", ...done });
+    const told = notices.seen([
+      session("a", { ...asleep, ...done }),
+      idle,
+      session("c", { ...asleep, completed: 4, unread: true }),
+    ]);
+    expect(told.map((one) => [one.session, one.need])).toEqual([
+      ["a", "done"],
+      ["b", "done"],
+    ]);
+    expect(notices.seen([session("b", { ...asleep, ...done })])).toEqual([]);
   });
 
   it("tells of a session whose turn failed unread", () => {
@@ -55,18 +84,21 @@ describe("what the user is told of sessions", () => {
 
   it("tells nothing of a turn that finished in sight, nor of one looked at since", () => {
     const notices = new WaitingNotices();
-    notices.seen([session("a"), session("b", { state: "idle", completed: 4, unread: true })]);
+    notices.seen([
+      session("a"),
+      session("b", { state: "idle", ending: "finished", completed: 4, unread: true }),
+    ]);
     const read = [
-      session("a", { state: "idle", completed: 4 }),
-      session("b", { state: "idle", completed: 4 }),
+      session("a", { state: "idle", ending: "finished", completed: 4 }),
+      session("b", { state: "idle", ending: "finished", completed: 4 }),
     ];
     expect(notices.seen(read)).toEqual([]);
   });
 
   it("tells of a later turn finished unread, though the one before was finished too", () => {
     const notices = new WaitingNotices();
-    notices.seen([session("a", { state: "idle", completed: 4 })]);
-    const later = session("a", { state: "idle", completed: 9, unread: true });
+    notices.seen([session("a", { state: "idle", ending: "finished", completed: 4 })]);
+    const later = session("a", { state: "idle", ending: "finished", completed: 9, unread: true });
     expect(notices.seen([later])).toHaveLength(1);
   });
 

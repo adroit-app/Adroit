@@ -237,3 +237,32 @@ fn reopening_a_step_clears_completion_and_finishing_again_records_the_new_transi
     ));
     assert_eq!(timeline.trees()[0].ended_ms, Some(40));
 }
+
+#[test]
+fn a_plan_is_finished_once_every_goal_is() {
+    let mut timeline = Timeline::default();
+    assert!(timeline.is_finished());
+    for (ops, finished) in [
+        (
+            json!([
+                {"op":"add","id":"goal","title":"Goal"},
+                {"op":"add","id":"step","parent":"goal","title":"Step"},
+                {"op":"add","id":"other","title":"Other","status":"completed"}
+            ]),
+            false,
+        ),
+        (
+            json!([{"op":"update","id":"step","status":"blocked"}]),
+            false,
+        ),
+        (
+            json!([{"op":"update","id":"step","status":"completed"}]),
+            true,
+        ),
+        (json!([{"op":"add","id":"more","title":"More"}]), false),
+        (json!([{"op":"remove","id":"more"}]), true),
+    ] {
+        assert!(timeline.apply(&entry(1, ops.clone())).is_empty());
+        assert_eq!(timeline.is_finished(), finished, "{ops}");
+    }
+}

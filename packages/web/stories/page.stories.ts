@@ -787,6 +787,7 @@ export const UnreadSession: StoryObj = {
       waiting: false,
       unread: true,
       completed: 8,
+      ending: "finished",
     }),
 };
 export const InterruptedSession: StoryObj = {

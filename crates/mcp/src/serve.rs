@@ -206,6 +206,7 @@ mod tests {
                 "propose_relay",
                 "read_session",
                 "rename_session",
+                "wait_for_user",
                 "sleep_session",
                 "close_session",
                 "timeline_tasks",
@@ -342,6 +343,7 @@ mod tests {
             ),
             ("stop_terminal", json!({"id":"one"})),
             ("rename_session", json!({"name":"Child name"})),
+            ("wait_for_user", json!({})),
             ("sleep_session", json!({})),
             ("close_session", json!({})),
             (

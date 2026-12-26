@@ -538,7 +538,7 @@ button.list-row:hover {
   > :not(.state-glyph) {
   opacity: 0.6;
 }
-.state-glyph.done.unread {
+.state-glyph:is(.done, .sleep).unread {
   color: var(--done);
 }
 .state-glyph.fail.unread {

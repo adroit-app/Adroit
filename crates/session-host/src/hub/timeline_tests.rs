@@ -172,3 +172,33 @@ fn a_prompt_without_context_still_gets_the_reminder_and_invalid_metadata_is_pres
         }
     }
 }
+
+#[test]
+fn a_turn_that_leaves_its_plan_unfinished_is_not_told_finished_but_what_it_asked_is() {
+    let (mut hub, store, _dir) = prepared();
+    record_plan(&store, "ours");
+    let update =
+        |update| json!({"method":"session/update","params":{"sessionId":"native","update":update}});
+    let turn = |hub: &mut Hub, said: &str| {
+        for one in [
+            json!({"sessionUpdate":"state_update","state":"running"}),
+            json!({"sessionUpdate":"agent_message","messageId":said,"content":[{"type":"text","text":said}]}),
+            json!({"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}),
+        ] {
+            hub.from_agent(update(one), 1).unwrap();
+        }
+        hub.activity().ending
+    };
+    assert_eq!(turn(&mut hub, "Half of it is done."), None);
+    assert_eq!(turn(&mut hub, "Shall I go on?"), Some(TurnEnding::Asked));
+    store
+        .record_timeline(
+            "ours",
+            &serde_json::from_value(
+                json!({"at_ms":2,"ops":[{"op":"update","id":"goal","status":"completed"}]}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(turn(&mut hub, "Done."), Some(TurnEnding::Finished));
+}

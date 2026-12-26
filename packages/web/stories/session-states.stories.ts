@@ -24,12 +24,20 @@ const STANDS: Record<SessionState, [Partial<Session>, when: string, Motion]> = {
   ],
   wait: [
     { state: "waiting", waiting: true },
-    "The agent asked for a permission or an answer",
+    "The agent asked for a permission or an answer, or ended its turn with a question",
     "until answered",
   ],
   fail: [{ state: "failed", completed: 4 }, "The last turn ended in an error", "until looked at"],
-  done: [{ state: "idle", completed: 4 }, "The last turn finished", "until looked at"],
-  idle: [{ state: "idle" }, "Open, and not asked anything yet", "never"],
+  done: [
+    { state: "idle", completed: 4, ending: "finished" },
+    "The last turn ended with nothing asked, planned or running",
+    "until looked at",
+  ],
+  idle: [
+    { state: "idle" },
+    "Not asked anything yet, or its turn was cut short or left its plan unfinished",
+    "never",
+  ],
   sleep: [
     { state: "sleeping", running: false },
     "Adroit put it to rest; a prompt wakes it",

@@ -17,5 +17,6 @@ serde.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tempfile.workspace = true
+pulldown-cmark = { version = "0.13.6", default-features = false }
 uuid = { version = "1.29.3", features = ["v4"] }
 
