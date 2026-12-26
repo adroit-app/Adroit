@@ -77,11 +77,33 @@ it("tells a window its machine's server is older only when both builds are stamp
     service: true,
     ...(built === undefined ? {} : { built }),
   });
-  expect(serverBehind(2000, about(1000), "studio")).toBe(
-    "The server of studio runs an older build than this window. Restart it to run the one installed now.",
-  );
+  expect(serverBehind(2000, about(1000), "studio")).toBeDefined();
   expect(serverBehind(2000, about(2000), "studio")).toBeUndefined();
   expect(serverBehind(2000, about(3000), "studio")).toBeUndefined();
   expect(serverBehind(2000, about(), "studio")).toBeUndefined();
   expect(serverBehind(undefined, about(1000), "studio")).toBeUndefined();
+});
+
+it("asks for an update first where a restart would run the same program again", () => {
+  const behind = (replaced?: boolean) =>
+    serverBehind(
+      2000,
+      {
+        op: "about",
+        version: "0.0.0",
+        service: true,
+        built: 1000,
+        ...(replaced === undefined ? {} : { replaced }),
+      },
+      "studio",
+    );
+  expect(behind(true)).toBe(
+    "The server of studio runs an older build than this window. Restart it to run the one installed now.",
+  );
+  expect(behind(false)).toBe(
+    "The server of studio runs an older build than this window. Update Adroit on studio, then restart it.",
+  );
+  expect(behind()).toBe(
+    "The server of studio runs an older build than this window. Restart it, after updating Adroit on studio if that is older too.",
+  );
 });

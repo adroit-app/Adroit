@@ -245,4 +245,7 @@ terminal, running the program installed now.
 A window built together with its machine's server, as the desktop app and
 its `adroit` are, also knows when the server was built. When the server
 answering it was built before the window, the window says so and offers the
-restart, as happens when the app is updated while its server runs on.
+restart, as happens when the app is updated while its server runs on. When
+the program installed on that machine is the one its server runs already, as
+happens when another machine's app is the newer one, a restart changes
+nothing, and the window asks for Adroit to be updated there first.

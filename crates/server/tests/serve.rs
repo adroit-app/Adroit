@@ -101,6 +101,7 @@ fn config(state: &Path) -> Config {
         web: None,
         page: None,
         service: false,
+        installed: None,
     }
 }
 
@@ -2093,8 +2094,36 @@ async fn a_server_tells_what_runs_and_whether_its_service_manager_starts_it() {
             version: env!("CARGO_PKG_VERSION").into(),
             service: false,
             built: option_env!("ADROIT_BUILT").and_then(|built| built.parse().ok()),
+            replaced: None,
         }
     );
+}
+
+#[tokio::test]
+async fn a_server_tells_whether_a_restart_would_run_another_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let old = dir.path().join("old");
+    let new = dir.path().join("new");
+    std::fs::write(&old, "a program").unwrap();
+    std::fs::write(&new, "a program").unwrap();
+    let program = dir.path().join("adroit");
+    std::os::unix::fs::symlink(&old, &program).unwrap();
+    tokio::spawn(serve(Config {
+        installed: adroit_server::serve::Installed::new(program.clone()),
+        ..config(&state)
+    }));
+    let connection = link(&state).await;
+    let replaced = async || match ask_server(&connection, ServerRequest::About).await {
+        ServerReply::About { replaced, .. } => replaced,
+        other => panic!("{other:?}"),
+    };
+
+    assert_eq!(replaced().await, Some(false));
+    std::fs::remove_file(&program).unwrap();
+    assert_eq!(replaced().await, None, "nothing is installed");
+    std::os::unix::fs::symlink(&new, &program).unwrap();
+    assert_eq!(replaced().await, Some(true));
 }
 
 #[tokio::test]

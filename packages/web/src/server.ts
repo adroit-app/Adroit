@@ -4,7 +4,7 @@
 import type { Asked } from "./machine-add.ts";
 
 export type ServerReply =
-  | { op: "about"; version: string; service: boolean; built?: number }
+  | { op: "about"; version: string; service: boolean; built?: number; replaced?: boolean }
   | { op: "restarting" }
   | { op: "terminal_host_restarted" }
   | { op: "refused"; reason: string };
@@ -82,6 +82,7 @@ export function restartTold(
  * What a window built at `page` says of `machine`'s server answering
  * `about`, when that server was built before it. Builds without a stamp,
  * such as those `cargo` and `vite` make on their own, are never compared.
+ * A restart alone helps only where another program is installed since.
  */
 export function serverBehind(
   page: number | undefined,
@@ -89,5 +90,14 @@ export function serverBehind(
   machine: string,
 ): string | undefined {
   if (page === undefined || about.built === undefined || about.built >= page) return undefined;
-  return `The server of ${machine} runs an older build than this window. Restart it to run the one installed now.`;
+  const older = `The server of ${machine} runs an older build than this window.`;
+  switch (about.replaced) {
+    case true:
+      return `${older} Restart it to run the one installed now.`;
+    case false:
+      return `${older} Update Adroit on ${machine}, then restart it.`;
+    // A server from before it told, or one whose program is being replaced.
+    case undefined:
+      return `${older} Restart it, after updating Adroit on ${machine} if that is older too.`;
+  }
 }

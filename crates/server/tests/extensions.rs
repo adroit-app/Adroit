@@ -164,6 +164,7 @@ async fn start_with(
         web: None,
         page: None,
         service: false,
+        installed: None,
     }));
     let socket = state.join(local::SOCKET_FILE);
     for _ in 0..250 {

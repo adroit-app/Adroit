@@ -32,6 +32,10 @@ pub enum ServerReply {
         /// for a build that was not stamped.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         built: Option<u64>,
+        /// Whether the program installed now is another than the one that
+        /// runs, so that a restart runs it; none when that cannot be told.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replaced: Option<bool>,
     },
     /// Sent before the server closes every link and starts again.
     Restarting,
@@ -61,6 +65,7 @@ mod tests {
             version: "0.4.0".into(),
             service: true,
             built: None,
+            replaced: None,
         };
         assert_eq!(
             serde_json::to_value(&about).unwrap(),
@@ -70,10 +75,17 @@ mod tests {
             version: "0.4.0".into(),
             service: true,
             built: Some(1_797_550_000),
+            replaced: Some(true),
         };
         assert_eq!(
             serde_json::to_value(&stamped).unwrap(),
-            json!({"op": "about", "version": "0.4.0", "service": true, "built": 1_797_550_000})
+            json!({
+                "op": "about",
+                "version": "0.4.0",
+                "service": true,
+                "built": 1_797_550_000,
+                "replaced": true,
+            })
         );
         assert_eq!(
             serde_json::to_value(ServerReply::Restarting).unwrap(),
