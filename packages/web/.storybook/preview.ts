@@ -4,10 +4,12 @@ import "../src/page.css";
 import "../src/focus.css";
 import "../src/mobile.css";
 
+import { pageScrollbars } from "../src/scrollbars.ts";
 import { fitViewport, keepFocusUnzoomed } from "../src/viewport.ts";
 
 let releaseViewport = () => {};
 keepFocusUnzoomed();
+pageScrollbars();
 const preview: Preview = {
   globalTypes: {
     theme: {

@@ -142,6 +142,7 @@ import { noteTerminalInput, relayReply } from "./relays.ts";
 import { requestPolicy } from "./requests.ts";
 import { type EnvironmentChange, type Reveal, revealLabel } from "./row-menu.ts";
 import { bindRowMenu } from "./row-menu-dom.ts";
+import { pageScrollbars } from "./scrollbars.ts";
 import {
   type AskServer,
   type Restarted,
@@ -520,6 +521,7 @@ const RESIZE_STEP = 0.05;
 async function main(): Promise<void> {
   fitViewport(document.documentElement);
   keepFocusUnzoomed();
+  pageScrollbars();
   await init();
   const given = pairingCode(location.hash);
   if (given !== undefined) history.replaceState(null, "", location.pathname + location.search);

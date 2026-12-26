@@ -9,6 +9,9 @@ a tab, or reduced to the focused view alone. Rearranging preserves each
 view's unsubmitted input. Equalizing gives the same share to parts along the
 same axis, including those made by repeated splits.
 
+Every scrollbar in the window looks the same, and is in sight only while the
+user scrolls what it belongs to, and a moment after.
+
 Each pane has one bar, as Vim's winbar: how what it shows stands, its name,
 its menu and closing it. A terminal's menu stops it, last and apart. A session's name is changed in place there, from a
 double click, its key or the menu. The menu also splits the pane or keeps it
@@ -193,7 +196,7 @@ replaces the preview when it has caught up.
 A conversation opens at its end, however long it is: only its latest part is
 fetched, with what still holds from before it, such as the session's settings
 and whether it is running. Older history is fetched as the reader scrolls back
-to it. A conversation with no saved part, or one that went on far beyond it or
+towards it, ahead of reaching it. A conversation with no saved part, or one that went on far beyond it or
 does not go on from it, opens the same way. A session started by an older
 version of Adroit sends the whole history until its host is started anew.
 
