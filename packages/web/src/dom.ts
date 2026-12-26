@@ -11,6 +11,19 @@ export function element<K extends keyof HTMLElementTagNameMap>(
   return made;
 }
 
+/**
+ * Makes `children` what `parent` holds, in that order. One already in place
+ * is not taken out, which would lay it out anew and lose its focus.
+ */
+export function holdOnly(parent: Element, children: readonly Element[]): void {
+  const kept = new Set(children);
+  for (const child of [...parent.children]) if (!kept.has(child)) child.remove();
+  children.forEach((child, index) => {
+    const at = parent.children[index] ?? null;
+    if (at !== child) parent.insertBefore(child, at);
+  });
+}
+
 /** Whether something opens in place of the focused pane's view, or in a tab of its own. */
 export type OpenWhere = "here" | "tab";
 

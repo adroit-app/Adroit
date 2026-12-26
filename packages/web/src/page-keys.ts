@@ -346,7 +346,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       if (editor) modes.observe(editor, { attributes: true, attributeFilter: ["data-mode"] });
     }
     const holding = active && paneOf(frame, active);
-    for (const pane of panes(frame)) pane.classList.toggle("focused", pane === holding);
+    for (const pane of everyPane(frame)) pane.classList.toggle("focused", pane === holding);
     announce(keys.pending ?? (keys.repeating ? "REPEAT" : undefined));
   };
   document.addEventListener("focusin", focusChanged, { signal: parts.signal });
@@ -454,16 +454,21 @@ function writes(element: HTMLElement): boolean {
 }
 
 function panes(frame: Shell): HTMLElement[] {
-  return [frame.sidebar, frame.center, frame.details.parentElement]
-    .filter((pane): pane is HTMLElement => pane instanceof HTMLElement)
-    .filter((pane) => pane.getClientRects().length > 0);
+  return everyPane(frame).filter((pane) => pane.getClientRects().length > 0);
+}
+
+/** The panes, those not shown too: which are shown takes laying out the page. */
+function everyPane(frame: Shell): HTMLElement[] {
+  return [frame.sidebar, frame.center, frame.details.parentElement].filter(
+    (pane): pane is HTMLElement => pane instanceof HTMLElement,
+  );
 }
 
 /** The pane `active` is in; a shadow root's host stands for what is inside it. */
 function paneOf(frame: Shell, active: HTMLElement): HTMLElement | undefined {
   let node: Node | null = active;
   while (node) {
-    const found = panes(frame).find((pane) => pane.contains(node));
+    const found = everyPane(frame).find((pane) => pane.contains(node));
     if (found) return found;
     const root = node.getRootNode();
     node = root instanceof ShadowRoot ? root.host : null;

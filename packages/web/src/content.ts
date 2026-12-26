@@ -130,6 +130,8 @@ export function content(frame: Shell, parts: ContentParts) {
   const mounts = new Map<string, Mounted>();
   const previousPanes = new Map<string, string>();
   const nodes = new Map<string, HTMLElement>();
+  /** Where each tab shown so far is drawn: its panes stay there while another is shown. */
+  const panels = new Map<string, HTMLElement>();
   const tabButtons = new Map<string, HTMLButtonElement>();
   // The open tab last brought into view; scrolling the row by hand stays put until another opens.
   let scrolledTo: string | null = null;
@@ -168,6 +170,20 @@ export function content(frame: Shell, parts: ContentParts) {
     tabs
       .querySelector<HTMLElement>('[aria-selected="true"]')
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  // Measured in the frame that lays the tabs out anyway, not once more before it.
+  let settling: { reveals: boolean } | undefined;
+  const settleTabs = (reveals: boolean) => {
+    if (settling) {
+      settling.reveals ||= reveals;
+      return;
+    }
+    settling = { reveals };
+    requestAnimationFrame(() => {
+      if (settling?.reveals) reveal();
+      settling = undefined;
+      arrows();
+    });
+  };
   tabs.addEventListener("scroll", arrows, { passive: true });
   tabs.addEventListener(
     "wheel",
@@ -300,6 +316,7 @@ export function content(frame: Shell, parts: ContentParts) {
       if (mounted && !mounted.element.contains(document.activeElement))
         mounted.center.focus({ preventScroll: true });
     }
+    blurHidden(tree);
   };
   /** Closes what `change` takes out of the layout, unless `parts.closing` asks first. */
   const closes = (change: (layout: Layout) => Layout, focus = true) => {
@@ -412,7 +429,12 @@ export function content(frame: Shell, parts: ContentParts) {
           if (shown && details.parentElement === frame.details) frame.describes(on);
         },
         contentVisible() {
-          return shown && frame.contentVisible() && el.getClientRects().length > 0;
+          return (
+            shown &&
+            el.closest(".content-panel.shown") !== null &&
+            frame.contentVisible() &&
+            el.getClientRects().length > 0
+          );
         },
         winbar: (bar) => strip.set(bar),
       },
@@ -460,6 +482,17 @@ export function content(frame: Shell, parts: ContentParts) {
     else parent.insertBefore(child, before);
   }
 
+  /** Places a pane or a split, remembering where the views in it are scrolled to if it is moved. */
+  function moveInto(parent: HTMLElement, child: HTMLElement, before: Element | null): void {
+    const placed = child.parentElement === parent && child.nextElementSibling === before;
+    if (!placed && child.isConnected && !("moveBefore" in parent))
+      // One parked, or moved already in this drawing, has it kept.
+      for (const { element } of mounts.values())
+        if (child.contains(element) && !scrolled.has(element))
+          scrolled.set(element, keepScroll(element));
+    place(parent, child, before);
+  }
+
   function drawNode(
     node: LayoutNode,
     parent: HTMLElement,
@@ -471,7 +504,7 @@ export function content(frame: Shell, parts: ContentParts) {
       const one = mounts.get(node.id) ?? mounted(node);
       one.strip.labelled(parts.label(node.resource));
       one.strip.name.title = narrow.matches ? "" : "Drag pane beside another view or onto a tab";
-      place(parent, one.element, before);
+      moveInto(parent, one.element, before);
       // Drawn for its details, also when the layout is read back with it.
       if (node.behind && !mounts.has(node.behind.id)) {
         const { element } = mounted(node.behind);
@@ -550,7 +583,7 @@ export function content(frame: Shell, parts: ContentParts) {
       bar.setAttribute("aria-valuemin", "5");
       bar.setAttribute("aria-valuemax", "95");
     }
-    place(parent, el, before);
+    moveInto(parent, el, before);
     drawNode(node.first, el, used, bar);
     drawNode(node.second, el, used);
     return el;
@@ -570,8 +603,11 @@ export function content(frame: Shell, parts: ContentParts) {
     const wanted = new Set(all.map((pane) => pane.id));
     const choices = active ? panes(active.root) : [];
     const focused = choices.find((pane) => pane.id === active?.focused) ?? choices[0];
-    const displayed = narrow.matches && focused ? focused : active?.root;
-    const visible = new Set(displayed ? panes(displayed).map((pane) => pane.id) : []);
+    const displayed = (tab: Layout["tabs"][number]): LayoutNode => {
+      if (!narrow.matches) return tab.root;
+      const all = panes(tab.root);
+      return all.find((pane) => pane.id === tab.focused) ?? all[0] ?? tab.root;
+    };
     panePicker.hidden = !narrow.matches || choices.length < 2;
     const options = choices.map((pane, index) => [
       pane.id,
@@ -606,8 +642,15 @@ export function content(frame: Shell, parts: ContentParts) {
       if ((before && resourceKey(before)) !== (now && resourceKey(now)))
         one.view?.opened?.(pane.resource);
     }
+    // A tab not shown yet is mounted once it is, and one that took in a pane never drawn, again then.
+    const drawn = layout.tabs.filter(
+      (tab) =>
+        tab === active ||
+        (panels.has(tab.id) && panes(displayed(tab)).every((pane) => mounts.has(pane.id))),
+    );
+    const placed = new Set(drawn.flatMap((tab) => panes(displayed(tab))).map((pane) => pane.id));
     for (const one of mounts.values()) {
-      const on = visible.has(one.pane.id);
+      const on = placed.has(one.pane.id);
       // Read before removing the sizing class, which can already clamp a scroll.
       if (!on && one.element.parentElement !== parking && one.element.isConnected)
         scrolled.set(one.element, keepScroll(one.element));
@@ -685,20 +728,31 @@ export function content(frame: Shell, parts: ContentParts) {
       if (before !== button) place(tabs, button, before);
     });
     // The row scrolls without a scrollbar, so a tab brings itself into view as it opens.
-    if (layout.active !== scrolledTo) {
-      scrolledTo = layout.active;
-      reveal();
-    }
-    arrows();
+    settleTabs(layout.active !== scrolledTo);
+    scrolledTo = layout.active;
     const used = new Set<string>();
-    if (displayed) drawNode(displayed, tree, used);
+    for (const tab of drawn) {
+      let panel = panels.get(tab.id);
+      if (!panel) {
+        panel = element("div", { className: "content-panel" });
+        panels.set(tab.id, panel);
+      }
+      if (panel.parentElement !== tree) tree.append(panel);
+      drawNode(displayed(tab), panel, used);
+      panel.classList.toggle("shown", tab === active);
+    }
     for (const [id, el] of nodes)
       if (!used.has(id)) {
         el.remove();
         nodes.delete(id);
       }
-    if (!active) tree.replaceChildren(empty);
-    else empty.remove();
+    for (const [id, panel] of panels)
+      if (!drawn.some((tab) => tab.id === id)) {
+        panel.remove();
+        panels.delete(id);
+      }
+    if (active) empty.remove();
+    else tree.append(empty);
     for (const [view, restore] of scrolled)
       if (view.parentElement !== parking) {
         scrolled.delete(view);
@@ -861,6 +915,7 @@ export function content(frame: Shell, parts: ContentParts) {
       }
       mounts.clear();
       nodes.clear();
+      panels.clear();
       tree.replaceChildren();
     },
     replace(next: Layout) {
@@ -1030,6 +1085,15 @@ export function content(frame: Shell, parts: ContentParts) {
       root.remove();
     },
   };
+}
+
+/** Takes the focus from a tab in `tree` no longer shown, whichever shadow root has it. */
+function blurHidden(tree: HTMLElement): void {
+  let active = document.activeElement;
+  const panel = active?.closest(".content-panel");
+  if (!panel || !tree.contains(panel) || panel.classList.contains("shown")) return;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  if (active instanceof HTMLElement) active.blur();
 }
 
 function findSplit(
