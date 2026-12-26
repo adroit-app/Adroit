@@ -1349,6 +1349,18 @@ impl Sessions {
         self.put_to_sleep(&record).await
     }
 
+    /// Has the running session `id` sleep once the turn it is in is over, or
+    /// says why it cannot, in words for its agent.
+    pub async fn sleep_after_turn(&self, id: &str) -> Result<(), String> {
+        let id = self.resolve(id)?;
+        if !moving::plain(&id) {
+            return Err(format!("there is no session {id}"));
+        }
+        tokio::time::timeout(RELEASE, moving::ask_to_sleep(&self.socket(&id), true))
+            .await
+            .map_err(|_| "the session did not answer in time".to_string())?
+    }
+
     /// Closes the session `id`, whether its agent runs, sleeps or has ended.
     async fn close(&self, id: &str) -> Result<(), String> {
         let id = self.resolve(id)?;

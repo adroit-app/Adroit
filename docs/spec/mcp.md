@@ -12,8 +12,9 @@ through the agent's native instruction channel on every opening or resumption,
 including waking a sleeping host. These instructions ask the agent to record
 multi-step work on the visible task timeline and keep its progress current,
 to keep the session's name in step with the work whenever it updates the
-timeline, and to close its session unasked once its work is certainly over,
-otherwise leaving it open without asking the user.
+timeline, and to put its session to sleep unasked once its work is certainly
+over, otherwise leaving it awake without asking the user. A session is closed
+by its agent only when the user told it to.
 They also ask it to place work by the context it needs: small work stays in
 the conversation, larger work that continues it goes to the agent's own
 subagents, and work in a different context or another repository goes to a
@@ -41,6 +42,8 @@ The agent can:
 - record and read its own task timeline, with weighted steps, progress and
   revision history that continue with the conversation;
 - name its own session for its work, while preserving a name the user gave it;
+- put its own session to sleep once the turn it is in is over, or be told why
+  it cannot; a prompt that arrives before then keeps the session awake;
 - close its own session, receiving the answer before its process stops and
   keeping the stopped conversation available to continue;
 - stop a session's agent, keeping the session to be continued; with no

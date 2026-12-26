@@ -86,9 +86,14 @@ pub enum Request {
     #[serde(rename = "host_native_tui_commit")]
     CommitNativeTui { epoch: u64 },
     /// Sleep now, whatever the idle timer says: answered with `Slept` just
-    /// before the host ends, or with why not.
+    /// before the host ends, or with why not. With `after_turn`, sleep once
+    /// the turn under way is over, unless a prompt arrives first: answered at
+    /// once with `SleepPlanned`, or with why not.
     #[serde(rename = "host_sleep")]
-    Sleep,
+    Sleep {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        after_turn: bool,
+    },
     #[serde(rename = "host_attach")]
     Attach {
         version: u32,
@@ -121,6 +126,8 @@ pub enum Reply {
     NativeTuiCommitted { epoch: u64 },
     #[serde(rename = "host_slept")]
     Slept,
+    #[serde(rename = "host_sleep_planned")]
+    SleepPlanned,
     #[serde(rename = "host_sleep_refused")]
     SleepRefused { reason: String },
     #[serde(rename = "host_attached")]

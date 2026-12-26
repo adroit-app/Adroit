@@ -563,6 +563,13 @@ impl Adroit for Machine {
             .ok_or_else(|| "the session has no name".into())
     }
 
+    async fn sleep(&self, id: &str) -> Result<(), String> {
+        if id != self.own {
+            return Err("a session can only put itself to sleep".into());
+        }
+        self.shared.sessions.sleep_after_turn(id).await
+    }
+
     async fn close(&self, id: &str) -> Result<(), String> {
         if id != self.own {
             return Err("a session can only close itself".into());

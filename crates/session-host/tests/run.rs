@@ -1827,3 +1827,175 @@ async fn asking_a_host_to_sleep_is_refused_while_its_agent_works_or_cannot_keep_
         host.await.unwrap().unwrap();
     }
 }
+
+impl Client {
+    async fn forward(&mut self, delivery: u64, acp: Value) {
+        self.control(json!({
+            "op":"host_forward","delivery":delivery,"request":{"op":"acp","acp":acp}
+        }))
+        .await;
+    }
+
+    async fn prompt(&mut self, id: u64) {
+        self.forward(
+            id,
+            json!({"jsonrpc":"2.0","id":id,"method":"session/prompt","params":{}}),
+        )
+        .await;
+        self.told(|line| line["acp"]["params"]["text"] == "thinking")
+            .await;
+    }
+
+    async fn end_turn(&mut self, delivery: u64) {
+        self.forward(
+            delivery,
+            json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"fake-1"}}),
+        )
+        .await;
+    }
+
+    /// The first line to come that `wanted` takes, whoever it is for.
+    async fn told(&mut self, wanted: impl Fn(&Value) -> bool) -> Value {
+        loop {
+            let line = tokio::time::timeout(Duration::from_secs(10), self.lines.next_line())
+                .await
+                .expect("a line in time")
+                .unwrap()
+                .expect("the connection stays open");
+            let line = serde_json::from_str(line.trim_start_matches('\u{1e}')).unwrap();
+            if wanted(&line) {
+                return line;
+            }
+        }
+    }
+}
+
+/// A host that never sleeps by itself, and a relay that has started a turn.
+async fn in_a_turn(
+    dir: &Path,
+) -> (
+    PathBuf,
+    tokio::task::JoinHandle<std::io::Result<adroit_session_host::run::End>>,
+    Client,
+) {
+    let mut config = config_in_mode(dir, "checkpoint");
+    args(&mut config).extend(["states".into(), "until-cancelled".into()]);
+    config.hibernate = false;
+    config.checkpoint_after = None;
+    config.instance = Some("test-launch".into());
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut relay = Client::connect(&socket).await;
+    relay
+        .control(json!({"op":"host_attach","version":1,"fence":true,"handoff":true,"from":1}))
+        .await;
+    relay.prompt(1).await;
+    (socket, host, relay)
+}
+
+async fn ask_to_sleep_after_the_turn(socket: &Path) -> Value {
+    let mut asker = Client::connect(socket).await;
+    asker
+        .control(json!({"op":"host_sleep","after_turn":true}))
+        .await;
+    asker.private().await
+}
+
+#[tokio::test]
+async fn a_host_asked_in_the_middle_of_a_turn_sleeps_once_the_turn_is_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let (socket, host, mut relay) = in_a_turn(dir.path()).await;
+    let marker = dir.path().join("log.sleeping.json");
+
+    assert_eq!(
+        ask_to_sleep_after_the_turn(&socket).await,
+        json!({"op":"host_sleep_planned"})
+    );
+    let early = tokio::time::timeout(
+        Duration::from_secs(3),
+        relay.told(|line| line["op"] == "host_pause"),
+    )
+    .await;
+    assert!(early.is_err(), "the turn still runs: {early:?}");
+
+    relay.end_turn(2).await;
+    let paused = relay.told(|line| line["op"] == "host_pause").await;
+    relay
+        .control(json!({"op":"host_fence","epoch":paused["epoch"]}))
+        .await;
+    relay.told(|line| line["op"] == "host_park").await;
+    assert!(!marker.exists());
+    relay
+        .control(json!({"op":"host_parked","epoch":paused["epoch"]}))
+        .await;
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), host)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+        adroit_session_host::run::End::Sleeping
+    );
+    assert!(marker.exists());
+}
+
+#[tokio::test]
+async fn a_prompt_sent_after_a_sleep_was_planned_keeps_the_session_awake() {
+    let dir = tempfile::tempdir().unwrap();
+    let (socket, host, mut relay) = in_a_turn(dir.path()).await;
+    assert_eq!(
+        ask_to_sleep_after_the_turn(&socket).await["op"],
+        "host_sleep_planned"
+    );
+
+    relay.prompt(2).await;
+    relay.end_turn(3).await;
+
+    let paused = tokio::time::timeout(
+        Duration::from_secs(4),
+        relay.told(|line| line["op"] == "host_pause"),
+    )
+    .await;
+    assert!(paused.is_err(), "{paused:?}");
+    relay
+        .control(json!({"op":"host_forward","delivery":4,"request":{"op":"stop"}}))
+        .await;
+    assert_eq!(
+        host.await.unwrap().unwrap(),
+        adroit_session_host::run::End::Ended
+    );
+}
+
+#[tokio::test]
+async fn a_host_plans_no_sleep_while_it_waits_on_an_answer_or_its_agent_cannot_keep_its_place() {
+    for (modes, said) in [
+        (&["checkpoint", "idle"][..], "answer"),
+        (&["idle"][..], "keep its place"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = config(dir.path());
+        args(&mut config).extend(modes.iter().map(|mode| mode.to_string()));
+        let socket = config.socket.clone();
+        let host = tokio::spawn(run(config));
+        let mut client = Client::connect(&socket).await;
+        client.send(SessionRequest::Subscribe { from: 1 }).await;
+        client
+            .send(SessionRequest::Acp {
+                acp: json!({"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{}}),
+            })
+            .await;
+        client
+            .told(|line| line["acp"]["method"] == "session/request_permission")
+            .await;
+
+        let refused = ask_to_sleep_after_the_turn(&socket).await;
+
+        assert_eq!(refused["op"], "host_sleep_refused", "{modes:?}");
+        assert!(
+            refused["reason"].as_str().unwrap().contains(said),
+            "{modes:?}: {refused}"
+        );
+        client.send(SessionRequest::Stop).await;
+        host.await.unwrap().unwrap();
+    }
+}

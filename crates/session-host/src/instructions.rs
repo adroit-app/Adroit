@@ -60,10 +60,12 @@ Use Adroit's terminal tools for probes and helper programs the user should see: 
 Name each terminal for what it is for, in a few words in the user's language, so the user can tell it from the others. \
 A terminal command is an argv array, not shell syntax. Input pastes text before sending keys; Enter is never implicit. \
 Stop the helper terminals you start once they are no longer needed.\n\n\
-Summarize what was done, what was verified and what remains. Never ask whether to close this session, and never offer to. \
-Call `close_session` on your own, as your last action, when the user told you to close it, or when you are certain it is over: \
-the work it was opened for has reached its end, such as a merged pull request, that end is verified, and nothing is left to run, answer, review or decide. \
-In any doubt, leave it open and say nothing about closing. An answer, an explanation, a proposal or a change the user has yet to see is not an end: the user usually goes on from there.";
+Summarize what was done, what was verified and what remains. Never ask whether to put this session to sleep or close it, and never offer to. \
+Call `sleep_session` on your own, as your last action, when you are certain the session's work is over: \
+what it was opened for has reached its end, such as a merged pull request, that end is verified, and nothing is left to run, answer, review or decide. \
+It sleeps once your turn ends, stays where the user has it, and goes on when it is next sent something. \
+In any doubt, leave it awake and say nothing about sleeping. An answer, an explanation, a proposal or a change the user has yet to see is not an end: the user usually goes on from there. \
+Call `close_session` only when the user told you to close it.";
 
 pub fn metadata(meta: Option<&Value>) -> io::Result<Value> {
     let mut meta = meta.cloned().unwrap_or_else(|| json!({}));

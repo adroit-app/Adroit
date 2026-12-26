@@ -674,6 +674,20 @@ impl Hub {
         }
     }
 
+    /// Why the session cannot be told to sleep once its turn is over, in
+    /// words for its agent.
+    pub(crate) fn planned_sleep_refusal(&self) -> Option<&'static str> {
+        if self.router.is_waiting() {
+            Some("it waits on an answer from the user")
+        } else if self.has_queued() {
+            Some("it has input queued")
+        } else if self.activity.status().background {
+            Some("its agent has work running in the background")
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn position(&self) -> u64 {
         self.log.last()
     }

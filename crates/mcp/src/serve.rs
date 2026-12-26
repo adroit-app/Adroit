@@ -206,6 +206,7 @@ mod tests {
                 "propose_relay",
                 "read_session",
                 "rename_session",
+                "sleep_session",
                 "close_session",
                 "timeline_tasks",
                 "timeline",
@@ -226,25 +227,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_agent_is_told_to_close_its_session_without_asking() {
+    async fn an_agent_is_told_to_sleep_unasked_once_done_and_to_close_only_when_told() {
         let answers = exchange(
             &Fake::default(),
             &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})],
         )
         .await;
 
-        let close = answers[0]["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|tool| tool["name"] == "close_session")
-            .unwrap();
-        let description = close["description"].as_str().unwrap();
-        assert!(
-            description.contains("Never ask whether to close"),
-            "{description}"
-        );
-        assert!(!description.contains("has agreed"), "{description}");
+        let described = |name: &str| {
+            answers[0]["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|tool| tool["name"] == name)
+                .unwrap()["description"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let sleep = described("sleep_session");
+        assert!(sleep.contains("on your own"), "{sleep}");
+        assert!(sleep.contains("Never ask whether to"), "{sleep}");
+        let close = described("close_session");
+        assert!(close.contains("only when the user told you to"), "{close}");
     }
 
     #[tokio::test]
@@ -337,6 +342,7 @@ mod tests {
             ),
             ("stop_terminal", json!({"id":"one"})),
             ("rename_session", json!({"name":"Child name"})),
+            ("sleep_session", json!({})),
             ("close_session", json!({})),
             (
                 "timeline_tasks",
