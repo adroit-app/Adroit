@@ -2,9 +2,9 @@
 // and pane of its own, and what the machine tells in the details.
 
 import { type ContentView, content } from "../src/content.ts";
-import { element } from "../src/dom.ts";
+import { type FileBar, fileBar } from "../src/file-bar.ts";
 import { fileView } from "../src/file-view.ts";
-import { createLayout, describedBy, openResource, type Resource } from "../src/layout.ts";
+import { createLayout, openResource, type Resource } from "../src/layout.ts";
 import { addPrompts } from "../src/machine-add.ts";
 import { machineView } from "../src/machine-view.ts";
 import type { ByteChannel } from "../src/opened.ts";
@@ -60,27 +60,33 @@ export function inWindow(
   frame: Shell,
   resource: Resource,
   label: string,
-  mount: (pane: Shell, contents: Contents) => ContentView | undefined,
+  mount: (pane: Shell, contents: Contents, resource: Resource) => ContentView | undefined,
   streams: (name: string) => ByteChannel = fakeFileStreams(README),
+  edit?: { typed(): string | undefined; open(bar: FileBar, file: Resource): void; lost?(): void },
 ): Contents {
   const contents: Contents = content(frame, {
     key: "story.window",
     label: (one) => (one.kind === "file" ? baseName(one.path) : label),
     selected() {},
+    closing(gone) {
+      if (edit?.typed() === undefined || !gone.some((one) => "path" in one)) return false;
+      edit.lost?.();
+      return true;
+    },
     async mount(one, pane) {
-      if (one.kind !== "file") return mount(pane, contents);
-      const file = fileView(streams, one.path, () => contents.closePane());
-      const from = describedBy(one);
-      const back = element(
-        "button",
-        { type: "button", className: "winbar-back" },
-        "Back to the session",
+      if (one.kind !== "file") return mount(pane, contents, one);
+      const bar = fileBar(pane, one, (session) => contents.back(pane.center, session));
+      const file = fileView(
+        streams,
+        one.path,
+        () => contents.closePane(),
+        undefined,
+        edit && { typed: edit.typed, offer: () => bar.offer("Edit", () => edit.open(bar, one)) },
       );
-      back.addEventListener("click", () => from && contents.back(pane.center, from));
-      pane.winbar?.({ name: baseName(one.path), extra: from ? [back] : [] });
+      bar.pane.winbar?.({ name: baseName(one.path) });
       pane.center.replaceChildren(file.element);
       pane.describes(false);
-      return { close: () => file.close() };
+      return { close: () => file.close(), opened: (now) => bar.opened(now) };
     },
   });
   contents.replace(openResource(createLayout(), resource, { tab: "t1", pane: "p1" }));

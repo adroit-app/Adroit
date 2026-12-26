@@ -79,7 +79,9 @@ import { watchEnvironments } from "./environments-watch.ts";
 import { carryFiles } from "./file-carry.ts";
 import { FileClipboard, type SystemFiles } from "./file-clipboard.ts";
 import type { Clip } from "./file-operations.ts";
+import { fileBar, type FileBar } from "./file-bar.ts";
 import { fileView } from "./file-view.ts";
+import { shownFile, textKey, textsGone } from "./file-views.ts";
 import { firstPromptPreview, showFirst } from "./first-prompt-preview.ts";
 import { chooseFolder } from "./folder-dialog.ts";
 import { type FolderImages, folderImages } from "./folder-images.ts";
@@ -90,7 +92,7 @@ import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
 import { ACTIONS, type Action, type Area, does, keysOf } from "./keys.ts";
 import { KnownOptions } from "./known-options.ts";
-import { describedBy, moveSession, panes, type Resource, resourceKey } from "./layout.ts";
+import { moveSession, openedFrom, panes, type Resource, resourceKey } from "./layout.ts";
 import { keepLinked } from "./linked.ts";
 import {
   addPrompts,
@@ -124,6 +126,7 @@ import { followMenu } from "./menu.ts";
 import { nativeSession } from "./native-session.ts";
 import { NEOVIM_EVENT, neovimLink } from "./neovim-link.ts";
 import { Notifier } from "./notifier.ts";
+import { drawnText, openFile, shownAs } from "./opened.ts";
 import { openLinksOutside } from "./outside-links.ts";
 import { areaNow, bindKeys, type Row } from "./page-keys.ts";
 import { pairScreen } from "./pair-screen.ts";
@@ -712,12 +715,17 @@ async function main(): Promise<void> {
       const open = new Set(
         layout.tabs.flatMap((tab) => panes(tab.root)).map((pane) => resourceKey(pane.resource)),
       );
-      for (const key of edited.keys()) if (!open.has(key)) edited.delete(key);
+      // What was typed and not saved goes with the file to its viewer and back.
+      const viewed = new Set(contents.resources().map(textKey));
+      for (const [key, file] of edited)
+        if (!open.has(key) && !(file.unsaved && viewed.has(key))) edited.delete(key);
     },
     closing(gone, close) {
-      const unsaved = gone.filter((one) => edited.get(resourceKey(one))?.unsaved);
-      if (unsaved.length === 0) return false;
-      const names = unsaved.map((one) => ("path" in one ? baseName(one.path) : ""));
+      const names = textsGone(contents.resources(), gone).flatMap((key) => {
+        const file = edited.get(key);
+        return file?.unsaved && file.path !== undefined ? [baseName(file.path)] : [];
+      });
+      if (names.length === 0) return false;
       askDialog(
         {
           title: `Close ${new Intl.ListFormat("en").format(names)}`,
@@ -801,7 +809,9 @@ async function main(): Promise<void> {
           markShownRead,
           focused,
           (path, from, where) =>
-            contents.open({ kind: "file", machine: place.key, path, from }, where),
+            void openPath(place, path, where, {
+              from: { kind: "session", machine: place.key, id: from },
+            }).catch((error: unknown) => status.failed(`${baseName(path)} was not opened`, error)),
           (id) => contents.open({ kind: "session", machine: place.key, id }),
           (session) =>
             contents.retarget(pane.center, {
@@ -835,10 +845,19 @@ async function main(): Promise<void> {
       if (resource.kind === "terminal") {
         const { terminalScreen } = await import("./terminal-screen.ts");
         if (!current()) return;
+        const terminal = place.terminals.find((one) => one.id === resource.id);
+        const bar = barOf(pane, resource);
+        let offered = false;
+        const offerView = ({ editing }: Terminal) => {
+          const holder = editing && places.get(editing.machine ?? place.key);
+          if (offered || !holder) return;
+          offered = true;
+          offerViewer(bar, holder, editing.path, current);
+        };
         const screen = terminalScreen(
-          pane,
+          bar.pane,
           place.name,
-          place.terminals.find((one) => one.id === resource.id) ?? {
+          terminal ?? {
             id: resource.id,
             title: null,
             cwd: null,
@@ -860,33 +879,50 @@ async function main(): Promise<void> {
           focused,
           () => noteTerminalInput(linked, resource.id),
         );
+        if (terminal) offerView(terminal);
         return {
-          terminal: screen,
+          terminal: {
+            ...screen,
+            update(now) {
+              screen.update(now);
+              offerView(now);
+            },
+          },
           close: () => screen.close(),
           focus: () => screen.focus(),
           active: (on) => screen.active(on),
+          opened: (now) => bar.opened(now),
         };
       }
       if (resource.kind === "file") {
+        const bar = barOf(pane, resource);
+        const typed = () => {
+          const file = edited.get(textKey(resource) ?? "");
+          return file?.unsaved ? file.text : undefined;
+        };
         const file = fileView(
           (name) => linked.open(name),
           resource.path,
           () => contents.closePane(),
+          undefined,
+          {
+            typed,
+            offer: () =>
+              bar.offer("Edit", () =>
+                editInstead(place, resource.path, bar).catch((error: unknown) =>
+                  status.failed(`${baseName(resource.path)} was not opened`, error),
+                ),
+              ),
+          },
         );
-        const opened = (shown: Resource) => {
-          const from = describedBy(shown);
-          const back = element(
-            "button",
-            { type: "button", className: "winbar-back" },
-            "Back to the session",
-          );
-          back.addEventListener("click", () => from && contents.back(pane.center, from));
-          pane.winbar?.({ name: baseName(resource.path), extra: from ? [back] : [] });
-        };
-        opened(resource);
+        bar.pane.winbar?.({ name: baseName(resource.path) });
         pane.center.replaceChildren(file.element);
         pane.describes(false);
-        return { close: () => file.close(), opened };
+        return {
+          close: () => file.close(),
+          opened: (now) => bar.opened(now),
+          unsent: () => typed() !== undefined,
+        };
       }
       if (resource.kind === "edit") {
         const key = resourceKey(resource);
@@ -907,12 +943,16 @@ async function main(): Promise<void> {
         }
         const held = file;
         const editor = textEditor(held);
+        const bar = barOf(pane, resource);
+        bar.pane.winbar?.({ name: baseName(resource.path) });
+        offerViewer(bar, place, resource.path, current);
         pane.center.replaceChildren(editor.element);
         pane.describes(false);
         if (focused()) editor.focus();
         return {
           close: () => editor.close(),
           focus: () => editor.focus(),
+          opened: (now) => bar.opened(now),
           unsent: () => held.unsaved,
         };
       }
@@ -1100,35 +1140,50 @@ async function main(): Promise<void> {
       if (reply.op === "copies") carrying?.seen(reply.copies);
     }
   };
-  /** Opens the file `path` of `place` to be edited, or shown where it is not text. */
-  const openPath = async (
-    place: Place,
-    path: string,
-    where: OpenWhere,
-    asked = keptEditor(localStorage),
-  ) => {
-    const show = (resource: Resource) => {
-      contents.open(resource, where);
-      if (narrow.matches) frame.toggle("sidebar", false, false);
-    };
-    const editor = chosenEditor(editors, asked);
-    const open = programs
-      .get(place.key)
-      ?.find(
+  const barOf = (pane: Shell, resource: Resource) =>
+    fileBar(pane, resource, (session) => contents.back(pane.center, session));
+  /** Whether the file `path` of `place` is text with a drawn form, which its viewer shows. */
+  const isDrawn = async (place: Place, path: string): Promise<boolean> => {
+    const { link } = place;
+    if (!link) return false;
+    const file = await openFile((name) => link.open(name), path);
+    file.close();
+    return drawnText(shownAs(file.mimeType, file.size));
+  };
+  /** Shows `resource` in the pane `bar` is of, in place of the file's other view. */
+  const turnTo = (bar: FileBar, resource: Resource) =>
+    contents.become(bar.pane.center, openedFrom(resource, bar.from), !choosingAView());
+  /** Offers the viewer from the editor in the pane `bar` is of, for a file drawn from its text. */
+  const offerViewer = (bar: FileBar, place: Place, path: string, current: () => boolean) =>
+    void isDrawn(place, path).then(
+      (drawn) => {
+        if (drawn && current())
+          bar.offer("View", () => turnTo(bar, { kind: "file", machine: place.key, path }));
+      },
+      (error: unknown) => console.debug("The file has no view of its own", error),
+    );
+  /** The terminals `editor`, or any, runs in on the file `path` of `place`. */
+  const runningEditors = (place: Place, path: string, editor?: Editor): Resource[] =>
+    (programs.get(place.key) ?? [])
+      .filter(
         (one) =>
           one.running &&
-          one.editor === editor.name &&
-          (one.editing?.path ?? ("path" in one.resource ? one.resource.path : "")) === path,
-      );
-    if (open) return show(open.resource);
-    const linked = place.link;
-    if (!linked) throw new Error(`${place.name} is not linked`);
-    const read = await linked
-      .ask<TextReply>("file", { op: "read_text", path })
-      .catch((error: unknown) => console.debug("The file is shown, not edited", error));
-    if (place.link !== linked) return;
-    if (read?.op !== "text") return show({ kind: "file", machine: place.key, path });
-    if (editor.id === OWN.id) return show({ kind: "edit", machine: place.key, path });
+          one.editing?.path === path &&
+          (editor === undefined || one.editor === editor.name),
+      )
+      .map((one) => one.resource);
+  const readText = async (place: Place, path: string): Promise<TextReply> => {
+    if (!place.link) throw new Error(`${place.name} is not linked`);
+    return place.link.ask<TextReply>("file", { op: "read_text", path });
+  };
+  /** Starts `editor` on the file `path` of `place`, which holds `text`. */
+  const startEditor = async (
+    place: Place,
+    path: string,
+    editor: Editor,
+    text: string,
+  ): Promise<Resource> => {
+    if (editor.id === OWN.id) return { kind: "edit", machine: place.key, path };
     const host = place.machine.home ? place : places.get(home);
     const reply = await askEditing(
       {
@@ -1136,16 +1191,70 @@ async function main(): Promise<void> {
         editor: editor.id,
         file: place.machine.home
           ? { on: "here", path }
-          : { on: "elsewhere", machine: place.key, path, text: read.text },
+          : { on: "elsewhere", machine: place.key, path, text },
         cols: 80,
         rows: 24,
       },
       host,
     );
     if (reply.op !== "opened" || !host) throw new Error("The editor was not opened");
-    const { terminal } = reply;
-    terminalStarted(host, terminal);
-    show({ kind: "terminal", machine: host.key, id: terminal.id });
+    terminalStarted(host, reply.terminal);
+    return { kind: "terminal", machine: host.key, id: reply.terminal.id };
+  };
+  /** Goes from the viewer in the pane `bar` is of to the editor files open in. */
+  const editInstead = async (place: Place, path: string, bar: FileBar) => {
+    const own: Resource = { kind: "edit", machine: place.key, path };
+    const typed = () => edited.get(resourceKey(own))?.unsaved ?? false;
+    if (typed()) return turnTo(bar, own);
+    const editor = chosenEditor(editors, keptEditor(localStorage));
+    const [running] = runningEditors(place, path, editor);
+    if (running) return turnTo(bar, running);
+    const read = await readText(place, path);
+    if (read.op === "refused") throw new Error(read.reason);
+    if (read.op !== "text") throw new Error("The file was not read");
+    const started = await startEditor(place, path, editor, read.text);
+    // Typed in another pane meanwhile, the text would go with this last view of it.
+    turnTo(bar, typed() ? own : started);
+  };
+  /**
+   * Opens the file `path` of `place`: in its viewer where it has a drawn form
+   * or is not text, else in the editor files open in. `asked` names an editor
+   * to open it in whatever its form, and `from` the session it is opened from.
+   */
+  const openPath = async (
+    place: Place,
+    path: string,
+    where: OpenWhere,
+    { editor: asked, from }: { editor?: string | undefined; from?: Resource } = {},
+  ) => {
+    const show = (resource: Resource) => {
+      contents.open(openedFrom(resource, from), where);
+      if (narrow.matches) frame.toggle("sidebar", false, false);
+    };
+    const viewer = { kind: "file", machine: place.key, path } as const;
+    const editor = chosenEditor(editors, asked ?? keptEditor(localStorage));
+    const [running] = runningEditors(place, path, editor);
+    const shown =
+      asked === undefined
+        ? shownFile(viewer, runningEditors(place, path), contents.resources())
+        : undefined;
+    if (shown) return show(shown);
+    if (running && (asked !== undefined || !place.link)) return show(running);
+    const linked = place.link;
+    const [read, drawn] = await Promise.all([
+      readText(place, path).catch((error: unknown) =>
+        console.debug("The file is shown, not edited", error),
+      ),
+      asked === undefined &&
+        isDrawn(place, path).catch((error: unknown) => {
+          console.debug("How the file is drawn is not known", error);
+          return false;
+        }),
+    ]);
+    if (!linked) throw new Error(`${place.name} is not linked`);
+    if (place.link !== linked) return;
+    if (read?.op !== "text" || drawn) return show(viewer);
+    show(running ?? (await startEditor(place, path, editor, read.text)));
   };
   /** The terminal or editor of the tree row `row` of `place`, or else the one shown, while it runs. */
   const programAt = (place: Place, row: Row | undefined): Program | undefined => {
@@ -1905,7 +2014,7 @@ async function main(): Promise<void> {
             ),
         ),
       openFile: (path, where, editor) =>
-        void openPath(place, path, where, editor).catch((error: unknown) =>
+        void openPath(place, path, where, { editor }).catch((error: unknown) =>
           status.failed(`${baseName(path)} was not opened`, error),
         ),
       editors() {
@@ -2123,18 +2232,16 @@ async function main(): Promise<void> {
         location.replace(on(place, "#/settings"));
         return;
       }
-      if (terminal !== undefined || id) {
-        contents.open(
-          {
-            kind: terminal !== undefined ? "terminal" : "session",
-            machine: place.key,
-            id: terminal ?? id ?? "",
-          },
-          where,
-          !choosingAView(),
-        );
-      } else if (edit !== undefined) {
-        contents.open({ kind: "edit", machine: place.key, path: edit }, where, !choosingAView());
+      const addressed: Resource | undefined =
+        terminal !== undefined
+          ? { kind: "terminal", machine: place.key, id: terminal }
+          : id
+            ? { kind: "session", machine: place.key, id }
+            : edit !== undefined
+              ? { kind: "edit", machine: place.key, path: edit }
+              : undefined;
+      if (addressed) {
+        contents.open(addressed, where, !choosingAView());
       } else if (settings !== undefined) {
         contents.hide();
         if (!place.link && needsLink(settings)) {

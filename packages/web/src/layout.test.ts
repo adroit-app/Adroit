@@ -22,6 +22,7 @@ import {
   moveTab,
   neighbour,
   onlyPane,
+  openedFrom,
   openInPlace,
   openResource,
   panes,
@@ -32,6 +33,7 @@ import {
   replaceResource,
   resizeFocused,
   resizeSplit,
+  resourceKey,
   rotatePanes,
   selectTab,
   serializeLayout,
@@ -431,6 +433,34 @@ describe("a file opened from a session's details", () => {
     expect(describedBy(activePane(again)?.resource ?? terminal)).toMatchObject({ id: "session-b" });
   });
 
+  it("is described by it in an editor too, wherever that runs", () => {
+    const remote: Resource = { kind: "session", machine: "remote", id: "session-a" };
+    const views: Resource[] = [
+      { kind: "file", machine: "remote", path: "/src/a.ts" },
+      { kind: "edit", machine: "remote", path: "/src/a.ts" },
+      { kind: "terminal", machine: "local", id: "nvim" },
+    ];
+    for (const view of views) {
+      const kept = parseLayout(serializeLayout(opened(openedFrom(view, remote))));
+      const shown = activePane(kept)?.resource;
+      expect(shown && resourceKey(shown)).toBe(resourceKey(view));
+      expect(shown && describedBy(shown)).toEqual(remote);
+    }
+  });
+
+  it("stays described by it, and by it alone, when selected again from elsewhere", () => {
+    const beside = openResource(
+      opened(file),
+      { ...file, from: "session-b" },
+      { tab: "t2", pane: "p2" },
+      true,
+    );
+    const plain: Resource = { kind: "file", machine: "local", path: "/src/a.ts" };
+    const again = openResource(beside, plain, { tab: "t3", pane: "p3" });
+    expect(activePane(again)).toEqual(activePane(beside));
+    expect(describedBy(activePane(again)?.resource ?? terminal)).toMatchObject({ id: "session-b" });
+  });
+
   it("describes itself as little as any other view when no session opened it", () => {
     expect(describedBy({ kind: "file", machine: "local", path: "/src/a.ts" })).toBeUndefined();
     expect(describedBy(session)).toBeUndefined();
@@ -491,6 +521,26 @@ describe("a file opened in place of the session it was opened from", () => {
     const next = openInPlace(inPlace, file("/b.ts"), { tab: "t3", pane: "p3" });
     expect(panesOf(next)).toEqual([["p2", file("/b.ts")]]);
     expect(behind(next)?.id).toBe("p1");
+  });
+
+  it("keeps the session behind while the file goes between its viewer and an editor", () => {
+    for (const editor of [
+      openedFrom({ kind: "edit", machine: "local", path: "/a.ts" }, session),
+      openedFrom({ kind: "terminal", machine: "local", id: "nvim" }, session),
+    ]) {
+      const edited = replaceResource(inPlace, "p2", editor);
+      expect(panesOf(edited)).toEqual([["p2", editor]]);
+      expect(behind(edited)?.id).toBe("p1");
+      expect(behind(replaceResource(edited, "p2", a))?.id).toBe("p1");
+      const continued = replaceResource(edited, "p1", {
+        kind: "session",
+        machine: "local",
+        id: "session-c",
+      });
+      expect(describedBy(activePane(continued)?.resource ?? terminal)).toMatchObject({
+        id: "session-c",
+      });
+    }
   });
 
   it("lets the session go once something else takes the place", () => {

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { type ByteChannel, dataUrl, decodeText, MEDIA_SHOWN, openFile, shownAs } from "./opened.ts";
+import {
+  type ByteChannel,
+  dataUrl,
+  decodeText,
+  drawnText,
+  MEDIA_SHOWN,
+  openFile,
+  shownAs,
+} from "./opened.ts";
 
 /** Where the machine ends the stream. */
 const END = Symbol("end");
@@ -54,6 +62,12 @@ class FakeStream implements ByteChannel {
 }
 
 const bytes = (text: string) => new TextEncoder().encode(text);
+
+it("draws Markdown, HTML and SVG from their text, and nothing else", () => {
+  const drawn = ["text/markdown", "text/html", "image/svg+xml"];
+  const others = ["text/plain", "image/png", "application/pdf", "application/octet-stream"];
+  expect([...drawn, ...others].filter((type) => drawnText(shownAs(type, 10)))).toEqual(drawn);
+});
 
 describe("openFile", () => {
   it("opens the file on a file stream and reads it through the ticket on blob streams", async () => {

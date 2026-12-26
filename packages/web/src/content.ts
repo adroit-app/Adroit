@@ -302,7 +302,7 @@ export function content(frame: Shell, parts: ContentParts) {
     }
   };
   /** Closes what `change` takes out of the layout, unless `parts.closing` asks first. */
-  const closes = (change: (layout: Layout) => Layout) => {
+  const closes = (change: (layout: Layout) => Layout, focus = true) => {
     const shownIn = (one: Layout) =>
       new Map(
         one.tabs
@@ -315,7 +315,9 @@ export function content(frame: Shell, parts: ContentParts) {
       left.has(key) ? [] : [resource],
     );
     // The layout may have changed by the time the user agrees.
-    if (!parts.closing?.(gone, () => update(change(layout), true))) update(next, true);
+    if (!parts.closing?.(gone, () => update(change(layout), focus))) update(next, focus);
+    // The address may already be that of what was to be shown.
+    else render();
   };
   const focus = (id: string) => {
     const next = focusPane(layout, id);
@@ -831,7 +833,8 @@ export function content(frame: Shell, parts: ContentParts) {
       const pane = activePane(layout);
       const replaces = where === "here" && !(pane && mounts.get(pane.id)?.view?.unsent?.());
       const next = { tab: crypto.randomUUID(), pane: crypto.randomUUID() };
-      update((replaces ? openInPlace : openResource)(layout, resource, next), focus);
+      // Going back to the session a file took the place of closes the file.
+      closes((layout) => (replaces ? openInPlace : openResource)(layout, resource, next), focus);
     },
     /** Puts the focus in the pane selected, while the content is in sight. */
     focus() {
@@ -873,15 +876,19 @@ export function content(frame: Shell, parts: ContentParts) {
       one.pane = pane;
       update(next);
     },
-    /** Shows `resource` in the pane `center` belongs to, in a view of its own. */
-    become(center: HTMLElement, resource: Resource) {
+    /** Shows `resource` in the pane `center` belongs to, in a view of its own; `focus` puts a focus the pane had there. */
+    become(center: HTMLElement, resource: Resource, focus = false) {
       const one = [...mounts.values()].find((one) => one.center === center);
-      if (one) update(replaceResource(layout, one.pane.id, resource));
+      if (one)
+        update(
+          replaceResource(layout, one.pane.id, resource),
+          focus && activePane(layout)?.id === one.pane.id,
+        );
     },
     /** Shows what the view `center` belongs to took the place of, or else opens `resource`. */
     back(center: HTMLElement, resource: Resource) {
       const pane = [...mounts.values()].find((one) => one.center === center)?.pane;
-      if (pane?.behind) update(leavePane(layout, pane.id), true);
+      if (pane?.behind) closes((layout) => leavePane(layout, pane.id));
       else this.open(resource);
     },
     refresh() {

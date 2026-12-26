@@ -1,7 +1,15 @@
 # Editors
 
-A file opened from the tree opens in an editor when it is text that can be
-edited, and in a viewer otherwise. An editor opens a file, never a folder.
+A file opens the same way from the tree, the command picker, a session's
+details and its conversation: in the editor files open in when it is text that
+can be edited, and in a viewer otherwise. An editor opens a file, never a folder.
+
+Text with a drawn form, which is Markdown, HTML and SVG, opens in the viewer.
+Edit there goes to the editor files open in, in the same pane, and View goes
+back; the session the file was opened from stays beside both. The viewer draws
+what was typed in Monaco and is not saved yet, and what the disk holds of a file
+in any other editor, which keeps running meanwhile. A file already shown is
+selected as it stands, in either.
 
 ## Monaco
 
@@ -25,7 +33,8 @@ Neovim, Helix, Emacs and one whose command the user names, each
 the user's own configuration, whichever machine the file is on. Which editor
 files open in is chosen in the settings; until then it is Monaco. Each is
 turned on and off there among the app's extensions, whatever the machine. Where
-there are several, a file's menu offers the others.
+there are several, a file's menu offers the others, and opens the file in the
+one chosen at once.
 
 A file of another machine is opened as a copy, and each save is carried back to
 that machine. One changed there meanwhile is not written over until the user

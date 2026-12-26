@@ -128,11 +128,19 @@ export async function readPart(
 export type ShownAs =
   "image" | "svg" | "video" | "audio" | "pdf" | "html" | "markdown" | "text" | "none";
 
+/** Whether what is drawn is made from text, which can be edited as well. */
+export function drawnText(as: ShownAs): boolean {
+  return as === "markdown" || as === "html" || as === "svg";
+}
+
 /** The most bytes of a file drawn whole: images, media, PDF and HTML are read entire. */
 export const MEDIA_SHOWN = 64 << 20;
 
 /** The most bytes of a text file read to be shown. */
 export const TEXT_SHOWN = 1 << 20;
+
+/** The most bytes of a text file that can be edited, as MAX_TEXT of crates/protocol/src/file.rs. */
+export const TEXT_EDITED = 4 << 20;
 
 export function shownAs(mimeType: string, size: number): ShownAs {
   if (mimeType === "text/markdown") return "markdown";

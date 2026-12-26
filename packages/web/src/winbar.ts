@@ -131,7 +131,13 @@ export function winbarStrip(parts: WinbarParts): WinbarStrip {
       refreshMenu();
       mark.replaceChildren(...(next.mark ? [next.mark] : []));
       if (!editing) name.textContent = next.name;
-      extra.replaceChildren(...(next.extra ?? []));
+      const extras = next.extra ?? [];
+      // Put in again, a button being pressed would lose its press and its focus.
+      if (
+        extras.length !== extra.children.length ||
+        extras.some((one, at) => one !== extra.children[at])
+      )
+        extra.replaceChildren(...extras);
       return { rename };
     },
     labelled(label) {

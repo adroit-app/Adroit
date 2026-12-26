@@ -5,7 +5,16 @@ import { icon } from "./icons.ts";
 import { keepLinksInView, readable } from "./markdown.ts";
 import { drawnDocument } from "./markdown-view.ts";
 import { bindPinch, pinched, type Scales } from "./pinch.ts";
-import { type ByteChannel, dataUrl, decodeText, openFile, shownAs, TEXT_SHOWN } from "./opened.ts";
+import {
+  type ByteChannel,
+  dataUrl,
+  decodeText,
+  drawnText,
+  openFile,
+  shownAs,
+  TEXT_EDITED,
+  TEXT_SHOWN,
+} from "./opened.ts";
 
 /** How large a file is drawn, beside its own size. */
 const SCALES: Scales = { min: 0.75, max: 4 };
@@ -16,16 +25,26 @@ export interface FileView {
   close(): void;
 }
 
+/** An editor the file can go to from its view. */
+export interface Editing {
+  /** What was typed there and is not saved, drawn in place of what the file holds. */
+  typed(): string | undefined;
+  /** Told once the file shown is found to be text that can be edited. */
+  offer(): void;
+}
+
 /**
  * A view of the file `path`, opened on the streams `open` opens; `closed` is
  * told when its close button is pressed. Markdown is drawn with the images
- * within `folder` it names, the file's own folder unless said.
+ * within `folder` it names, the file's own folder unless said. With `editing`
+ * its source is read in the editor rather than here.
  */
 export function fileView(
   open: (name: string) => ByteChannel,
   path: string,
   closed: () => void,
   folder = path.slice(0, path.lastIndexOf("/")) || "/",
+  editing?: Editing,
 ): FileView {
   const element = document.createElement("section");
   element.className = "file-view";
@@ -60,22 +79,32 @@ export function fileView(
     const as = shownAs(file.mimeType, file.size);
     if (as === "none")
       return content.replaceChildren(note(`Not shown: ${file.mimeType}, ${size(file.size)}`));
+    const typed = editing?.typed();
+    const written = typed === undefined ? undefined : new TextEncoder().encode(typed);
+    const total = written?.length ?? file.size;
+    const read = async (end: number) => written?.slice(0, end) ?? (await file.read(0, end));
+    // What was typed is reached in the editor alone, however long.
+    const editable = written !== undefined || file.size <= TEXT_EDITED;
+    const offer = () => {
+      if (editable) editing?.offer();
+    };
     if (as === "text" || as === "markdown") {
-      const bytes = await file.read(0, Math.min(file.size, TEXT_SHOWN));
-      const text = decodeText(bytes);
+      const text = decodeText(await read(Math.min(total, TEXT_SHOWN)));
       if (gone()) return;
       if (text === undefined)
         return content.replaceChildren(note(`Not shown: not text, ${size(file.size)}`));
+      offer();
       const pre = Object.assign(document.createElement("pre"), { textContent: text });
       const cut =
-        file.size > TEXT_SHOWN
-          ? [note(`Only the first ${size(TEXT_SHOWN)} of ${size(file.size)} shown`)]
+        total > TEXT_SHOWN
+          ? [note(`Only the first ${size(TEXT_SHOWN)} of ${size(total)} shown`)]
           : [];
       if (as === "text") return content.replaceChildren(pre, ...cut);
       const markdown = drawnDocument(readable(text), path, folder, open);
       shownDocument = markdown;
       const drawn = markdown.element;
       drawn.className = "markdown";
+      if (editing && editable) return content.replaceChildren(drawn, ...cut);
       const source = Object.assign(document.createElement("button"), {
         type: "button",
         className: "source",
@@ -90,8 +119,9 @@ export function fileView(
       header.insertBefore(source, close);
       return content.replaceChildren(drawn, ...cut);
     }
-    const bytes = await file.read(0, file.size);
+    const bytes = await read(total);
     if (gone()) return;
+    if (drawnText(as)) offer();
     if (as === "svg")
       return content.replaceChildren(
         Object.assign(document.createElement("img"), {
