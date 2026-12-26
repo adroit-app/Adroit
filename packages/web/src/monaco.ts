@@ -39,6 +39,11 @@ function drawTheme(): void {
       "editor.background": colour("--ground"),
       "editor.foreground": colour("--text"),
       "editorLineNumber.foreground": colour("--text-3"),
+      "scrollbar.shadow": "#00000000",
+      // As faint as the page's own scrollbars, in the same colour.
+      "scrollbarSlider.background": `${colour("--text")}4d`,
+      "scrollbarSlider.hoverBackground": `${colour("--text")}4d`,
+      "scrollbarSlider.activeBackground": `${colour("--text")}4d`,
     },
   });
   monaco.editor.setTheme("adroit");
@@ -67,11 +72,21 @@ export function monacoArea(text: string, path: string, changed: (text: string) =
     fontFamily: "var(--mono)",
     fontSize: keptFont().size,
     minimap: { enabled: false },
+    scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8, useShadows: false },
     scrollBeyondLastLine: false,
     wordWrap: "on",
     padding: { top: 12, bottom: 12 },
     // Words of the file itself offered while typing get in the way of prose.
     wordBasedSuggestions: "off",
+  });
+  // Monaco shows its scrollbar to a pointer anywhere over the text; the page's
+  // own come only with a scroll.
+  let shown: ReturnType<typeof setTimeout> | undefined;
+  editor.onDidScrollChange((moved) => {
+    if (!moved.scrollTopChanged && !moved.scrollLeftChanged) return;
+    element.classList.add("scrolling");
+    clearTimeout(shown);
+    shown = setTimeout(() => element.classList.remove("scrolling"), 800);
   });
   model.onDidChangeContent(() => changed(model.getValue()));
   return {
@@ -80,6 +95,7 @@ export function monacoArea(text: string, path: string, changed: (text: string) =
     named: (next) => monaco.editor.setModelLanguage(model, language(next) ?? "plaintext"),
     focus: () => editor.focus(),
     close() {
+      clearTimeout(shown);
       editor.dispose();
       model.dispose();
     },

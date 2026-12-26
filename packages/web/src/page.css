@@ -3945,3 +3945,9 @@ body.pointer-dragging {
   font: 13px / 1.6 var(--mono);
   tab-size: 4;
 }
+.text-editor-text .overflow-guard > .monaco-scrollable-element > .scrollbar {
+  transition: opacity 0.2s;
+}
+.text-editor-text:not(.scrolling) .overflow-guard > .monaco-scrollable-element > .scrollbar {
+  opacity: 0;
+}

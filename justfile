@@ -91,6 +91,7 @@ stories-check *stories: playwright-pin storybook-build
 details-check: playwright-pin storybook-build
     bun scripts/check-details.ts
     bun scripts/check-focus.ts
+    bun scripts/check-scrollbars.ts
     bun scripts/check-key-list.ts
     bun scripts/check-tree-open.ts
     bun scripts/check-answer-keys.ts
