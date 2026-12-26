@@ -9,6 +9,7 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io;
 
 use adroit_protocol::session::{self, AcpRevision, Entry, SessionReply, SessionRequest};
+use adroit_protocol::sessions::TurnEnding;
 use serde_json::{Value, json};
 
 use crate::log::Log;
@@ -34,6 +35,8 @@ pub struct Hub {
     log: Log,
     router: Router,
     activity: crate::activity::Activity,
+    /// Whether the plan the agent recorded has goals left.
+    plan_open: bool,
     acp: AcpRevision,
     /// The agent's id of the session the host opened.
     session: String,
@@ -64,6 +67,7 @@ impl Hub {
             log,
             router: Router::default(),
             activity: crate::activity::Activity::new(session.clone()),
+            plan_open: false,
             acp,
             session,
             initialized,
@@ -89,7 +93,16 @@ impl Hub {
             matches!(message.delivery, adroit_delegation::Delivery::Pending)
         });
         self.inbox = Some(inbox);
+        self.read_plan();
         Ok(self)
+    }
+
+    fn read_plan(&mut self) {
+        // A plan that cannot be read must not stop what the agent says.
+        self.plan_open = self
+            .inbox
+            .as_ref()
+            .is_some_and(|inbox| !inbox.timeline_is_finished().unwrap_or(true));
     }
 
     pub fn with_requests(
@@ -109,6 +122,12 @@ impl Hub {
     pub fn with_completed(mut self, completed: u64) -> Self {
         self.activity
             .retain_completed(completed.min(self.log.last()));
+        self
+    }
+
+    /// Retains how the last turn ended under the previous host.
+    pub fn with_ending(mut self, ending: Option<TurnEnding>) -> Self {
+        self.activity.retain_ending(ending);
         self
     }
 
@@ -300,6 +319,9 @@ impl Hub {
                 Route::ToAgent { mut acp, log: true } => {
                     self.input_epoch = self.input_epoch.wrapping_add(1);
                     self.activity.sent();
+                    if acp["method"] == "session/prompt" {
+                        self.activity.prompted();
+                    }
                     // Retain the client's input before sending it; host-only
                     // context must not become part of that record.
                     let mut out = self.log(at, acp.clone())?;
@@ -403,6 +425,8 @@ impl Hub {
             && acp["params"]["update"]["state"] == "idle"
         {
             self.queue_retry_at = 0;
+            // The agent alone changes its plan, and does so within its turns.
+            self.read_plan();
         }
         if acp.get("method").is_none()
             && let Some(sequence) = acp["id"]
@@ -639,7 +663,20 @@ impl Hub {
         if self.router.is_waiting() {
             activity.state = adroit_protocol::sessions::SessionState::Waiting;
         }
+        if self.plan_open && activity.ending == Some(TurnEnding::Finished) {
+            activity.ending = None;
+        }
         activity
+    }
+
+    pub(crate) fn await_user(&mut self) -> bool {
+        self.activity.await_user()
+    }
+
+    /// Whether the last turn left the user a question, which a session put to
+    /// sleep by itself would hide.
+    pub(crate) fn asked(&self) -> bool {
+        self.activity.status().ending == Some(TurnEnding::Asked)
     }
 
     /// A hint to request an adapter checkpoint, not permission to stop the host.

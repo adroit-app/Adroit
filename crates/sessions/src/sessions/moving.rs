@@ -479,12 +479,21 @@ pub(super) fn plain(id: &str) -> bool {
 /// Asks the host listening on `socket` to sleep, and answers once it says
 /// it has, or with `after_turn`, that it will.
 pub(super) async fn ask_to_sleep(socket: &Path, after_turn: bool) -> Result<(), String> {
+    ask_host(socket, &host::Request::Sleep { after_turn }).await
+}
+
+/// Tells the host listening on `socket` that its agent needs the user once
+/// its turn is over.
+pub(super) async fn await_user(socket: &Path) -> Result<(), String> {
+    ask_host(socket, &host::Request::AwaitUser).await
+}
+
+async fn ask_host(socket: &Path, request: &host::Request) -> Result<(), String> {
     let stream = UnixStream::connect(socket)
         .await
         .map_err(|_| "it is no longer running".to_string())?;
     let (read, mut write) = stream.into_split();
-    let request = adroit_protocol::session::line(&host::Request::Sleep { after_turn })
-        .map_err(|error| error.to_string())?;
+    let request = adroit_protocol::session::line(request).map_err(|error| error.to_string())?;
     write
         .write_all(&request)
         .await
@@ -495,12 +504,16 @@ pub(super) async fn ask_to_sleep(socket: &Path, after_turn: bool) -> Result<(), 
             continue;
         };
         match serde_json::from_str(control) {
-            Ok(host::Reply::Slept | host::Reply::SleepPlanned) => return Ok(()),
-            Ok(host::Reply::SleepRefused { reason }) => return Err(reason),
+            Ok(host::Reply::Slept | host::Reply::SleepPlanned | host::Reply::AwaitsUser) => {
+                return Ok(());
+            }
+            Ok(host::Reply::SleepRefused { reason } | host::Reply::AwaitUserRefused { reason }) => {
+                return Err(reason);
+            }
             _ => {}
         }
     }
-    Err("its host ended as it went to sleep".into())
+    Err("its host ended without an answer".into())
 }
 
 /// Moves the session of `journal` out of the folder `from`. Each step is

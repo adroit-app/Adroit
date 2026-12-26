@@ -10,5 +10,6 @@ mod instructions;
 pub mod line;
 pub mod log;
 mod metadata;
+mod question;
 pub mod router;
 pub mod run;

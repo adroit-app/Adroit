@@ -552,6 +552,10 @@ impl Inbox {
         Ok(self.store.timeline(&self.code)?.is_empty())
     }
 
+    pub fn timeline_is_finished(&self) -> io::Result<bool> {
+        Ok(self.store.timeline(&self.code)?.is_finished())
+    }
+
     pub fn open(dir: &Path, code: &str, host: &str, at: u64) -> io::Result<Self> {
         if code.is_empty()
             || code.len() > 64

@@ -24,6 +24,8 @@ export interface Session {
   completed?: number;
   /** Work its agent started goes on in the background. */
   background?: boolean;
+  /** How its last turn ended while it is idle or sleeps: asking the user, or with nothing planned left to do. */
+  ending?: "asked" | "finished";
   unread?: boolean;
   cwd: string;
   /** The git repository the session works in, by its main worktree, or else its directory. */

@@ -21,6 +21,14 @@ impl Timeline {
         self.tasks.is_empty()
     }
 
+    /// Whether every goal is completed; so too without any.
+    pub fn is_finished(&self) -> bool {
+        self.tasks
+            .iter()
+            .filter(|task| task.parent.is_none())
+            .all(|goal| self.completed.contains_key(&goal.id))
+    }
+
     pub fn replay(entries: &[Entry]) -> Self {
         let mut timeline = Self::default();
         for entry in entries {

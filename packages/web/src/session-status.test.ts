@@ -114,6 +114,20 @@ describe("how a session stands", () => {
     ).toMatchObject({ label: "Idle", since: "since 14:32", says: "Answered: Refreshed once." });
   });
 
+  it("says what its answer ended by asking, and since when", () => {
+    const asked = prompt({
+      outcome: "ended",
+      startedAt: NOW - 10 * MINUTE,
+      took: 2 * MINUTE,
+      answer: "The checks pass.\n\n**Shall I merge it?**\n",
+    });
+    expect(status({ state: "idle", ending: "asked" }, digest({ prompts: [asked] }))).toMatchObject({
+      label: "Waiting on you",
+      since: "since 14:32",
+      says: "Shall I merge it?",
+    });
+  });
+
   it("says why its last work failed", () => {
     const failed = prompt({ outcome: "failed", took: 1, failure: "The limit is reached" });
     expect(
@@ -122,11 +136,11 @@ describe("how a session stands", () => {
   });
 
   it("says no more than it knows", () => {
-    expect(status({ state: "idle", completed: 4 }, undefined)).toMatchObject({
+    expect(status({ state: "idle", ending: "finished" }, undefined)).toMatchObject({
       label: "Completed",
       unread: false,
     });
-    expect(status({ state: "idle", completed: 4, unread: true }, undefined)).toMatchObject({
+    expect(status({ state: "idle", ending: "finished", unread: true }, undefined)).toMatchObject({
       label: "Completed",
       unread: true,
     });

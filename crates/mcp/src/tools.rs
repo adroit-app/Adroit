@@ -70,6 +70,8 @@ pub trait Adroit: crate::TerminalTools {
     fn rename(&self, id: &str, name: &str) -> impl Future<Output = Result<String, String>>;
     /// Has the calling session sleep once its turn is over.
     fn sleep(&self, id: &str) -> impl Future<Output = Result<(), String>>;
+    /// Has the calling session stand as waiting on the user once its turn is over.
+    fn await_user(&self, id: &str) -> impl Future<Output = Result<(), String>>;
     /// Closes the calling session, leaving its conversation stopped in Adroit.
     fn close(&self, id: &str) -> impl Future<Output = Result<(), String>>;
     /// Stops the session `id`'s agent, keeping its record to be continued.
@@ -164,6 +166,11 @@ pub fn tools() -> Value {
             "name": "rename_session",
             "description": "Name your own session for the work it does, in the user's language. Name it when you record a plan, or after the first answer without one, and again when a timeline update shows the name no longer fits the work; keep a name the user gave it when refused.",
             "inputSchema": {"type":"object", "properties":{"name":{"type":"string", "minLength":1}}, "required":["name"], "additionalProperties":false},
+        },
+        {
+            "name": "wait_for_user",
+            "description": "Have your own session shown as waiting on the user once this turn is over. Call it whenever the turn ends with something the user has to answer, decide or do before the work can go on, before you write the answer that says what; the user is told of it, and would otherwise take the session for completed. It holds until the user's next prompt or your next turn: call it again when a later turn ends with it still open. Do not call it when no reply is needed. It does not pause your turn or bring an answer back.",
+            "inputSchema": {"type":"object", "properties":{}, "additionalProperties":false},
         },
         {
             "name": "sleep_session",
@@ -386,6 +393,10 @@ pub async fn call(
             let name = adroit.rename(caller, name).await?;
             Ok(json!({"name":name}).to_string())
         }
+        "wait_for_user" => {
+            adroit.await_user(caller).await?;
+            Ok(json!({"waiting_after_this_turn":true}).to_string())
+        }
         "sleep_session" => {
             adroit.sleep(caller).await?;
             Ok(json!({"sleeping_after_this_turn":true}).to_string())
@@ -404,12 +415,15 @@ pub async fn call(
 }
 
 fn state(session: &Session) -> &'static str {
-    use adroit_protocol::sessions::SessionState;
+    use adroit_protocol::sessions::{SessionState, TurnEnding};
     if let Some(state) = session.state {
         return match state {
             SessionState::Starting => "starting",
             SessionState::Working => "working",
             SessionState::Waiting => "waiting on the user",
+            SessionState::Idle if session.ending == Some(TurnEnding::Asked) => {
+                "waiting on the user"
+            }
             SessionState::Idle => "idle",
             SessionState::Sleeping => "sleeping",
             SessionState::Stopped => "stopped",
@@ -585,6 +599,10 @@ pub(crate) mod tests {
             self.asked.borrow_mut().push(format!("sleep {id}"));
             Ok(())
         }
+        async fn await_user(&self, id: &str) -> Result<(), String> {
+            self.asked.borrow_mut().push(format!("await user {id}"));
+            Ok(())
+        }
         async fn close(&self, id: &str) -> Result<(), String> {
             self.asked.borrow_mut().push(format!("close {id}"));
             Ok(())
@@ -604,6 +622,7 @@ pub(crate) mod tests {
             state: None,
             completed: 0,
             background: false,
+            ending: None,
             unread: false,
             id: id.into(),
             cwd: format!("/src/{id}"),
@@ -984,6 +1003,22 @@ pub(crate) mod tests {
             Err("there is no tool named nothing".into())
         );
     }
+
+    #[test]
+    fn a_session_whose_last_turn_left_the_user_something_waits_on_them() {
+        use adroit_protocol::sessions::{SessionState, TurnEnding};
+        let mut idle = session("me", true, false);
+        idle.state = Some(SessionState::Idle);
+        for (ending, told) in [
+            (None, "idle"),
+            (Some(TurnEnding::Finished), "idle"),
+            (Some(TurnEnding::Asked), "waiting on the user"),
+        ] {
+            idle.ending = ending;
+            assert_eq!(state(&idle), told);
+        }
+    }
+
     #[tokio::test]
     async fn naming_sleeping_and_closing_apply_only_to_the_calling_session() {
         let fake = Fake::default();
@@ -997,6 +1032,10 @@ pub(crate) mod tests {
         let slept = run(&fake, "sleep_session", json!({"id":"someone-else"}))
             .await
             .unwrap();
+        let waits = run(&fake, "wait_for_user", json!({"id":"someone-else"}))
+            .await
+            .unwrap();
+        assert_eq!(waits, json!({"waiting_after_this_turn":true}));
         let closed = run(&fake, "close_session", json!({"id":"someone-else"}))
             .await
             .unwrap();
@@ -1005,7 +1044,12 @@ pub(crate) mod tests {
         assert_eq!(closed, json!({"closing":true}));
         assert_eq!(
             *fake.asked.borrow(),
-            ["rename me Fix login", "sleep me", "close me"]
+            [
+                "rename me Fix login",
+                "sleep me",
+                "await user me",
+                "close me"
+            ]
         );
     }
 

@@ -101,7 +101,10 @@ export function pickable(action: Action): boolean {
 }
 
 export function stateOf(session: Session): string {
-  if (session.running) return session.waiting ? "waiting" : (session.state ?? "idle");
+  if (session.running)
+    return session.waiting || (session.state === "idle" && session.ending === "asked")
+      ? "waiting"
+      : (session.state ?? "idle");
   if (session.released) return "released";
   return !session.state || ["starting", "working", "waiting", "idle"].includes(session.state)
     ? "stopped"

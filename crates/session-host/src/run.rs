@@ -388,8 +388,11 @@ pub async fn run(config: Config) -> io::Result<End> {
         opened.initialized["_meta"]["acpAdapter"]["checkpoint"] == 1 && config.acp.protocol == 2;
     let native_tui =
         opened.initialized["_meta"]["acpAdapter"]["tui"] == 1 && config.acp.protocol == 2;
-    let mut hub =
-        Hub::new(log, config.acp, opened.session, opened.initialized).with_completed(completed);
+    let mut hub = Hub::new(log, config.acp, opened.session, opened.initialized)
+        .with_completed(completed)
+        .with_ending(
+            serde_json::from_value(saved_metadata["activity"]["ending"].clone()).unwrap_or(None),
+        );
     for acp in opened.early {
         let _ = crate::metadata::remember_title(&metadata, &acp);
         hub.from_agent(acp, now())?;
@@ -537,6 +540,15 @@ pub async fn run(config: Config) -> io::Result<End> {
                         }
                     }
                     native = Some(preparation);
+                    continue;
+                }
+                Event::Control(client, host::Request::AwaitUser) => {
+                    let reply = if hub.await_user() {
+                        host::Reply::AwaitsUser
+                    } else {
+                        host::Reply::AwaitUserRefused { reason: "no turn is under way".into() }
+                    };
+                    private(&mut clients, client, reply)?;
                     continue;
                 }
                 Event::Control(client, host::Request::Sleep { after_turn: true }) if !managed.contains_key(&client) => {
@@ -785,11 +797,11 @@ pub async fn run(config: Config) -> io::Result<End> {
                         due = false;
                         resume_input(&mut preparing, &mut clients)?;
                     }
-                    if hub.has_queued() {
+                    if hub.has_queued() || hub.asked() {
                         sleep_planned = None;
                     }
                     let planned = sleep_planned.as_mut().is_some_and(|planned| planned.observe(candidate, instant));
-                    let sleeps = config.hibernate || planned;
+                    let sleeps = (config.hibernate && !hub.asked()) || planned;
                     if preparing.is_none() && (due || planned) && (sleeps || retained != Some(hub.position()))
                         && clients.keys().all(|client| managed.get(client).is_some_and(|capabilities| capabilities.fence && (!sleeps || capabilities.handoff))) {
                         // Tried once: a session disturbed as it goes to sleep

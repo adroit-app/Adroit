@@ -570,6 +570,13 @@ impl Adroit for Machine {
         self.shared.sessions.sleep_after_turn(id).await
     }
 
+    async fn await_user(&self, id: &str) -> Result<(), String> {
+        if id != self.own {
+            return Err("a session can only say that it waits itself".into());
+        }
+        self.shared.sessions.await_user_after_turn(id).await
+    }
+
     async fn close(&self, id: &str) -> Result<(), String> {
         if id != self.own {
             return Err("a session can only close itself".into());

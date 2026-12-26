@@ -555,6 +555,7 @@ async fn a_client_s_initialize_is_answered_with_what_the_agent_answered_the_host
                 state: adroit_protocol::sessions::SessionState::Idle,
                 completed: 0,
                 background: false,
+                ending: None,
             }),
             standing: true,
         }
@@ -1713,6 +1714,40 @@ async fn a_sleeping_host_waits_for_the_relay_to_drain_before_committing_its_mark
 }
 
 #[tokio::test]
+async fn a_host_whose_agent_asked_the_user_does_not_go_to_sleep_by_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "checkpoint");
+    args(&mut config).extend(["idle".into(), "asks".into()]);
+    config.hibernate = true;
+    config.instance = Some("test-launch".into());
+    config.checkpoint_after = Some(Duration::from_millis(100));
+    let socket = config.socket.clone();
+    let marker = config.log.with_extension("sleeping.json");
+    let host = tokio::spawn(run(config));
+    let mut client = Client::connect(&socket).await;
+    client.send(SessionRequest::Status).await;
+    assert!(matches!(
+        client.next().await,
+        SessionReply::Status { activity: Some(activity), .. }
+            if activity.ending == Some(adroit_protocol::sessions::TurnEnding::Asked)
+    ));
+    drop(client);
+    // Kept once its time to sleep came.
+    let checkpoint = marker.with_file_name("log.checkpoint.json");
+    for _ in 0..100 {
+        if checkpoint.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(checkpoint.exists());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!marker.exists());
+    assert!(!host.is_finished());
+    host.abort();
+}
+
+#[tokio::test]
 async fn a_quiescent_host_sleeps_when_asked_though_it_would_never_sleep_on_its_own() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = config_in_mode(dir.path(), "checkpoint");
@@ -1899,6 +1934,48 @@ async fn ask_to_sleep_after_the_turn(socket: &Path) -> Value {
         .control(json!({"op":"host_sleep","after_turn":true}))
         .await;
     asker.private().await
+}
+
+#[tokio::test]
+async fn an_agent_that_says_it_needs_the_user_leaves_its_session_waiting_once_the_turn_is_over() {
+    use adroit_protocol::sessions::TurnEnding;
+    let dir = tempfile::tempdir().unwrap();
+    let config = config_in_mode(dir.path(), "states");
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut agent = Client::connect(&socket).await;
+    agent.control(json!({"op":"host_await_user"})).await;
+    assert_eq!(agent.private().await["op"], "host_await_user_refused");
+
+    let mut user = Client::connect(&socket).await;
+    user.send(SessionRequest::Subscribe { from: 1 }).await;
+    for (said, ending) in [(true, TurnEnding::Asked), (false, TurnEnding::Finished)] {
+        user.send(SessionRequest::Acp {
+            acp: json!({"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{}}),
+        })
+        .await;
+        let asked = user
+            .told(|line| line["acp"]["method"] == "session/request_permission")
+            .await;
+        if said {
+            agent.control(json!({"op":"host_await_user"})).await;
+            assert_eq!(agent.private().await, json!({"op":"host_awaits_user"}));
+        }
+        user.send(SessionRequest::Acp {
+            acp: json!({"jsonrpc":"2.0","id":asked["acp"]["id"],"result":{}}),
+        })
+        .await;
+        user.told(|line| line["acp"]["params"]["update"]["state"] == "idle")
+            .await;
+        user.send(SessionRequest::Status).await;
+        let status = user.told(|line| line["op"] == "status").await;
+        assert_eq!(
+            status["activity"]["ending"],
+            serde_json::to_value(ending).unwrap()
+        );
+    }
+    user.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
 }
 
 #[tokio::test]

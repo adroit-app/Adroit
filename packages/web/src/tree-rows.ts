@@ -219,13 +219,13 @@ export function sessionState(session: Session): SessionState {
     case "waiting":
       return "wait";
     case "idle":
-      if (session.unread) return "done";
+      if (session.ending === "asked") return "wait";
       if (session.background) return "background";
-      return session.completed ? "done" : "idle";
+      return session.ending === "finished" ? "done" : "idle";
     case "sleeping":
-      return session.unread ? "done" : "sleep";
+      return "sleep";
     case "stopped":
-      return session.unread ? "done" : "stopped";
+      return "stopped";
     case "suspended":
       return "suspended";
     case "failed":
