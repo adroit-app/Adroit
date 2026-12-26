@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@adroit-app/chat-core": "0.23.4"
+    "@adroit-app/chat-core": "0.23.5"
   },
   "exports": {
     ".": "./src/index.ts"
