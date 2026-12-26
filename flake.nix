@@ -235,6 +235,8 @@
               pkgs.git
               pkgs.jujutsu
               pkgs.nixfmt
+              # Stands in for the filters of `gh` in the tests of scripts.
+              pkgs.jq
               # The TypeScript packages: installed, and every tool of theirs run,
               # with Bun.
               pkgs.bun

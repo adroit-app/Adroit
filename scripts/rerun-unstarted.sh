@@ -13,6 +13,7 @@ set -euo pipefail
 run="${1:?usage: rerun-unstarted.sh <run id>}"
 every="${EVERY:-1800}" attempts="${ATTEMPTS:-10}" poll="${POLL:-60}"
 about() { gh api "repos/{owner}/{repo}/actions/runs/$run" --jq "$1"; }
+moved_on() { [ "$(about .run_attempt)" -gt "$attempt" ]; }
 
 while :; do
   read -r attempt conclusion < <(about '"\(.run_attempt) \(.conclusion)"')
@@ -36,7 +37,9 @@ while :; do
   began="$(about '.run_started_at | fromdate')"
   left=$((began + every - $(date +%s)))
   [ "$left" -le 0 ] || sleep "$left"
-  gh run rerun "$run" --failed
+  # Someone may run it again by hand at any time, even between the look and the
+  # rerun. That attempt is followed instead, as no other job of Rerun does.
+  moved_on || gh run rerun "$run" --failed || moved_on
   until [ "$(about "(.run_attempt > $attempt) and .status == \"completed\"")" = true ]; do
     sleep "$poll"
   done
