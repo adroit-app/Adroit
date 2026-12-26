@@ -105,6 +105,7 @@ details-check: playwright-pin storybook-build
     bun scripts/check-unsettled-prompt.ts
     bun scripts/check-pairing.ts
     bun scripts/check-kept-scroll.ts
+    bun scripts/check-panel-width.ts
     bun scripts/check-terminal-composition.ts
     bun scripts/check-terminal-cursor.ts
 

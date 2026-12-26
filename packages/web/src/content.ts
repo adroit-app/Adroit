@@ -740,6 +740,9 @@ export function content(frame: Shell, parts: ContentParts) {
       if (panel.parentElement !== tree) tree.append(panel);
       drawNode(displayed(tab), panel, used);
       panel.classList.toggle("shown", tab === active);
+      // Nothing here can be reached as it is. Said outright, it stays the same when a modal
+      // dialog makes the page inert, so the conversations out of sight are not styled again.
+      panel.inert = tab !== active;
     }
     for (const [id, el] of nodes)
       if (!used.has(id)) {

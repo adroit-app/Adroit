@@ -154,7 +154,7 @@ let bound: AbortController | undefined;
 
 function page(width: number, names: readonly string[], storage?: Storage) {
   const frame = shell();
-  frame.element.style.setProperty("--sidebar-width", `${width}px`);
+  frame.sidebar.style.setProperty("--panel-width", `${width}px`);
   const told = element("output", { className: "center-content" });
   const log = (text: string) => {
     told.textContent = text;

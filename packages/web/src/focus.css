@@ -63,7 +63,7 @@
   background: var(--select);
   color: var(--text);
 }
-.content-tab:hover .content-tab-close,
+.content-tab:hover > .content-tab-close,
 .content-tab[aria-selected="true"] .content-tab-close {
   visibility: visible;
 }

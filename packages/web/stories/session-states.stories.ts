@@ -127,7 +127,7 @@ function table(): HTMLElement {
 export const EveryState: StoryObj = {
   render: () => {
     const frame = shell();
-    frame.element.style.setProperty("--sidebar-width", "300px");
+    frame.sidebar.style.setProperty("--panel-width", "300px");
     frame.element.classList.add("no-details");
     const tree = sidebar(() => NOW, { name: "workstation" }, undefined, { at: (hash) => hash });
     const all = sidebarFrame({});
