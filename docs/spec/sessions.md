@@ -42,7 +42,10 @@ is answered or withdrawn.
 
 A conversation offers the session's paths after `@`, opens what the user
 clicks in it, and attaches, opens and copies images, as [the Chat's requests
-of its host](chat-host.md) say.
+of its host](chat-host.md) say. After `#` it offers the machine's other
+sessions, found by code, name or folder, those closed last, and writes the
+code, as `#k2m4`. A draft does too. A number alone is left as an issue's or a
+pull request's. Agents are told that a code written so names the session.
 
 A closed conversation can be continued from the agent's own record, in a
 new running session with the same agent and working folder. The cached

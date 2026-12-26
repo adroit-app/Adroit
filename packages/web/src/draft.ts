@@ -3,9 +3,10 @@
 // Chat's own composer, which picks its settings as a session's does; sending
 // the prompt starts it.
 
-import type { ContentBlock, SessionConfigOption } from "@adroit-app/chat-core";
+import type { CompletionProvider, ContentBlock, SessionConfigOption } from "@adroit-app/chat-core";
 import type { AdroitChat } from "@adroit-app/chat-ui";
 import { startupOptions } from "@adroit/chat";
+import type { DraftStart } from "./chat-host.ts";
 import { element } from "./dom.ts";
 import { draftConnection, type StartRefused } from "./draft-connection.ts";
 import { icon } from "./icons.ts";
@@ -99,6 +100,8 @@ export interface DraftParts {
   start(choice: DraftChoice): Promise<StartRefused | undefined>;
   /** Signing in to the account of the agent `agent` gives. */
   signIn?(agent: () => string): SignIn;
+  /** What the prompt completes besides commands, given where the draft starts as it stands. */
+  completions?(starts: () => DraftStart): CompletionProvider[];
   /** Sets the Chat the prompt is written in up as a session's; what it returns lets it go. */
   prepare?(chat: AdroitChat): () => void;
 }
@@ -265,6 +268,11 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   chat.className = "draft-chat";
   chat.append(empty);
   const letGo = parts.prepare?.(chat);
+  if (parts.completions)
+    chat.completionProviders = parts.completions(() => ({
+      cwd,
+      worktree: cwd !== "" && worktree.value.trim() !== "",
+    }));
   const signIn = parts.signIn?.(() => agent.value);
   const signInCard = signIn && answerSignIn(chat, signIn);
   const connection = draftConnection((prompt) => started(prompt), signIn?.auth);

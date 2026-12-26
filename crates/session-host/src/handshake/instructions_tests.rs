@@ -64,6 +64,7 @@ async fn session_rules_reach_supported_agents_on_new_resume_and_checkpoint_resto
                                         "a session already on that work",
                                         "Otherwise open one with `start_session` in the folder the work belongs to",
                                         "When either receipt says the work is not taken up",
+                                        "such as `#k2m4`, name the session with that code",
                                     ] {
                                         assert!(told.contains(rule), "{rule}: {told}");
                                     }

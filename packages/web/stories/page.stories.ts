@@ -18,6 +18,7 @@ import type { Proposal } from "../src/relays.ts";
 import type { Policy } from "../src/requests.ts";
 import { revealLabel } from "../src/row-menu.ts";
 import { bindRowMenu } from "../src/row-menu-dom.ts";
+import { sessionProvider } from "../src/session-mentions.ts";
 import { sessionScreen } from "../src/session-screen.ts";
 import type { Session } from "../src/sessions.ts";
 import type { Configured } from "../src/settings.ts";
@@ -76,6 +77,43 @@ export const Start: StoryObj = {
       start: async () => undefined,
     });
     return frame.element;
+  },
+};
+
+/** Another session named in a first prompt, by the code the list after `#` writes. */
+export const StartNamingSession: StoryObj = {
+  render: () => {
+    const frame = framed();
+    drafting(frame, {
+      machine: "mac-studio",
+      agents: [{ id: "claude", label: "Claude Code" }],
+      cwd: SESSIONS[0]?.workspace ?? "",
+      kept: async () => [],
+      completions: () => [
+        sessionProvider(
+          () => SESSIONS,
+          () => undefined,
+        ),
+      ],
+      choose: async () => null,
+      start: async () => undefined,
+    });
+    return frame.element;
+  },
+  play: async ({ canvasElement }) => {
+    const code = SESSIONS.find((one) => one.running && one.code)?.code ?? "";
+    const chat = await waitFor(() => {
+      const found = canvasElement.querySelector("adroit-chat");
+      if (!found?.shadowRoot?.querySelector("textarea")) throw new Error("no prompt yet");
+      return found;
+    });
+    const prompt = chat.shadowRoot?.querySelector("textarea");
+    if (!prompt) return;
+    await userEvent.type(prompt, `Go on from #${code.slice(0, 2)}`);
+    await waitFor(() => {
+      const listed = chat.shadowRoot?.querySelector(".commands .command.session");
+      expect(listed?.textContent).toContain(code);
+    });
   },
 };
 
