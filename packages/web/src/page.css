@@ -1479,155 +1479,6 @@ adroit-markdown .markdown-body .svg-block > :is(pre, .svg-toggle) {
   --font-size-base: 13px;
 }
 
-/* Choosing a folder. */
-dialog.folders {
-  width: min(560px, 92vw);
-  height: min(560px, 84vh);
-  padding: 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--panel);
-  color: var(--text);
-  box-shadow: 0 16px 48px var(--shadow);
-}
-dialog.folders::backdrop {
-  background: var(--scrim);
-}
-dialog.folders[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-dialog.folders .filter {
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 7px;
-  background: var(--ground);
-  font-family: var(--mono);
-  font-size: 12.5px;
-  outline: none;
-}
-dialog.folders .filter:focus {
-  border-color: var(--run);
-}
-dialog.folders .places {
-  max-height: 40%;
-  overflow: auto;
-  flex-shrink: 0;
-  border-bottom: 1px solid var(--line);
-}
-dialog.folders .places h3 {
-  margin: 6px 8px 2px;
-  color: var(--text-3);
-  font-size: 11.5px;
-  font-weight: 500;
-}
-dialog.folders .walker {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  gap: 6px;
-}
-dialog.folders .path {
-  margin: 0;
-  padding: 0 8px;
-  color: var(--text-2);
-  font: 12px var(--mono);
-  word-break: break-all;
-}
-dialog.folders .problem:empty,
-dialog.folders .source-limit:empty {
-  display: none;
-}
-dialog.folders ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  flex: 1;
-  overflow: auto;
-}
-dialog.folders .places ul {
-  flex: none;
-}
-dialog.folders li {
-  color: var(--text-3);
-  font-size: 12px;
-  padding: 0 8px;
-}
-dialog.folders li:has(> .entry) {
-  padding: 0;
-}
-dialog.folders .entry {
-  display: block;
-  width: 100%;
-  color: var(--text);
-  height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  text-align: left;
-  font-family: var(--mono);
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-dialog.folders .entry:hover {
-  background: var(--select);
-}
-dialog.folders .places li:has(> .browse) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-dialog.folders .places li > .entry:first-child {
-  flex: 1;
-  min-width: 0;
-}
-dialog.folders .places .entry.browse {
-  width: auto;
-  color: var(--text-2);
-  font-family: inherit;
-}
-dialog.folders .actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  justify-content: flex-end;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-}
-dialog.folders .actions label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-right: auto;
-  color: var(--text-2);
-  font-size: 12px;
-}
-dialog.folders .actions button {
-  height: 28px;
-  padding: 0 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: 7px;
-  background: var(--raised);
-}
-dialog.folders .actions button:hover {
-  background: var(--select);
-}
-dialog.folders .actions button.primary {
-  border-color: var(--run);
-  background: var(--run);
-  color: var(--on-run);
-  font-weight: 500;
-}
-dialog.folders .actions button:disabled {
-  opacity: 0.5;
-}
-
 /* A narrow screen shows the content, and a side over it when asked. */
 @media (max-width: 760px) {
   .header {
@@ -3228,6 +3079,9 @@ body.pointer-dragging {
 .picker-search:focus-within {
   border-bottom-color: var(--run);
 }
+.picker-search > [hidden] {
+  display: none;
+}
 .picker-input {
   flex: 1;
   min-width: 0;
@@ -3271,6 +3125,16 @@ body.pointer-dragging {
 .picker-option[aria-selected="true"] {
   border-color: var(--focus-border);
   background: var(--select);
+}
+/* A folder's row, with what looks inside it beside what chooses it. */
+.picker-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.picker-row > .picker-option {
+  flex: 1;
+  min-width: 0;
 }
 .picker-copy {
   display: flex;

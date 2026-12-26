@@ -2924,28 +2924,27 @@ async function chooseDirectory(
       console.debug("The system's folder dialog did not open; the page's is shown", error);
     }
   }
-  return chooseFolderInPage(place, link, from);
+  return chooseFolderInPage(place, link, from, title);
 }
 
-function chooseFolderInPage(place: Place, link: Link, from: string): Promise<string | null> {
-  const offered = machinePlaces(link);
+function chooseFolderInPage(
+  place: Place,
+  link: Link,
+  from: string,
+  title = "The folder to start in",
+): Promise<string | null> {
   return chooseFolder(
     {
+      sessions: [...place.sessions, ...workedSessions(place.folders)],
+      places: () => machinePlaces(link),
       list: (path, hidden) =>
         link.ask<FileReply>(
           "file",
           path === null ? { op: "list", hidden } : { op: "list", path, hidden },
         ),
-      sessions: [...place.sessions, ...workedSessions(place.folders)],
-      repositories: async () => {
-        return (await offered).repositories;
-      },
-      folders: async () => {
-        const places = await offered;
-        return { paths: [...places.roots, ...places.folders], truncated: places.truncated };
-      },
     },
     from,
+    title,
   );
 }
 

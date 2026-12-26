@@ -364,10 +364,6 @@
     z-index: 1;
     background: var(--panel);
   }
-  dialog.folders .actions {
-    flex-wrap: wrap;
-    flex: none;
-  }
 }
 
 /* A swiped row and what it uncovers beside it; both follow `--swiped`. */

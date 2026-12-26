@@ -200,16 +200,7 @@ export function pickerItems(sources: PickerSources): PickerItem[] {
         },
       );
     }
-    const times = new Map<string, number>();
-    for (const { cwd, workspace, worktree, started, scratch } of place.sessions) {
-      if (scratch !== undefined) continue;
-      for (const folder of [cwd, workspace, worktree])
-        if (folder) times.set(folder, Math.max(started, times.get(folder) ?? 0));
-    }
-    for (const folder of new Set([...times.keys(), ...place.folders])) {
-      if (!folder) continue;
-      add(folderThing(place, folder, at === 0, where), where, { time: times.get(folder) });
-    }
+    items.push(...folderItems(place, at === 0, where));
   });
   const here = places[0]?.key ?? "";
   const nowhere = { facts: [], path: "", place: here, waiting: false };
@@ -243,6 +234,34 @@ export function pickerItems(sources: PickerSources): PickerItem[] {
     );
   }
   return items;
+}
+
+/** The folders of `place`: those its sessions work in, by when they last did, and its others. */
+export function folderItems(
+  place: Pick<PickerPlace, "key" | "home" | "folders"> & {
+    sessions: ReadonlyArray<
+      Pick<Session, "cwd" | "workspace" | "worktree" | "started" | "scratch">
+    >;
+  },
+  current = true,
+  where: readonly string[] = [],
+): PickerItem[] {
+  const times = new Map<string, number>();
+  for (const { cwd, workspace, worktree, started, scratch } of place.sessions) {
+    if (scratch !== undefined) continue;
+    for (const folder of [cwd, workspace, worktree])
+      if (folder) times.set(folder, Math.max(started, times.get(folder) ?? 0));
+  }
+  return [...new Set([...times.keys(), ...place.folders])].filter(Boolean).map((folder) => {
+    const thing = folderThing(place, folder, current, where);
+    return {
+      thing,
+      target: target(thing, where),
+      since: Infinity,
+      time: times.get(folder) ?? 0,
+      shown: false,
+    };
+  });
 }
 
 function target(thing: PickerThing, also: readonly string[]): Target {
