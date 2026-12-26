@@ -18,7 +18,7 @@ import { appearancePage } from "./settings-appearance.ts";
 import { editorPage } from "./settings-editor.ts";
 import { type ExtensionsParts, extensionPage, extensionsPage } from "./settings-extensions.ts";
 import type { AskSettings } from "./settings-fields.ts";
-import { generalPage } from "./settings-general.ts";
+import { type AtLogin, generalPage } from "./settings-general.ts";
 import { machinesPage } from "./settings-machines.ts";
 import {
   keptWhere,
@@ -45,6 +45,8 @@ export interface SettingsParts {
   environment?: string;
   /** Whether this window runs from the page that machine serves. */
   servesThisWindow?: boolean;
+  /** Whether that machine's server starts at login, where the app runs on it. */
+  atLogin?: AtLogin;
   done?: () => void;
   ask: AskSettings;
   /** Asks the app about the extensions it runs on its own computer, where it is the app. */
@@ -269,7 +271,15 @@ function page(
   changed: () => void,
 ): HTMLElement[] {
   if (place === "general")
-    return [generalPage(parts.machine, parts.ask, parts.environment, parts.servesThisWindow)];
+    return [
+      generalPage(
+        parts.machine,
+        parts.ask,
+        parts.environment,
+        parts.servesThisWindow,
+        parts.atLogin,
+      ),
+    ];
   if (place === "programs") return [programsPage(parts.ask)];
   if (place === "connections")
     return [

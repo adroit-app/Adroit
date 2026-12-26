@@ -2168,6 +2168,13 @@ async function main(): Promise<void> {
           machine: place.name,
           environment: place.machine.told.length > 1 ? place.id : undefined,
           servesThisWindow: !desktop && place.machine.home,
+          atLogin:
+            desktop && place.machine.home
+              ? {
+                  read: () => desktop<boolean>("server_starts_at_login"),
+                  set: (on) => desktop<void>("server_set_starts_at_login", { on }),
+                }
+              : undefined,
           ask: (request) =>
             place.link
               ? askSettings(place.link.open("settings"), request)

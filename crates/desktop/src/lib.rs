@@ -11,6 +11,7 @@ use adroit_link::{
     machine_name, nearby::Found, pair, reach, with_port,
 };
 use tokio::net::UnixStream;
+use tokio::process::Command;
 
 /// Links to the server whose state folder is `state`, on this machine, as a
 /// client of its own user: such a client is admitted with no pairing, so a
@@ -149,24 +150,93 @@ pub fn program() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("adroit"))
 }
 
-/// Starts this machine's server as the user's service with `program`, the
-/// `adroit` program, and says why when it did not start.
-pub async fn start_server(mut program: tokio::process::Command) -> Result<(), String> {
+/// How `adroit service status --json` says the user's service stands.
+#[derive(serde::Deserialize)]
+struct ServiceStatus {
+    written: bool,
+    login: bool,
+}
+
+/// Runs `adroit service` with `args`, `program` being the `adroit` program,
+/// and gives what it printed, or `failed` and why.
+async fn service(mut program: Command, args: &[&str], failed: &str) -> Result<String, String> {
     let ran = program
-        .args(["service", "enable"])
+        .arg("service")
+        .args(args)
         .stdin(std::process::Stdio::null())
         .output()
         .await
         .map_err(|e| format!("adroit could not be run: {e}"))?;
     if ran.status.success() {
-        return Ok(());
+        return Ok(String::from_utf8_lossy(&ran.stdout).into_owned());
     }
     let why = String::from_utf8_lossy(&ran.stderr);
-    Err(format!(
-        "the server did not start ({}): {}",
-        ran.status,
-        why.trim()
-    ))
+    Err(format!("{failed} ({}): {}", ran.status, why.trim()))
+}
+
+async fn service_status(program: Command) -> Result<ServiceStatus, String> {
+    let told = service(
+        program,
+        &["status", "--json"],
+        "the service did not say how it stands",
+    )
+    .await?;
+    serde_json::from_str(&told).map_err(|e| format!("the service's standing is unreadable: {e}"))
+}
+
+async fn set_login(program: Command, on: bool) -> Result<(), String> {
+    service(
+        program,
+        &["login", if on { "on" } else { "off" }],
+        "it was not changed",
+    )
+    .await
+    .map(drop)
+}
+
+/// Starts this machine's server as the user's service with `program`, the
+/// `adroit` program, and says why when it did not start. A service the user
+/// keeps from starting at login is still kept from it afterwards.
+pub async fn start_server(program: impl Fn() -> Command) -> Result<(), String> {
+    let status = service_status(program()).await?;
+    service(program(), &["enable"], "the server did not start").await?;
+    if status.written && !status.login {
+        set_login(program(), false).await?;
+    }
+    Ok(())
+}
+
+/// Whether this machine's server starts when the user logs in.
+pub async fn starts_at_login(program: impl Fn() -> Command) -> Result<bool, String> {
+    Ok(service_status(program()).await?.login)
+}
+
+/// Sets whether this machine's server, whose state folder is `state`, starts
+/// when the user logs in. One that runs goes on either way.
+pub async fn set_starts_at_login(
+    program: impl Fn() -> Command,
+    state: &Path,
+    on: bool,
+) -> Result<(), String> {
+    if service_status(program()).await?.written {
+        return set_login(program(), on).await;
+    }
+    if !on {
+        return Ok(());
+    }
+    // A service made now would be started over and over, as the server that
+    // runs holds the state folder.
+    if UnixStream::connect(state.join(local::SOCKET_FILE))
+        .await
+        .is_ok()
+    {
+        return Err(
+            "the server runs in a terminal: stop it there, then start it from this app".into(),
+        );
+    }
+    service(program(), &["enable"], "the server did not start")
+        .await
+        .map(drop)
 }
 
 /// The PATH the user's login shell `shell` sets up, where the agents a user

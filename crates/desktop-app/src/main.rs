@@ -132,12 +132,32 @@ fn home_name() -> String {
 /// Starts this machine's server as the user's service, at the user's asking.
 #[tauri::command]
 async fn server_start() -> Result<(), String> {
-    let mut program = tokio::process::Command::new(adroit_desktop::program());
+    adroit_desktop::start_server(service_program().await).await
+}
+
+/// Runs the `adroit` program with the PATH the user's login shell sets up,
+/// which a service it writes keeps.
+async fn service_program() -> impl Fn() -> tokio::process::Command {
     let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into());
-    if let Some(path) = adroit_desktop::login_path(shell).await {
-        program.env("PATH", path);
+    let path = adroit_desktop::login_path(shell).await;
+    move || {
+        let mut program = tokio::process::Command::new(adroit_desktop::program());
+        if let Some(path) = &path {
+            program.env("PATH", path);
+        }
+        program
     }
-    adroit_desktop::start_server(program).await
+}
+
+#[tauri::command]
+async fn server_starts_at_login() -> Result<bool, String> {
+    adroit_desktop::starts_at_login(|| tokio::process::Command::new(adroit_desktop::program()))
+        .await
+}
+
+#[tauri::command]
+async fn server_set_starts_at_login(home: State<'_, Home>, on: bool) -> Result<(), String> {
+    adroit_desktop::set_starts_at_login(service_program().await, &home.0, on).await
 }
 
 /// Shows what the folder at `path` holds in the system's file manager, or a
@@ -327,6 +347,8 @@ fn main() {
             clipboard::clipboard_read_files,
             pick_folder,
             server_start,
+            server_starts_at_login,
+            server_set_starts_at_login,
             neovim::neovim,
             home_server,
             home_name,

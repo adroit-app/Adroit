@@ -94,6 +94,12 @@ fn host_revision() -> AcpRevision {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Switch {
+    On,
+    Off,
+}
+
 #[derive(Subcommand)]
 enum ServiceCommand {
     /// Write the service and start it, or restart it with what it now runs.
@@ -111,10 +117,19 @@ enum ServiceCommand {
     },
     /// Restart the service, as after its program was updated.
     Restart,
-    /// Tell whether the service is written and whether it runs.
+    /// Set whether the service starts at login; the server running goes on.
+    Login {
+        #[command(flatten)]
+        state: State,
+        start: Switch,
+    },
+    /// Tell whether the service is written, runs, and starts at login.
     Status {
         #[command(flatten)]
         state: State,
+        /// Print it as a JSON object.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -1213,17 +1228,35 @@ fn service(command: ServiceCommand) -> Result<(), String> {
             &service::System,
         ),
         ServiceCommand::Restart => service::restart(platform, &service::System),
-        ServiceCommand::Status { state } => {
+        ServiceCommand::Login { state, start } => service::set_login(
+            &service_unit(state, Vec::new())?,
+            platform,
+            start == Switch::On,
+            &service::System,
+        ),
+        ServiceCommand::Status { state, json } => {
             let unit = service_unit(state, Vec::new())?;
-            let (written, running) = service::status(&unit, platform, &service::System);
+            let status = service::status(&unit, platform, &service::System)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string(&status).map_err(|e| e.to_string())?
+                );
+                return Ok(());
+            }
             println!(
-                "{}: {}",
+                "{}: {}{}",
                 unit.file.display(),
-                match (written, running) {
+                match (status.written, status.running) {
                     (true, true) => "runs",
                     (true, false) => "written, not running",
                     (false, true) => "runs, but its file is gone",
                     (false, false) => "not written",
+                },
+                if status.written && !status.login {
+                    ", not started at login"
+                } else {
+                    ""
                 }
             );
             Ok(())

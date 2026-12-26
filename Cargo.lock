@@ -112,6 +112,8 @@ version = "0.0.0"
 dependencies = [
  "adroit-link",
  "libc",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
 ]

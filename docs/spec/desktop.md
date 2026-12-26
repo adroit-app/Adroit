@@ -69,6 +69,11 @@ the PATH the user's login shell sets up, so the server finds the agents a
 terminal finds; it links as soon as the server runs. The app as it is installed carries the
 `adroit` it starts, so nothing else need be installed first.
 
+The General settings of the machine the app runs on switch whether its server
+starts at login, as `adroit service login` does. Starting the server from the
+app leaves that as the user set it. A server run in a terminal has no service
+to switch, and the app says so rather than start a second one.
+
 Prompts are written in Neovim: the app runs Neovim beside it, through
 adroit-chat, and the conversation's prompt is drawn from it, holding the
 conversation's draft. The user's own Neovim configuration applies, under its
