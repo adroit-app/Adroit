@@ -1,9 +1,5 @@
 import { element } from "./dom.ts";
 import type { FileReply, RepositoryChoices } from "./folders.ts";
-import { icon } from "./icons.ts";
-import { keyGlyphs } from "./key-glyph.ts";
-import { keyName } from "./keys.ts";
-import { type Range, startOf } from "./match.ts";
 import {
   addressed,
   fileItems,
@@ -19,6 +15,7 @@ import {
   pickerRows,
   repositoryQuery,
 } from "./picker.ts";
+import { pickerFrame, pickerKey } from "./picker-frame.ts";
 import { completing } from "./start-folders.ts";
 
 export interface PickerParts {
@@ -76,50 +73,16 @@ function kindOf(row: PickerRow): string {
   }
 }
 
-/** `text` with what matched in it marked. */
-function marked(text: string, ranges: readonly Range[]): (string | HTMLElement)[] {
-  const parts: (string | HTMLElement)[] = [];
-  let at = 0;
-  for (const [from, to] of ranges) {
-    if (from > at) parts.push(text.slice(at, from));
-    parts.push(element("mark", {}, text.slice(from, to)));
-    at = to;
-  }
-  if (at < text.length) parts.push(text.slice(at));
-  return parts;
-}
-
 /** A window's temporary search owns no sessions or terminals. */
 export function showPicker(parts: PickerParts) {
   let previous = document.activeElement;
   while (previous?.shadowRoot?.activeElement) previous = previous.shadowRoot.activeElement;
-  const dialog = element("dialog", { className: "command-picker", ariaLabel: "Command picker" });
-  const resultsId = `picker-${crypto.randomUUID()}`;
-  const input = element("input", {
-    className: "picker-input",
-    type: "search",
-    role: "combobox",
-    ariaLabel: "Go to anything by name",
-    placeholder: "Go to a session, file, folder or action…",
-    spellcheck: false,
-    autocomplete: "off",
-    ariaAutoComplete: "list",
-    ariaExpanded: "true",
-  });
-  input.setAttribute("aria-controls", resultsId);
-  const closeButton = element(
-    "button",
-    { type: "button", className: "icon-button", ariaLabel: "Close picker", title: "Escape" },
-    icon("x", 16),
+  const { dialog, input, list, closeButton, message, highlight, option } = pickerFrame(
+    "Command picker",
+    "Go to anything by name",
+    "Go to a session, file, folder or action…",
   );
-  const list = element("div", {
-    id: resultsId,
-    className: "picker-results",
-    role: "listbox",
-    ariaLabel: "Matches",
-  });
   const count = element("span", { className: "picker-count", role: "status" });
-  const message = element("p", { className: "picker-message", role: "status" });
   const help = element(
     "footer",
     { className: "picker-help" },
@@ -137,12 +100,7 @@ export function showPicker(parts: PickerParts) {
     parts.browse();
   });
   help.append(browse);
-  dialog.append(
-    element("header", { className: "picker-search" }, icon("search", 18), input, closeButton),
-    list,
-    message,
-    help,
-  );
+  dialog.append(help);
   let closed = false;
   let busy = false;
   let loading = true;
@@ -209,17 +167,6 @@ export function showPicker(parts: PickerParts) {
       }
     }
   };
-  const highlight = (scroll = false) => {
-    const buttons = [...list.querySelectorAll<HTMLElement>('[role="option"]')];
-    buttons.forEach((button, index) => {
-      button.setAttribute("aria-selected", String(index === selected));
-    });
-    const active = buttons[selected];
-    if (active) {
-      input.setAttribute("aria-activedescendant", active.id);
-      if (scroll) active.scrollIntoView({ block: "nearest" });
-    } else input.removeAttribute("aria-activedescendant");
-  };
   /** Takes what is offered afresh, as the page or a machine told more. */
   const gather = () => {
     const sources = parts.sources();
@@ -252,55 +199,18 @@ export function showPicker(parts: PickerParts) {
     const scrolled = reset ? 0 : list.scrollTop;
     list.replaceChildren();
     rows.forEach((row, index) => {
-      const option = element(
-        "button",
-        {
-          type: "button",
-          role: "option",
-          className: `picker-option${row.waiting ? " waiting" : ""}`,
-          id: `${resultsId}-${index}`,
-          tabIndex: -1,
-          disabled: busy,
-        },
-        icon(symbolOf(row), 16),
-        element(
-          "span",
-          { className: "picker-copy" },
-          element("span", { className: "picker-name" }, ...marked(row.title, row.matched.name)),
-          element(
-            "span",
-            { className: "picker-detail" },
-            ...row.facts.map((fact) =>
-              element("span", { className: "picker-fact" }, ...marked(fact, startOf(words, fact))),
-            ),
-            ...(row.path === ""
-              ? []
-              : [
-                  element(
-                    "span",
-                    { className: "picker-fact" },
-                    ...marked(row.path, row.matched.path),
-                  ),
-                ]),
-          ),
-        ),
-        ...("keys" in row && row.keys !== undefined
-          ? [element("kbd", { className: "picker-keys" }, keyGlyphs(row.keys))]
-          : []),
-        element("span", { className: "picker-kind" }, kindOf(row)),
-      );
-      option.querySelector(".icon")?.classList.add("picker-symbol");
-      option.dataset.key = row.key;
-      option.addEventListener("pointermove", () => {
+      const made = option(row, index, symbolOf(row), kindOf(row), words);
+      made.disabled = busy;
+      made.addEventListener("pointermove", () => {
         pending = undefined;
         moved = true;
         selected = index;
-        highlight();
+        highlight(selected);
       });
-      option.addEventListener("click", () => {
+      made.addEventListener("click", () => {
         if (!busy) choose(row);
       });
-      list.append(option);
+      list.append(made);
     });
     if (rows.length === 0)
       list.append(
@@ -338,7 +248,7 @@ export function showPicker(parts: PickerParts) {
     browse.disabled = busy;
     list.setAttribute("aria-busy", String(loading || searching));
     list.scrollTop = scrolled;
-    highlight();
+    highlight(selected);
   };
   const listing = async (typed: string): Promise<PickerListed | undefined> => {
     const at = completing(typed.trim() === "~" ? "~/" : typed, place?.home ?? null);
@@ -413,8 +323,8 @@ export function showPicker(parts: PickerParts) {
   });
   dialog.addEventListener("keydown", (event) => {
     if (event.isComposing) return;
-    const key = keyName(event, /Mac|iPhone|iPad/.test(navigator.userAgent));
-    if (event.key === "Escape" || key === "Mod+p") {
+    const pressed = pickerKey(event);
+    if (pressed === "close") {
       event.preventDefault();
       close();
       return;
@@ -439,18 +349,12 @@ export function showPicker(parts: PickerParts) {
       type(into.path === "/" ? "/" : `${into.path}/`);
       return;
     }
-    const step =
-      event.key === "ArrowDown" || key === "Ctrl+n"
-        ? 1
-        : event.key === "ArrowUp" || key === "Ctrl+p"
-          ? -1
-          : 0;
-    if (step) {
+    if (pressed) {
       pending = undefined;
       event.preventDefault();
       moved = true;
-      if (rows.length) selected = (selected + step + rows.length) % rows.length;
-      highlight(true);
+      if (rows.length) selected = (selected + pressed + rows.length) % rows.length;
+      highlight(selected, true);
       input.focus();
     } else if (event.key === "Enter" && event.target === input) {
       event.preventDefault();
@@ -467,7 +371,7 @@ export function showPicker(parts: PickerParts) {
   dialog.showModal();
   input.focus();
   lookup();
-  highlight(true);
+  highlight(selected, true);
   const told = () => {
     if (closed) return;
     const homeless = !place?.home;

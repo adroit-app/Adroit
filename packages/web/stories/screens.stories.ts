@@ -187,26 +187,129 @@ export const PickerPathBeforeHome: StoryObj = {
   },
 };
 
-export const ChoosingAFolder: StoryObj = {
-  render: () => {
-    void chooseFolder(
-      {
-        list: async (path) => ({
+const HELD: Record<string, string[]> = {
+  "/Users/me": ["Documents", "src", ".config"],
+  "/Users/me/src": ["acp-adapter", "adroit-chat", "arto", "next-Adroit"],
+  [ROOT]: ["crates", "docs", "packages", "scripts"],
+};
+let chosenFolder: string | null | undefined;
+
+/** The folder chooser from `from`; a listing waits for `answered`. */
+function choosing(from: string, answered: Promise<void> = Promise.resolve()): HTMLElement {
+  chosenFolder = undefined;
+  void chooseFolder(
+    {
+      sessions: SESSIONS,
+      places: async () => ({
+        roots: ["/Users/me/src"],
+        folders: ["/Users/me/src/arto"],
+        repositories: ["/Users/me/src/adroit-chat", "/Users/me/src/acp-adapter", ROOT],
+        truncated: false,
+      }),
+      list: async (path) => {
+        if (path !== null) await answered;
+        const at = path ?? "/Users/me";
+        const held = HELD[at];
+        if (!held) return { op: "refused", reason: `${at}: No such file or directory` };
+        return {
           op: "listed",
-          path: path ?? ROOT,
-          parent: "/Users/me/src",
-          entries: ["crates", "docs", "packages", "scripts"].map((name) => ({
-            name,
-            directory: true,
-          })),
+          path: at,
+          entries: held.map((name) => ({ name, directory: true })),
           truncated: false,
-        }),
-        sessions: SESSIONS,
-        repositories: async () => ["/Users/me/src/adroit-chat", "/Users/me/src/acp-adapter", ROOT],
+        };
       },
-      ROOT,
-    );
-    return document.createElement("div");
+    },
+    from,
+    "The folder to add as a workspace",
+  ).then((folder) => {
+    chosenFolder = folder;
+  });
+  return document.createElement("div");
+}
+
+function chooserInput(): HTMLInputElement {
+  const input = document.querySelector<HTMLInputElement>(".picker-input");
+  if (!input) throw new Error("no folder chooser to type in");
+  return input;
+}
+function press(key: string, more: KeyboardEventInit = {}): void {
+  chooserInput().dispatchEvent(
+    new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }),
+  );
+}
+function typeIn(text: string): void {
+  chooserInput().value = text;
+  chooserInput().dispatchEvent(new Event("input"));
+}
+const offeredFolders = () =>
+  [...document.querySelectorAll(".picker-name")].map((name) => name.textContent);
+const selectedFolder = () =>
+  document.querySelector('[role="option"][aria-selected="true"] .picker-name')?.textContent;
+
+export const ChoosingAFolder: StoryObj = { render: () => choosing("") };
+
+export const ChoosingAFolderByName: StoryObj = {
+  render: () => choosing(""),
+  play: async () => {
+    await waitFor(() => expect(offeredFolders()).toContain("acp-adapter"));
+    expect(document.activeElement).toBe(chooserInput());
+    typeIn("a");
+    const [, second] = offeredFolders();
+    press("ArrowDown");
+    expect(selectedFolder()).toBe(second);
+    typeIn("acp");
+    expect(offeredFolders()).toEqual(["acp-adapter"]);
+    press("Enter");
+    await waitFor(() => expect(chosenFolder).toBe("/Users/me/src/acp-adapter"));
+    expect(document.querySelector("dialog[open]")).toBeNull();
+  },
+};
+
+export const ChoosingAFolderByPath: StoryObj = {
+  render: () => choosing(ROOT),
+  play: async () => {
+    await waitFor(() => expect(offeredFolders()).toContain("crates"));
+    press("Tab", { shiftKey: true });
+    await waitFor(() => expect(offeredFolders()).toContain("arto"));
+    expect(chooserInput().value).toBe("~/src/");
+    expect(selectedFolder()).toBe("next-Adroit");
+    press("Tab");
+    await waitFor(() => expect(offeredFolders()).toContain("docs"));
+    expect(chooserInput().value).toBe("~/src/next-Adroit/");
+    typeIn("~/src/next-Adroit/d");
+    expect(offeredFolders()).toEqual(["docs"]);
+  },
+};
+
+let answerListing = () => {};
+/** Enter pressed before the machine listed the folder chooses what it then tells. */
+export const ChoosingAFolderBeforeItIsListed: StoryObj = {
+  render: () =>
+    choosing(
+      "",
+      new Promise((resolve) => {
+        answerListing = resolve;
+      }),
+    ),
+  play: async () => {
+    await waitFor(() => expect(offeredFolders()).toContain("arto"));
+    typeIn("~/Doc");
+    press("Enter");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(chosenFolder).toBeUndefined();
+    answerListing();
+    await waitFor(() => expect(chosenFolder).toBe("/Users/me/Documents"));
+  },
+};
+
+/** A path that names no folder yet is gone on from as it was written. */
+export const ChoosingAFolderFromAPartOfItsName: StoryObj = {
+  render: () => choosing("/Users/me/src/ar"),
+  play: async () => {
+    await waitFor(() => expect(offeredFolders()).toEqual(["arto"]));
+    expect(chooserInput().value).toBe("/Users/me/src/ar");
+    press("Escape");
+    await waitFor(() => expect(chosenFolder).toBeNull());
   },
 };
 

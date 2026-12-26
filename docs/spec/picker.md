@@ -31,6 +31,15 @@ editor files open in. Ctrl+s opens a terminal in its folder instead. What the
 window has found opens at once, though a machine or an extension is still
 being asked; what an extension finds is added after it.
 
+## Choosing a folder
+
+Where Adroit asks for a folder on a machine, such as one to add as a
+workspace, its own chooser is the picker over that machine's folders alone,
+worked by the same keys. It finds them by name or by path, and Enter chooses
+the one selected. Tab looks inside the one selected and Shift+Tab goes to the
+folder above, so every folder the machine lets its user read can be reached
+from the keyboard.
+
 ## Sources
 
 The picker and the directory chooser offer the folders Adroit has worked in,
