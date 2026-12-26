@@ -47,6 +47,28 @@ if (grep { $_ eq '--sleep-at-once' } @ARGV) {
     close $marker;
     exit 0;
 }
+if (grep { $_ eq '--detached-shell' } @ARGV) {
+    # As Claude Code runs a command: the agent stays in the host's process
+    # group, the shell leads a session of its own, and starts another.
+    pipe my $started, my $starting or die "pipe: $!";
+    if (!fork) {
+        if (!fork) {
+            require POSIX;
+            POSIX::setsid();
+            my $child = fork;
+            if ($child) {
+                syswrite $starting, "$$ $child\n";
+            }
+            sleep 30;
+            exit 0;
+        }
+        sleep 30;
+        exit 0;
+    }
+    open my $shell, '>', "$socket.shell" or die "$socket.shell: $!";
+    print $shell scalar <$started>;
+    close $shell;
+}
 select undef, undef, undef, 2 if grep { $_ eq '--delay-listen' } @ARGV;
 $listener //= IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => $socket, Listen => 8)
     or die "listen on $socket: $!";

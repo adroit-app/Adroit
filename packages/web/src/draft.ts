@@ -72,6 +72,8 @@ export interface DraftParts {
   focus?: boolean;
   machine: string;
   agents: readonly DraftAgent[];
+  /** The agent chosen at first; the first of `agents` when it is none of them. */
+  agent?: string | undefined;
   cwd: string;
   worktree?: string;
   from?: Fetched;
@@ -162,6 +164,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     { className: "launch-input", ariaLabel: "Agent setup" },
     ...parts.agents.map((one) => element("option", { value: one.id }, one.label)),
   );
+  if (parts.agents.some((one) => one.id === parts.agent)) agent.value = parts.agent ?? "";
   const worktree = element("input", {
     className: "launch-input",
     ariaLabel: "New worktree",

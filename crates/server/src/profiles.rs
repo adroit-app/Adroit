@@ -97,16 +97,13 @@ pub(crate) fn select<'a>(
         }
         return Ok(id);
     }
-    let default = match default {
-        Some(id) => Some(
+    let default = default
+        .map(|id| {
             profiles
                 .get_key_value(id)
-                .ok_or("the default profile is not configured")?,
-        ),
-        None => profiles
-            .get_key_value("claude")
-            .or_else(|| profiles.first_key_value()),
-    };
+                .ok_or("the default profile is not configured")
+        })
+        .transpose()?;
     if let Some(agent) = agent {
         if let Some((id, _)) = profiles.get_key_value(agent) {
             return Ok(id);

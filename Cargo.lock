@@ -66,9 +66,9 @@ dependencies = [
 
 [[package]]
 name = "adroit-chat"
-version = "0.24.0"
+version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b243bb942c85966c183c01deb34706bdfb6652d4cd260e65d2e422a7f8cd7442"
+checksum = "18f57c1c0f0a69472a0518dba6f46461a34dc73b48ae0db5ffab8301b80c2440"
 dependencies = [
  "acp-adapter",
  "agent-client-protocol",

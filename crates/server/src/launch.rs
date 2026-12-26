@@ -24,7 +24,7 @@ pub(crate) async fn start(sessions: &Sessions, launch: &Launch) -> Result<Sessio
     let configured = sessions.configured()?;
     let agent = crate::profiles::select(
         &configured.agents,
-        configured.default_profile.as_deref(),
+        configured.default_agent(),
         profile.as_deref(),
         agent.as_deref(),
     )?;

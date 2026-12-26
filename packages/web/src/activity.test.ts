@@ -144,6 +144,13 @@ describe("a session's work", () => {
 });
 
 describe("a subagent's details", () => {
+  it("say a step cut off with its session ended, not that it runs", () => {
+    const cutOff = subagent("sub1", {
+      entries: [tool("t1", "Edit a.ts", { status: "cancelled" })],
+    });
+    expect(subagentDetail(cutOff, NOW).steps.map((one) => one.state)).toEqual(["ended"]);
+  });
+
   it("are what it was asked, each step with why it failed, and the files it touched, once", () => {
     const detail = subagentDetail(
       subagent("sub1", {

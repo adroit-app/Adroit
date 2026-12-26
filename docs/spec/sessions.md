@@ -36,6 +36,10 @@ asked to end, alone or with what it started, and one that does not end when
 asked can be ended by force. The agent itself ends only with its session,
 and a process is never stopped for another that took its process id.
 
+Closing a session, or releasing it to be continued elsewhere, ends at once
+every process it lists, with what each started. A process that had already
+detached itself from the agent, as a daemon does, is not listed and goes on.
+
 An agent can ask a form through ACP and receive its structured answer.
 A question left open after a turn completes remains answerable until it
 is answered or withdrawn.

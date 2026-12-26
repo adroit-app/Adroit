@@ -249,6 +249,42 @@ export const StartKnownSettings: StoryObj = {
   },
 };
 
+/** A start on the agent the machine's settings make the default, which is not the first. */
+export const StartDefaultAgent: StoryObj = {
+  render: () => {
+    const frame = framed();
+    drafting(frame, {
+      focus: false,
+      machine: "mac-studio",
+      agents: [
+        { id: "claude", label: "Claude Code" },
+        { id: "codex", label: "Codex" },
+      ],
+      agent: "codex",
+      cwd: "/Users/me/src/next-Adroit",
+      kept: async (agent) => [{ id: "kept", title: `Kept by ${agent}` }],
+      choose: async () => null,
+      start: async ({ agent }) => `Asked to start ${agent}`,
+    });
+    return frame.element;
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat");
+    const agent = canvasElement.querySelector<HTMLSelectElement>('[aria-label="Agent setup"]');
+    if (!chat || !agent) throw new Error("no draft to start");
+    expect(agent.value).toBe("codex");
+    await waitFor(() =>
+      expect(canvasElement.querySelector('[aria-label="Continues"]')?.textContent).toContain(
+        "Kept by codex",
+      ),
+    );
+    chat.controller?.send([{ type: "text", text: "Fix the login" }]);
+    await waitFor(() =>
+      expect(JSON.stringify(chat.controller?.state)).toContain("Asked to start codex"),
+    );
+  },
+};
+
 export const WorktreeStart: StoryObj = {
   render: () => {
     const frame = framed();

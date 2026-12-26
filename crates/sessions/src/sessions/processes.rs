@@ -18,7 +18,7 @@ const GONE: &str = "the process has ended, or the session's agent did not start 
 pub struct Asked(Arc<Mutex<HashMap<String, Vec<Process>>>>);
 
 impl Asked {
-    fn of(&self, id: &str) -> Vec<Process> {
+    pub(super) fn of(&self, id: &str) -> Vec<Process> {
         self.lock().get(id).cloned().unwrap_or_default()
     }
 
@@ -44,6 +44,28 @@ impl Asked {
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<Process>>> {
         self.0.lock().unwrap_or_else(|held| held.into_inner())
     }
+}
+
+/// What the agents of `host` run now, and those of `known` still running,
+/// with what they started. A process table that cannot be read must not keep
+/// a session from closing, so then it is what was known.
+pub(super) async fn left_running(host: u32, known: Vec<Process>) -> Vec<Process> {
+    let before = known.clone();
+    tokio::task::spawn_blocking(move || adroit_processes::running(host, &known))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or(before)
+}
+
+/// Ends those of `known` still running, with what they started, and tells
+/// them; none once nothing is left that can be ended.
+pub(super) async fn end_left(host: u32, known: Vec<Process>) -> Vec<Process> {
+    tokio::task::spawn_blocking(move || adroit_processes::end(host, &known))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default()
 }
 
 impl Sessions {

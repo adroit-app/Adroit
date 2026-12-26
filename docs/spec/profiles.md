@@ -66,7 +66,9 @@ account in.
 ## Editing
 
 An admitted window can list, create, edit and remove the machine's
-profiles and choose the default used by peer launches. Edits preserve
+profiles and choose the default. A new session's form has the default chosen
+at first, and a peer launch that names no profile uses it, as
+[starting a session through MCP](mcp.md) says, also of when none is set. Edits preserve
 unrelated settings and comments. Creating the first profile writes the
 profiles offered until then into the file; removing the selected default
 clears that selection.
