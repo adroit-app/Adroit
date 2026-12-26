@@ -109,12 +109,12 @@ export function profilesView(parts: ProfilesParts): HTMLElement {
     element(
       "section",
       { className: "profiles-section" },
-      element("h2", { className: "profiles-heading" }, "Default for agent-started sessions"),
+      element("h2", { className: "profiles-heading" }, "Default for new sessions"),
       label("Default profile", defaults),
       element(
         "p",
         { className: "profiles-hint" },
-        "Used when an agent starts a session without choosing a profile or agent. Automatic prefers the profile named claude, then the first configured profile.",
+        "Chosen at first as a new session's Agent setup, and used when an agent starts a session without choosing one. Automatic prefers the profile named claude, then the first profile.",
       ),
     ),
   );

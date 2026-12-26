@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   agentLabel,
+  defaultAgent,
   firstLineName,
   hasEnded,
   isClosed,
@@ -205,8 +206,16 @@ describe("the agents offered to start", () => {
     expect(agentLabel("personal")).toBe("My Codex");
   });
 
+  it("start on the one the machine makes the default, and on none it does not name", () => {
+    expect(defaultAgent({ op: "agents", agents: ["claude", "work"], default: "work" })).toBe(
+      "work",
+    );
+    expect(defaultAgent({ op: "agents", agents: ["claude"] })).toBeUndefined();
+  });
+
   it("are none when the machine answers otherwise", () => {
     expect(startAgents({ op: "refused", reason: "no" } satisfies SessionsReply)).toEqual([]);
+    expect(defaultAgent({ op: "refused", reason: "no" })).toBeUndefined();
   });
 });
 

@@ -195,6 +195,18 @@ impl Sessions {
         frozen.profile_source = None;
         Ok(frozen)
     }
+
+    /// The profile a session starts with when neither its profile nor its
+    /// agent is chosen: the settings' default, else `claude`, else the first.
+    pub fn default_agent(&self) -> Option<&str> {
+        self.default_profile.as_deref().or_else(|| {
+            self.agents
+                .get_key_value("claude")
+                .or_else(|| self.agents.first_key_value())
+                .map(|(id, _)| id.as_str())
+        })
+    }
+
     fn groups(&self) -> Option<adroit_files::scratch::Scratch> {
         // A broken setting must not hide conversations the machine already keeps.
         self.grouping.as_ref()?.read().ok()
@@ -340,6 +352,7 @@ impl Sessions {
                         .iter()
                         .map(|(id, agent)| (id.clone(), agent.label()))
                         .collect(),
+                    default: configured.default_agent().map(str::to_owned),
                 },
                 Err(reason) => SessionsReply::Refused { reason },
             },
@@ -4143,9 +4156,29 @@ mod tests {
                     ("codex".to_string(), "Codex".to_string()),
                 ]
                 .into(),
+                default: Some("claude".into()),
             }
         );
     }
+
+    #[test]
+    fn a_session_starts_with_the_settings_default_else_claude_else_the_first_agent() {
+        let (mut sessions, _dir) = sessions(fake_host());
+        let by_itself = |id: &str| adroit_chat::Agent::by_itself(id).unwrap();
+        for id in ["codex", "antigravity"] {
+            sessions.agents.insert(id.into(), by_itself(id));
+        }
+
+        assert_eq!(sessions.default_agent(), Some("claude"));
+        sessions.default_profile = Some("codex".into());
+        assert_eq!(sessions.default_agent(), Some("codex"));
+        sessions.default_profile = None;
+        sessions.agents.remove("claude");
+        assert_eq!(sessions.default_agent(), Some("antigravity"));
+        sessions.agents.clear();
+        assert_eq!(sessions.default_agent(), None);
+    }
+
     #[tokio::test]
     async fn a_bound_socket_is_not_ready_until_the_host_answers_and_has_saved_its_identity() {
         let mut command = fake_host();

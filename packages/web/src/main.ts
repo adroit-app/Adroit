@@ -159,6 +159,7 @@ import { namePrompts } from "./session-names.ts";
 import { readTarget } from "./session-reading.ts";
 import { type SessionScreen, sessionScreen } from "./session-screen.ts";
 import {
+  defaultAgent,
   keepSessions,
   keptChoices,
   rememberAgentLabels,
@@ -2904,6 +2905,7 @@ async function showDraft(
     focus: focused(),
     machine: place.name,
     agents: startAgents(agents),
+    agent: defaultAgent(agents),
     cwd: offer?.cwd ?? draftPlace(hash) ?? "",
     worktree: offer?.worktree ?? "",
     from: offer?.from,

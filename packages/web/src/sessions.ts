@@ -110,7 +110,7 @@ export type SessionsReply =
   | { op: "forgotten"; id: string; earlier?: string[] }
   | { op: "renamed"; session: Session }
   | { op: "seen"; id: string }
-  | { op: "agents"; agents: string[]; labels?: Record<string, string> }
+  | { op: "agents"; agents: string[]; labels?: Record<string, string>; default?: string }
   | { op: "kept"; sessions: KeptSession[] }
   | { op: "processes"; id: string; processes: SessionProcess[] }
   | { op: "process_details"; id: string; pid: number; folder?: string; ports: number[] }
@@ -239,6 +239,11 @@ export function startAgents(reply: SessionsReply): DraftAgent[] {
   if (reply.op !== "agents") return [];
   rememberAgentLabels(reply);
   return reply.agents.map((id) => ({ id, label: agentLabel(id) }));
+}
+
+/** The agent the machine starts a session with when none is chosen; none from an older server. */
+export function defaultAgent(reply: SessionsReply): string | undefined {
+  return reply.op === "agents" ? reply.default : undefined;
 }
 
 /** The sessions to offer to continue, from the machine's answer to `kept`. */

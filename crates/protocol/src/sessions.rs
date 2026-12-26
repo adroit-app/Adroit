@@ -234,6 +234,10 @@ pub enum SessionsReply {
         agents: Vec<String>,
         #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
         labels: std::collections::BTreeMap<String, String>,
+        /// The one a session starts with when none is chosen; none from an
+        /// older server, or when no agent is named.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default: Option<String>,
     },
     /// The sessions the agent kept, as it listed them.
     Kept {
@@ -829,9 +833,19 @@ mod tests {
                     ("work".to_string(), "Codex (work)".to_string()),
                 ]
                 .into(),
+                default: Some("work".into()),
             },
             json!({"op": "agents", "agents": ["claude", "work"],
-                   "labels": {"claude": "Claude Code", "work": "Codex (work)"}}),
+                   "labels": {"claude": "Claude Code", "work": "Codex (work)"},
+                   "default": "work"}),
+        );
+        round_trip_reply(
+            SessionsReply::Agents {
+                agents: vec!["claude".into()],
+                labels: Default::default(),
+                default: None,
+            },
+            json!({"op": "agents", "agents": ["claude"]}),
         );
     }
 
