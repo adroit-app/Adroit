@@ -51,10 +51,8 @@ while the prompt is edited in Neovim too, and type nothing there.
 
 A workspace, a worktree or a folder of the machine the app runs on can be
 opened in Finder, or the system's file manager elsewhere, from its row's menu,
-and a file is shown there where it lies. A folder to
-start a session or a terminal in on that machine is chosen in the system's
-folder dialog; when the system cannot open it, the page's own chooser is shown
-instead, as it is for every other machine.
+and a file is shown there where it lies. A folder on that machine is
+[chosen](picker.md#choosing-a-folder) as on every other.
 
 Every link that leads out of the window, in a conversation, the details or
 the settings, opens in the system's browser. A conversation's files, when the
