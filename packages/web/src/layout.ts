@@ -1,19 +1,18 @@
 // Resource references have no mounted view or process lifetime attached to them.
 export type Resource =
-  | {
-      readonly kind: "session" | "terminal" | "draft";
-      readonly machine: string;
-      readonly id: string;
-    }
-  | {
-      readonly kind: "file";
-      readonly machine: string;
-      readonly path: string;
-      /** The session it was opened from, whose details stay beside it. */
-      readonly from?: string;
-    }
+  | { readonly kind: "session"; readonly machine: string; readonly id: string }
+  | { readonly kind: "draft"; readonly machine: string; readonly id: string }
+  /** A terminal, of an editor when it was opened from a session for a file. */
+  | ({ readonly kind: "terminal"; readonly machine: string; readonly id: string } & OpenedFrom)
+  | ({ readonly kind: "file"; readonly machine: string; readonly path: string } & OpenedFrom)
   /** A file in Adroit's own editor. */
-  | { readonly kind: "edit"; readonly machine: string; readonly path: string };
+  | ({ readonly kind: "edit"; readonly machine: string; readonly path: string } & OpenedFrom);
+/** The session a file was opened from, whose details stay beside it. */
+interface OpenedFrom {
+  readonly from?: string;
+  /** Where that session is, when not where the view is: an editor runs on the app's computer. */
+  readonly fromMachine?: string;
+}
 export interface PaneNode {
   readonly kind: "pane";
   readonly id: string;
@@ -71,9 +70,21 @@ export function resourceKey(resource: Resource): string {
 
 /** The session whose details stand beside `resource`, when they are not its own. */
 export function describedBy(resource: Resource): Resource | undefined {
-  return resource.kind === "file" && resource.from !== undefined
-    ? { kind: "session", machine: resource.machine, id: resource.from }
+  return "from" in resource && resource.from !== undefined
+    ? { kind: "session", machine: resource.fromMachine ?? resource.machine, id: resource.from }
     : undefined;
+}
+
+/** `resource` as opened from `session`, or from none. */
+export function openedFrom(resource: Resource, session: Resource | undefined): Resource {
+  if (resource.kind === "session" || resource.kind === "draft") return resource;
+  const { from: _, fromMachine: __, ...own } = resource;
+  if (session?.kind !== "session") return own;
+  return {
+    ...own,
+    from: session.id,
+    ...(session.machine === resource.machine ? {} : { fromMachine: session.machine }),
+  };
 }
 
 /** `pane` with `behind` kept behind it, if that is the session describing what it shows. */
@@ -94,9 +105,7 @@ export function replaceResource(layout: Layout, id: string, resource: Resource):
       changed = true;
       if (!around?.behind) return holding({ ...node, resource }, node.behind);
       const from =
-        node.resource.kind === "file" && resource.kind === "session"
-          ? { ...node.resource, from: resource.id }
-          : node.resource;
+        resource.kind === "session" ? openedFrom(node.resource, resource) : node.resource;
       return { ...node, resource: from, behind: { ...around.behind, resource } };
     });
     return root === tab.root ? tab : { ...tab, root };
@@ -210,8 +219,12 @@ export function openResource(
   force = false,
 ): Layout {
   const shown = force ? undefined : paneShowing(layout, resource);
-  // The same file may be opened from another session than before.
-  if (shown) return focusPane(replaceResource(layout, shown.id, resource), shown.id);
+  // The same file may be opened from another session than before; opened from none, it keeps its own.
+  if (shown)
+    return focusPane(
+      describedBy(resource) ? replaceResource(layout, shown.id, resource) : layout,
+      shown.id,
+    );
   const before = force ? undefined : paneBefore(layout, resource);
   if (before) return leavePane(focusPane(layout, before.id), before.id);
   fresh(layout, next.tab, next.pane);
@@ -717,8 +730,10 @@ export function parseLayout(text: string | null): Layout {
     const resource = (one: unknown): boolean =>
       object(one) &&
       nonempty(one.machine) &&
+      (one.from === undefined || nonempty(one.from)) &&
+      (one.fromMachine === undefined || nonempty(one.fromMachine)) &&
       (one.kind === "file" || one.kind === "edit"
-        ? nonempty(one.path) && (one.from === undefined || nonempty(one.from))
+        ? nonempty(one.path)
         : (one.kind === "session" || one.kind === "terminal" || one.kind === "draft") &&
           nonempty(one.id));
     const behind = (one: unknown): boolean =>

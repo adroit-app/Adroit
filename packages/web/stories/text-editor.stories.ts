@@ -1,9 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
-import { expect, waitFor } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { EditedFile, type TextFiles } from "../src/edited-file.ts";
 import { bindKeys } from "../src/page-keys.ts";
+import { fileBar } from "../src/file-bar.ts";
+import { openedFrom } from "../src/layout.ts";
 import { SAVE_EVENT, textEditor } from "../src/text-editor.ts";
-import { framed, inWindow } from "./window.ts";
+import { fakeFileStreams } from "./machine.ts";
+import { framed, inWindow, SHOWN } from "./window.ts";
 
 const meta: Meta = { title: "Text editor" };
 export default meta;
@@ -104,5 +107,67 @@ export const ChangedOnDisk: StoryObj = {
     await waitFor(() =>
       expect(editor.querySelector<HTMLElement>(".text-editor-clash")?.hidden).toBe(false),
     );
+  },
+};
+
+let written: EditedFile | undefined;
+let toSession = () => {};
+const lost = fn();
+
+/** A document opened from a session, gone from its viewer to the editor and back with what was typed. */
+export const ViewerAndEditor: StoryObj = {
+  render: () => {
+    const frame = framed();
+    const files: TextFiles = { read: async () => TEXT, write: async () => ({ op: "saved" }) };
+    const file = new EditedFile(files, FOLDER, PLAN, TEXT);
+    written = file;
+    const viewer = openedFrom({ kind: "file", machine: "mac-studio", path: PLAN }, SHOWN);
+    const contents = inWindow(
+      frame,
+      SHOWN,
+      "plan.md",
+      (pane, _, resource) => {
+        if (resource.kind === "session") return undefined;
+        const bar = fileBar(pane, resource, (session) => contents.back(pane.center, session));
+        const editor = textEditor(file);
+        bar.pane.winbar?.({ name: "plan.md" });
+        bar.offer("View", () => contents.become(pane.center, viewer));
+        pane.center.replaceChildren(editor.element);
+        return { close: () => editor.close(), unsent: () => file.unsaved };
+      },
+      fakeFileStreams(TEXT),
+      {
+        lost,
+        typed: () => (file.unsaved ? file.text : undefined),
+        open: (bar) =>
+          contents.become(
+            bar.pane.center,
+            openedFrom({ kind: "edit", machine: "mac-studio", path: PLAN }, bar.from),
+          ),
+      },
+    );
+    contents.open(viewer, "here");
+    toSession = () => contents.open(SHOWN, "here");
+    lost.mockClear();
+    return frame.element;
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(await page.findByRole("button", { name: "Edit" }));
+    await waitFor(() => expect(canvasElement.querySelector(".text-editor")).not.toBeNull());
+    expect(canvasElement.querySelector(".file-view")).toBeNull();
+    expect(page.getByRole("button", { name: "Back to the session" })).toBeVisible();
+    written?.type(`${TYPED}${TEXT}`);
+    await userEvent.click(page.getByRole("button", { name: "View" }));
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".file-view .markdown")?.textContent).toContain(
+        "Ask about misspelt names.",
+      ),
+    );
+    expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Back to the session" })).toBeVisible();
+    toSession();
+    expect(lost).toHaveBeenCalledOnce();
+    expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
   },
 };
