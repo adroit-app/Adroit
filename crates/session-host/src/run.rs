@@ -435,6 +435,8 @@ pub async fn run(config: Config) -> io::Result<End> {
         // Who asked for the sleep being prepared; until it ends, the host
         // parks as though it hibernated.
         let mut asked_to_sleep: Option<ClientId> = None;
+        // Set while the session is to sleep once its turn is over.
+        let mut sleep_planned: Option<crate::idle::Idle> = None;
         let mut ticks = tokio::time::interval(std::time::Duration::from_millis(100));
         loop {
             if preparing.is_none()
@@ -446,7 +448,7 @@ pub async fn run(config: Config) -> io::Result<End> {
             }
             let event = tokio::select! {
                 event = inbox.recv() => match event { Some(event) => event, None => break },
-                _ = ticks.tick(), if (config.checkpoint_after.is_some() && checkpoints) || native.is_some() || asked_to_sleep.is_some() || hub.has_queued() || hub.correspondence() => Event::Tick,
+                _ = ticks.tick(), if (config.checkpoint_after.is_some() && checkpoints) || native.is_some() || preparing.is_some() || asked_to_sleep.is_some() || sleep_planned.is_some() || hub.has_queued() || hub.correspondence() => Event::Tick,
             };
             if matches!(event, Event::Tick) {
                 hub.refresh_inbox(now())?;
@@ -509,6 +511,9 @@ pub async fn run(config: Config) -> io::Result<End> {
                         idle.input();
                         resume_input(&mut preparing, &mut clients)?;
                     }
+                    if prompts(&request) {
+                        sleep_planned = None;
+                    }
                     hub.from_client(client, request, now())?
                 }
                 Event::Control(client, host::Request::NativeTui) => {
@@ -534,7 +539,24 @@ pub async fn run(config: Config) -> io::Result<End> {
                     native = Some(preparation);
                     continue;
                 }
-                Event::Control(client, host::Request::Sleep) => {
+                Event::Control(client, host::Request::Sleep { after_turn: true }) if !managed.contains_key(&client) => {
+                    let refusal = if !checkpoints {
+                        Some("its agent cannot keep its place while asleep")
+                    } else if native.is_some() {
+                        Some("it is being continued in a terminal")
+                    } else {
+                        hub.planned_sleep_refusal()
+                    };
+                    let reply = if let Some(reason) = refusal {
+                        host::Reply::SleepRefused { reason: format!("the session cannot sleep after this turn: {reason}") }
+                    } else {
+                        sleep_planned = Some(crate::idle::Idle::new(crate::idle::SETTLED));
+                        host::Reply::SleepPlanned
+                    };
+                    private(&mut clients, client, reply)?;
+                    continue;
+                }
+                Event::Control(client, host::Request::Sleep { .. }) => {
                     if managed.contains_key(&client) {
                         clients.remove(&client);
                         managed.remove(&client);
@@ -564,7 +586,7 @@ pub async fn run(config: Config) -> io::Result<End> {
                     idle.input();
                     epoch = epoch.checked_add(1).ok_or_else(|| io::Error::other("too many input boundaries"))?;
                     let instant = std::time::Instant::now();
-                    let mut preparation = crate::idle::Preparing::new(epoch, instant + std::time::Duration::from_secs(15));
+                    let mut preparation = crate::idle::Preparing::new(epoch, instant + std::time::Duration::from_secs(15), true);
                     for other in clients.keys().copied().filter(|other| *other != client).collect::<Vec<_>>() {
                         // A connection that is no relay understands no pause, and
                         // is waited for until it leaves.
@@ -628,7 +650,7 @@ pub async fn run(config: Config) -> io::Result<End> {
                     if preparing.as_ref().is_some_and(|preparation| preparation.parking) {
                         resume_input(&mut preparing, &mut clients)?;
                     } else if let Some(preparation) = &mut preparing {
-                        if fence && (!(config.hibernate || asked_to_sleep.is_some()) || handoff) {
+                        if fence && (!preparation.sleeps || handoff) {
                             preparation.paused.insert(client);
                             private(&mut clients, client, host::Reply::Pause { epoch: preparation.fences.epoch })?;
                         } else {
@@ -663,6 +685,9 @@ pub async fn run(config: Config) -> io::Result<End> {
                     if !matches!(request, SessionRequest::Status | SessionRequest::Earlier { .. } | SessionRequest::Standing { .. }) {
                         idle.input();
                         resume_input(&mut preparing, &mut clients)?;
+                    }
+                    if prompts(&request) {
+                        sleep_planned = None;
                     }
                     accepted = Some((client, delivery));
                     hub.from_client(client, request, now())?
@@ -760,10 +785,20 @@ pub async fn run(config: Config) -> io::Result<End> {
                         due = false;
                         resume_input(&mut preparing, &mut clients)?;
                     }
-                    if preparing.is_none() && due && (config.hibernate || retained != Some(hub.position()))
-                        && clients.keys().all(|client| managed.get(client).is_some_and(|capabilities| capabilities.fence && (!config.hibernate || capabilities.handoff))) {
+                    if hub.has_queued() {
+                        sleep_planned = None;
+                    }
+                    let planned = sleep_planned.as_mut().is_some_and(|planned| planned.observe(candidate, instant));
+                    let sleeps = config.hibernate || planned;
+                    if preparing.is_none() && (due || planned) && (sleeps || retained != Some(hub.position()))
+                        && clients.keys().all(|client| managed.get(client).is_some_and(|capabilities| capabilities.fence && (!sleeps || capabilities.handoff))) {
+                        // Tried once: a session disturbed as it goes to sleep
+                        // is left to the idle timer.
+                        if planned {
+                            sleep_planned = None;
+                        }
                         epoch = epoch.checked_add(1).ok_or_else(|| io::Error::other("too many input boundaries"))?;
-                        let mut preparation = crate::idle::Preparing::new(epoch, instant + std::time::Duration::from_secs(15));
+                        let mut preparation = crate::idle::Preparing::new(epoch, instant + std::time::Duration::from_secs(15), sleeps);
                         for &client in clients.keys() {
                             preparation.fences.join(client);
                             preparation.paused.insert(client);
@@ -806,7 +841,7 @@ pub async fn run(config: Config) -> io::Result<End> {
                             if let Ok(saved) = saved
                                 && hub.sync().and_then(|()| saved.write(&checkpoint_path)).is_ok() {
                                 retained = Some(hub.position());
-                                if config.hibernate || asked_to_sleep.is_some() {
+                                if preparation.sleeps {
                                     preparation.parking = true;
                                     preparation.fences = crate::idle::Fences::new(preparation.fences.epoch, instant + std::time::Duration::from_secs(10));
                                     for &client in clients.keys().filter(|client| Some(**client) != asked_to_sleep) {
@@ -880,6 +915,15 @@ pub async fn run(config: Config) -> io::Result<End> {
     // it gone may continue the agent's session elsewhere at once.
     running.stop().await;
     served
+}
+
+/// Whether `request` gives the agent something new to do.
+fn prompts(request: &SessionRequest) -> bool {
+    match request {
+        SessionRequest::Acp { acp } => acp["method"] == "session/prompt",
+        SessionRequest::Enqueue { .. } | SessionRequest::Deliver { .. } => true,
+        _ => false,
+    }
 }
 
 fn checkpoint_quiescent(
@@ -1202,6 +1246,7 @@ mod tests {
         let mut preparing = crate::idle::Preparing::new(
             17,
             std::time::Instant::now() + std::time::Duration::from_secs(15),
+            false,
         );
         assert!(!checkpoint_quiescent(&hub, None, 64));
         assert!(!checkpoint_quiescent(&hub, Some(&preparing), 64));
@@ -1245,6 +1290,7 @@ mod tests {
         preparing = Some(crate::idle::Preparing::new(
             17,
             start + std::time::Duration::from_secs(100),
+            false,
         ));
         agent_update(
             &mut hub,

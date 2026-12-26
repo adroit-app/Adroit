@@ -1082,3 +1082,109 @@ async fn an_agent_discovers_tools_before_its_session_host_is_ready() {
         .await;
     assert_eq!(unavailable, Value::Null);
 }
+
+#[tokio::test]
+async fn an_agent_done_with_its_work_sleeps_after_its_turn_and_wakes_when_sent_something() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = common::seeded(dir.path());
+    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../session-host/tests/fake-agent.pl");
+    let settings = dir.path().join("settings.toml");
+    std::fs::write(
+        &settings,
+        format!(
+            "keep_awake = false\n[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, \"checkpoint\", \"idle\", \"idle-query\", \"states\", \"until-cancelled\"]\n[sessions]\nidle_seconds = 0\n",
+            agent.display().to_string()
+        ),
+    )
+    .unwrap();
+    let _server = Running(
+        Command::new(env!("CARGO_BIN_EXE_adroit"))
+            .args([
+                "serve",
+                "--no-listen",
+                "--no-listen-web",
+                "--state",
+                state.to_str().unwrap(),
+                "--settings",
+                settings.to_str().unwrap(),
+            ])
+            .spawn()
+            .unwrap(),
+    );
+    wait_for(
+        || state.join(local::SOCKET_FILE).exists(),
+        "the server listening",
+    )
+    .await;
+    let stream = tokio::net::UnixStream::connect(state.join(local::SOCKET_FILE))
+        .await
+        .unwrap();
+    let (read, write) = adroit_link::byte_stream(stream);
+    let connection = adroit_link::connect(
+        read,
+        write,
+        &adroit_link::Identity::generate(),
+        local::server_in(&state).unwrap(),
+    )
+    .await
+    .unwrap();
+    let ask = async |request: adroit_protocol::sessions::SessionsRequest| {
+        let mut stream = connection.open("sessions").unwrap();
+        stream
+            .send(serde_json::to_vec(&request).unwrap())
+            .await
+            .unwrap();
+        serde_json::from_slice::<Value>(&stream.recv().await.unwrap().unwrap()).unwrap()
+    };
+    let started = ask(adroit_protocol::sessions::SessionsRequest::Start {
+        options_cwd: None,
+        profile_revision: None,
+        config_options: Vec::new(),
+        cwd: dir.path().display().to_string(),
+        agent: "fake".into(),
+        resume: None,
+        worktree: None,
+        from: None,
+    })
+    .await;
+    let id = started["session"]["id"].as_str().unwrap().to_string();
+    let state_of = async || {
+        ask(adroit_protocol::sessions::SessionsRequest::List).await["sessions"][0]["state"].clone()
+    };
+    let reaches = async |wanted: &str| {
+        for _ in 0..250 {
+            if state_of().await == wanted {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+        panic!("the session is {} and never {wanted}", state_of().await);
+    };
+    let conversation = connection.open(format!("session/{id}")).unwrap();
+    let say = async |acp: Value| {
+        let mut line = serde_json::to_vec(&json!({"op":"acp","acp":acp})).unwrap();
+        line.push(b'\n');
+        conversation.send(line).await.unwrap();
+    };
+    let prompt = |id: u64| json!({"jsonrpc":"2.0","id":id,"method":"session/prompt","params":{"sessionId":"fake-1"}});
+    let end_turn =
+        || json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"fake-1"}});
+    say(prompt(1)).await;
+    reaches("working").await;
+    let record: Value = serde_json::from_slice(
+        &std::fs::read(state.join("sessions").join(format!("{id}.json"))).unwrap(),
+    )
+    .unwrap();
+    let mut mcp = Mcp::run(&state, record["mcp_secret"].as_str().unwrap());
+
+    let (reply, failed) = mcp.call("sleep_session", json!({})).await;
+
+    assert!(!failed, "{reply}");
+    assert_eq!(state_of().await, "working");
+    say(end_turn()).await;
+    reaches("sleeping").await;
+    say(prompt(2)).await;
+    reaches("working").await;
+    let stopped = ask(adroit_protocol::sessions::SessionsRequest::Stop { id: id.clone() }).await;
+    assert!(stopped.to_string().contains(&id), "{stopped}");
+}

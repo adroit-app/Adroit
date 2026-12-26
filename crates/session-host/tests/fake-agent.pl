@@ -103,7 +103,11 @@ while (defined(my $line = next_line())) {
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {text => "thinking", cwd => getcwd(), account => $ENV{FAKE_ACCOUNT}, mcp => [@mcp]}}), "\n";
         my $ask = 'p' . ++$asked;
         $waiting{$ask} = $msg->{id};
+        next if $mode{'until-cancelled'};
         print $json->encode({jsonrpc => '2.0', id => $ask, method => 'session/request_permission', params => {}}), "\n";
+    } elsif ($method eq 'session/cancel') {
+        %waiting = ();
+        print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => {sessionUpdate => 'state_update', state => 'idle', stopReason => 'cancelled', background => []}}}), "\n";
     } elsif (!exists $msg->{method} && exists $waiting{$msg->{id}}) {
         my $prompt = delete $waiting{$msg->{id}};
         if ($mode{states}) {

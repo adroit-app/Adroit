@@ -156,12 +156,12 @@ continued. Sleeping sessions do not hold a system-sleep inhibitor.
 
 The `[sessions]` setting `idle_seconds` defaults to `1800`; `0` disables
 automatic session sleep for newly started hosts. The user can put a session to
-sleep at any time, and one is put to sleep when its workspace moves to another
-environment, whatever this setting says. One that cannot sleep now says why,
-and the window offers to close it instead.
-Sleeping requires a positive
-adapter checkpoint with no pending requests, user questions or background
-work. Agents without that support stay running.
+sleep at any time, its agent does so once its work is over, and one is put to
+sleep when its workspace moves to another environment, whatever this setting
+says. One that cannot sleep now says why, and the window offers to close it
+instead. Sleeping requires a positive adapter checkpoint with no pending
+requests, user questions or background work. Agents without that support stay
+running.
 
 ## Native terminal continuations
 

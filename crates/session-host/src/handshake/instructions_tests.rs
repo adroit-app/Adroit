@@ -76,7 +76,13 @@ async fn session_rules_reach_supported_agents_on_new_resume_and_checkpoint_resto
                                     ] {
                                         assert!(told.contains(limit), "{limit}: {told}");
                                     }
-                                    assert!(told.contains("Never ask whether to close"), "{told}");
+                                    for rule in [
+                                        "Never ask whether to put this session to sleep or close it",
+                                        "Call `sleep_session` on your own",
+                                        "Call `close_session` only when the user told you to close it",
+                                    ] {
+                                        assert!(told.contains(rule), "{rule}: {told}");
+                                    }
                                     assert!(!told.contains("after the user agrees"), "{told}");
                                     assert!(
                                         told.ends_with("Keep native launch instructions."),

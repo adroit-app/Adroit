@@ -68,6 +68,8 @@ pub trait Adroit: crate::TerminalTools {
     fn record_timeline(&self, ops: Vec<Op>) -> impl Future<Output = Result<Report, String>>;
     /// Names a session as its agent, preserving a name the user gave it.
     fn rename(&self, id: &str, name: &str) -> impl Future<Output = Result<String, String>>;
+    /// Has the calling session sleep once its turn is over.
+    fn sleep(&self, id: &str) -> impl Future<Output = Result<(), String>>;
     /// Closes the calling session, leaving its conversation stopped in Adroit.
     fn close(&self, id: &str) -> impl Future<Output = Result<(), String>>;
     /// Stops the session `id`'s agent, keeping its record to be continued.
@@ -164,8 +166,13 @@ pub fn tools() -> Value {
             "inputSchema": {"type":"object", "properties":{"name":{"type":"string", "minLength":1}}, "required":["name"], "additionalProperties":false},
         },
         {
+            "name": "sleep_session",
+            "description": "Put your own session to sleep once this turn is over. Call it on your own, as your last action, when you are certain its work is over, with nothing left to run, answer, review or decide. Never ask whether to: in any doubt, leave the session awake and say nothing about it. Asleep, it stays where the user has it and goes on when it is next sent something; a prompt that arrives before the turn is over keeps it awake.",
+            "inputSchema": {"type":"object", "properties":{}, "additionalProperties":false},
+        },
+        {
             "name": "close_session",
-            "description": "End your own session, once you have summarized its state, when the user told you to or when you are certain its work is over, with nothing left to run, answer, review or decide. Never ask whether to close it: in any doubt, leave it open and say nothing about closing. Call this last; the answer is sent before the session stops, and its conversation stays available to continue.",
+            "description": "End your own session and move it to the archive, only when the user told you to close it; one whose work is over sleeps instead, with sleep_session. Never ask whether to close it. Summarize its state first and call this last; the answer is sent before the session stops, and its conversation stays available to continue.",
             "inputSchema": {"type":"object", "properties":{}, "additionalProperties":false},
         },
         {
@@ -379,6 +386,10 @@ pub async fn call(
             let name = adroit.rename(caller, name).await?;
             Ok(json!({"name":name}).to_string())
         }
+        "sleep_session" => {
+            adroit.sleep(caller).await?;
+            Ok(json!({"sleeping_after_this_turn":true}).to_string())
+        }
         "close_session" => {
             adroit.close(caller).await?;
             Ok(json!({"closing":true}).to_string())
@@ -569,6 +580,10 @@ pub(crate) mod tests {
         async fn rename(&self, id: &str, name: &str) -> Result<String, String> {
             self.asked.borrow_mut().push(format!("rename {id} {name}"));
             Ok(name.into())
+        }
+        async fn sleep(&self, id: &str) -> Result<(), String> {
+            self.asked.borrow_mut().push(format!("sleep {id}"));
+            Ok(())
         }
         async fn close(&self, id: &str) -> Result<(), String> {
             self.asked.borrow_mut().push(format!("close {id}"));
@@ -970,7 +985,7 @@ pub(crate) mod tests {
         );
     }
     #[tokio::test]
-    async fn naming_and_closing_apply_only_to_the_calling_session() {
+    async fn naming_sleeping_and_closing_apply_only_to_the_calling_session() {
         let fake = Fake::default();
         let renamed = run(
             &fake,
@@ -979,12 +994,19 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
+        let slept = run(&fake, "sleep_session", json!({"id":"someone-else"}))
+            .await
+            .unwrap();
         let closed = run(&fake, "close_session", json!({"id":"someone-else"}))
             .await
             .unwrap();
         assert_eq!(renamed, json!({"name":"Fix login"}));
+        assert_eq!(slept, json!({"sleeping_after_this_turn":true}));
         assert_eq!(closed, json!({"closing":true}));
-        assert_eq!(*fake.asked.borrow(), ["rename me Fix login", "close me"]);
+        assert_eq!(
+            *fake.asked.borrow(),
+            ["rename me Fix login", "sleep me", "close me"]
+        );
     }
 
     #[tokio::test]

@@ -5,6 +5,10 @@ use std::time::{Duration, Instant};
 
 use crate::router::ClientId;
 
+/// How long a session told to sleep after its turn stays quiet first, so that
+/// a turn the agent goes straight on with is not cut off.
+pub(crate) const SETTLED: Duration = Duration::from_secs(2);
+
 pub(crate) struct Idle {
     after: Duration,
     since: Option<Instant>,
@@ -73,16 +77,19 @@ pub(crate) struct Preparing {
     pub(crate) requested: Option<(String, u64)>,
     pub(crate) token: Option<String>,
     pub(crate) parking: bool,
+    /// Whether the host sleeps once this is done, or only keeps a checkpoint.
+    pub(crate) sleeps: bool,
 }
 
 impl Preparing {
-    pub(crate) fn new(epoch: u64, until: Instant) -> Self {
+    pub(crate) fn new(epoch: u64, until: Instant, sleeps: bool) -> Self {
         Self {
             fences: Fences::new(epoch, until),
             paused: BTreeSet::new(),
             requested: None,
             token: None,
             parking: false,
+            sleeps,
         }
     }
 }
