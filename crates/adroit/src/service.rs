@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 const NAME: &str = "app.adroit.serve";
 const UNIT: &str = "adroit.service";
 
+const NOT_WRITTEN: &str = "the service is not written: run `adroit service enable`";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Platform {
     Launchd,
@@ -76,6 +78,12 @@ pub(crate) fn unit(plan: &Plan, platform: Platform) -> Unit {
     }
 }
 
+/// Where launchd finds this user's agent.
+fn agent_file(home: &Path) -> PathBuf {
+    home.join("Library/LaunchAgents")
+        .join(format!("{NAME}.plist"))
+}
+
 fn launchd(plan: &Plan) -> Unit {
     let escape = |text: &str| {
         text.replace('&', "&amp;")
@@ -135,10 +143,7 @@ fn launchd(plan: &Plan) -> Unit {
         dir = escape(&plan.dir.display().to_string()),
     );
     Unit {
-        file: plan
-            .home
-            .join("Library/LaunchAgents")
-            .join(format!("{NAME}.plist")),
+        file: agent_file(&plan.home),
         text,
     }
 }
@@ -261,6 +266,29 @@ fn unload(loaded: &str, run: &dyn Run) {
     }
 }
 
+/// Has launchd run the agent `file` describes, in place of the one it holds.
+/// It then starts at login too.
+fn load(file: &Path, run: &dyn Run) -> Result<(), String> {
+    let domain = domain();
+    let agent = format!("{domain}/{NAME}");
+    unload(&agent, run);
+    // launchd refuses to load an agent `set_login` disabled.
+    run.run("launchctl", &words(&["enable", &agent]))?;
+    run.run(
+        "launchctl",
+        &words(&["bootstrap", &domain, &file.display().to_string()]),
+    )
+    .map(drop)
+}
+
+/// Whether launchd was told not to start the agent at login.
+fn kept_from_login(run: &dyn Run) -> Result<bool, String> {
+    Ok(disabled(&run.run(
+        "launchctl",
+        &words(&["print-disabled", &domain()]),
+    )?))
+}
+
 /// Whether the service `name`, without its suffix, is one of the Adroit this
 /// one replaces, whose program is gone with it, or this one's under the name
 /// it was built under, which holds the addresses the server listens on.
@@ -311,19 +339,9 @@ pub(crate) fn retire(home: &Path, platform: Platform, run: &dyn Run) -> Result<(
 pub(crate) fn enable(unit: &Unit, platform: Platform, run: &dyn Run) -> Result<(), String> {
     write(&unit.file, &unit.text)?;
     match platform {
-        Platform::Launchd => {
-            let domain = domain();
-            // One loaded before runs what it was loaded with until it is
-            // loaded again.
-            let agent = format!("{domain}/{NAME}");
-            unload(&agent, run);
-            // launchd refuses to load an agent `set_login` disabled.
-            run.run("launchctl", &words(&["enable", &agent]))?;
-            run.run(
-                "launchctl",
-                &words(&["bootstrap", &domain, &unit.file.display().to_string()]),
-            )?;
-        }
+        // One loaded before runs what it was loaded with until it is
+        // loaded again.
+        Platform::Launchd => load(&unit.file, run)?,
         Platform::Systemd => {
             run.run("systemctl", &words(&["--user", "daemon-reload"]))?;
             run.run("systemctl", &words(&["--user", "enable", UNIT]))?;
@@ -358,14 +376,26 @@ pub(crate) fn disable(unit: &Unit, platform: Platform, run: &dyn Run) -> Result<
 }
 
 /// Restarts the running service, as when its program was updated.
-pub(crate) fn restart(platform: Platform, run: &dyn Run) -> Result<(), String> {
+pub(crate) fn restart(home: &Path, platform: Platform, run: &dyn Run) -> Result<(), String> {
     match platform {
-        Platform::Launchd => run
-            .run(
-                "launchctl",
-                &words(&["kickstart", "-k", &format!("{}/{NAME}", domain())]),
-            )
-            .map(drop),
+        // Not `kickstart`: launchd binds an agent it loaded at login to the
+        // program it found then, refuses the first start of an updated one and
+        // tries again only 10 s later.
+        Platform::Launchd => {
+            let file = agent_file(home);
+            if !file.exists() {
+                return Err(NOT_WRITTEN.into());
+            }
+            let kept_from_login = kept_from_login(run)?;
+            let loaded = load(&file, run);
+            if kept_from_login {
+                run.run(
+                    "launchctl",
+                    &words(&["disable", &format!("{}/{NAME}", domain())]),
+                )?;
+            }
+            loaded
+        }
         Platform::Systemd => run
             .run("systemctl", &words(&["--user", "restart", UNIT]))
             .map(drop),
@@ -381,7 +411,7 @@ pub(crate) fn set_login(
     run: &dyn Run,
 ) -> Result<(), String> {
     if !unit.file.exists() {
-        return Err("the service is not written: run `adroit service enable`".into());
+        return Err(NOT_WRITTEN.into());
     }
     let verb = if on { "enable" } else { "disable" };
     match platform {
@@ -418,9 +448,7 @@ pub(crate) fn status(unit: &Unit, platform: Platform, run: &dyn Run) -> Result<S
     };
     let login = written
         && match platform {
-            Platform::Launchd => {
-                !disabled(&run.run("launchctl", &words(&["print-disabled", &domain()]))?)
-            }
+            Platform::Launchd => !kept_from_login(run)?,
             // Not `is-enabled`, which fails for a disabled unit as it does
             // when it cannot tell.
             Platform::Systemd => {
@@ -887,5 +915,110 @@ mod tests {
                 .unwrap()
                 .starts_with("launchctl bootstrap")
         );
+    }
+
+    /// launchd holding a loaded agent, which it runs under the terms it was
+    /// loaded with and refuses to load while it is disabled.
+    struct Launchd {
+        disabled: std::cell::Cell<bool>,
+        loaded: std::cell::Cell<bool>,
+        /// How often it was loaded since.
+        loads: std::cell::Cell<u32>,
+        refuses: bool,
+    }
+
+    impl Launchd {
+        fn running(disabled: bool) -> Self {
+            Self {
+                disabled: disabled.into(),
+                loaded: true.into(),
+                loads: 0.into(),
+                refuses: false,
+            }
+        }
+    }
+
+    impl Run for Launchd {
+        fn run(&self, program: &str, args: &[String]) -> Result<String, String> {
+            assert_eq!(program, "launchctl");
+            match args[0].as_str() {
+                "print-disabled" => {
+                    let said = if self.disabled.get() {
+                        "disabled"
+                    } else {
+                        "enabled"
+                    };
+                    return Ok(format!("\t\t\"{NAME}\" => {said}\n"));
+                }
+                "print" if !self.loaded.get() => return Err("Could not find service".into()),
+                "enable" => self.disabled.set(false),
+                "disable" => self.disabled.set(true),
+                "bootout" => self.loaded.set(false),
+                "bootstrap" => {
+                    if self.refuses || self.disabled.get() || self.loaded.get() {
+                        return Err("Bootstrap failed: 5: Input/output error".into());
+                    }
+                    assert!(Path::new(&args[2]).exists(), "{}", args[2]);
+                    self.loaded.set(true);
+                    self.loads.set(self.loads.get() + 1);
+                }
+                _ => {}
+            }
+            Ok(String::new())
+        }
+    }
+
+    #[test]
+    fn a_restarted_launchd_agent_is_loaded_again_and_starts_at_login_as_before() {
+        for disabled in [false, true] {
+            let home = tempfile::tempdir().unwrap();
+            let unit = unit(&plan(home.path()), Platform::Launchd);
+            write(&unit.file, "as enabled, with options").unwrap();
+            let launchd = Launchd::running(disabled);
+
+            restart(home.path(), Platform::Launchd, &launchd).unwrap();
+
+            assert!(launchd.loaded.get());
+            assert_eq!(launchd.loads.get(), 1);
+            assert_eq!(launchd.disabled.get(), disabled);
+            assert_eq!(
+                std::fs::read_to_string(&unit.file).unwrap(),
+                "as enabled, with options"
+            );
+        }
+    }
+
+    #[test]
+    fn a_launchd_agent_that_cannot_be_loaded_again_is_still_kept_from_login() {
+        let home = tempfile::tempdir().unwrap();
+        let unit = unit(&plan(home.path()), Platform::Launchd);
+        write(&unit.file, "").unwrap();
+        let launchd = Launchd {
+            refuses: true,
+            ..Launchd::running(true)
+        };
+
+        let why = restart(home.path(), Platform::Launchd, &launchd).unwrap_err();
+
+        assert!(why.contains("Bootstrap failed"), "{why}");
+        assert!(launchd.disabled.get());
+    }
+
+    #[test]
+    fn a_launchd_agent_whose_file_is_gone_is_left_running_rather_than_restarted() {
+        let home = tempfile::tempdir().unwrap();
+        let launchd = Launchd::running(false);
+
+        let why = restart(home.path(), Platform::Launchd, &launchd).unwrap_err();
+
+        assert!(why.contains("adroit service enable"), "{why}");
+        assert!(launchd.loaded.get());
+    }
+
+    #[test]
+    fn a_systemd_service_is_restarted_as_it_is() {
+        let run = Recorded::default();
+        restart(Path::new("/home/u"), Platform::Systemd, &run).unwrap();
+        assert_eq!(*run.0.borrow(), ["systemctl --user restart adroit.service"]);
     }
 }
