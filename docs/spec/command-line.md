@@ -211,7 +211,8 @@ while a session or terminal runs there. `--json` prints each environment as an o
 $ adroit service enable [--state <path>] [-- <serve options>...]
 $ adroit service disable [--state <path>]
 $ adroit service restart
-$ adroit service status [--state <path>]
+$ adroit service login on|off [--state <path>]
+$ adroit service status [--state <path>] [--json]
 ```
 
 `enable` runs `adroit serve` as the user's service, with the options
@@ -234,8 +235,15 @@ from a terminal.
 
 Restarting or disabling the service stops the server alone: sessions and
 terminals go on, and the server finds them again when it starts. `restart`
-is what runs an updated program. `disable` removes the service; `status`
-tells whether it is written and whether it runs.
+is what runs an updated program. `disable` removes the service.
+
+`login off` keeps the service, with its options, but no longer starts it at
+login; `login on` starts it at login again. The server that runs goes on
+either way. `enable` always starts it at login.
+
+`status` tells whether the service is written, whether it runs and whether it
+starts at login; `--json` prints an object with these as `written`, `running`
+and `login`.
 
 A window shows the version of the program the machine's server runs, and
 can restart it too, as `restart` does, whether it runs as the service or in

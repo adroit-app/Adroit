@@ -315,7 +315,10 @@ pub(crate) fn enable(unit: &Unit, platform: Platform, run: &dyn Run) -> Result<(
             let domain = domain();
             // One loaded before runs what it was loaded with until it is
             // loaded again.
-            unload(&format!("{domain}/{NAME}"), run);
+            let agent = format!("{domain}/{NAME}");
+            unload(&agent, run);
+            // launchd refuses to load an agent `set_login` disabled.
+            run.run("launchctl", &words(&["enable", &agent]))?;
             run.run(
                 "launchctl",
                 &words(&["bootstrap", &domain, &unit.file.display().to_string()]),
@@ -369,8 +372,38 @@ pub(crate) fn restart(platform: Platform, run: &dyn Run) -> Result<(), String> {
     }
 }
 
-/// Whether the service is written, and whether it runs.
-pub(crate) fn status(unit: &Unit, platform: Platform, run: &dyn Run) -> (bool, bool) {
+/// Sets whether the service, once written, starts at login; the server that
+/// runs goes on either way.
+pub(crate) fn set_login(
+    unit: &Unit,
+    platform: Platform,
+    on: bool,
+    run: &dyn Run,
+) -> Result<(), String> {
+    if !unit.file.exists() {
+        return Err("the service is not written: run `adroit service enable`".into());
+    }
+    let verb = if on { "enable" } else { "disable" };
+    match platform {
+        Platform::Launchd => run.run(
+            "launchctl",
+            &words(&[verb, &format!("{}/{NAME}", domain())]),
+        ),
+        Platform::Systemd => run.run("systemctl", &words(&["--user", verb, UNIT])),
+    }
+    .map(drop)
+}
+
+/// How the service stands with the platform's service manager.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct Status {
+    pub(crate) written: bool,
+    pub(crate) running: bool,
+    /// Whether it starts at login.
+    pub(crate) login: bool,
+}
+
+pub(crate) fn status(unit: &Unit, platform: Platform, run: &dyn Run) -> Result<Status, String> {
     let written = unit.file.exists();
     let running = match platform {
         Platform::Launchd => run
@@ -383,7 +416,43 @@ pub(crate) fn status(unit: &Unit, platform: Platform, run: &dyn Run) -> (bool, b
             .run("systemctl", &words(&["--user", "is-active", UNIT]))
             .is_ok_and(|told| told.trim() == "active"),
     };
-    (written, running)
+    let login = written
+        && match platform {
+            Platform::Launchd => {
+                !disabled(&run.run("launchctl", &words(&["print-disabled", &domain()]))?)
+            }
+            // Not `is-enabled`, which fails for a disabled unit as it does
+            // when it cannot tell.
+            Platform::Systemd => {
+                let told = run.run(
+                    "systemctl",
+                    &words(&[
+                        "--user",
+                        "show",
+                        "--property=UnitFileState",
+                        "--value",
+                        UNIT,
+                    ]),
+                )?;
+                told.trim() == "enabled"
+            }
+        };
+    Ok(Status {
+        written,
+        running,
+        login,
+    })
+}
+
+/// Whether launchd's list of overrides disables the agent, which it says as
+/// `disabled`, or as `true` on older systems.
+fn disabled(overrides: &str) -> bool {
+    overrides
+        .lines()
+        .filter_map(|line| line.split_once("=>"))
+        .any(|(name, value)| {
+            name.trim().trim_matches('"') == NAME && ["disabled", "true"].contains(&value.trim())
+        })
 }
 
 fn write(file: &Path, text: &str) -> Result<(), String> {
@@ -544,6 +613,160 @@ mod tests {
         assert!(ran[0].ends_with("/app.adroit.serve"));
         assert!(ran.last().unwrap().starts_with("launchctl bootstrap gui/"));
         assert!(ran.last().unwrap().ends_with("app.adroit.serve.plist"));
+    }
+
+    /// A service manager that says `overrides` of what starts at login.
+    struct Manager {
+        overrides: Result<&'static str, &'static str>,
+        ran: RefCell<Vec<String>>,
+    }
+
+    impl Manager {
+        fn saying(overrides: Result<&'static str, &'static str>) -> Self {
+            Self {
+                overrides,
+                ran: RefCell::default(),
+            }
+        }
+    }
+
+    impl Run for Manager {
+        fn run(&self, program: &str, args: &[String]) -> Result<String, String> {
+            let ran = format!("{program} {}", args.join(" "));
+            let asked = ran.contains("print-disabled") || ran.contains("UnitFileState");
+            self.ran.borrow_mut().push(ran);
+            if asked {
+                return self.overrides.map(Into::into).map_err(Into::into);
+            }
+            Ok(String::new())
+        }
+    }
+
+    #[test]
+    fn a_service_kept_from_login_is_allowed_before_it_is_loaded() {
+        // launchd refuses to load an agent that is disabled.
+        let home = tempfile::tempdir().unwrap();
+        let unit = unit(&plan(home.path()), Platform::Launchd);
+        let run = Recorded::default();
+        enable(&unit, Platform::Launchd, &run).unwrap();
+        let ran = run.0.borrow();
+        let at = |verb: &str| ran.iter().position(|one| one.starts_with(verb)).unwrap();
+        assert!(at("launchctl enable gui/") < at("launchctl bootstrap gui/"));
+    }
+
+    #[test]
+    fn whether_it_starts_at_login_changes_without_touching_the_running_server() {
+        let gui = domain();
+        let cases = [
+            (
+                Platform::Launchd,
+                true,
+                format!("launchctl enable {gui}/app.adroit.serve"),
+            ),
+            (
+                Platform::Launchd,
+                false,
+                format!("launchctl disable {gui}/app.adroit.serve"),
+            ),
+            (
+                Platform::Systemd,
+                true,
+                "systemctl --user enable adroit.service".into(),
+            ),
+            (
+                Platform::Systemd,
+                false,
+                "systemctl --user disable adroit.service".into(),
+            ),
+        ];
+        for (platform, on, expected) in cases {
+            let home = tempfile::tempdir().unwrap();
+            let unit = unit(&plan(home.path()), platform);
+            write(&unit.file, "as enabled, with options").unwrap();
+            let run = Recorded::default();
+
+            set_login(&unit, platform, on, &run).unwrap();
+
+            assert_eq!(*run.0.borrow(), [expected]);
+            assert_eq!(
+                std::fs::read_to_string(&unit.file).unwrap(),
+                "as enabled, with options"
+            );
+        }
+    }
+
+    #[test]
+    fn a_service_that_is_not_written_cannot_be_set_to_start_at_login() {
+        let home = tempfile::tempdir().unwrap();
+        for platform in [Platform::Launchd, Platform::Systemd] {
+            let unit = unit(&plan(home.path()), platform);
+            let run = Recorded::default();
+            let why = set_login(&unit, platform, true, &run).unwrap_err();
+            assert!(why.contains("adroit service enable"), "{why}");
+            assert!(run.0.borrow().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_written_service_starts_at_login_unless_the_manager_was_told_not_to() {
+        let cases = [
+            (Platform::Launchd, Ok("disabled services = {\n}"), true),
+            (
+                Platform::Launchd,
+                Ok("\t\t\"app.adroit.serve\" => enabled\n"),
+                true,
+            ),
+            (
+                Platform::Launchd,
+                Ok("\t\t\"app.adroit.serve\" => disabled\n"),
+                false,
+            ),
+            // As macOS before 13 says it.
+            (
+                Platform::Launchd,
+                Ok("\t\t\"app.adroit.serve\" => true\n"),
+                false,
+            ),
+            (
+                Platform::Launchd,
+                Ok("\t\t\"app.adroit.serve.other\" => disabled\n"),
+                true,
+            ),
+            (Platform::Systemd, Ok("enabled\n"), true),
+            (Platform::Systemd, Ok("disabled\n"), false),
+        ];
+        for (platform, overrides, expected) in cases {
+            let home = tempfile::tempdir().unwrap();
+            let unit = unit(&plan(home.path()), platform);
+            write(&unit.file, "").unwrap();
+            let run = Manager::saying(overrides);
+            assert_eq!(
+                status(&unit, platform, &run).unwrap().login,
+                expected,
+                "{platform:?} {overrides:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_manager_that_does_not_answer_is_not_taken_to_start_it_at_login() {
+        for platform in [Platform::Launchd, Platform::Systemd] {
+            let home = tempfile::tempdir().unwrap();
+            let unit = unit(&plan(home.path()), platform);
+            write(&unit.file, "").unwrap();
+            let run = Manager::saying(Err("Operation not permitted"));
+            let why = status(&unit, platform, &run).unwrap_err();
+            assert!(why.contains("Operation not permitted"), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_service_that_is_not_written_does_not_start_at_login() {
+        let home = tempfile::tempdir().unwrap();
+        let unit = unit(&plan(home.path()), Platform::Launchd);
+        let status = status(&unit, Platform::Launchd, &Manager::saying(Ok(""))).unwrap();
+        assert!(!status.written);
+        assert!(!status.login);
     }
 
     #[test]

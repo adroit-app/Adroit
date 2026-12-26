@@ -1136,13 +1136,77 @@ export const SettingsGeneral: StoryObj = {
     );
     expect(scratch.value).toBe("");
     expect(servingSwitch(canvasElement).disabled).toBe(false);
+    expect(canvasElement.querySelector(`input[aria-label="${AT_LOGIN}"]`)).toBeNull();
   },
 };
-function servingSwitch(canvas: HTMLElement): HTMLInputElement {
-  const found = canvas.querySelector<HTMLInputElement>('input[aria-label="Serve the web page"]');
+function generalSwitch(canvas: HTMLElement, label: string): HTMLInputElement {
+  const found = canvas.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
   if (!found) throw new Error("the settings are not read yet");
   return found;
 }
+function servingSwitch(canvas: HTMLElement): HTMLInputElement {
+  return generalSwitch(canvas, "Serve the web page");
+}
+const AT_LOGIN = "Start the server at login";
+/** In the desktop app, for the computer it runs on. */
+export const SettingsGeneralOfTheApp: StoryObj = {
+  render: () => {
+    let kept = true;
+    return settings(
+      "general",
+      {
+        atLogin: {
+          read: async () => kept,
+          set: async (on) => {
+            if (on) throw new Error("the server runs in a terminal");
+            kept = on;
+          },
+        },
+      },
+      settingsWindow(),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const login = await waitFor(() => {
+      const found = generalSwitch(canvasElement, AT_LOGIN);
+      expect(found.disabled).toBe(false);
+      return found;
+    });
+    const said = () => login.closest(".settings-row")?.querySelector(".settings-said")?.textContent;
+    expect(login.checked).toBe(true);
+    login.click();
+    await waitFor(() => expect(login.disabled).toBe(false));
+    expect(login.checked).toBe(false);
+    expect(said()).toBe("");
+    login.click();
+    await waitFor(() => expect(said()).toBe("the server runs in a terminal"));
+    expect(login.checked).toBe(false);
+  },
+};
+/** The app could not learn how the service stands, so it does not offer to change it. */
+export const SettingsGeneralOfTheAppUnread: StoryObj = {
+  render: () =>
+    settings(
+      "general",
+      {
+        atLogin: {
+          read: async () => {
+            throw new Error("adroit could not be run");
+          },
+          set: async () => {},
+        },
+      },
+      settingsWindow(),
+    ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".settings-said.wrong")?.textContent).toBe(
+        "adroit could not be run",
+      ),
+    );
+    expect(generalSwitch(canvasElement, AT_LOGIN).disabled).toBe(true);
+  },
+};
 /** In a browser running from the machine's own page, which it cannot turn off under itself. */
 export const SettingsGeneralFromTheServedPage: StoryObj = {
   render: () => settings("general", { servesThisWindow: true }),

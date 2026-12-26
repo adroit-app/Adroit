@@ -35,11 +35,18 @@ export function offersServing(id = DEFAULT): boolean {
   return id === DEFAULT;
 }
 
+/** Whether this computer's server starts when the user logs in, as the desktop app asks and sets it. */
+export interface AtLogin {
+  read(): Promise<boolean>;
+  set(on: boolean): Promise<void>;
+}
+
 export function generalPage(
   machine: string,
   ask: AskSettings,
   environment?: string,
   servesThisWindow = false,
+  atLogin?: AtLogin,
 ): HTMLElement {
   const body = element("div", { className: "settings-general" }, settingsNote("Reading…"));
   void asked(ask, { op: "machine" }).then((reply) => {
@@ -47,7 +54,9 @@ export function generalPage(
       body.replaceChildren(problem(reply));
       return;
     }
-    body.replaceChildren(...rows(machine, reply.settings, ask, environment, servesThisWindow));
+    body.replaceChildren(
+      ...rows(machine, reply.settings, ask, environment, servesThisWindow, atLogin),
+    );
   });
   return body;
 }
@@ -76,12 +85,54 @@ export function keeper(ask: AskSettings) {
   };
 }
 
+function atLoginRow(machine: string, atLogin: AtLogin): HTMLElement {
+  const said = saidLine();
+  const wrong = (error: unknown) => {
+    said.classList.add("wrong");
+    said.textContent = error instanceof Error ? error.message : String(error);
+  };
+  const login = toggle(false, (on) => {
+    login.disabled = true;
+    said.classList.remove("wrong");
+    said.textContent = "Keeping…";
+    void atLogin
+      .set(on)
+      .then(
+        () => {
+          said.textContent = "";
+        },
+        (error: unknown) => {
+          login.checked = !on;
+          wrong(error);
+        },
+      )
+      .finally(() => {
+        login.disabled = false;
+      });
+  });
+  // Left disabled when it cannot be read: which way it stands is not known.
+  login.disabled = true;
+  void atLogin.read().then((on) => {
+    login.checked = on;
+    login.disabled = false;
+  }, wrong);
+  return settingRow(
+    {
+      label: "Start the server at login",
+      hint: `Adroit's server on ${machine} starts when you log in, with no window open. Off, the one running goes on until you log out, and this app offers to start it when it is not running.`,
+      said,
+    },
+    login,
+  );
+}
+
 function rows(
   machine: string,
   now: MachineSettings,
   ask: AskSettings,
   environment: string | undefined,
   servesThisWindow: boolean,
+  atLogin: AtLogin | undefined,
 ): HTMLElement[] {
   const keep = keeper(ask);
 
@@ -167,6 +218,7 @@ function rows(
   return [
     settingGroup(
       undefined,
+      ...(atLogin && offersServing(environment) ? [atLoginRow(machine, atLogin)] : []),
       settingRow(
         {
           label: `Keep ${machine} awake`,
