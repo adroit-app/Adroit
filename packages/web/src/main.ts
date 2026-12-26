@@ -31,7 +31,7 @@ import {
   resumeConversation,
 } from "./cached-opening.ts";
 import { type CarryBack, carryBack } from "./carry-back.ts";
-import { machineHost, offerSessionPaths } from "./chat-host.ts";
+import { draftPaths, machineHost, offerSessionPaths } from "./chat-host.ts";
 import { offerImagePicker, offerWindowRequests, shellHost } from "./chat-window.ts";
 import { choosingByTouch } from "./choosing-view.ts";
 import { closeAsked, closeInsteadAsked } from "./close-all.ts";
@@ -154,6 +154,7 @@ import {
   serverBehind,
 } from "./server.ts";
 import { serverNotice } from "./server-notice.ts";
+import { sessionProvider } from "./session-mentions.ts";
 import { movedAway, type SessionMove, SessionMoves } from "./session-moves.ts";
 import { namePrompts } from "./session-names.ts";
 import { readTarget } from "./session-reading.ts";
@@ -2910,6 +2911,13 @@ async function showDraft(
     prompt: offer?.prompt,
     images: offer?.images,
     signIn: (agent) => signInOn(place, link, agent),
+    completions: (starts) => [
+      draftPaths(machineHost(link), starts),
+      sessionProvider(
+        () => place.sessions,
+        () => undefined,
+      ),
+    ],
     prepare: (chat) => {
       offerImagePicker(chat, desktop ? shellHost(desktop) : undefined);
       const theme = chatTheme();
@@ -3247,6 +3255,13 @@ async function showSession(
     .then(signInCard.check)
     .catch((error) => console.debug("The session ended before its log was told", error));
   const host = machineHost(link);
+  chat.completionProviders = [
+    ...chat.completionProviders,
+    sessionProvider(
+      () => place.sessions,
+      () => id,
+    ),
+  ];
   offerSessionPaths(chat, host, session.cwd);
   void offerWindowRequests(chat, {
     shell: desktop ? shellHost(desktop) : undefined,

@@ -14,7 +14,8 @@ const REVISIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-
 
 const INSTRUCTIONS: &str = "You run in an Adroit session. These tools reach the machine's other \
 Adroit sessions: list them, start one with a prompt, prompt one, read what one said, or stop one. \
-Each is shown to the user in Adroit. Do small work yourself and give larger work that continues \
+Each is shown to the user in Adroit. A `#` and a short code in the user's words, such as `#k2m4`, \
+name the session with that code. Do small work yourself and give larger work that continues \
 this conversation to your own subagents, but give work in a different context or another repository \
 to another session, in the folder it belongs to. For multi-step work, keep your plan and progress current \
 with timeline_tasks instead of a private to-do list; the user follows that timeline in Adroit. \
@@ -266,6 +267,10 @@ mod tests {
 
         let instructions = answers[0]["result"]["instructions"].as_str().unwrap();
         assert!(instructions.contains("rename_session"), "{instructions}");
+        assert!(
+            instructions.contains("such as `#k2m4`, name the session with that code"),
+            "{instructions}"
+        );
         let plan = answers[1]["result"]["tools"]
             .as_array()
             .unwrap()

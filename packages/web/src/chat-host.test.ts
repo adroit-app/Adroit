@@ -1,6 +1,12 @@
-import type { CompletionProvider, FileFinder } from "@adroit-app/chat-core";
+import type { CompletionItem, CompletionProvider, FileFinder } from "@adroit-app/chat-core";
 import { describe, expect, it } from "vitest";
-import { type HostReply, machineHost, offerSessionPaths } from "./chat-host.ts";
+import {
+  type DraftStart,
+  draftPaths,
+  type HostReply,
+  machineHost,
+  offerSessionPaths,
+} from "./chat-host.ts";
 
 /** A machine that answers each `host` request with `reply`, keeping what it was asked. */
 function machine(reply: HostReply) {
@@ -108,5 +114,76 @@ describe("the session's paths offered in the Chat", () => {
     expect(shown.completionProviders[0]).toBe(other);
     expect(shown.completionProviders[1]).not.toBe(before);
     expect(shown.cwd).toBe("/next");
+  });
+});
+
+describe("the paths offered in a new session's draft", () => {
+  const signal = new AbortController().signal;
+  const found = (insertText: string, uri: string): CompletionItem => ({
+    label: insertText,
+    insertText,
+    kind: "file",
+    uri,
+  });
+
+  /** A draft starting in `starts`, whose machine answers `item`, and that item as it lists it. */
+  async function drafted(starts: DraftStart, item: CompletionItem) {
+    const link = machine({ op: "answered", value: [item] });
+    const paths = draftPaths(machineHost(link), () => starts);
+    const [listed] = (await paths.complete("a", { signal })) as CompletionItem[];
+    return { link, paths, listed: listed as CompletionItem };
+  }
+
+  it("completes from the folder chosen as the user types", async () => {
+    const starts = { cwd: "/work", worktree: false };
+    const { link, paths } = await drafted(starts, found("@a.ts", "file:///work/a.ts"));
+
+    starts.cwd = "/next";
+    await paths.complete("b", { signal });
+
+    expect(link.asked.map(([, asked]) => asked)).toEqual([
+      { command: "complete_path", args: { root: "/work", query: "a", hidden: "typed" } },
+      { command: "complete_path", args: { root: "/next", query: "b", hidden: "typed" } },
+    ]);
+  });
+
+  it("asks the machine nothing for a scratch folder", async () => {
+    const link = machine({ op: "answered", value: [] });
+    const paths = draftPaths(machineHost(link), () => ({ cwd: "", worktree: false }));
+
+    expect(await paths.complete("a", { signal })).toEqual([]);
+    expect(link.asked).toEqual([]);
+  });
+
+  it("sends a file as a link while the session starts where it was found", async () => {
+    const { paths, listed } = await drafted(
+      { cwd: "/work", worktree: false },
+      found("@a.ts", "file:///work/a.ts"),
+    );
+
+    expect(await paths.resolve?.(listed, { signal })).toMatchObject({
+      type: "resource_link",
+      uri: "file:///work/a.ts",
+    });
+  });
+
+  it("sends no link to a file of another folder than the session starts in", async () => {
+    const starts = { cwd: "/work", worktree: false };
+    const { paths, listed } = await drafted(starts, found("@a.ts", "file:///work/a.ts"));
+
+    starts.cwd = "/next";
+
+    expect(await paths.resolve?.(listed, { signal })).toEqual([]);
+  });
+
+  it("sends a new worktree no link into the folder it is made from, but one to a file outside", async () => {
+    const starts = { cwd: "/work", worktree: true };
+    const inside = await drafted(starts, found("@a.ts", "file:///work/a.ts"));
+    const outside = await drafted(starts, found("@../b.ts", "file:///b.ts"));
+
+    expect(await inside.paths.resolve?.(inside.listed, { signal })).toEqual([]);
+    expect(await outside.paths.resolve?.(outside.listed, { signal })).toMatchObject({
+      uri: "file:///b.ts",
+    });
   });
 });

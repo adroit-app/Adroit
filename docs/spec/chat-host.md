@@ -13,6 +13,13 @@ clicks in the conversation that names no file as written is looked for
 under the session's folder, and opened when one file is found or offered
 when several are.
 
+A new session's draft offers the paths under the folder chosen to start in,
+whichever is chosen as the user types; one starting in scratch offers none. A
+file taken is sent as a link to it only while the session starts in the
+folder it was found in. For a new worktree of that folder, or another folder
+chosen since, the path is sent as written, for the agent to find where it
+works.
+
 A machine answers these on a `host` stream. A window opens the stream for
 one request, `{"command":"complete_path","args":{…}}`, named and with its
 arguments as `@adroit-app/chat-core/host` sends them, and the machine
