@@ -1,6 +1,6 @@
 // The page's keys: where they are, and what each action does there.
 
-import { moveInChat } from "./chat-keys.ts";
+import { chatOf, moveInChat } from "./chat-keys.ts";
 import { entryRow, stepDetails } from "./detail-cursor.ts";
 import { type OpenWhere, shiftClick } from "./dom.ts";
 import { focusMode, insideChat } from "./focus-mode.ts";
@@ -161,7 +161,10 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       case "pane.first":
       case "pane.last":
         if (moveInChat(deepActive(), action)) return;
-        if (inContent(frame) && parts.move?.(action)) return;
+        if (inContent(frame) && parts.move?.(action)) {
+          readChat();
+          return;
+        }
         if (action !== "pane.up" && action !== "pane.down")
           movePane(frame, action, area, parts.enter);
         return;
@@ -535,7 +538,27 @@ function focusPane(frame: Shell, pane: HTMLElement): void {
       return;
     }
   }
+  if (pane === frame.center) {
+    const chat = chatShown(frame);
+    if (chat) {
+      chat.focusTranscript();
+      if (deepActive()?.closest(".parts")) return;
+    }
+  }
   pane.focus();
+}
+
+/** Gives the keys to the conversation come to, as from the tree; a draft, with none yet, keeps them in its prompt. */
+function readChat(): void {
+  const active = deepActive();
+  if (chatOf(active)?.chat.controller?.state.entries.length) moveInChat(active, "chat.read");
+}
+
+/** The Chat in the content's focused pane, or in the content without panes, when it is shown. */
+function chatShown(frame: Shell) {
+  const content = frame.center.querySelector<HTMLElement>(".content-pane.focused") ?? frame.center;
+  const chats = [...content.querySelectorAll("adroit-chat")];
+  return chats.find((chat) => chat.getClientRects().length > 0);
 }
 
 function rows(frame: Shell): HTMLElement[] {
@@ -581,9 +604,9 @@ function fold(frame: Shell): void {
 }
 
 function write(frame: Shell): void {
+  const chat = chatShown(frame);
   const content = frame.center.querySelector<HTMLElement>(".content-pane.focused") ?? frame.center;
-  const chat = content.querySelector("adroit-chat");
-  if (chat && chat.getClientRects().length > 0) chat.focusInput();
+  if (chat) chat.focusInput();
   else content.querySelector<HTMLElement>(".term-input:not(:disabled)")?.focus();
 }
 
