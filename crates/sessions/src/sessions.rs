@@ -47,6 +47,9 @@ const START: Duration = Duration::from_secs(10);
 /// stop.
 const RELEASE: Duration = Duration::from_secs(10);
 
+/// How often what a stopping session's agent runs is read again.
+const LOOK_AGAIN: Duration = Duration::from_millis(100);
+
 /// Every file of a session, `<id>.<suffix>`, beside its images folder.
 const FILES: &[&str] = &[
     "json",
@@ -1293,14 +1296,29 @@ impl Sessions {
         };
         let socket = self.socket(id);
         let stopped = async {
-            let session = stop(&socket).await?;
             // What the agent started may outlive the host, an adapter's agent
-            // among them; it belongs to the session that has just ended.
+            // among them; it belongs to the session that has just ended. A
+            // shell an agent runs in a group of its own is found only under
+            // the host, so it is looked for until the host has ended.
+            let mut left = processes::left_running(pid, self.asked.of(id)).await;
+            let session = {
+                let stopping = stop(&socket);
+                tokio::pin!(stopping);
+                loop {
+                    tokio::select! {
+                        session = &mut stopping => break session?,
+                        () = tokio::time::sleep(LOOK_AGAIN) => {
+                            left = processes::left_running(pid, left).await;
+                        }
+                    }
+                }
+            };
             // Killed again each round: a process forking as the group is
             // killed can leave a child the kill did not reach.
             loop {
                 end_group(pid);
-                if !group_runs(pid) {
+                left = processes::end_left(pid, left).await;
+                if !group_runs(pid) && left.is_empty() {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -3238,6 +3256,38 @@ mod tests {
         let list = sessions.list().await.unwrap();
         assert!(!list[0].running);
         assert!(list[0].released);
+    }
+
+    #[tokio::test]
+    async fn closing_a_session_ends_what_its_agent_left_running_outside_the_host_s_group() {
+        let mut command = fake_host();
+        command.push("--detached-shell".into());
+        let (sessions, dir) = sessions(command);
+        let session = sessions
+            .start(&workspace(&dir), "claude", None)
+            .await
+            .unwrap();
+        let shell =
+            std::fs::read_to_string(sessions.dir.join(format!("{}.sock.shell", session.id)))
+                .unwrap();
+        let started: Vec<u32> = shell
+            .split_whitespace()
+            .map(|pid| pid.parse().unwrap())
+            .collect();
+        let running = || {
+            let table = adroit_processes::snapshot().unwrap();
+            started
+                .iter()
+                .copied()
+                .filter(|pid| table.iter().any(|one| one.pid == *pid))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(started.len(), 2);
+        assert_eq!(running(), started);
+
+        sessions.close(&session.id).await.unwrap();
+
+        assert_eq!(running(), Vec::<u32>::new());
     }
 
     #[tokio::test]

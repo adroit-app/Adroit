@@ -139,7 +139,7 @@ fn is_started_by(table: &[Entry], host: u32, asked: &[Process], process: Process
 
 /// The machine's process table now.
 pub fn snapshot() -> std::io::Result<Vec<Entry>> {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
     let mut system = System::new().map_err(std::io::Error::other)?;
     system.refresh_processes_specifics(
         ProcessesToUpdate::All,
@@ -154,6 +154,8 @@ pub fn snapshot() -> std::io::Result<Vec<Entry>> {
         .iter()
         // A thread of the agent, signalled, would end the agent.
         .filter(|(_, process)| process.thread_kind().is_none())
+        // One that has ended stays in the table until its parent asks how.
+        .filter(|(_, process)| process.status() != ProcessStatus::Zombie)
         .map(|(pid, process)| Entry {
             pid: pid.as_u32(),
             parent: process.parent().map(|parent| parent.as_u32()),
@@ -192,6 +194,38 @@ pub fn stop(
         }
     }
     Ok(told)
+}
+
+/// What the agents of `host` started runs now, and those of `known` that
+/// outlived the process that started them, with what they started.
+pub fn running(host: u32, known: &[Process]) -> std::io::Result<Vec<Process>> {
+    let table = snapshot()?;
+    Ok(started_by(&table, host, known)
+        .iter()
+        .map(Process::from)
+        .collect())
+}
+
+/// Ends at once those of `known` still running and what they started, and
+/// tells them; none once all have ended. One this user may not signal is
+/// left out, as waiting for it would never be over.
+pub fn end(host: u32, known: &[Process]) -> std::io::Result<Vec<Process>> {
+    // A process that starts another between being listed and being killed
+    // leaves it with nothing to find it by, so all are halted first: one that
+    // is halted starts nothing.
+    let mut halted: Vec<Process> = Vec::new();
+    let mut found = running(host, known)?;
+    loop {
+        found.retain(|one| !halted.contains(one) && halt(one.pid).is_ok());
+        if found.is_empty() {
+            break;
+        }
+        halted.append(&mut found);
+        // Those halted already must not be left so.
+        found = running(host, &halted).unwrap_or_default();
+    }
+    halted.retain(|one| signal(one.pid, true).is_ok());
+    Ok(halted)
 }
 
 /// What `process` works in and listens on, while [`started_by`] tells it.
@@ -253,7 +287,25 @@ fn gone(_error: &std::io::Error) -> bool {
 #[cfg(unix)]
 fn signal(pid: u32, force: bool) -> std::io::Result<()> {
     let pid = libc::pid_t::try_from(pid).map_err(std::io::Error::other)?;
-    let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
+    send(pid, if force { libc::SIGKILL } else { libc::SIGTERM })
+}
+
+/// Keeps a process from running on until it is ended.
+#[cfg(unix)]
+fn halt(pid: u32) -> std::io::Result<()> {
+    send(
+        libc::pid_t::try_from(pid).map_err(std::io::Error::other)?,
+        libc::SIGSTOP,
+    )
+}
+
+#[cfg(not(unix))]
+fn halt(pid: u32) -> std::io::Result<()> {
+    signal(pid, true)
+}
+
+#[cfg(unix)]
+fn send(pid: libc::pid_t, signal: libc::c_int) -> std::io::Result<()> {
     // SAFETY: kill only sends a signal; the pid was just checked to name the
     // process meant.
     if unsafe { libc::kill(pid, signal) } == -1 {
