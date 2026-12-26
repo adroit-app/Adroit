@@ -7,6 +7,7 @@ use std::time::Duration;
 use adroit_chat::Agent;
 use adroit_link::{Connection, Error, Identity, Stream, byte_stream, connect, local};
 use adroit_protocol::environments::{Environment, EnvironmentsReply, EnvironmentsRequest};
+use adroit_protocol::metrics::{Measured, MetricsReply, MetricsRequest, Window};
 use adroit_protocol::sessions::{Session, SessionsReply, SessionsRequest};
 use adroit_server::environments::{Opening, Store, Variables, sessions_in, state_in};
 use adroit_server::serve::{Config, serve};
@@ -636,4 +637,40 @@ async fn a_session_s_own_connection_cannot_move_a_workspace() {
 
     assert!(matches!(asked, Err(Error::Reset(_))), "{asked:?}");
     assert_eq!(sessions(&connection, "sessions").await, [home.id.as_str()]);
+}
+
+#[tokio::test]
+async fn what_a_window_measured_is_kept_for_the_whole_machine() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, connection) = start(dir.path(), Listed::default()).await;
+    let measured = Measured {
+        what: "tab.next".into(),
+        busy: false,
+        shown: vec![9, 12],
+        work: vec![4, 5],
+    };
+    let added: MetricsReply = ask(
+        &connection,
+        "metrics",
+        MetricsRequest::Add {
+            version: "1.2.0".into(),
+            window: Window::Browser,
+            measured: vec![measured],
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(added, MetricsReply::Added);
+
+    let kept: MetricsReply = ask(&connection, "metrics", MetricsRequest::Read { days: 1 })
+        .await
+        .unwrap();
+    let MetricsReply::Kept { reactions } = kept else {
+        panic!("{kept:?}");
+    };
+    let [one] = &reactions[..] else {
+        panic!("{reactions:?}");
+    };
+    assert_eq!((one.what.as_str(), one.shown.count()), ("tab.next", 2));
+    assert_eq!(one.version, "1.2.0");
 }

@@ -8,6 +8,7 @@ pub mod extensions;
 mod host;
 mod launch;
 mod mcp;
+mod metrics;
 pub mod page;
 pub mod pairing;
 pub mod places;

@@ -55,6 +55,8 @@ export interface KeyParts {
   forget?(row: Row | undefined): void;
   /** Zooms the window a level in or out, or back to the zoom the settings keep. */
   zoom?(step: 1 | -1 | 0): void;
+  /** Told of each action as it runs, before anything of it is done. */
+  runs?(action: Action): void;
   /** Takes the keys away from the page when aborted. */
   signal?: AbortSignal;
 }
@@ -83,6 +85,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
     frame.keysAt(area, pending, focusMode(area, editor?.dataset.mode, insideChat(active)));
   };
   const run = (action: Action, area: Area) => {
+    parts.runs?.(action);
     if (action.startsWith("tab.") || (action.startsWith("pane.") && !MOVES.has(action)))
       return parts.layout?.(action);
     if (action.startsWith("details.tab_")) return detailsTab(frame, action);
