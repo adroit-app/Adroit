@@ -174,7 +174,7 @@ export function tail(output: string, count: number): string {
 export interface Step {
   id: string;
   title: string;
-  state: "running" | "done" | "failed";
+  state: WorkState;
   /** Why it failed, or what the agent said it is for. */
   says: string | null;
   ms: number | null;
@@ -202,12 +202,25 @@ export function subagentDetail(subagent: Subagent, now: number): SubagentDetail 
     steps: tools.map((one) => ({
       id: one.id,
       title: one.title || one.toolKind,
-      state: one.status === "failed" ? "failed" : one.status === "completed" ? "done" : "running",
+      state: stepState(one),
       says: one.status === "failed" ? failure(one) : toolNote(one),
       ms: toolDuration(one, now),
     })),
     files: [...files],
   };
+}
+
+function stepState(tool: ToolEntry): WorkState {
+  switch (tool.status) {
+    case "failed":
+      return "failed";
+    case "completed":
+      return "done";
+    case "cancelled":
+      return "ended";
+    default:
+      return "running";
+  }
 }
 
 function failure(tool: ToolEntry): string | null {
