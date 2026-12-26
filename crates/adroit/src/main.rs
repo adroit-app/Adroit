@@ -1244,7 +1244,10 @@ fn service(command: ServiceCommand) -> Result<(), String> {
             platform,
             &service::System,
         ),
-        ServiceCommand::Restart => service::restart(platform, &service::System),
+        ServiceCommand::Restart => {
+            let home = std::env::home_dir().ok_or("no home folder")?;
+            service::restart(&home, platform, &service::System)
+        }
         ServiceCommand::Login { state, start } => service::set_login(
             &service_unit(state, Vec::new())?,
             platform,

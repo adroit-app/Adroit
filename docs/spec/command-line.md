@@ -238,7 +238,8 @@ from a terminal.
 
 Restarting or disabling the service stops the server alone: sessions and
 terminals go on, and the server finds them again when it starts. `restart`
-is what runs an updated program. `disable` removes the service.
+is what runs an updated program, and leaves whether it starts at login as it
+was. `disable` removes the service.
 
 `login off` keeps the service, with its options, but no longer starts it at
 login; `login on` starts it at login again. The server that runs goes on
