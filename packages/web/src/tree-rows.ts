@@ -680,9 +680,9 @@ export function need(session: Session): Need | undefined {
   return (state === "fail" || state === "done") && session.unread ? state : undefined;
 }
 
-/** The sessions that need the user: asking something, or with a turn that failed or finished unread. */
+/** The sessions that need the user: asking something, or with a turn that failed or finished unread, and neither asleep nor closed. */
 export function needing(sessions: readonly Session[]): Session[] {
-  const kept = listed(sessions);
+  const kept = listed(sessions).filter((one) => one.state !== "sleeping" && !isClosed(one));
   return NEEDS.flatMap((one) => kept.filter((session) => need(session) === one));
 }
 

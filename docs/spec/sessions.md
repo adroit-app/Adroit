@@ -106,8 +106,9 @@ acknowledgment cannot clear a later turn's unread result.
 The sessions of every machine that need the user stay in sight below the
 tree, whatever is folded or filtered in it: those waiting for an answer and
 those with an unread turn, whether it completed or failed. Keys step through
-them. One leaves the list once it is answered or read. An interrupted session
-is not listed there; the tree marks it.
+them. One leaves the list once it is answered or read, or once its session
+sleeps or is stopped; the tree still marks its unread turn. An interrupted
+session is not listed there; the tree marks it.
 
 While a window is not focused, it tells the user in a system notification
 when a conversation comes to wait for them, and when a turn ends unread,
