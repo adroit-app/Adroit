@@ -203,12 +203,21 @@
                   "wasm32-unknown-unknown"
                 ];
               })
-              pkgs.cargo-zigbuild
               pkgs.just
               pkgs.bun
               pkgs.wasm-bindgen-cli
             ];
+            # Clang and LLD rather than Zig, which links for the oldest macOS it
+            # supports itself whatever is asked for here.
             MACOSX_DEPLOYMENT_TARGET = "11.0";
+            CC_aarch64_apple_darwin = "${pkgs.llvmPackages.clang-unwrapped}/bin/clang";
+            AR_aarch64_apple_darwin = "${pkgs.llvmPackages.llvm}/bin/llvm-ar";
+            CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER = "${pkgs.llvmPackages.clang-unwrapped}/bin/clang";
+            CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS = toString [
+              "-Clink-arg=--target=arm64-apple-macos"
+              "-Clink-arg=-fuse-ld=lld"
+              "-Clink-arg=--ld-path=${pkgs.llvmPackages.lld}/bin/ld64.lld"
+            ];
             SDKROOT = pkgs.runCommand "macos-sdk-26.1" { } ''
               mkdir -p "$out"
               tar -xJf ${

@@ -51,9 +51,12 @@ typecheck: wasm
     bunx --bun tsc --noEmit -p .
 
 # Run the tests.
-test: page
-    cargo test --workspace
+test: test-rust
     bunx --bun vitest run
+
+# Run the tests of the Rust crates, the ones that differ between systems.
+test-rust: page
+    cargo test --workspace
 
 # Fail when the npm `playwright` is not the version of the Chromium the dev
 # shell carries, which it drives instead of one it downloads.
@@ -116,16 +119,28 @@ app *args: page (bundle args)
 
 # `args` go to `tauri build`, such as `--bundles deb`.
 # Bundle the desktop app from the page already built.
-bundle *args:
+bundle *args: && (bundle-with "target/release/adroit" args)
     ADROIT_BUILT={{ built }} cargo build --release --locked -p adroit
-    perl scripts/sidecar.pl target/release/adroit crates/desktop-app/binaries
+
+# Bundle the desktop app from the page and the `adroit` already built.
+bundle-with program *args:
+    perl scripts/sidecar.pl {{ program }} crates/desktop-app/binaries
     cd crates/desktop-app && bun x tauri build --config tauri.bundle.json {{ args }}
 
 # Everything CI runs.
 ci: install fmt-check lint typecheck test details-check stories-check stamp-check
 
+# Lint and build for macOS what only macOS compiles, on Linux.
 # The browser cdylibs are built for a target of their own, not macOS.
 darwin: page
-    cargo zigbuild --locked --workspace --all-targets \
+    cargo clippy --locked --workspace --all-targets \
         --exclude adroit-link-web --exclude adroit-term-view \
+        --target aarch64-apple-darwin -- -D warnings
+    cargo build --locked --workspace --all-targets \
+        --exclude adroit-link-web --exclude adroit-term-view \
+        --target aarch64-apple-darwin
+
+# Cross-build the page and the `adroit` a release bundles for macOS.
+darwin-program: page
+    ADROIT_BUILT={{ built }} cargo build --release --locked -p adroit \
         --target aarch64-apple-darwin

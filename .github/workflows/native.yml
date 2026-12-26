@@ -1,9 +1,16 @@
 name: Native verification
 
-# Explicitly requested: routine CI cross-links Darwin on Linux.
+# Explicitly requested: routine CI cross-links Darwin on Linux. macOS machines
+# are short, so this runs there only what Linux cannot tell. The lints, the
+# TypeScript tests and the checks of the page, which drive the same Chromium
+# everywhere, are left to ci.yml.
 on:
   workflow_dispatch:
     inputs:
+      bundle:
+        description: Also bundle the desktop app, as a release does but signed ad hoc
+        type: boolean
+        default: false
       nix:
         description: Also build the Darwin Nix package
         type: boolean
@@ -27,8 +34,13 @@ jobs:
       - uses: cachix/install-nix-action@v32
       - uses: nicknovitski/nix-develop@v1
       - run: just install
-      - run: just ci
-      - run: just app --bundles app,dmg
+      - run: just test-rust
+
+  bundle:
+    if: inputs.bundle
+    uses: ./.github/workflows/bundle.yml
+    with:
+      linux: false
 
   nix:
     if: inputs.nix
