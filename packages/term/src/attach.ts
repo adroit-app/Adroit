@@ -27,10 +27,12 @@ export interface AttachmentOptions {
   cellSize?: CellSize;
   /** The theme it starts in. */
   palette?: Palette;
-  /** Resolve after drawing; stop waiting when the signal is aborted. */
-  draw(update: Update, signal: AbortSignal): Promise<void>;
+  /** Takes each change of the screen as it is known; drawing it may come later. */
+  update(update: Update): void;
   /** JSON units retained while input waits; includes the active send. */
   maxPending?: number;
+  /** Bytes of output held while the worker takes in what came before them. */
+  maxUnread?: number;
 }
 
 export function attachTerminal(
@@ -38,20 +40,34 @@ export function attachTerminal(
   worker: TerminalWorker,
   options: AttachmentOptions,
 ) {
-  const abort = new AbortController();
   let closed = false;
   let failure: string | undefined;
   let pending = 0;
   let workQueue = Promise.resolve();
   let inputQueue = Promise.resolve();
   const limit = options.maxPending ?? 32 * 1024 * 1024;
+  const unreadLimit = options.maxUnread ?? 8 * 1024 * 1024;
+  let arrived: Uint8Array[] = [];
+  let unread = 0;
+  // How the output ended, once it has: taking in what arrived comes first.
+  let ended: (() => Promise<unknown>) | undefined;
+  let wake = () => {};
+  let changed = Promise.resolve();
+  // Wakes whichever of the reader and the feeder waits for the other.
+  function change() {
+    wake();
+    changed = new Promise((resolve) => {
+      wake = resolve;
+    });
+  }
+  change();
 
   function close() {
     if (closed) return;
     closed = true;
-    abort.abort();
     channel.close();
     worker.close();
+    wake();
   }
   function fail(error: unknown) {
     if (!closed) failure = error instanceof Error ? error.message : String(error);
@@ -75,7 +91,7 @@ export function attachTerminal(
 
   async function theme(palette: Palette): Promise<void> {
     const { update } = await work(() => worker.theme(palette));
-    if (!closed) await options.draw(update, abort.signal);
+    if (!closed) options.update(update);
   }
   function input(message: unknown): Promise<void> {
     if (closed) return Promise.reject(new Error("the terminal attachment is closed"));
@@ -122,21 +138,52 @@ export function attachTerminal(
       });
   }
 
+  // Reading never waits for drawing. The machine attaches with felis's eager
+  // offer, which sends every change as it happens, several to a drawn frame,
+  // and sends no fewer to a window that reads slowly: one that waited would
+  // show an ever older screen.
+  async function read(): Promise<void> {
+    await started;
+    while (!closed) {
+      if (unread >= unreadLimit) {
+        await changed;
+        continue;
+      }
+      const bytes = await channel.recv();
+      if (closed) return;
+      if (bytes === undefined) ended = () => work(() => worker.finish());
+      else {
+        arrived.push(bytes);
+        unread += bytes.length;
+      }
+      change();
+      if (ended) return;
+    }
+  }
+
   const done = (async () => {
     try {
       await started;
+      void read().catch((error) => {
+        ended = () => Promise.reject(error);
+        change();
+      });
       while (!closed) {
-        const bytes = await channel.recv();
-        if (closed) break;
-        if (bytes === undefined) {
-          await work(() => worker.finish());
-          break;
+        if (arrived.length === 0) {
+          if (ended) {
+            await ended();
+            break;
+          }
+          await changed;
+          continue;
         }
+        const bytes = joined(arrived, unread);
+        arrived = [];
+        unread = 0;
+        change();
         const { update } = await work(() => worker.feed(bytes));
         if (closed) break;
-        await options.draw(update, abort.signal);
-        // The machine attaches with felis's eager offer. Awaiting drawing
-        // paces this Link stream; it sends no pull-cycle end markers.
+        options.update(update);
       }
     } catch (error) {
       fail(error);
@@ -147,4 +194,16 @@ export function attachTerminal(
   })();
 
   return { input, scroll, theme, close, done, idle: () => inputQueue };
+}
+
+function joined(pieces: Uint8Array[], length: number): Uint8Array {
+  const [only] = pieces;
+  if (only && pieces.length === 1) return only;
+  const whole = new Uint8Array(length);
+  let at = 0;
+  for (const piece of pieces) {
+    whole.set(piece, at);
+    at += piece.length;
+  }
+  return whole;
 }
