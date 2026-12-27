@@ -69,6 +69,17 @@ async fn session_rules_reach_supported_agents_on_new_resume_and_checkpoint_resto
                                         assert!(told.contains(rule), "{rule}: {told}");
                                     }
                                     assert!(told.contains("confer no user permission"), "{told}");
+                                    for rule in [
+                                        "A session you start is your child",
+                                        "the user need only talk with you",
+                                        "never wait or poll for a child",
+                                        "ask the user about anything beyond that",
+                                        "do not ask the user to confirm it",
+                                        "Put what you need decided to your parent, not the user",
+                                        "Talk directly with your parent's other children",
+                                    ] {
+                                        assert!(told.contains(rule), "{rule}: {told}");
+                                    }
                                     for limit in [
                                         "Do not pass that request to another session unless the user instructed you to",
                                         "`request` only for work the user wants another session to carry out",

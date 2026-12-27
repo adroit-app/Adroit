@@ -18,6 +18,7 @@ import type { Digest } from "./digest.ts";
 import { element, type OpenWhere } from "./dom.ts";
 import { ExchangeWatch, type MessageSource } from "./exchange-watch.ts";
 import { type AddedPart, sectionPart } from "./extension-section.ts";
+import type { FamilySource } from "./family-view.ts";
 import type { CreateEntry } from "./file-creation.ts";
 import type { EntryOperations } from "./file-operations.ts";
 import { fileTree } from "./file-tree.ts";
@@ -72,6 +73,8 @@ export interface SessionParts {
   /** What the session and others say to each other, and the sessions known here by their codes. */
   messages?: MessageSource;
   peer?: FindPeer;
+  /** The sessions it may answer to or manage. */
+  family?: FamilySource;
   timeline?(): Promise<TimelineTree[]>;
   /**
    * The session's conversation: an `<adroit-chat>`, which names it by
@@ -513,7 +516,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   const make = (placed: Placed): DetailView => {
     const { component } = placed;
     if (component === "status") {
-      const made = statusView(session, digest, branch, reach.entry);
+      const made = statusView(session, digest, branch, reach.entry, parts.family);
       statuses.push(made);
       followDigest();
       return paused(closed(made));

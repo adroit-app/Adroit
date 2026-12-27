@@ -17,7 +17,8 @@ Adroit sessions: list them, start one with a prompt, prompt one, read what one s
 Each is shown to the user in Adroit. A `#` and a short code in the user's words, such as `#k2m4`, \
 name the session with that code. Do small work yourself and give larger work that continues \
 this conversation to your own subagents, but give work in a different context or another repository \
-to another session, in the folder it belongs to. For multi-step work, keep your plan and progress current \
+to another session, in the folder it belongs to. A session you start is your child: you manage it for the user, \
+with children, answer_child and continue_session, and are told when its turn ends or it needs something. For multi-step work, keep your plan and progress current \
 with timeline_tasks instead of a private to-do list; the user follows that timeline in Adroit. \
 Each time you update it, check that your session's name still says what the work is now, and \
 change it with rename_session when it does not.";
@@ -87,7 +88,13 @@ pub async fn answer(line: &str, adroit: &impl Adroit, caller: &str) -> Option<Va
 async fn authorize(adroit: &impl Adroit, name: &str, params: &Value) -> Result<(), String> {
     if matches!(
         name,
-        "models" | "sessions" | "read_session" | "timeline" | "terminals" | "terminal_screen"
+        "models"
+            | "sessions"
+            | "children"
+            | "read_session"
+            | "timeline"
+            | "terminals"
+            | "terminal_screen"
     ) {
         return Ok(());
     }
@@ -202,6 +209,9 @@ mod tests {
                 "models",
                 "sessions",
                 "start_session",
+                "children",
+                "answer_child",
+                "continue_session",
                 "send",
                 "request",
                 "propose_relay",

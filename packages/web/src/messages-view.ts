@@ -257,6 +257,8 @@ function telling(said: Said): { label: string; mark?: IconName; tone: string } {
     work: "Asked for work",
     information: "Asked for work, taken as information",
     yours: "Your words",
+    parent: "As its parent",
+    notice: "Told by Adroit",
   }[said.as];
   const label = [kind, said.state === "waiting" ? "on its way" : ""].filter(Boolean).join(" · ");
   return said.as === "yours"

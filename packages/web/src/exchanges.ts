@@ -12,9 +12,10 @@ export interface Said {
   ours: boolean;
   /**
    * `work` and `information` are work asked for, and how it was taken up;
-   * `yours` are the user's words.
+   * `yours` are the user's words, `parent` those of the session that speaks
+   * for the user, and `notice` what the machine told a parent of its child.
    */
-  as: "message" | "work" | "information" | "yours";
+  as: "message" | "work" | "information" | "yours" | "parent" | "notice";
   body: string;
   at: number;
   /**
@@ -54,14 +55,7 @@ export function exchanges(
     add(ours ? message.recipient : message.sender, {
       id: message.id,
       ours,
-      as:
-        message.kind === "relayed"
-          ? "yours"
-          : message.kind !== "request"
-            ? "message"
-            : message.handling === "information"
-              ? "information"
-              : "work",
+      as: takenAs(message),
       body: message.body,
       at: message.at,
       state:
@@ -96,6 +90,14 @@ export function exchanges(
   return [...told.values()].sort((a, b) => last(b) - last(a));
 }
 
+function takenAs({ kind, handling }: Message): Said["as"] {
+  if (kind === "relayed") return "yours";
+  if (kind === "notice") return "notice";
+  if (handling === "parent") return "parent";
+  if (kind !== "request") return "message";
+  return handling === "information" ? "information" : "work";
+}
+
 /** How `proposal` stands for `recipient`; none when it became a message, or was not for it after all. */
 function standing(proposal: Proposal, recipient: Party): Said["state"] | undefined {
   const { decision } = proposal;
@@ -104,17 +106,22 @@ function standing(proposal: Proposal, recipient: Party): Said["state"] | undefin
   return decision.missed.some((one) => one.code === recipient.code) ? "missed" : undefined;
 }
 
+/** Whether `code` may ask for work unless the user said otherwise. */
+function asksByDefault({ opened_by, parent }: Policy, code: string): boolean {
+  return opened_by?.code === code || parent?.code === code;
+}
+
 /** Whether `code` may ask the session `policy` is of for work. */
 export function mayAsk(policy: Policy, code: string): boolean {
   return (
     policy.requesters.find((one) => one.sender.code === code)?.allowed ??
-    policy.opened_by?.code === code
+    asksByDefault(policy, code)
   );
 }
 
 /** The choice to keep for `code` to be `allowed`; none when that holds without one. */
 export function grantFor(policy: Policy, code: string, allowed: boolean): boolean | null {
-  return allowed === (policy.opened_by?.code === code) ? null : allowed;
+  return allowed === asksByDefault(policy, code) ? null : allowed;
 }
 
 /**

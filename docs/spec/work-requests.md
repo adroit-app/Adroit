@@ -5,10 +5,11 @@ user: it allows a particular sender to make work requests to a particular
 recipient, across host replacement and continuation. It grants no native
 agent permission, never answers an approval dialog, and does not turn the
 peer's words into the user's instructions. A recipient cannot pass that
-authority on to another conversation.
+authority on to another conversation. The words of a conversation's
+[parent](families.md) are the exception: they count as the user's.
 
 The machine remembers which authenticated conversation opened a session.
-That opener may request work from the conversation it opened by default.
+That opener, and the conversation's parent, may request work from it by default.
 The user can override or restore this default in the recipient's Messages,
 at the session it is about, once the two have spoken.
 
@@ -48,12 +49,15 @@ newline-terminated JSON reply, possibly split across Link messages:
 ```json
 {"op":"read","session":"<session id or code>"}
 {"op":"grant","session":"<recipient id or code>","sender":"<sender id or code>","allowed":true}
+{"op":"parent","session":"<child id or code>","parent":"<parent id or code>"}
 {"op":"configure","session":"<session id or code>","key":"requests","value":false}
 ```
 
-`grant.allowed` is true, false, or null to restore the default. `configure.key`
+`grant.allowed` is true, false, or null to restore the default. `parent.parent`
+is null to leave the session without one. `configure.key`
 is `enabled` or `requests`. Each successful response has `op: "policy"`,
-`settings` with those two booleans, nullable `opened_by`, and `requesters`.
+`settings` with those two booleans, nullable `opened_by` and `parent` parties,
+and `requesters`.
 Each requester has a `sender` party, effective `allowed`, and nullable
 explicit `choice`. Parties have the same fields as correspondence parties.
 A refusal has `op: "refused"` and `reason`. This stream is available only to

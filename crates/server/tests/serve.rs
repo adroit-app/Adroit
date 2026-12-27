@@ -1380,6 +1380,7 @@ async fn an_agent_reads_a_stopped_conversation_even_if_its_host_ends_during_the_
         correspondence: false,
         requests: false,
         relays: false,
+        notices: false,
     };
     std::fs::write(
         sessions.join("stopped.host.json"),

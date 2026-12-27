@@ -1,5 +1,6 @@
 //! Correspondence kept by a machine, not by either conversation's process.
 
+mod family;
 pub mod imports;
 mod moving;
 mod relay;
@@ -7,6 +8,7 @@ mod requests;
 pub mod timeline;
 
 pub use adroit_protocol::delegation::{Delivery, Draft, Handling, Kind, Message, Party, Requester};
+pub use family::Kin;
 
 use std::fs;
 use std::io;
@@ -17,7 +19,7 @@ use std::time::{Duration, Instant};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 const APPLICATION: i64 = 0x4144_4c47;
-const VERSION: i64 = 6;
+const VERSION: i64 = 7;
 const SCHEMA: &str = "
 CREATE TABLE messages (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -147,6 +149,11 @@ impl Store {
                 .execute_batch(relay::TEXT_SCHEMA)
                 .map_err(database)?;
         }
+        if version < 7 {
+            transaction
+                .execute_batch(family::SCHEMA)
+                .map_err(database)?;
+        }
         transaction
             .pragma_update(None, "user_version", VERSION)
             .map_err(database)?;
@@ -251,18 +258,10 @@ impl Store {
                 "only a window-approved proposal can create relayed correspondence",
             ));
         }
-        if draft.id.is_empty()
-            || draft.id.len() > 128
-            || draft.sender.code.is_empty()
-            || draft.recipient.code.is_empty()
-            || draft.sender.code == draft.recipient.code
-            || draft.body.trim().is_empty()
-            || draft.body.len() > 1024 * 1024
-        {
-            return Err(invalid(
-                "a message needs an id, two different conversations and nonempty words within 1 MiB",
-            ));
+        if draft.kind == Kind::Notice {
+            return Err(invalid("only the machine tells a parent of its child"));
         }
+        check(&draft)?;
         let mut connection = self.connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -355,7 +354,11 @@ impl Store {
                     "SELECT EXISTS(SELECT 1 FROM messages WHERE recipient=?1 AND sequence<?2 AND state IN ('pending','sending','uncertain'))",
                     params![message.draft.recipient.code, i64::try_from(message.sequence).map_err(io::Error::other)?], |row| row.get(0)).map_err(database)?;
                 if earlier { return Err(invalid("an earlier message still awaits delivery")); }
+                let minds = requests_enabled
+                    && family::minds(transaction, &message.draft.sender.code, &message.draft.recipient.code)?;
                 message.handling = Some(match message.draft.kind {
+                    Kind::Notice => Handling::Notice,
+                    Kind::Message | Kind::Request if minds => Handling::Parent,
                     Kind::Message => Handling::Message,
                     Kind::Request if requests_enabled && requests::takes(transaction, &message.draft.sender.code, &message.draft.recipient.code)? => Handling::Work,
                     Kind::Request => Handling::Information,
@@ -469,6 +472,22 @@ fn contended(error: &io::Error) -> bool {
         Some(rusqlite::Error::SqliteFailure(error, _))
             if matches!(error.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
     )
+}
+
+fn check(draft: &Draft) -> io::Result<()> {
+    if draft.id.is_empty()
+        || draft.id.len() > 128
+        || draft.sender.code.is_empty()
+        || draft.recipient.code.is_empty()
+        || draft.sender.code == draft.recipient.code
+        || draft.body.trim().is_empty()
+        || draft.body.len() > 1024 * 1024
+    {
+        return Err(invalid(
+            "a message needs an id, two different conversations and nonempty words within 1 MiB",
+        ));
+    }
+    Ok(())
 }
 
 fn append_in(connection: &Connection, draft: Draft) -> io::Result<Message> {

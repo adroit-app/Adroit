@@ -35,8 +35,12 @@ for the following page. A refused read answers
 `{"op":"refused","reason":"<explanation>"}`.
 
 A record contains `sequence`, `id`, `sender`, `recipient`, `body`, `at`, and
-`delivery`, and `kind` (`message` or `request`, defaulting to `message` in older
-records). After handover, `handling` records `message`, `work`, or `information`;
+`delivery`, and `kind`: `message`, `request`, `relayed` for the
+[user's words](relays.md), or `notice` for what Adroit tells a
+[parent](families.md) of its child, which is then the sender. It defaults to
+`message` in older records. After handover, `handling` records `message`,
+`work`, `information`, `user_words`, `parent` for the words of the recipient's
+parent, or `notice`;
 it is absent while no handling has been recorded. Each party contains its stable `code`, launch `session`, nullable
 `name`, and `cwd`. Times are milliseconds since the Unix epoch. Delivery has
 a `state`: `pending`; `sending` with `host` and `at`; `accepted` with `host`,

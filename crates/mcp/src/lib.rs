@@ -4,11 +4,13 @@
 //! [`Adroit`].
 
 mod conversation;
+mod family;
 mod serve;
 mod terminals;
 mod tools;
 
 pub use conversation::*;
+pub use family::*;
 pub use serve::*;
 pub use terminals::TerminalTools;
 pub use tools::*;

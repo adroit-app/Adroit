@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use adroit_link::{Accepted, Fingerprint, Origin, Peers, Server, Stream, byte_stream};
-use adroit_mcp::{Adroit, SessionsFilter, StartSession};
+use adroit_mcp::{Adroit, Child, SessionsFilter, StartSession};
 use adroit_protocol::session::{SessionReply, SessionRequest, line};
 use adroit_protocol::sessions::{Session, SessionsReply, SessionsRequest};
 use adroit_sessions::relay::socket_for;
@@ -86,12 +86,64 @@ async fn answer(mut stream: Stream, served: Arc<Served>, client: Fingerprint) {
     stream.finish();
 }
 
-struct Machine {
+pub(crate) struct Machine {
     shared: Arc<Shared>,
     own: String,
 }
 
 impl Machine {
+    /// The machine as the session `own` reaches it.
+    pub(crate) fn of(shared: Arc<Shared>, own: String) -> Self {
+        Self { shared, own }
+    }
+
+    /// Tells the parent `id` what `draft` says of its child, once for each
+    /// `told`.
+    pub(crate) async fn notify(
+        &self,
+        id: &str,
+        draft: adroit_protocol::delegation::Draft,
+        told: String,
+    ) -> Result<(), String> {
+        if self.shared.sessions.is_sleeping(id) {
+            self.shared.sessions.wake(id).await?;
+        }
+        let (mut replies, _) = self.subscribe(id, 0, true).await?;
+        if !replies.notices {
+            return Err("this host must be restarted before it is told of its children".into());
+        }
+        let store = self.shared.correspondence.clone();
+        let message = tokio::task::spawn_blocking(move || store.notify(draft, &told))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+        if let Some(message) = message {
+            // Only a wake hint, as for any other message.
+            let _ = replies
+                .send(&SessionRequest::Deliver {
+                    id: message.draft.id,
+                })
+                .await;
+        }
+        Ok(())
+    }
+
+    /// The requests of the session `id`'s agent that no one has answered.
+    pub(crate) async fn questions(&self, id: &str) -> Result<Vec<Value>, String> {
+        let (mut replies, _) = self.subscribe(id, 0, false).await?;
+        replies.questions().await
+    }
+
+    /// The latest session of `id`, a child of this conversation's.
+    async fn child(&self, id: &str) -> Result<Session, String> {
+        let code = self.shared.sessions.conversation_code(id)?;
+        self.children(Some(&code))
+            .await?
+            .pop()
+            .map(|child| child.session)
+            .ok_or_else(|| format!("{id} is no child of this session"))
+    }
+
     fn preferences(&self) -> Result<adroit_protocol::delegation::Settings, String> {
         self.shared.requests.as_ref().map_or_else(|| Ok(Default::default()), |source| source.read())
             .map_err(|_| "the delegation settings cannot be read; starting sessions and work requests are disabled".into())
@@ -193,6 +245,7 @@ impl Machine {
             correspondence: false,
             requests: false,
             relays: false,
+            notices: false,
         };
         replies.send(&SessionRequest::Status).await?;
         let last = loop {
@@ -208,12 +261,14 @@ impl Machine {
                 correspondence,
                 requests,
                 relays,
+                notices,
                 ..
             } = replies.next().await?
             {
                 replies.correspondence = correspondence;
                 replies.requests = requests;
                 replies.relays = relays;
+                replies.notices = notices;
                 return Ok((replies, session));
             }
         }
@@ -306,8 +361,9 @@ impl Adroit for Machine {
             }
             None => None,
         };
-        let listed = match ask_sessions(&self.shared, SessionsRequest::List).await? {
+        let listed = match crate::family::answer(&self.shared, SessionsRequest::List).await {
             SessionsReply::Sessions { sessions, .. } => sessions,
+            SessionsReply::Refused { reason } => return Err(reason),
             _ => return Err("the server answered something other than the sessions".into()),
         };
         if wanted_dir.is_none() && wanted_repo.is_none() {
@@ -371,6 +427,7 @@ impl Adroit for Machine {
             worktree,
             name,
             base,
+            independent,
         } = choices;
         if !self.preferences()?.enabled {
             return Err("starting sessions through MCP is disabled in delegation settings".into());
@@ -389,22 +446,120 @@ impl Adroit for Machine {
         let session = crate::launch::start(&self.shared.sessions, &launch).await?;
         let code = self.shared.sessions.conversation_code(&session.id)?;
         let store = self.shared.correspondence.clone();
-        tokio::task::spawn_blocking(move || store.remember_opener(&code, &opener))
-            .await
-            .map_err(|_| {
-                format!(
-                    "the session {} started but its opener could not be recorded",
-                    session.id
-                )
-            })?
-            .map_err(|error| {
-                format!(
-                    "the session {} started but its opener could not be recorded: {error}",
-                    session.id
-                )
-            })?;
+        tokio::task::spawn_blocking(move || {
+            store.remember_opener(&code, &opener)?;
+            if independent {
+                Ok(())
+            } else {
+                store.adopt(&code, &opener)
+            }
+        })
+        .await
+        .map_err(|_| {
+            format!(
+                "the session {} started but its opener could not be recorded",
+                session.id
+            )
+        })?
+        .map_err(|error| {
+            format!(
+                "the session {} started but its opener could not be recorded: {error}",
+                session.id
+            )
+        })?;
         crate::launch::settle(&self.shared.sessions, &session, &launch).await?;
         self.shared.sessions.party(&session.id).map_err(|_|format!("the session {} started, but its public identity could not be read; no first prompt was sent",session.id))
+    }
+
+    async fn children(&self, id: Option<&str>) -> Result<Vec<Child>, String> {
+        let sessions = self.sessions(SessionsFilter::default()).await?;
+        let latest = crate::family::latest(&sessions);
+        let wanted = id
+            .map(|id| self.shared.sessions.conversation_code(id))
+            .transpose()?;
+        let own = self.shared.sessions.conversation_code(&self.own)?;
+        let store = self.shared.correspondence.clone();
+        let family = tokio::task::spawn_blocking(move || {
+            store
+                .children_of(&own)?
+                .into_iter()
+                .filter(|code| wanted.as_ref().is_none_or(|wanted| wanted == code))
+                .map(|code| Ok((store.timeline(&code)?.trees(), code)))
+                .collect::<std::io::Result<Vec<_>>>()
+        })
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+        if family.is_empty()
+            && let Some(id) = id
+        {
+            return Err(format!("{id} is no child of this session"));
+        }
+        let mut children = Vec::new();
+        for (plan, code) in family {
+            let Some(session) = latest.get(code.as_str()) else {
+                continue;
+            };
+            children.push(Child {
+                quiet_seconds: crate::family::quiet(&self.shared, session)
+                    .map(|quiet| quiet.as_secs()),
+                // One that just ended, or was just answered, asks nothing.
+                asks: if session.waiting {
+                    self.questions(&session.id).await.unwrap_or_default()
+                } else {
+                    Vec::new()
+                },
+                session: (*session).clone(),
+                plan,
+            });
+        }
+        Ok(children)
+    }
+
+    async fn answer_child(
+        &self,
+        id: &str,
+        question: &str,
+        arguments: &Value,
+    ) -> Result<(), String> {
+        let child = self.child(id).await?;
+        let own = self.shared.sessions.conversation_code(&self.own)?;
+        let code = self.shared.sessions.conversation_code(&child.id)?;
+        let store = self.shared.correspondence.clone();
+        let minds = tokio::task::spawn_blocking(move || store.minds(&own, &code))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+        if !minds || !self.preferences()?.requests {
+            return Err("the user does not let this session take decisions for that one; ask the user to answer there".into());
+        }
+        let (mut replies, _) = self.subscribe(&child.id, 0, false).await?;
+        let asked = replies
+            .questions()
+            .await?
+            .into_iter()
+            .find(|asked| asked["id"] == question)
+            .ok_or("the child asks nothing of that id; it may have been answered")?;
+        let result = adroit_mcp::chosen(&asked, arguments)?;
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            replies.answer(&asked["id"], result),
+        )
+        .await
+        .map_err(|_| "the child's host did not take the answer in time")?
+    }
+
+    async fn continue_child(&self, id: &str) -> Result<adroit_protocol::delegation::Party, String> {
+        let child = self.child(id).await?;
+        let request = SessionsRequest::Resume {
+            id: child.id,
+            config_options: Vec::new(),
+        };
+        match ask_sessions(&self.shared, request).await? {
+            SessionsReply::Started { session } => self.shared.sessions.party(&session.id),
+            SessionsReply::SignInRequired { reason } => Err(reason),
+            _ => Err("the server answered something other than the session continued".into()),
+        }
     }
 
     async fn prompt(&self, id: &str, text: &str) -> Result<(), String> {
@@ -664,9 +819,49 @@ struct Replies {
     correspondence: bool,
     requests: bool,
     relays: bool,
+    notices: bool,
 }
 
 impl Replies {
+    /// The open requests of the agent, which a host tells whoever subscribes
+    /// before it says the log is caught up.
+    async fn questions(&mut self) -> Result<Vec<Value>, String> {
+        let mut open = Vec::new();
+        loop {
+            match self.next().await? {
+                SessionReply::Entry(entry)
+                    if entry.acp.get("method").is_some() && entry.acp.get("id").is_some() =>
+                {
+                    open.push(entry.acp);
+                }
+                SessionReply::CaughtUp { .. } => return Ok(open),
+                _ => {}
+            }
+        }
+    }
+
+    /// Sends `result` as the answer to the agent's request `question`, and
+    /// waits until the host took it.
+    async fn answer(&mut self, question: &Value, result: Value) -> Result<(), String> {
+        self.send(&SessionRequest::Acp {
+            acp: serde_json::json!({"jsonrpc":"2.0","id":question,"result":result}),
+        })
+        .await?;
+        loop {
+            match self.next().await? {
+                SessionReply::Entry(entry)
+                    if entry.acp.get("method").is_none() && entry.acp["id"] == *question =>
+                {
+                    return Ok(());
+                }
+                SessionReply::AlreadyAnswered { id } if id == *question => {
+                    return Err("it was answered already".into());
+                }
+                _ => {}
+            }
+        }
+    }
+
     async fn send(&mut self, request: &SessionRequest) -> Result<(), String> {
         self.write
             .write_all(&line(request).map_err(|e| e.to_string())?)

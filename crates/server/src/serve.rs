@@ -276,6 +276,7 @@ impl Drop for DeviceLink {
 pub(super) struct Shared {
     pub(super) requests: Option<Arc<dyn crate::requests::Preferences>>,
     pub(super) correspondence: Arc<adroit_delegation::Store>,
+    pub(super) untold: crate::family::Untold,
     scratch: Arc<crate::scratch::Scratch>,
     pub(super) sessions: Sessions,
     pub(super) terminals: Terminals,
@@ -566,6 +567,7 @@ async fn open_shared(
         .with_grouping(scratch.clone());
     let shared = Arc::new(Shared {
         requests: opening.requests,
+        untold: Default::default(),
         scratch: scratch.clone(),
         correspondence: Arc::new(adroit_delegation::Store::open(&state.join("delegation"))?),
         sessions: Sessions {
@@ -623,6 +625,10 @@ async fn open_shared(
     });
     // Polled as a watch is: a host can change how it stands with no word to
     // the server.
+    let (listed, stands) = tokio::sync::watch::channel(Vec::new());
+    // Apart from the look at the sessions, which telling a parent that has
+    // to wake first must not hold up.
+    let telling = tokio::spawn(crate::family::watch_over(shared.clone(), stands));
     let watching = tokio::spawn({
         let shared = shared.clone();
         async move {
@@ -630,16 +636,21 @@ async fn open_shared(
             loop {
                 every.tick().await;
                 if let SessionsReply::Sessions { sessions, .. } =
-                    shared.sessions.answer(SessionsRequest::List).await
+                    crate::family::answer(&shared, SessionsRequest::List).await
                 {
                     let _ = shared.changes.observe(&sessions, crate::mcp::now_ms());
+                    listed.send_replace(sessions);
                 }
             }
         }
     });
     Ok((
         shared,
-        vec![closing.abort_handle(), watching.abort_handle()],
+        vec![
+            closing.abort_handle(),
+            watching.abort_handle(),
+            telling.abort_handle(),
+        ],
     ))
 }
 
@@ -887,6 +898,11 @@ async fn answer_sessions(mut stream: Stream, shared: &Shared, served: &Served) {
         stream.reset("the request does not read");
         return;
     };
+    if request == SessionsRequest::List {
+        send(&stream, &crate::family::answer(shared, request).await).await;
+        stream.finish();
+        return;
+    }
     if !matches!(request, SessionsRequest::Watch { .. }) {
         send(
             &stream,
@@ -906,7 +922,7 @@ async fn answer_sessions(mut stream: Stream, shared: &Shared, served: &Served) {
     // Polled rather than told: whether a host waits, and whether it still
     // runs, is known only to the host, and a host can end with no word to
     // the server.
-    watch(stream, || sessions.answer(request.clone())).await;
+    watch(stream, || crate::family::answer(shared, request.clone())).await;
 }
 
 async fn answer_session_action(

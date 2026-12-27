@@ -6,7 +6,7 @@ CREATE TABLE openers (recipient TEXT PRIMARY KEY, sender TEXT NOT NULL, party TE
 CREATE TABLE request_grants (sender TEXT NOT NULL, recipient TEXT NOT NULL, allowed INTEGER NOT NULL CHECK(allowed IN (0,1)), party TEXT NOT NULL, PRIMARY KEY(sender,recipient));
 ";
 
-fn pair(sender: &str, recipient: &str) -> io::Result<()> {
+pub(super) fn pair(sender: &str, recipient: &str) -> io::Result<()> {
     if sender.is_empty()
         || recipient.is_empty()
         || sender.len() > 64
@@ -34,7 +34,8 @@ pub(super) fn takes(connection: &Connection, sender: &str, recipient: &str) -> i
         Some(allowed) => Ok(allowed),
         None => connection
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM openers WHERE sender=?1 AND recipient=?2)",
+                "SELECT EXISTS(SELECT 1 FROM openers WHERE sender=?1 AND recipient=?2)
+                     OR EXISTS(SELECT 1 FROM parents WHERE parent=?1 AND child=?2)",
                 params![sender, recipient],
                 |row| row.get(0),
             )

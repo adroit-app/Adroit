@@ -20,7 +20,8 @@ They also ask it to place work by the context it needs: small work stays in
 the conversation, larger work that continues it goes to the agent's own
 subagents, and work in a different context or another repository goes to a
 session already on it or to a new one where the work belongs, with the user
-told where it continues.
+told where it continues. They tell a session how to manage the
+[children](families.md) it starts, and a child to answer to its parent.
 They remain separate from the user's messages. Agents without that channel
 continue to receive the MCP server's instructions.
 
@@ -46,6 +47,8 @@ The agent can:
 - say that its turn ends with something the user has to answer, decide or do,
   so that its session stands as waiting on the user until the next prompt or
   turn;
+- see how the sessions it manages stand, answer what they ask, and bring one
+  back that ended;
 - put its own session to sleep once the turn it is in is over, or be told why
   it cannot; a prompt that arrives before then keeps the session awake;
 - close its own session, receiving the answer before its process stops and
@@ -66,7 +69,8 @@ A session cannot prompt itself. What a tool cannot do is told to the agent as
 the tool's error.
 
 Peer messages identify their authenticated sending session separately from
-their body and confer no user permission. The receiving host waits for the
+their body and confer no user permission, unless they come from the session's
+[parent](families.md). The receiving host waits for the
 root turn and its user questions to finish before submitting queued prompts
 in order. Acceptance acknowledges the queue, not the agent's completion.
 Acceptance means the machine has retained the correspondence, including the
@@ -85,7 +89,7 @@ only MCP tools, never pairing, settings, arbitrary ACP messages or file access.
 
 When a native client identifies the thread of a tool call, only the session
 host's own conversation may act for the session. Subagents may read sessions,
-conversations and their parent's timeline but cannot change its plan or names,
+how their parent's children stand, conversations and their parent's timeline but cannot change its plan or names,
 start, message or stop sessions as their parent.
 Clients that supply no thread metadata keep their existing behaviour.
 
@@ -161,6 +165,27 @@ A successful `start_session` returns `id`, its retained `code`, its nullable
 The first prompt is a [work request](work-requests.md) from the calling
 conversation, so the result also carries `taken_up` and the optional `note` of
 a `request` receipt.
+
+## Managing children
+
+A session started through `start_session` is the caller's child, and the result's
+`child` is true. With `independent` true it is not, and answers to the user
+alone. In `sessions`, `parent` is the code of the session that manages one, and
+is absent where none does.
+
+`children` lists the caller's children: what `sessions` tells of each, the
+questions its agent waits on in `asks`, the progress of its plan, and for how
+long a working one gave no sign. With `id` it tells of that child alone, with
+its whole plan.
+
+`answer_child` answers the `question` that the child `id` waits on: a
+permission with `option`, one of the choices that hold once; a form with
+`content`; or either with `decline`. A question already answered, or no longer
+asked, is refused.
+
+`continue_session` continues the child `id` when it was interrupted, failed or
+was closed. It returns the `session` it goes on in and its `code`, and sends
+nothing to it.
 
 ## Terminal tools
 

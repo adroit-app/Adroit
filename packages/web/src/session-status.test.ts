@@ -163,3 +163,10 @@ describe("how a session stands", () => {
     ]);
   });
 });
+
+it("says a child waits on its parent while the parent is there, and on the user otherwise", () => {
+  const label = (present: boolean) =>
+    status({ state: "waiting", waiting: true, parent: { code: "p", present } }).label;
+  expect(label(true)).toBe("Waiting on its parent");
+  expect(label(false)).toBe("Waiting on you");
+});

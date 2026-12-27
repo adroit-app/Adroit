@@ -4,7 +4,7 @@
 import { formatElapsed } from "@adroit-app/chat-core";
 import { plainWords } from "./asked-prompts.ts";
 import type { Digest, Waiting } from "./digest.ts";
-import { agentLabel, type Session } from "./sessions.ts";
+import { agentLabel, isTended, type Session } from "./sessions.ts";
 import { type SessionState, sessionState } from "./tree-rows.ts";
 import { formatWhen } from "./when.ts";
 
@@ -80,7 +80,7 @@ export function sessionStatus(
   };
   return {
     state,
-    label: STATES[state],
+    label: state === "wait" && isTended(session) ? "Waiting on its parent" : STATES[state],
     unread: session.unread === true,
     since: since(),
     who: [agentLabel(session.agent), digest?.model].filter(Boolean).join(" · "),

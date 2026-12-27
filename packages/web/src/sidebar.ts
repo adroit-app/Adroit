@@ -435,7 +435,17 @@ function drawRow(
         title: row.from === undefined ? row.id : `${row.id}, ${row.agent}`,
       },
       glyph(row.state, 13, row.unread),
-      ...(row.code ? [element("span", { className: "session-code" }, row.code)] : []),
+      ...(row.code
+        ? [
+            row.parent === undefined
+              ? element("span", { className: "session-code" }, row.code)
+              : element(
+                  "span",
+                  { className: "session-code", title: `Managed by ${row.parent}` },
+                  `↳${row.code}`,
+                ),
+          ]
+        : []),
       element("span", { className: "list-row-name" }, row.name),
       ...inWorktree(row.within),
       ...(row.from === undefined

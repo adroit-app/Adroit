@@ -11,8 +11,8 @@ export interface Party {
 
 export interface Message {
   sequence: number;
-  kind?: "message" | "request" | "relayed";
-  handling?: "message" | "work" | "information" | "user_words";
+  kind?: "message" | "request" | "relayed" | "notice";
+  handling?: "message" | "work" | "information" | "user_words" | "parent" | "notice";
   relay?: { proposal: string; approved_at: number };
   id: string;
   sender: Party;

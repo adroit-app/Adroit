@@ -430,6 +430,7 @@ mod tests {
     fn session(running: bool, waiting: bool) -> Session {
         Session {
             profile_revision: None,
+            parent: None,
             scratch: None,
             title: None,
             code: None,

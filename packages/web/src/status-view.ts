@@ -6,6 +6,7 @@ import type { BranchWatch } from "./branch-watch.ts";
 import type { DetailView } from "./details.ts";
 import type { Digest } from "./digest.ts";
 import { element } from "./dom.ts";
+import { type FamilySource, familyView } from "./family-view.ts";
 import { icon } from "./icons.ts";
 import { type SessionStatus, sessionStatus } from "./session-status.ts";
 import type { Session } from "./sessions.ts";
@@ -22,8 +23,16 @@ export function statusView(
   digest: Digest | undefined,
   branch: BranchWatch,
   answer: ((entry: string) => void) | undefined,
+  relatives?: FamilySource,
 ): StatusView {
-  const panel = element("div", { className: "session-status" });
+  const family = relatives && familyView(session, relatives);
+  const parts = element("div", { className: "session-status-parts" });
+  const panel = element(
+    "div",
+    { className: "session-status" },
+    parts,
+    ...(family ? [family.element] : []),
+  );
   const since = element("span", { className: "session-status-since" });
   let drawn: string | undefined;
   let clock: ReturnType<typeof setInterval> | undefined;
@@ -37,7 +46,7 @@ export function statusView(
     const said = JSON.stringify({ ...status, since: null });
     if (said === drawn) return;
     drawn = said;
-    panel.replaceChildren(...statusParts(status, since, answer));
+    parts.replaceChildren(...statusParts(status, since, answer));
   };
   const unsubscribe = branch.subscribe(draw);
   draw();
@@ -45,6 +54,7 @@ export function statusView(
     element: panel,
     update(now) {
       session = now;
+      family?.update(now);
       draw();
     },
     conversation(now) {

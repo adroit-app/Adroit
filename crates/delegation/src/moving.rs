@@ -15,6 +15,7 @@ impl Store {
                  OR EXISTS(SELECT 1 FROM relays WHERE proposer=?1)
                  OR EXISTS(SELECT 1 FROM relay_recipients WHERE code=?1)
                  OR EXISTS(SELECT 1 FROM openers WHERE sender=?1 OR recipient=?1)
+                 OR EXISTS(SELECT 1 FROM parents WHERE child=?1 OR parent=?1)
                  OR EXISTS(SELECT 1 FROM request_grants WHERE sender=?1 OR recipient=?1)
                  OR EXISTS(SELECT 1 FROM timelines WHERE code=?1)
                  OR EXISTS(SELECT 1 FROM imported_conversations WHERE code=?1)
@@ -164,7 +165,7 @@ impl Store {
 
     /// Settles what waits here for `code`, which has left for another
     /// store: each message not yet handed over fails with `reason`, and a
-    /// proposal to it alone is declined. A proposal to others too stays for
+    /// proposal to it alone is declined. It leaves its parent and children. A proposal to others too stays for
     /// the user to send to them.
     pub fn settle_departed(&self, code: &str, at: u64, reason: &str) -> io::Result<()> {
         let failed = serde_json::to_string(&Delivery::Failed {
@@ -183,6 +184,7 @@ impl Store {
                 params![code, failed],
             )
             .map_err(database)?;
+        family::depart(&transaction, code)?;
         let alone = strings(
             &transaction,
             "SELECT r.id FROM relays r WHERE r.state='pending' AND EXISTS(SELECT 1 FROM relay_recipients WHERE relay=r.id AND code=?1) AND NOT EXISTS(SELECT 1 FROM relay_recipients WHERE relay=r.id AND code<>?1)",

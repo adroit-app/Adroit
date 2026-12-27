@@ -1,0 +1,265 @@
+//! A session that manages another, through the tools its agent is given.
+
+use super::*;
+use adroit_protocol::sessions::SessionsRequest;
+
+struct Machine {
+    _server: Running,
+    connection: adroit_link::Connection,
+    state: PathBuf,
+    dir: tempfile::TempDir,
+}
+
+impl Machine {
+    async fn run() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let state = common::seeded(dir.path());
+        let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/family-agent.pl");
+        let settings = dir.path().join("settings.toml");
+        std::fs::write(
+            &settings,
+            format!(
+                "keep_awake = false\n[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}]\n",
+                agent.display().to_string()
+            ),
+        )
+        .unwrap();
+        let server = Running(
+            Command::new(env!("CARGO_BIN_EXE_adroit"))
+                .args(["serve", "--no-listen", "--no-listen-web", "--state"])
+                .arg(&state)
+                .arg("--settings")
+                .arg(&settings)
+                .spawn()
+                .unwrap(),
+        );
+        wait_for(
+            || state.join(local::SOCKET_FILE).exists(),
+            "the server listening",
+        )
+        .await;
+        let stream = tokio::net::UnixStream::connect(state.join(local::SOCKET_FILE))
+            .await
+            .unwrap();
+        let (read, write) = adroit_link::byte_stream(stream);
+        let connection = adroit_link::connect(
+            read,
+            write,
+            &adroit_link::Identity::generate(),
+            local::server_in(&state).unwrap(),
+        )
+        .await
+        .unwrap();
+        Self {
+            _server: server,
+            connection,
+            state,
+            dir,
+        }
+    }
+
+    async fn ask(&self, stream: &str, request: Value) -> Value {
+        let mut stream = self.connection.open(stream).unwrap();
+        stream
+            .send(serde_json::to_vec(&request).unwrap())
+            .await
+            .unwrap();
+        let mut reply = Vec::new();
+        while let Ok(Some(part)) = stream.recv().await {
+            reply.extend(part);
+        }
+        serde_json::from_slice(&reply).unwrap()
+    }
+
+    /// A session the user started.
+    async fn start(&self) -> String {
+        let started = self
+            .ask(
+                "sessions",
+                json!({"op":"start","cwd":self.dir.path(),"agent":"fake"}),
+            )
+            .await;
+        started["session"]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{started}"))
+            .to_string()
+    }
+
+    async fn listed(&self, id: &str) -> Value {
+        let request = serde_json::to_value(SessionsRequest::List).unwrap();
+        self.ask("sessions", request).await["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|session| session["id"] == id)
+            .unwrap()
+            .clone()
+    }
+
+    fn record(&self, id: &str) -> Value {
+        let file = self.state.join("sessions").join(format!("{id}.json"));
+        serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
+    }
+
+    fn tools(&self, id: &str) -> Mcp {
+        Mcp::run(&self.state, self.record(id)["mcp_secret"].as_str().unwrap())
+    }
+
+    async fn hears(&self, id: &str, words: &[&str]) {
+        let log = self.state.join("sessions").join(format!("{id}.jsonl"));
+        let heard = || {
+            std::fs::read_to_string(&log).is_ok_and(|log| {
+                log.lines()
+                    .any(|line| words.iter().all(|word| line.contains(word)))
+            })
+        };
+        for _ in 0..500 {
+            if heard() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!(
+            "{id} never heard {words:?}: {}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+    }
+}
+
+fn read(reply: (String, bool)) -> Value {
+    assert!(!reply.1, "{}", reply.0);
+    serde_json::from_str(&reply.0).unwrap()
+}
+
+#[tokio::test]
+async fn a_parent_is_told_what_its_child_asks_answers_it_and_is_told_how_it_ended() {
+    let machine = Machine::run().await;
+    let parent = machine.start().await;
+    let mut tools = machine.tools(&parent);
+    let child = read(
+        tools
+            .call("start_session", json!({"prompt":"ask to run the tests"}))
+            .await,
+    );
+    assert_eq!(child["child"], true);
+    assert_eq!(child["taken_up"], true);
+    let id = child["id"].as_str().unwrap();
+    machine
+        .hears(id, &["[parent]", "ask to run the tests"])
+        .await;
+    machine
+        .hears(&parent, &["[child]", "Run the tests", "answer_child"])
+        .await;
+    let listed = machine.listed(id).await;
+    assert_eq!(listed["parent"]["present"], true);
+    assert_eq!(
+        listed["parent"]["code"],
+        machine.listed(&parent).await["code"]
+    );
+
+    let children = read(tools.call("children", json!({})).await);
+    assert_eq!(children[0]["state"], "waiting on the user");
+    let question = children[0]["asks"][0]["question"].as_str().unwrap();
+    let (refused, failed) = tools
+        .call(
+            "answer_child",
+            json!({"id":id,"question":question,"option":"always"}),
+        )
+        .await;
+    assert!(failed, "{refused}");
+    let mut childs = machine.tools(id);
+    let (refused, failed) = childs
+        .call(
+            "answer_child",
+            json!({"id":id,"question":question,"option":"allow"}),
+        )
+        .await;
+    assert!(failed, "a session answers for itself: {refused}");
+    let answer = json!({"id":id,"question":question,"option":"allow"});
+    let (reply, failed) = tools.call("answer_child", answer.clone()).await;
+    assert!(!failed, "{reply}");
+    machine
+        .hears(&parent, &["[child]", "ended its turn", "Answered: allow"])
+        .await;
+    let (_, failed) = tools.call("answer_child", answer).await;
+    assert!(failed, "a question is answered once");
+}
+
+#[tokio::test]
+async fn a_parent_brings_an_interrupted_child_back_until_the_user_takes_it_away() {
+    let machine = Machine::run().await;
+    let parent = machine.start().await;
+    let mut tools = machine.tools(&parent);
+    let child = read(tools.call("start_session", json!({"prompt":"begin"})).await);
+    let id = child["id"].as_str().unwrap();
+    machine.hears(&parent, &["[child]", "Took in: begin"]).await;
+    let host = machine.record(id)["pid"].as_i64().unwrap();
+    let killed = Command::new("kill")
+        .args(["-KILL", &format!("-{host}")])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    machine
+        .hears(&parent, &["[child]", "was interrupted", "continue_session"])
+        .await;
+    let back = read(tools.call("continue_session", json!({"id":id})).await);
+    assert_eq!(back["code"], child["code"]);
+    let (reply, failed) = tools
+        .call("send", json!({"to":back["code"],"body":"go on"}))
+        .await;
+    assert!(!failed, "{reply}");
+    machine
+        .hears(back["session"].as_str().unwrap(), &["[parent]", "go on"])
+        .await;
+
+    let policy = machine
+        .ask(
+            "requests",
+            json!({"op":"parent","session":child["code"],"parent":null}),
+        )
+        .await;
+    assert_eq!(policy["op"], "policy", "{policy}");
+    assert_eq!(policy["parent"], Value::Null);
+    assert_eq!(read(tools.call("children", json!({})).await), json!([]));
+    let (refused, failed) = tools
+        .call("continue_session", json!({"id":child["code"]}))
+        .await;
+    assert!(failed, "{refused}");
+}
+
+#[tokio::test]
+async fn the_user_gives_a_session_a_parent_which_is_told_how_it_stands() {
+    let machine = Machine::run().await;
+    let parent = machine.start().await;
+    let mut tools = machine.tools(&parent);
+    let apart = read(
+        tools
+            .call(
+                "start_session",
+                json!({"prompt":"begin","independent":true}),
+            )
+            .await,
+    );
+    let id = apart["id"].as_str().unwrap();
+    machine
+        .hears(id, &["agent_message", "Took in: begin"])
+        .await;
+    assert_eq!(read(tools.call("children", json!({})).await), json!([]));
+    assert!(machine.listed(id).await.get("parent").is_none());
+
+    let policy = machine
+        .ask(
+            "requests",
+            json!({"op":"parent","session":id,"parent":parent}),
+        )
+        .await;
+    assert_eq!(policy["parent"]["session"], parent.as_str(), "{policy}");
+    machine.hears(&parent, &["[child]", "Took in: begin"]).await;
+    let refused = machine
+        .ask(
+            "requests",
+            json!({"op":"parent","session":parent,"parent":id}),
+        )
+        .await;
+    assert_eq!(refused["op"], "refused", "{refused}");
+}
