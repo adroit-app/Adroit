@@ -6,10 +6,14 @@ import { type RecordChannel, recordReply } from "./json-reply.ts";
 export interface Policy {
   settings: { enabled: boolean; requests: boolean };
   opened_by: Party | null;
+  /** The session whose words count as the user's here; absent from a machine that knows of none. */
+  parent?: Party | null;
   requesters: { sender: Party; allowed: boolean; choice: boolean | null }[];
 }
 export type PolicyAction =
-  { op: "read" } | { op: "grant"; sender: string; allowed: boolean | null };
+  | { op: "read" }
+  | { op: "grant"; sender: string; allowed: boolean | null }
+  | { op: "parent"; parent: string | null };
 export type PolicyRequest = PolicyAction & { session: string };
 export type PolicyReply = ({ op: "policy" } & Policy) | { op: "refused"; reason: string };
 

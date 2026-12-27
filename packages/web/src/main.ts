@@ -3377,6 +3377,13 @@ async function showSession(
       const found = place.sessions.find((one) => one.code === code);
       return found && { name: sessionName(found), go: () => bringForward(found.id) };
     },
+    family: {
+      sessions: () => place.sessions,
+      go: (one) => bringForward(one),
+      setParent: async (parent) => {
+        await requestPolicy(link.open("requests"), { op: "parent", parent, session: id });
+      },
+    },
     timeline: () => readTimeline(link.open("timeline"), id),
     chat,
     conversation: (seen) => watched.subscribe(seen),

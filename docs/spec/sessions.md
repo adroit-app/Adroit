@@ -130,8 +130,9 @@ acknowledgment cannot clear a later turn's unread result.
 
 The sessions of every machine that need the user stay in sight below the
 tree, whatever is folded or filtered in it: those waiting for an answer and
-those with an unread turn, whether it completed or failed. Keys step through
-them. One leaves the list once it is answered or read, or once its session
+those with an unread turn, whether it completed or failed. A child whose
+[parent](families.md) is there to deal with it is not among them, nor told of
+in a notification. Keys step through them. One leaves the list once it is answered or read, or once its session
 sleeps or is closed; the tree still marks its unread turn. An interrupted
 session is not listed there; the tree marks it.
 

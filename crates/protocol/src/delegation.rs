@@ -20,6 +20,8 @@ pub enum Kind {
     Message,
     Request,
     Relayed,
+    /// What the machine tells a parent of its child.
+    Notice,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +31,9 @@ pub enum Handling {
     Work,
     Information,
     UserWords,
+    /// Said by the conversation's parent, whose words count as the user's.
+    Parent,
+    Notice,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -170,6 +175,11 @@ pub enum PolicyRequest {
         sender: String,
         allowed: Option<bool>,
     },
+    /// Has the session answer to `parent`, or to the user alone.
+    Parent {
+        session: String,
+        parent: Option<String>,
+    },
     Configure {
         session: String,
         key: Key,
@@ -183,6 +193,7 @@ pub enum PolicyReply {
     Policy {
         settings: Settings,
         opened_by: Option<Party>,
+        parent: Option<Party>,
         requesters: Vec<Requester>,
     },
     Refused {

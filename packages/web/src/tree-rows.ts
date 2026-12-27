@@ -8,6 +8,7 @@ import {
   agentLabel,
   hasEnded,
   isClosed,
+  isTended,
   type Session,
   type Stage,
   sessionTree,
@@ -159,6 +160,8 @@ export type TreeRow =
       from?: { name: string; path: string };
       /** The worktree it is in, where a workspace lists it. */
       within?: string;
+      /** What the session that manages it is called, or its code where it is not known here. */
+      parent?: string;
       /** Where a new session beside this one starts; a scratch one's starts in scratch. */
       startIn?: string;
     };
@@ -248,6 +251,10 @@ export function sessionName(session: Session): string {
   const within = withinWorktree(session);
   const agent = agentLabel(session.agent);
   return within === "" ? agent : `${agent} · ${within}`;
+}
+
+function calledBy(code: string, session: Session | undefined): string {
+  return session?.title ? `${session.title} (${code})` : code;
 }
 
 /** A session's window's name: the name it was given, else the conversation's title as the Chat reads it. */
@@ -435,6 +442,9 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
           unread: session.unread === true,
           stage: stageOf(session),
           at: session.started,
+          ...(session.parent === undefined
+            ? {}
+            : { parent: calledBy(session.parent.code, latest.get(session.parent.code)) }),
           ...inWorktree(session),
           ...(session.scratch ? {} : { startIn: session.worktree }),
         });
@@ -786,9 +796,14 @@ export function need(session: Session): Need | undefined {
   return (state === "fail" || state === "done") && session.unread ? state : undefined;
 }
 
-/** The sessions that need the user: asking something, or with a turn that failed or finished unread, and neither asleep nor closed. */
+/**
+ * The sessions that need the user: asking something, or with a turn that failed
+ * or finished unread, neither asleep nor closed, and with no parent to deal with it.
+ */
 export function needing(sessions: readonly Session[]): Session[] {
-  const kept = listed(sessions).filter((one) => one.state !== "sleeping" && !isClosed(one));
+  const kept = listed(sessions).filter(
+    (one) => one.state !== "sleeping" && !isClosed(one) && !isTended(one),
+  );
   return NEEDS.flatMap((one) => kept.filter((session) => need(session) === one));
 }
 
@@ -798,7 +813,7 @@ export function standing(sessions: readonly Session[]): { waiting: number; worki
   let working = 0;
   for (const session of sessions) {
     const state = sessionState(session);
-    if (state === "wait") waiting++;
+    if (state === "wait") waiting += isTended(session) ? 0 : 1;
     else if (state === "run") working++;
   }
   return { waiting, working };

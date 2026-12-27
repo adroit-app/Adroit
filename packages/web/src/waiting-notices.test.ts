@@ -117,6 +117,20 @@ describe("what the user is told of sessions", () => {
     expect(notices.seen([session("b", { state: "waiting" })])).toHaveLength(1);
   });
 
+  it("leaves a child to its parent, until the parent is not there to deal with it", () => {
+    const needs = [
+      { state: "waiting" },
+      { state: "failed", unread: true },
+      { state: "sleeping", running: false, ending: "finished", unread: true },
+    ] as const;
+    const notices = new WaitingNotices();
+    const all = (present: boolean) =>
+      needs.map((one, at) => session(`c${at}`, { ...one, parent: { code: "p", present } }));
+    notices.seen([]);
+    expect(notices.seen(all(true))).toEqual([]);
+    expect(notices.seen(all(false)).map((one) => one.need)).toEqual(["wait", "fail", "done"]);
+  });
+
   it("names a session by its folder when it has neither title nor code", () => {
     const notices = new WaitingNotices();
     notices.seen([session("a")]);

@@ -496,6 +496,7 @@ function session(
   extra: Partial<Session> = {},
   more: Parameters<typeof fakeConversation>[0] = [],
   asks = false,
+  relatives: Array<Partial<Session>> = [],
 ) {
   const [first] = SESSIONS;
   if (first === undefined) throw new Error("no session to show");
@@ -505,10 +506,11 @@ function session(
     ...(title === undefined ? {} : { title }),
     ...extra,
   };
-  const frame = framed({
-    shown: displayed.id,
-    sessions: SESSIONS.map((one) => (one.id === displayed.id ? displayed : one)),
-  });
+  const listed: Session[] = [
+    ...SESSIONS.map((one) => (one.id === displayed.id ? displayed : one)),
+    ...relatives.map((one) => ({ ...first, waiting: false, id: `s-${one.code}`, ...one })),
+  ];
+  const frame = framed({ shown: displayed.id, sessions: listed });
   FRAMES.set(frame.element, frame);
   if (narrow) {
     frame.toggle("sidebar", false, false);
@@ -528,6 +530,7 @@ function session(
         tab === "messages" || tab === "imported" ? messagesExample(tab === "imported") : undefined,
       peer: (code) =>
         code === "m4h2" ? { name: "Adroit Chat: scroll to a row", go() {} } : undefined,
+      family: { sessions: () => listed, go() {}, setParent: async () => {} },
       timeline:
         tab === "timeline" || (tab === "overview" && extra.state === undefined)
           ? async () => timelineExample()
@@ -732,6 +735,40 @@ export const SessionWithOverview: StoryObj = {
     await partOf(canvasElement, "changed", (part) => part.querySelector(".detail-open pre.diff"));
     await partOf(canvasElement, "links", (part) =>
       titlesIn(part).includes("github.com/EdenEast/nightfox.nvim"),
+    );
+  },
+};
+
+/** A session that manages others, and answers to one itself. */
+export const SessionWithFamily: StoryObj = {
+  render: (_, context) => {
+    const parent = { code: "k7f3", present: true };
+    return session(
+      "overview",
+      context,
+      undefined,
+      false,
+      false,
+      undefined,
+      { parent: { code: "top1", present: true } },
+      [],
+      false,
+      [
+        { code: "top1", title: "Carry the release through", state: "working" },
+        { code: "ch1a", title: "Name the tabs anew", state: "working", parent },
+        { code: "ch2b", title: "Draw a row's place", state: "waiting", waiting: true, parent },
+        { code: "ch3c", title: "Write the notes", state: "idle", ending: "finished", parent },
+      ],
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const family = await partOf(canvasElement, "status", (part) =>
+      part.querySelector<HTMLElement>(".session-family"),
+    );
+    expect(family.textContent).toContain("Carry the release through");
+    expect(family.textContent).toContain("Children3");
+    expect(canvasElement.querySelector(".sidebar-inbox")?.textContent ?? "").not.toContain(
+      "Draw a row's place",
     );
   },
 };

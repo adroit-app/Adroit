@@ -73,7 +73,9 @@ The host also discovers committed records without a notification.
 
 A host also advertises `"requests":true` when it applies live work-request
 grants at handover. Missing or false means it cannot receive work requests;
-clients must refuse them before committing a request to its inbox.
+clients must refuse them before committing a request to its inbox. `"notices":true`
+says likewise that it can take in what the machine tells a
+[parent](families.md) of its children.
 
 Correspondence remains in the machine store when either connection ends.
 The receiving host keeps the native insertion receipt there even while the

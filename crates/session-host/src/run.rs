@@ -367,6 +367,9 @@ pub async fn run(config: Config) -> io::Result<End> {
             acp: config.acp.clone(),
             session: opened.session.clone(),
             read_only: false,
+            notices: correspondence.is_some()
+                && (config.acp.protocol != 2
+                    || opened.initialized["_meta"]["acpAdapter"]["idle"] == 1),
             relays: correspondence.is_some()
                 && (config.acp.protocol != 2
                     || opened.initialized["_meta"]["acpAdapter"]["idle"] == 1),

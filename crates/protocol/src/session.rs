@@ -95,6 +95,9 @@ pub enum SessionReply {
         /// This host preserves window-approved words and direct input order.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         relays: bool,
+        /// This host takes in what a parent is told of its children.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        notices: bool,
     },
     Entry(Entry),
     /// The log no longer holds entries before `first`: the client starts
@@ -390,6 +393,7 @@ mod tests {
                 correspondence: false,
                 requests: false,
                 relays: false,
+                notices: false,
             },
             json!({"op": "hello", "acp": {"protocol": 2, "sdk": "5.6.1"}, "session": "sess-1"}),
         );

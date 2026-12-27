@@ -88,6 +88,18 @@ describe("what a session said with others", () => {
   });
 });
 
+it("tells apart a parent's words, asked for or not, and what the machine told a parent", () => {
+  const told = said(
+    [
+      message(1, ann, me, { kind: "message", handling: "parent" }),
+      message(2, ann, me, { kind: "request", handling: "parent" }),
+      message(3, me, ann, { kind: "notice", handling: "notice" }),
+    ],
+    [],
+  );
+  expect(told[0]?.said.map((one) => one.as)).toEqual(["parent", "parent", "notice"]);
+});
+
 describe("words a session wants to pass on as the user's", () => {
   it("wait on the user with each session they are for, and are counted", () => {
     const told = said([message(1, me, ann)], [proposal(2, me, [ann, bob]), proposal(3, ann, [me])]);
@@ -147,6 +159,16 @@ describe("accepting work", () => {
       true,
       false,
     ]);
+  });
+  it("is from the parent too, unless the user refused it", () => {
+    const parented = { ...policy, opened_by: null, parent: ann };
+    expect(mayAsk(parented, "ann")).toBe(true);
+    expect([grantFor(parented, "ann", true), grantFor(parented, "ann", false)]).toEqual([
+      null,
+      false,
+    ]);
+    const refused = { ...parented, requesters: [{ sender: ann, allowed: false, choice: false }] };
+    expect(mayAsk(refused, "ann")).toBe(false);
   });
   it("keeps no choice where the user goes back to what holds without one", () => {
     expect([grantFor(policy, "ann", true), grantFor(policy, "ann", false)]).toEqual([null, false]);

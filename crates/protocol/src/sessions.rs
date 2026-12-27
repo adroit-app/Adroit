@@ -387,6 +387,16 @@ pub struct SessionActivity {
     pub ending: Option<TurnEnding>,
 }
 
+/// The session another answers to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Parent {
+    /// The conversation's code.
+    pub code: String,
+    /// Whether it is there to be told and to answer: running or asleep, and
+    /// told when it last had to be.
+    pub present: bool,
+}
+
 /// A session as the machine keeps it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
@@ -413,6 +423,9 @@ pub struct Session {
     pub ending: Option<TurnEnding>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unread: bool,
+    /// The session that manages it, whose words count here as the user's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Parent>,
     /// The directory it works in.
     pub cwd: String,
     /// The workspace the tree lists it under: the git repository its
@@ -474,6 +487,7 @@ mod tests {
         (
             Session {
                 profile_revision: None,
+                parent: None,
                 scratch: None,
                 id: "s1".into(),
                 title: None,

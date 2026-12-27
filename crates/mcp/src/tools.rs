@@ -7,7 +7,8 @@ use adroit_protocol::sessions::Session;
 use adroit_protocol::timeline::{Op, Report, Tree};
 use serde_json::{Value, json};
 
-use crate::conversation::messages;
+use crate::conversation::{Message, messages};
+use crate::family::{Child, shown};
 
 /// Where the sessions listed by a tool work; neither filter changes them.
 #[derive(Clone, Copy, Debug, Default)]
@@ -26,6 +27,8 @@ pub struct StartSession<'a> {
     pub worktree: Option<&'a str>,
     pub name: Option<&'a str>,
     pub base: Option<&'a str>,
+    /// Answers to the user alone, rather than to the session starting it.
+    pub independent: bool,
 }
 
 /// What the tools ask of the machine. Errors are told to the agent as they
@@ -49,6 +52,18 @@ pub trait Adroit: crate::TerminalTools {
     /// Starts a session running `agent` in `cwd`, in a new worktree named
     /// `worktree` when one is given; its public retained identity.
     fn start(&self, choices: StartSession<'_>) -> impl Future<Output = Result<Party, String>>;
+    /// The calling conversation's children, or the one `id` names.
+    fn children(&self, id: Option<&str>) -> impl Future<Output = Result<Vec<Child>, String>>;
+    /// Answers the request `question` of the child `id`'s agent as
+    /// `arguments` choose.
+    fn answer_child(
+        &self,
+        id: &str,
+        question: &str,
+        arguments: &Value,
+    ) -> impl Future<Output = Result<(), String>>;
+    /// Brings the child `id` back from its agent's record.
+    fn continue_child(&self, id: &str) -> impl Future<Output = Result<Party, String>>;
     /// Prompts the session `id` with `text`, not waiting for its answer.
     fn prompt(&self, id: &str, text: &str) -> impl Future<Output = Result<(), String>>;
     fn request(
@@ -103,7 +118,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "sessions",
-            "description": "List the machine's Adroit sessions: each one's id, folder, agent, state and recorded opener. The one marked `yours` is the session calling. `opened_by` is the authenticated identity snapshot from when it was opened through MCP, or null when none was recorded.",
+            "description": "List the machine's Adroit sessions: each one's id, folder, agent, state and recorded opener. The one marked `yours` is the session calling. `parent` is the code of the session that manages it, if one does. `opened_by` is the authenticated identity snapshot from when it was opened through MCP, or null when none was recorded.",
             "inputSchema": {"type": "object", "properties": {
                 "repo":{"type":"string", "description":"An absolute folder in the repository to list, across its worktrees."},
                 "dir":{"type":"string", "description":"An absolute folder; include sessions working there or below it."}
@@ -111,7 +126,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "start_session",
-            "description": "Start a new Adroit session and send it a first prompt. Use it for work in a different context or another repository, even when it came up in your own work, unless a session is already on it; what continues your conversation belongs to you and your own subagents. It works beside this one, listed in Adroit without opening in the user's window; it does not answer to you. The prompt arrives as a work request from you, and the receipt reports whether it is taken up.",
+            "description": "Start a new Adroit session and send it a first prompt. Use it for work in a different context or another repository, even when it came up in your own work, unless a session is already on it; what continues your conversation belongs to you and your own subagents. It is listed in Adroit without opening in the user's window. It is your child: your words count there as the user's, and Adroit tells you when its turn ends, with its last answer, and when it asks something, fails or goes quiet, so do not wait for it. The receipt reports whether the prompt is taken up.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -123,14 +138,36 @@ pub fn tools() -> Value {
                     "permissions": {"type":["string","object"],"description":"An acp-adapter native launch permission profile: default, read_only, or a provider-specific custom object. The adapter validates the value; unsupported profiles fail before the first prompt. See acp-adapter's native launch permissions specification."},
                     "worktree": {"type": "string", "description": "A name for a new worktree of the folder's repository to work in, instead of the folder itself."},
                     "name": {"type": "string", "description": "A short initial name for the new session."},
+                    "independent": {"type": "boolean", "description": "True for work the user wants to follow apart from this conversation: it is not your child, does not answer to you and is not reported to you. False when left out."},
                     "base": {"type": "string", "description": "The revision for the new worktree, in its version-control provider's syntax. Requires worktree."},
                 },
                 "required": ["prompt"],
             },
         },
         {
+            "name": "children",
+            "description": "How the sessions you manage stand: each child's state, what its agent asks, the progress of its plan, and for how long a working one was quiet. Read it before telling the user of their progress. With `id`, that child alone with its whole plan.",
+            "inputSchema": {"type": "object", "properties": {"id": id}, "additionalProperties": false},
+        },
+        {
+            "name": "answer_child",
+            "description": "Answer what a child's agent asks, as `children` or Adroit's notice shows it, on the user's behalf: a permission with `option`, the optionId of a choice that holds once; a form with `content`, an object of its fields; or either with `decline`. Allow only what the user asked for, allowed or plainly expects, and ask the user about anything else. What a child asks in words is answered with `send`.",
+            "inputSchema": {"type": "object", "properties": {
+                "id": id,
+                "question": {"type": "string", "description": "The question's id."},
+                "option": {"type": "string"},
+                "content": {"type": "object"},
+                "decline": {"type": "boolean"},
+            }, "required": ["id", "question"], "additionalProperties": false},
+        },
+        {
+            "name": "continue_session",
+            "description": "Bring back a child that was interrupted, failed to run on or was closed, from its agent's record. It waits for what you `send` it next.",
+            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"], "additionalProperties": false},
+        },
+        {
             "name": "send",
-            "description": "Queue a peer message for another Adroit session's next turn. Acceptance does not mean it has run. Read its answer with `read_session`.",
+            "description": "Queue a message for another Adroit session's next turn. It counts as the user's word for your child, and as information for any other. Acceptance does not mean it has run. Read its answer with `read_session`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -251,6 +288,9 @@ pub async fn call(
                     "yours": session.id == caller,
                     "opened_by": null,
                 });
+                if let Some(parent) = &session.parent {
+                    entry["parent"] = json!(parent.code);
+                }
                 if let Some(code) = &session.code {
                     entry["code"] = json!(code);
                     entry["opened_by"] = json!(adroit.opened_by(code).await?);
@@ -264,6 +304,11 @@ pub async fn call(
         }
         "start_session" => {
             let prompt = text(arguments, "prompt")?;
+            let independent = match arguments.get("independent") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(independent)) => *independent,
+                Some(_) => return Err("`independent` is true or false".into()),
+            };
             let agent = optional(arguments, "agent")?;
             let profile = optional(arguments, "profile")?;
             let cwd = match optional(arguments, "cwd")? {
@@ -289,6 +334,7 @@ pub async fn call(
                     worktree: optional(arguments, "worktree")?,
                     name: optional(arguments, "name")?,
                     base: optional(arguments, "base")?,
+                    independent,
                 })
                 .await?;
             let id = &started.session;
@@ -296,11 +342,34 @@ pub async fn call(
                 .request(id, prompt)
                 .await
                 .map_err(|e| format!("the session {id} started, but was not prompted: {e}"))?;
-            let mut answer = json!({"id":id,"code":started.code,"name":started.name,"cwd":started.cwd,"taken_up":receipt.taken_up});
+            let mut answer = json!({"id":id,"code":started.code,"name":started.name,"cwd":started.cwd,"child":!independent,"taken_up":receipt.taken_up});
             if let Some(note) = receipt.note {
                 answer["note"] = json!(note);
             }
             Ok(answer.to_string())
+        }
+        "children" => {
+            let id = optional(arguments, "id")?;
+            let children = adroit.children(id).await?;
+            Ok(children
+                .iter()
+                .map(|child| shown(child, id.is_some()))
+                .collect::<Value>()
+                .to_string())
+        }
+        "answer_child" => {
+            adroit
+                .answer_child(
+                    text(arguments, "id")?,
+                    text(arguments, "question")?,
+                    arguments,
+                )
+                .await?;
+            Ok("Answered.".into())
+        }
+        "continue_session" => {
+            let continued = adroit.continue_child(text(arguments, "id")?).await?;
+            serde_json::to_string(&continued).map_err(|error| error.to_string())
         }
         "send" => {
             let to = text(arguments, "to")?;
@@ -349,22 +418,8 @@ pub async fn call(
                     .filter(|last| *last > 0)
                     .ok_or("`last` is a count of messages, from 1")?,
             };
-            // Read further back until a message before those shown is seen,
-            // so the first shown is whole, or the log has no more.
-            let mut count = last.saturating_mul(LOGGED_PER_MESSAGE);
-            let said = loop {
-                let logged = adroit.logged(id, count).await?;
-                let said = messages(&logged);
-                if said.len() as u64 > last || (logged.len() as u64) < count || count >= MOST_LOGGED
-                {
-                    break said;
-                }
-                count = count.saturating_mul(4).min(MOST_LOGGED);
-            };
-            let skip = said
-                .len()
-                .saturating_sub(usize::try_from(last).unwrap_or(usize::MAX));
-            let shown: Vec<Value> = said[skip..]
+            let said = said(adroit, id, last).await?;
+            let shown: Vec<Value> = said
                 .iter()
                 .map(|message| json!({"from": message.from.name(), "text": message.text}))
                 .collect();
@@ -414,7 +469,26 @@ pub async fn call(
     }
 }
 
-fn state(session: &Session) -> &'static str {
+/// The last `last` messages of the session `id`'s conversation.
+pub async fn said(adroit: &impl Adroit, id: &str, last: u64) -> Result<Vec<Message>, String> {
+    // Read further back until a message before those shown is seen, so the
+    // first shown is whole, or the log has no more.
+    let mut count = last.saturating_mul(LOGGED_PER_MESSAGE);
+    let mut said = loop {
+        let logged = adroit.logged(id, count).await?;
+        let said = messages(&logged);
+        if said.len() as u64 > last || (logged.len() as u64) < count || count >= MOST_LOGGED {
+            break said;
+        }
+        count = count.saturating_mul(4).min(MOST_LOGGED);
+    };
+    let skip = said
+        .len()
+        .saturating_sub(usize::try_from(last).unwrap_or(usize::MAX));
+    Ok(said.split_off(skip))
+}
+
+pub(crate) fn state(session: &Session) -> &'static str {
     use adroit_protocol::sessions::{SessionState, TurnEnding};
     if let Some(state) = session.state {
         return match state {
@@ -507,9 +581,13 @@ pub(crate) mod tests {
                 worktree,
                 name,
                 base,
+                independent,
             } = choices;
             let agent = agent.unwrap_or("default");
             let mut description = format!("start {cwd} {agent} {worktree:?}");
+            if independent {
+                description.push_str(" independent");
+            }
             if profile.is_some() {
                 description.push_str(&format!(" profile={profile:?}"));
             }
@@ -529,6 +607,34 @@ pub(crate) mod tests {
                 name: name.map(str::to_string),
                 cwd: cwd.into(),
             })
+        }
+        async fn children(&self, id: Option<&str>) -> Result<Vec<Child>, String> {
+            self.asked.borrow_mut().push(format!("children {id:?}"));
+            Ok(self
+                .sessions
+                .iter()
+                .map(|session| Child {
+                    session: session.clone(),
+                    quiet_seconds: None,
+                    asks: Vec::new(),
+                    plan: Vec::new(),
+                })
+                .collect())
+        }
+        async fn answer_child(
+            &self,
+            id: &str,
+            question: &str,
+            arguments: &Value,
+        ) -> Result<(), String> {
+            self.asked
+                .borrow_mut()
+                .push(format!("answer {id} {question} {}", arguments["option"]));
+            Ok(())
+        }
+        async fn continue_child(&self, id: &str) -> Result<Party, String> {
+            self.asked.borrow_mut().push(format!("continue {id}"));
+            Err(format!("{id} is no child of this session"))
         }
         async fn prompt(&self, id: &str, text: &str) -> Result<(), String> {
             self.asked.borrow_mut().push(format!("prompt {id} {text}"));
@@ -616,6 +722,7 @@ pub(crate) mod tests {
     pub(crate) fn session(id: &str, running: bool, waiting: bool) -> Session {
         Session {
             profile_revision: None,
+            parent: None,
             scratch: None,
             title: None,
             code: None,
@@ -756,8 +863,41 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(
             started,
-            json!({"id":"new","code":"abcd","name":"Inspect retry","cwd":"/src/target","taken_up":false,"note":"information only"})
+            json!({"id":"new","code":"abcd","name":"Inspect retry","cwd":"/src/target","child":true,"taken_up":false,"note":"information only"})
         );
+    }
+
+    #[tokio::test]
+    async fn a_started_session_is_a_child_unless_the_user_follows_it_apart() {
+        let fake = Fake::default();
+        let started = run(
+            &fake,
+            "start_session",
+            json!({"cwd":"/src/target","prompt":"Work","independent":true}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(started["child"], false);
+        assert_eq!(
+            fake.asked.borrow()[0],
+            "start /src/target default None independent"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_listed_session_names_the_one_that_manages_it() {
+        let fake = Fake {
+            sessions: vec![Session {
+                parent: Some(adroit_protocol::sessions::Parent {
+                    code: "abcd".into(),
+                    present: true,
+                }),
+                ..session("child", true, false)
+            }],
+            ..Fake::default()
+        };
+        let listed = run(&fake, "sessions", json!({})).await.unwrap();
+        assert_eq!(listed[0]["parent"], "abcd");
     }
 
     #[tokio::test]
@@ -854,7 +994,7 @@ pub(crate) mod tests {
 
         assert_eq!(
             started,
-            json!({"id":"new","code":"abcd","name":null,"cwd":"/src/me","taken_up":false,"note":"information only"})
+            json!({"id":"new","code":"abcd","name":null,"cwd":"/src/me","child":true,"taken_up":false,"note":"information only"})
         );
         assert_eq!(
             *fake.asked.borrow(),

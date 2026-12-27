@@ -31,6 +31,7 @@ async fn answer(shared: &crate::serve::Shared, request: Request) -> Result<Reply
     let target = match &request {
         Request::Read { session }
         | Request::Grant { session, .. }
+        | Request::Parent { session, .. }
         | Request::Configure { session, .. } => session,
     };
     let recipient = shared.sessions.conversation_code(target)?;
@@ -56,6 +57,13 @@ async fn answer(shared: &crate::serve::Shared, request: Request) -> Result<Reply
     } else {
         None
     };
+    let parent = match &request {
+        Request::Parent {
+            parent: Some(parent),
+            ..
+        } => Some(shared.sessions.party(parent)?),
+        _ => None,
+    };
     let store = shared.correspondence.clone();
     let source = shared.requests.clone();
     tokio::task::spawn_blocking(move || {
@@ -68,6 +76,11 @@ async fn answer(shared: &crate::serve::Shared, request: Request) -> Result<Reply
                     allowed,
                 )
                 .map_err(|_| "the work grant could not be saved".to_string())?,
+            Request::Parent { .. } => match &parent {
+                Some(parent) => store.adopt(&recipient, parent),
+                None => store.let_go(&recipient),
+            }
+            .map_err(|error| error.to_string())?,
             Request::Configure { key, value, .. } => source
                 .as_ref()
                 .ok_or("this machine has no writable delegation settings")?
@@ -82,6 +95,9 @@ async fn answer(shared: &crate::serve::Shared, request: Request) -> Result<Reply
             opened_by: store
                 .opened_by(&recipient)
                 .map_err(|_| "the opener could not be read")?,
+            parent: store
+                .parent_of(&recipient)
+                .map_err(|_| "the parent could not be read")?,
             requesters: store
                 .requesters(&recipient)
                 .map_err(|_| "the work grants could not be read")?,

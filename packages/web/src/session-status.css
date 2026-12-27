@@ -1,8 +1,11 @@
 /* How a session stands: the first thing read in its details. */
-.session-status {
+.session-status,
+.session-status-parts {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.session-status {
   padding: 14px 16px 12px;
 }
 .session-status[hidden] {
@@ -75,4 +78,55 @@
 .session-status-answer:hover {
   background: var(--raised);
   color: var(--text);
+}
+.session-family > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.session-family .problem[hidden] {
+  display: none;
+}
+.session-family-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.session-family-head:not(:first-child) {
+  margin-top: 8px;
+}
+.session-family-head h4 {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.session-family-head .talk-more {
+  margin-left: auto;
+}
+.session-family-gone {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.session-relative {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 26px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+}
+.session-relative:hover {
+  background: var(--raised);
 }

@@ -2054,6 +2054,8 @@ fn session(
         .then(|| record.closed.or_else(|| last_written(dir, &record.id)))
         .flatten();
     Session {
+        // The server knows, and names it in what it lists.
+        parent: None,
         closed,
         scratch: grouping.and_then(|grouping| grouping.place(Path::new(&record.cwd))),
         title: crate::labels::title(dir, &record.id),

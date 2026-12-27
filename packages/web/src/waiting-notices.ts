@@ -2,7 +2,7 @@
 // on the user, and one whose turn completed or failed unread.
 
 import { STATES } from "./session-status.ts";
-import type { Session } from "./sessions.ts";
+import { isTended, type Session } from "./sessions.ts";
 import { baseName, type Need, need } from "./tree-rows.ts";
 
 export interface WaitingNotice {
@@ -15,6 +15,8 @@ export interface WaitingNotice {
 
 /** One that finished and went straight to sleep needs a look as well, though it is not kept in sight. */
 function needOf(session: Session): Need | undefined {
+  // Its parent is told of it, and tells the user what they should know.
+  if (isTended(session)) return undefined;
   const finished = session.state === "sleeping" && session.ending === "finished" && session.unread;
   return finished ? "done" : need(session);
 }

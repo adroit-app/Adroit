@@ -2,6 +2,8 @@
 //! the server and its sessions running.
 
 mod common;
+#[path = "mcp/family.rs"]
+mod family;
 #[path = "mcp/terminal_tools.rs"]
 mod terminal_tools;
 
@@ -287,7 +289,7 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     let (started, failed) = mcp
         .call(
             "start_session",
-            json!({"prompt": "Hello there", "cwd": project, "agent": "fake", "name": "Investigate retry 日本語", "worktree":"review-base", "base":base}),
+            json!({"prompt": "Hello there", "cwd": project, "agent": "fake", "name": "Investigate retry 日本語", "worktree":"review-base", "base":base, "independent":true}),
         )
         .await;
     assert!(!failed, "{started}");
@@ -333,7 +335,7 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
         json!({"code": listed[1]["code"], "session": "calling", "name": null, "cwd": dir.path()});
     assert_eq!(
         serde_json::from_str::<Value>(&started).unwrap(),
-        json!({"id":id,"code":code,"name":"Investigate retry 日本語","cwd":cwd,"taken_up":true})
+        json!({"id":id,"code":code,"name":"Investigate retry 日本語","cwd":cwd,"child":false,"taken_up":true})
     );
     assert_eq!(listed[0]["opened_by"], opened_by);
     assert_eq!(listed[1]["opened_by"], Value::Null);

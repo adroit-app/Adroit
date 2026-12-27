@@ -24,8 +24,12 @@ A workspace holds every session Adroit runs in it. When the workspace is a git
 or jj repository, its worktrees divide it: each session sits under the
 worktree it runs in. When a line of work turns up that you will want to steer
 yourself, a session can open it as a session beside it, usually in a worktree
-of its own, with a first prompt that carries what it needs. That session
-answers to you, not to the one that opened it.
+of its own, with a first prompt that carries what it needs.
+
+The session that opens others manages them for you: it is told how each comes
+along, answers what they ask as you would have it, and tells you what you need
+to know. You can carry work over several repositories by talking with that one
+session, and step into any of the others when you want to.
 
 When you work in contexts you keep apart, such as an employer's work and your
 own, a machine holds an **environment** for each, with sessions, agents and

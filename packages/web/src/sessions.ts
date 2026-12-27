@@ -6,6 +6,13 @@ import type { ScratchPlace } from "./folders.ts";
 import { keepWatch } from "./kept-watch.ts";
 import type { SessionProcess } from "./processes.ts";
 
+/** The session another answers to. */
+export interface Parent {
+  code: string;
+  /** Whether it is there to be told and to answer: running, or asleep. */
+  present: boolean;
+}
+
 export interface Session {
   scratch?: ScratchPlace;
   id: string;
@@ -27,6 +34,8 @@ export interface Session {
   /** How its last turn ended while it is idle or sleeps: asking the user, or with nothing planned left to do. */
   ending?: "asked" | "finished";
   unread?: boolean;
+  /** The session that manages it, whose words count here as the user's. */
+  parent?: Parent;
   cwd: string;
   /** The git repository the session works in, by its main worktree, or else its directory. */
   workspace: string;
@@ -55,6 +64,11 @@ export function hasEnded(session: Pick<Session, "running" | "state">): boolean {
  */
 export function isClosed(session: Pick<Session, "running" | "state">): boolean {
   return !session.running && (session.state === "stopped" || session.state === "released");
+}
+
+/** Whether its parent is there to deal with what it needs, so that the user need not. */
+export function isTended(session: Pick<Session, "parent">): boolean {
+  return session.parent?.present === true;
 }
 
 /** What can be done to a session: put to sleep or closed while it runs, closed while it rests, deleted once closed. */

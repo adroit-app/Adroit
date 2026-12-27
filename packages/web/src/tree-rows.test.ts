@@ -724,6 +724,23 @@ describe("treeRows", () => {
   });
 });
 
+it("tells on a child's row what its parent is called, or its code where that is not known", () => {
+  const rows = treeRows(
+    [
+      session({ id: "p", code: "k5m6", title: "Plan the release" }),
+      session({ id: "a", code: "a1a1", parent: { code: "k5m6", present: true } }),
+      session({ id: "b", code: "b1b1", parent: { code: "gone", present: false } }),
+    ],
+    { machine: "mac", filter: "", now: NOW, turned: new Map() },
+  );
+  const parents = new Map(
+    rows.flatMap((one) => (one.kind === "session" ? [[one.id, one.parent]] : [])),
+  );
+  expect(parents.get("p")).toBeUndefined();
+  expect(parents.get("a")).toBe("Plan the release (k5m6)");
+  expect(parents.get("b")).toBe("gone");
+});
+
 describe("standing", () => {
   it("counts the sessions waiting on the user and those working", () => {
     expect(
@@ -885,6 +902,16 @@ describe("the sessions that need the user", () => {
       session({ id: "after", code: "k5m6", started: 2, running: true, state: "working" }),
     ];
     expect(ids(sessions)).toEqual([]);
+  });
+
+  it("leave out a child, whose parent deals with it, unless the parent is not there", () => {
+    const asks = { running: true, state: "waiting", waiting: true } as const;
+    const sessions = [
+      session({ ...asks, id: "tended", parent: { code: "p", present: true } }),
+      session({ ...asks, id: "left", parent: { code: "p", present: false } }),
+    ];
+    expect(ids(sessions)).toEqual(["left"]);
+    expect(standing(sessions).waiting).toBe(1);
   });
 
   it("leave out a temporary scratch session that ended, as the tree does", () => {
