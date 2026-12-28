@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@adroit-app/chat-core": "0.27.1",
-    "@adroit-app/chat-ui": "0.27.1",
+    "@adroit-app/chat-core": "0.28.0",
+    "@adroit-app/chat-ui": "0.28.0",
     "@arto-app/markdown": "0.51.2",
     "monaco-editor": "0.58.0",
     "smol-toml": "1.9.1",
