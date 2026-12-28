@@ -1381,6 +1381,7 @@ async fn an_agent_reads_a_stopped_conversation_even_if_its_host_ends_during_the_
         requests: false,
         relays: false,
         notices: false,
+        progress: false,
     };
     std::fs::write(
         sessions.join("stopped.host.json"),
@@ -2185,4 +2186,106 @@ async fn a_client_that_links_while_the_server_still_prepares_is_admitted_once_it
         .await
         .unwrap();
     assert!(recv(&mut stream).await.unwrap().is_some());
+}
+
+/// A link of the agent of the session `calling`, whose host listens already.
+async fn calling(state: &Path) -> Connection {
+    let identity = Identity::generate();
+    let secret: String = identity
+        .secret()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    std::fs::write(state.join("sessions/calling.json"), serde_json::json!({"id":"calling","cwd":"/work","agent":"test","started":0,"mcp_secret":secret,"pid":std::process::id()}).to_string()).unwrap();
+    agent_link(state, &identity).await.unwrap()
+}
+
+async fn ask_for_progress(connection: &Connection, file: &Path, thread: &str) -> serde_json::Value {
+    let mut stream = connection.open("mcp").unwrap();
+    stream.send(serde_json::json!({"id":1,"method":"tools/call","params":{"name":"progress","arguments":{"title":"Convert","file":file,"total":2},"_meta":{"threadId":thread}}}).to_string()).await.unwrap();
+    stream.finish();
+    let answer: serde_json::Value =
+        serde_json::from_slice(&recv(&mut stream).await.unwrap().unwrap()).unwrap();
+    answer["result"].clone()
+}
+
+#[tokio::test]
+async fn an_agent_s_own_conversation_starts_a_progress_row_in_it_and_is_told_nothing_of_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let _operator = link(&state).await;
+    start_host(&state.join("sessions"), "calling");
+    wait_for(&state.join("sessions/calling.sock")).await;
+    let agent = calling(&state).await;
+    let log = || std::fs::read_to_string(state.join("sessions/calling.jsonl")).unwrap();
+
+    let file = dir.path().join("progress");
+    let denied = ask_for_progress(&agent, &file, "child").await;
+    assert_eq!(denied["isError"], true);
+    assert!(!log().contains("adroit-progress-"));
+
+    std::fs::write(&file, "! told to the user\n").unwrap();
+    let answer = ask_for_progress(&agent, &file, "fake-1").await;
+    assert_eq!(answer["isError"], false, "{answer}");
+    let text = answer["content"][0]["text"].as_str().unwrap();
+    assert!(!text.contains("told to the user"), "{text}");
+    let shown: serde_json::Value = serde_json::from_str(text).unwrap();
+    assert_eq!(shown["updated"], false);
+    assert!(log().contains(shown["id"].as_str().unwrap()));
+    for _ in 0..250 {
+        if log().contains("told to the user") {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the row never showed what the script wrote");
+}
+
+#[tokio::test]
+async fn a_host_that_cannot_show_progress_is_not_asked_to_and_the_agent_is_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    tokio::spawn(serve(config(&state)));
+    let _operator = link(&state).await;
+    std::fs::create_dir_all(state.join("sessions")).unwrap();
+    let listener = tokio::net::UnixListener::bind(state.join("sessions/calling.sock")).unwrap();
+    let (heard, mut asked) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let heard = heard.clone();
+            tokio::spawn(async move {
+                let (read, mut write) = stream.into_split();
+                let mut lines = tokio::io::BufReader::new(read).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let op =
+                        serde_json::from_str::<serde_json::Value>(&line).unwrap()["op"].clone();
+                    let reply = match op.as_str() {
+                        Some("status") => {
+                            serde_json::json!({"op":"status","waiting":false,"last":0})
+                        }
+                        Some("subscribe") => {
+                            serde_json::json!({"op":"hello","acp":{"protocol":2,"sdk":"old"},"session":"fake-1"})
+                        }
+                        _ => {
+                            let _ = heard.send(line);
+                            return;
+                        }
+                    };
+                    write
+                        .write_all(format!("{reply}\n").as_bytes())
+                        .await
+                        .unwrap();
+                }
+            });
+        }
+    });
+    let agent = calling(&state).await;
+
+    let refused = ask_for_progress(&agent, &dir.path().join("progress"), "fake-1").await;
+
+    assert_eq!(refused["isError"], true);
+    let reason = refused["content"][0]["text"].as_str().unwrap();
+    assert!(reason.contains("older than progress rows"), "{reason}");
+    assert!(asked.try_recv().is_err());
 }

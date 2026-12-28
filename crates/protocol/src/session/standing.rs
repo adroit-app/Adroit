@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use super::{Entry, SessionReply};
+use super::{Entry, SessionReply, progress_row};
 
 /// What `standing` follows of one transcript, the session's or a subagent's.
 #[derive(Default)]
@@ -120,7 +120,17 @@ pub fn standing<'a>(
     let mut transcripts: BTreeMap<&str, Following> = BTreeMap::new();
     let mut at_work = BTreeSet::new();
     for &(entry, of, update, kind) in &updates {
-        transcripts.entry(of).or_default().hear(entry, update, kind);
+        let following = transcripts.entry(of).or_default();
+        // The host's own, which runs on whatever the agent says of its work.
+        if let Some(id) = progress_row(update) {
+            if update["status"] == "in_progress" {
+                latest.insert(("progress", Some(id)), entry);
+            } else {
+                latest.remove(&("progress", Some(id)));
+            }
+            continue;
+        }
+        following.hear(entry, update, kind);
         if of != session {
             if kind == "state_update" {
                 if update["state"] == "idle" {
@@ -242,6 +252,38 @@ mod tests {
         assert_eq!(seqs(14), vec![1, 3, 4, 5, 6, 9]);
         assert_eq!(seqs(8), vec![1, 3, 4, 5, 6, 7]);
         assert_eq!(seqs(1), Vec::<u64>::new());
+    }
+
+    #[test]
+    fn what_stands_tells_the_latest_of_each_progress_row_still_running_once_the_turn_is_over() {
+        let own = |update: Value| json!({"method": "session/update", "params": {"sessionId": "s1", "update": update}});
+        let row = |id: &str, status: &str| {
+            own(
+                json!({"sessionUpdate": "tool_call_update", "toolCallId": format!("adroit-progress-{id}"), "status": status}),
+            )
+        };
+        let log: Vec<Entry> = [
+            row("a", "in_progress"),
+            row("b", "in_progress"),
+            row("a", "in_progress"),
+            row("b", "completed"),
+            own(json!({"sessionUpdate": "state_update", "state": "idle", "background": []})),
+            row("a", "in_progress"),
+            own(json!({"sessionUpdate": "agent_message_chunk"})),
+        ]
+        .into_iter()
+        .zip(1..)
+        .map(|(acp, seq)| Entry { seq, at: 0, acp })
+        .collect();
+        let seqs = |before| match standing(&log, "s1", before) {
+            SessionReply::Standing { entries } => {
+                entries.iter().map(|entry| entry.seq).collect::<Vec<_>>()
+            }
+            other => panic!("expected what stands, got {other:?}"),
+        };
+
+        assert_eq!(seqs(8), vec![5, 6]);
+        assert_eq!(seqs(4), vec![2, 3]);
     }
 
     #[test]

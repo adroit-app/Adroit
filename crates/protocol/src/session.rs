@@ -22,6 +22,17 @@ use serde_json::Value;
 
 pub use standing::*;
 
+/// How the ACP tool call ids of the host's own progress rows begin. Each entry
+/// of one says the whole row, so a later one leaves nothing of it to tell.
+pub const PROGRESS_ROW: &str = "adroit-progress-";
+
+/// The id of the progress row `update` shows, when it shows one.
+fn progress_row(update: &Value) -> Option<&str> {
+    update["toolCallId"]
+        .as_str()
+        .filter(|id| id.starts_with(PROGRESS_ROW))
+}
+
 /// The revision of ACP a session host speaks, as it names it when a client
 /// subscribes: the protocol's major version and the SDK release it is built
 /// with, since v2 changes between SDK releases until it is stable.
@@ -98,6 +109,9 @@ pub enum SessionReply {
         /// This host takes in what a parent is told of its children.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         notices: bool,
+        /// This host follows a script's progress into a row of the conversation.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        progress: bool,
     },
     Entry(Entry),
     /// The log no longer holds entries before `first`: the client starts
@@ -157,16 +171,33 @@ pub enum SessionReply {
 pub const MOST_EARLIER: u32 = 512;
 
 /// The answer to `earlier` from `log`, oldest first: of the entries before
-/// `before`, the latest `most`.
+/// `before`, the latest `most`, with only the first and the latest of each
+/// progress row, as a script can log thousands.
 pub fn earlier<'a>(
     log: impl IntoIterator<Item = &'a Entry>,
     before: u64,
     most: u32,
 ) -> SessionReply {
+    fn row(entry: &Entry) -> Option<&str> {
+        progress_row(&entry.acp["params"]["update"])
+    }
     let most = most.min(MOST_EARLIER) as usize;
     let mut entries = std::collections::VecDeque::with_capacity(most.min(1024));
     let mut more = false;
-    for entry in log.into_iter().take_while(|entry| entry.seq < before) {
+    let log: Vec<&Entry> = log
+        .into_iter()
+        .take_while(|entry| entry.seq < before)
+        .collect();
+    let mut rows = std::collections::BTreeMap::new();
+    for entry in &log {
+        if let Some(id) = row(entry) {
+            rows.entry(id).or_insert((entry.seq, 0)).1 = entry.seq;
+        }
+    }
+    let told = |entry: &&Entry| {
+        row(entry).is_none_or(|id| rows[id].0 == entry.seq || rows[id].1 == entry.seq)
+    };
+    for entry in log.iter().copied().filter(told) {
         if entries.len() == most {
             more = true;
             entries.pop_front();
@@ -311,6 +342,36 @@ mod tests {
     }
 
     #[test]
+    fn earlier_tells_a_progress_row_by_its_first_and_latest_entries_alone() {
+        let row = |id: &str| json!({"params": {"update": {"toolCallId": id}}});
+        let log: Vec<Entry> = [
+            json!(1),
+            row("adroit-progress-a"),
+            row("adroit-progress-a"),
+            row("adroit-progress-b"),
+            row("agent's own"),
+            row("agent's own"),
+            row("agent's own"),
+            row("adroit-progress-a"),
+            row("adroit-progress-a"),
+        ]
+        .into_iter()
+        .zip(1..)
+        .map(|(acp, seq)| Entry { seq, at: 0, acp })
+        .collect();
+        let seqs = |before, most| match earlier(&log, before, most) {
+            SessionReply::Earlier { entries, more } => (
+                entries.iter().map(|entry| entry.seq).collect::<Vec<_>>(),
+                more,
+            ),
+            other => panic!("expected earlier, got {other:?}"),
+        };
+
+        assert_eq!(seqs(10, 9), (vec![1, 2, 4, 5, 6, 7, 9], false));
+        assert_eq!(seqs(9, 6), (vec![2, 4, 5, 6, 7, 8], true));
+    }
+
+    #[test]
     fn what_stands_is_asked_from_before_an_entry_and_told_as_entries() {
         round_trip_request(
             SessionRequest::Standing { before: 40 },
@@ -394,6 +455,7 @@ mod tests {
                 requests: false,
                 relays: false,
                 notices: false,
+                progress: false,
             },
             json!({"op": "hello", "acp": {"protocol": 2, "sdk": "5.6.1"}, "session": "sess-1"}),
         );

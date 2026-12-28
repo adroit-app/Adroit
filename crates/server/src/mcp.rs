@@ -246,6 +246,7 @@ impl Machine {
             requests: false,
             relays: false,
             notices: false,
+            progress: false,
         };
         replies.send(&SessionRequest::Status).await?;
         let last = loop {
@@ -262,6 +263,7 @@ impl Machine {
                 requests,
                 relays,
                 notices,
+                progress,
                 ..
             } = replies.next().await?
             {
@@ -269,6 +271,7 @@ impl Machine {
                 replies.requests = requests;
                 replies.relays = relays;
                 replies.notices = notices;
+                replies.progress = progress;
                 return Ok((replies, session));
             }
         }
@@ -708,6 +711,25 @@ impl Adroit for Machine {
             .map_err(|error| error.to_string())
     }
 
+    async fn progress(
+        &self,
+        title: &str,
+        file: &str,
+        total: Option<u64>,
+    ) -> Result<adroit_protocol::session::host::Shown, String> {
+        let (replies, _) =
+            tokio::time::timeout(Duration::from_secs(5), self.subscribe(&self.own, 0, false))
+                .await
+                .map_err(|_| "the session host did not answer in time".to_string())??;
+        if !replies.progress {
+            return Err("this session's host is older than progress rows and cannot show one until it is restarted; go on without it".into());
+        }
+        self.shared
+            .sessions
+            .show_progress(&self.own, title, file, total)
+            .await
+    }
+
     async fn rename(&self, id: &str, name: &str) -> Result<String, String> {
         if id != self.own {
             return Err("a session can only name itself".into());
@@ -820,6 +842,7 @@ struct Replies {
     requests: bool,
     relays: bool,
     notices: bool,
+    progress: bool,
 }
 
 impl Replies {

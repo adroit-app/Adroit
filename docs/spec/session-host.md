@@ -19,8 +19,53 @@ answer to `status` carries `"standing":true`. The host answers that client
 alone with `{"op":"standing","entries":[…]}`, oldest first: the latest entry
 before the one named for each thing the session keeps until it is told anew,
 such as its options, title, plans and whether it is running, with what was
-told of the tools, subagents and terminals still at work. Asking needs no
+told of the tools, subagents and terminals still at work, and the latest state
+of each [progress row](progress.md) still running. Asking needs no
 subscription, keeps no session awake and wakes none that sleeps.
+
+`{"op":"earlier","before":<entry number>,"most":<count>}` reads the entries
+before the one named, a page at a time. Of a progress row it tells only the
+first entry and the latest, as each says the whole of the row.
+
+## Progress rows
+
+A host that can follow a script's [progress](progress.md) advertises
+`"progress":true` in its `hello`. The machine starts a row on a connection of
+its own, never through a client's stream:
+
+```json
+{"op":"host_progress","title":"Convert images","file":"/tmp/run/progress","total":840}
+```
+
+`total` is optional. The private reply names the row, or says why there is none:
+
+```json
+{"op":"host_progress_shown","id":"adroit-progress-5f0c…","updated":false}
+{"op":"host_progress_refused","reason":"…"}
+```
+
+A host without `progress` must not be sent the request; it closes the
+connection. The host logs the row as ACP `session/update` notifications for a
+tool call of its own, whose `toolCallId` starts with `adroit-progress-`. In
+ACP v2 every one is a `tool_call_update`; in v1 the first is a `tool_call`.
+Each carries `title`, `kind`, `status` and the whole of the row, so that the
+latest alone suffices:
+
+```json
+{"sessionUpdate":"tool_call_update","toolCallId":"adroit-progress-5f0c…",
+ "title":"Convert images","kind":"other","status":"in_progress",
+ "_meta":{"adroitChat":{"progress":{"done":12,"failed":1,"total":840,
+   "now":"cat.png","failures":["dog.png"],
+   "startedAt":1766999940000,"at":1767000000000}}}}
+```
+
+`done` and `failed` count items, `total` is a positive count or null, `now` is
+text or null. `startedAt` is when the row started, and `at` when a line was
+last read from the script, or the start before any was, both in milliseconds
+since the Unix epoch. `failures`, there once
+an item with a name failed, holds at most 100 names. The last entry's status
+is `completed`, or `failed` when items failed or when `progress` also carries
+`"stopped":true`: the row ended before the script said it was through.
 
 ## Prompt queue
 
@@ -262,9 +307,9 @@ can retry the same checkpoint. An unknown or invalid journal is refused.
 
 ## Sleeping and waking
 
-A supervised host can sleep after continuous idle time. It must retain a
-valid checkpoint and drain every relay that supports handoff before its
-processes stop. An older relay prevents sleeping while it stays connected.
+A supervised host can sleep after continuous idle time, during which no
+progress row runs. It must retain a valid checkpoint and drain every relay
+that supports handoff before its processes stop. An older relay prevents sleeping while it stays connected.
 The conversation remains available under the same session id and code.
 
 Sleeping differs from a user stop. New input wakes a sleeping conversation

@@ -314,6 +314,7 @@ dependencies = [
  "adroit-chat",
  "adroit-delegation",
  "adroit-protocol",
+ "libc",
  "pulldown-cmark",
  "serde",
  "serde_json",

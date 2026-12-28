@@ -18,6 +18,13 @@ use crate::router::{ClientId, Route, Router};
 /// acp-adapter's notice of what its queue holds; each one says all of it.
 const QUEUE_CHANGED: &str = "_acp-adapter/queue/changed";
 
+/// Why a session with a progress row running does not sleep: the row would end.
+const PROGRESS_RUNS: &str = "a progress row in it still runs, which ends once its script says `done` or its file is removed";
+
+#[cfg(test)]
+#[path = "hub/progress_tests.rs"]
+mod progress_tests;
+
 #[cfg(test)]
 #[path = "hub/timeline_tests.rs"]
 mod timeline_tests;
@@ -59,6 +66,8 @@ pub struct Hub {
     stored_work: bool,
     inbox_poll_at: u64,
     delivering: Option<String>,
+    /// The progress rows still running.
+    progress: BTreeSet<String>,
 }
 
 impl Hub {
@@ -85,6 +94,7 @@ impl Hub {
             stored_work: false,
             inbox_poll_at: 0,
             delivering: None,
+            progress: BTreeSet::new(),
         }
     }
 
@@ -625,6 +635,37 @@ impl Hub {
         activity
     }
 
+    /// Shows a progress row anew. It is the host's word and not the agent's: it
+    /// says nothing of the agent's turn.
+    pub(crate) fn show_progress(
+        &mut self,
+        crate::progress::Update { id, fields }: crate::progress::Update,
+        at: u64,
+    ) -> io::Result<Vec<Out>> {
+        let first = if fields["status"] == "in_progress" {
+            self.progress.insert(id.clone())
+        } else {
+            self.progress.remove(&id);
+            false
+        };
+        // ACP v2 creates a tool call with its first update.
+        let kind = if first && self.acp.protocol == 1 {
+            "tool_call"
+        } else {
+            "tool_call_update"
+        };
+        let mut update = json!({"sessionUpdate": kind, "toolCallId": id});
+        if let (Some(update), Value::Object(fields)) = (update.as_object_mut(), fields) {
+            update.extend(fields);
+        }
+        self.log(
+            at,
+            json!({"jsonrpc":"2.0","method":"session/update","params":{
+                "sessionId":self.session,"update":update
+            }}),
+        )
+    }
+
     pub(crate) fn await_user(&mut self) -> bool {
         self.activity.await_user()
     }
@@ -645,6 +686,7 @@ impl Hub {
             && self.enqueued.is_none()
             && self.queue_probe.is_none()
             && self.activity.checkpoint_candidate()
+            && self.progress.is_empty()
             && !self.router.is_waiting()
             && !self.router.has_pending()
     }
@@ -662,6 +704,8 @@ impl Hub {
             Some("its agent has work running in the background")
         } else if self.router.has_pending() || !self.activity.checkpoint_candidate() {
             Some("its agent is working")
+        } else if !self.progress.is_empty() {
+            Some(PROGRESS_RUNS)
         } else {
             None
         }
@@ -676,6 +720,8 @@ impl Hub {
             Some("it has input queued")
         } else if self.activity.status().background {
             Some("its agent has work running in the background")
+        } else if !self.progress.is_empty() {
+            Some(PROGRESS_RUNS)
         } else {
             None
         }
@@ -734,6 +780,7 @@ impl Hub {
                 requests: self.correspondence(),
                 relays: self.correspondence(),
                 notices: self.correspondence(),
+                progress: true,
             },
         )];
         if let Some(first) = replay.truncated {
@@ -1274,6 +1321,7 @@ mod tests {
                         requests: false,
                         relays: false,
                         notices: false,
+                        progress: true,
                     }
                 ),
                 Out::Client(client, SessionReply::CaughtUp { last: 0 }),
@@ -1303,6 +1351,7 @@ mod tests {
                         requests: false,
                         relays: false,
                         notices: false,
+                        progress: true,
                     }
                 ),
                 Out::Client(client, entry(2, update(2))),

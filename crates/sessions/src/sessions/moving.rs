@@ -479,16 +479,32 @@ pub(super) fn plain(id: &str) -> bool {
 /// Asks the host listening on `socket` to sleep, and answers once it says
 /// it has, or with `after_turn`, that it will.
 pub(super) async fn ask_to_sleep(socket: &Path, after_turn: bool) -> Result<(), String> {
-    ask_host(socket, &host::Request::Sleep { after_turn }).await
+    ask_host(socket, &host::Request::Sleep { after_turn })
+        .await
+        .map(|_| ())
 }
 
 /// Tells the host listening on `socket` that its agent needs the user once
 /// its turn is over.
 pub(super) async fn await_user(socket: &Path) -> Result<(), String> {
-    ask_host(socket, &host::Request::AwaitUser).await
+    ask_host(socket, &host::Request::AwaitUser)
+        .await
+        .map(|_| ())
 }
 
-async fn ask_host(socket: &Path, request: &host::Request) -> Result<(), String> {
+/// Has the host listening on `socket` show a script's progress.
+pub(super) async fn show_progress(
+    socket: &Path,
+    request: &host::Request,
+) -> Result<host::Shown, String> {
+    match ask_host(socket, request).await? {
+        host::Reply::Progress(shown) => Ok(shown),
+        _ => Err("its host answered something other than the progress row".into()),
+    }
+}
+
+/// What the host listening on `socket` answers `request`, or why it refuses.
+async fn ask_host(socket: &Path, request: &host::Request) -> Result<host::Reply, String> {
     let stream = UnixStream::connect(socket)
         .await
         .map_err(|_| "it is no longer running".to_string())?;
@@ -504,12 +520,17 @@ async fn ask_host(socket: &Path, request: &host::Request) -> Result<(), String> 
             continue;
         };
         match serde_json::from_str(control) {
-            Ok(host::Reply::Slept | host::Reply::SleepPlanned | host::Reply::AwaitsUser) => {
-                return Ok(());
-            }
-            Ok(host::Reply::SleepRefused { reason } | host::Reply::AwaitUserRefused { reason }) => {
-                return Err(reason);
-            }
+            Ok(
+                reply @ (host::Reply::Slept
+                | host::Reply::SleepPlanned
+                | host::Reply::AwaitsUser
+                | host::Reply::Progress(_)),
+            ) => return Ok(reply),
+            Ok(
+                host::Reply::SleepRefused { reason }
+                | host::Reply::AwaitUserRefused { reason }
+                | host::Reply::ProgressRefused { reason },
+            ) => return Err(reason),
             _ => {}
         }
     }

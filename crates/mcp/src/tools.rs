@@ -3,6 +3,7 @@
 use std::future::Future;
 
 use adroit_protocol::delegation::Party;
+use adroit_protocol::session::host::Shown;
 use adroit_protocol::sessions::Session;
 use adroit_protocol::timeline::{Op, Report, Tree};
 use serde_json::{Value, json};
@@ -30,6 +31,9 @@ pub struct StartSession<'a> {
     /// Answers to the user alone, rather than to the session starting it.
     pub independent: bool,
 }
+
+/// What a script writes to move its progress row.
+const PROGRESS_LINES: &str = "Have the script append one line to the file for each event, ended by a newline: `+ <item>` succeeded, `! <item>` failed, `> <item>` is being handled now, `= <n>` handled so far, `total <n>`, and `done` at the very end, also when it gives up. In a shell: printf '+ %s\\n' \"$item\" >> \"$file\"";
 
 /// What the tools ask of the machine. Errors are told to the agent as they
 /// are.
@@ -81,6 +85,14 @@ pub trait Adroit: crate::TerminalTools {
     /// The calling conversation's task trees, independent of its current host.
     fn timeline(&self) -> impl Future<Output = Result<Vec<Tree>, String>>;
     fn record_timeline(&self, ops: Vec<Op>) -> impl Future<Output = Result<Report, String>>;
+    /// Shows the progress a script appends to `file` in the calling
+    /// conversation.
+    fn progress(
+        &self,
+        title: &str,
+        file: &str,
+        total: Option<u64>,
+    ) -> impl Future<Output = Result<Shown, String>>;
     /// Names a session as its agent, preserving a name the user gave it.
     fn rename(&self, id: &str, name: &str) -> impl Future<Output = Result<String, String>>;
     /// Has the calling session sleep once its turn is over.
@@ -239,6 +251,15 @@ pub fn tools() -> Value {
             "name":"timeline",
             "description":"Read your conversation's retained task trees, weighted progress, notes and task history.",
             "inputSchema":{"type":"object","properties":{},"additionalProperties":false},
+        },
+        {
+            "name": "progress",
+            "description": "Show the user a row with a progress bar in your conversation, moved by a script rather than by you. Start one before you run a script or loop that handles many items, and have it append a line to `file` for each; the answer says which lines. Put a new file for each run where your commands can write, such as under $TMPDIR. It is not for the steps of a plan, which belong on the timeline. Naming the file of a row still running changes its title and total. Returns at once; the row ends by the script's `done`, or when the file is removed.",
+            "inputSchema": {"type":"object","properties":{
+                "title":{"type":"string","minLength":1,"description":"What the script does, in the user's language."},
+                "file":{"type":"string","description":"The absolute path of the file the script appends to; it need not exist yet."},
+                "total":{"type":"integer","minimum":1,"description":"How many items there are, when known."}
+            },"required":["title","file"],"additionalProperties":false},
         },
         {
             "name": "stop_session",
@@ -440,6 +461,29 @@ pub async fn call(
                 .map_err(|error| error.to_string())
         }
         "timeline" => Ok(json!({"trees":adroit.timeline().await?}).to_string()),
+        "progress" => {
+            let title = text(arguments, "title")?;
+            let file = text(arguments, "file")?;
+            if title.trim().is_empty() {
+                return Err("`title` says what the script does".into());
+            }
+            if !std::path::Path::new(file).is_absolute() {
+                return Err(
+                    "`file` is an absolute path, as the script's folder is not known here".into(),
+                );
+            }
+            let total = match arguments.get("total") {
+                None | Some(Value::Null) => None,
+                Some(total) => Some(
+                    total
+                        .as_u64()
+                        .filter(|total| *total > 0)
+                        .ok_or("`total` is a count of items, from 1")?,
+                ),
+            };
+            let shown = adroit.progress(title, file, total).await?;
+            Ok(json!({"id":shown.id,"updated":shown.updated,"how":PROGRESS_LINES}).to_string())
+        }
         "rename_session" => {
             let name = text(arguments, "name")?.trim();
             if name.is_empty() {
@@ -695,6 +739,20 @@ pub(crate) mod tests {
             Ok(Report {
                 trees: Vec::new(),
                 refused: Vec::new(),
+            })
+        }
+        async fn progress(
+            &self,
+            title: &str,
+            file: &str,
+            total: Option<u64>,
+        ) -> Result<Shown, String> {
+            self.asked
+                .borrow_mut()
+                .push(format!("progress {title} {file} {total:?}"));
+            Ok(Shown {
+                id: "adroit-progress-1".into(),
+                updated: false,
             })
         }
         async fn rename(&self, id: &str, name: &str) -> Result<String, String> {
@@ -1253,5 +1311,59 @@ pub(crate) mod tests {
             assert!(run(&fake, "timeline_tasks", arguments).await.is_err());
         }
         assert!(fake.asked.borrow().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_script_s_progress_is_shown_at_once_with_the_lines_that_move_it() {
+        let fake = Fake::default();
+        let answer = run(
+            &fake,
+            "progress",
+            json!({"title":"Convert","file":"/tmp/p","total":840}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(answer["id"], "adroit-progress-1");
+        assert_eq!(answer["updated"], false);
+        for line in [
+            "`+ <item>`",
+            "`! <item>`",
+            "`> <item>`",
+            "`= <n>`",
+            "`total <n>`",
+            "`done`",
+            "printf '+ %s\\n'",
+        ] {
+            assert!(answer["how"].as_str().unwrap().contains(line), "{line}");
+        }
+        run(
+            &fake,
+            "progress",
+            json!({"title":"Convert","file":"/tmp/q"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            *fake.asked.borrow(),
+            [
+                "progress Convert /tmp/p Some(840)",
+                "progress Convert /tmp/q None"
+            ]
+        );
+        for arguments in [
+            json!({"file":"/tmp/p"}),
+            json!({"title":" ","file":"/tmp/p"}),
+            json!({"title":"Convert"}),
+            json!({"title":"Convert","file":"$TMPDIR/p"}),
+            json!({"title":"Convert","file":"/tmp/p","total":0}),
+            json!({"title":"Convert","file":"/tmp/p","total":"many"}),
+        ] {
+            let fake = Fake::default();
+            assert!(
+                run(&fake, "progress", arguments.clone()).await.is_err(),
+                "{arguments}"
+            );
+            assert!(fake.asked.borrow().is_empty());
+        }
     }
 }

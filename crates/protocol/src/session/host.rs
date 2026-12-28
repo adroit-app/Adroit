@@ -98,6 +98,16 @@ pub enum Request {
     /// answered with `AwaitsUser`, or with why not.
     #[serde(rename = "host_await_user")]
     AwaitUser,
+    /// Shows the progress a script appends to `file` as a row of the
+    /// conversation: answered with `Progress`, or with why not. Sent only to a
+    /// host whose `hello` says it does so.
+    #[serde(rename = "host_progress")]
+    Progress {
+        title: String,
+        file: std::path::PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total: Option<u64>,
+    },
     #[serde(rename = "host_attach")]
     Attach {
         version: u32,
@@ -138,6 +148,10 @@ pub enum Reply {
     AwaitsUser,
     #[serde(rename = "host_await_user_refused")]
     AwaitUserRefused { reason: String },
+    #[serde(rename = "host_progress_shown")]
+    Progress(Shown),
+    #[serde(rename = "host_progress_refused")]
+    ProgressRefused { reason: String },
     #[serde(rename = "host_attached")]
     Attached {
         version: u32,
@@ -158,6 +172,14 @@ pub enum Reply {
     },
     #[serde(rename = "host_accepted")]
     Accepted { delivery: u64 },
+}
+
+/// The row that shows a script's progress.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shown {
+    pub id: String,
+    /// Whether the row was there already, and was changed.
+    pub updated: bool,
 }
 
 /// An opaque ACP terminal descriptor. Its arguments may contain credentials.
