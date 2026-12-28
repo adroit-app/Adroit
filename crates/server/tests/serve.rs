@@ -414,7 +414,8 @@ fn a_server_takes_the_state_over_once_what_a_killed_one_was_starting_lets_it_go(
     // keeps the lock when the server is gone and closes without unlocking.
     let copy = std::fs::File::open(state.join("server.lock")).unwrap();
     drop(killed);
-    copy.try_lock().unwrap();
+    // Waited for: a program another test starts holds the lock until it runs.
+    copy.lock().unwrap();
     let starting = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(200));
         drop(copy);
