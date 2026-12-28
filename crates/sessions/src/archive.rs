@@ -63,6 +63,7 @@ pub(crate) async fn sleeping_replies(
                 requests: false,
                 relays: false,
                 notices: false,
+                progress: false,
             }];
             if let Some(first) = entries
                 .first()
@@ -295,6 +296,7 @@ async fn replay_with(
                             requests: false,
                             relays: false,
                             notices: false,
+                            progress: false,
                         },
                     )
                     .await?;

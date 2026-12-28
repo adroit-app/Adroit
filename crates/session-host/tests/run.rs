@@ -2076,3 +2076,191 @@ async fn a_host_plans_no_sleep_while_it_waits_on_an_answer_or_its_agent_cannot_k
         host.await.unwrap().unwrap();
     }
 }
+
+/// Asks the host for a progress row that follows `file`; its private answer.
+async fn show_progress(socket: &Path, file: &Path, total: u64) -> Value {
+    let mut starter = Client::connect(socket).await;
+    starter
+        .control(json!({"op":"host_progress","title":"Convert","file":file,"total":total}))
+        .await;
+    starter.private().await
+}
+
+fn script(source: &str, file: &Path) -> tokio::process::Child {
+    tokio::process::Command::new("sh")
+        .args(["-c", source])
+        .env("PROGRESS", file)
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap()
+}
+
+/// The status and progress of each entry about the row `id`, up to its end,
+/// with when it was logged.
+async fn row(client: &mut Client, id: &Value) -> Vec<(u64, String, Value)> {
+    let mut told = Vec::new();
+    loop {
+        let SessionReply::Entry(entry) = client.next().await else {
+            continue;
+        };
+        let update = &entry.acp["params"]["update"];
+        if update["toolCallId"] != *id {
+            continue;
+        }
+        assert_eq!(entry.acp["params"]["sessionId"], "fake-1");
+        assert_eq!(update["title"], "Convert");
+        let status = update["status"].as_str().unwrap().to_string();
+        let over = status != "in_progress";
+        told.push((
+            entry.at,
+            status,
+            update["_meta"]["adroitChat"]["progress"].clone(),
+        ));
+        if over {
+            return told;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_shell_loop_moves_a_row_every_client_sees_until_it_says_it_is_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = config_in_mode(dir.path(), "idle");
+    let (socket, log) = (config.socket.clone(), config.log.clone());
+    let host = tokio::spawn(run(config));
+    let mut watcher = Client::connect(&socket).await;
+    watcher.send(SessionRequest::Subscribe { from: 1 }).await;
+    let file = dir.path().join("progress");
+
+    let shown = show_progress(&socket, &file, 60).await;
+    assert_eq!(shown["op"], "host_progress_shown");
+    assert_eq!(shown["updated"], false);
+    // Two loops append at once, as scripts that work in parallel do.
+    let mut child = script(
+        r#"
+        work() {
+            for n in $(seq 1 30); do
+                printf '> %s-%s\n' "$1" "$n" >>"$PROGRESS"
+                sleep 0.05
+                if [ "$n" = 7 ]; then mark='!'; else mark='+'; fi
+                printf '%s %s-%s\n' "$mark" "$1" "$n" >>"$PROGRESS"
+            done
+        }
+        work a & work b & wait
+        echo done >>"$PROGRESS"
+        "#,
+        &file,
+    );
+    let told = row(&mut watcher, &shown["id"]).await;
+    assert!(child.wait().await.unwrap().success());
+
+    let (_, first_status, first) = &told[0];
+    assert_eq!(first_status, "in_progress");
+    assert_eq!((&first["done"], &first["total"]), (&json!(0), &json!(60)));
+    let (_, last_status, last) = told.last().unwrap();
+    assert_eq!(last_status, "failed");
+    assert_eq!((&last["done"], &last["failed"]), (&json!(58), &json!(2)));
+    let mut failures: Vec<&str> = last["failures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| name.as_str().unwrap())
+        .collect();
+    failures.sort_unstable();
+    assert_eq!(failures, ["a-7", "b-7"]);
+    assert_eq!(last.get("stopped"), None);
+
+    let between = &told[1..told.len() - 1];
+    assert!(!between.is_empty(), "the row moves while the script runs");
+    assert!(
+        between
+            .iter()
+            .any(|(_, _, progress)| progress["now"].is_string()),
+        "{between:?}"
+    );
+    for pair in between.windows(2) {
+        assert!(pair[1].0 - pair[0].0 >= 450, "{pair:?}");
+    }
+
+    // The row says nothing of the agent's turn, and the log keeps it.
+    watcher.send(SessionRequest::Status).await;
+    assert!(
+        matches!(watcher.next().await, SessionReply::Status { activity: Some(activity), .. }
+        if activity.state == adroit_protocol::sessions::SessionState::Idle && activity.completed == 0)
+    );
+    watcher.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
+    let logged = std::fs::read_to_string(log).unwrap();
+    assert_eq!(
+        logged
+            .lines()
+            .filter(|line| line.contains("adroit-progress-"))
+            .count(),
+        told.len()
+    );
+}
+
+#[tokio::test]
+async fn a_session_that_stops_leaves_its_running_row_stopped_in_the_log_with_its_last_count() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = config(dir.path());
+    let (socket, log) = (config.socket.clone(), config.log.clone());
+    let host = tokio::spawn(run(config));
+    let mut watcher = Client::connect(&socket).await;
+    watcher.subscribe().await;
+    let file = dir.path().join("progress");
+    show_progress(&socket, &file, 9).await;
+    watcher.entry().await;
+    script("printf '+ a\\n! b\\n' >>\"$PROGRESS\"", &file)
+        .wait()
+        .await
+        .unwrap();
+    watcher.entry().await;
+
+    watcher.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
+
+    let logged = std::fs::read_to_string(log).unwrap();
+    let last: Value = serde_json::from_str(logged.lines().last().unwrap()).unwrap();
+    let update = &last["acp"]["params"]["update"];
+    assert_eq!(update["status"], "failed");
+    let progress = &update["_meta"]["adroitChat"]["progress"];
+    assert_eq!(progress["stopped"], true);
+    assert_eq!(
+        (&progress["done"], &progress["failed"]),
+        (&json!(1), &json!(1))
+    );
+}
+
+#[tokio::test]
+async fn an_idle_session_sleeps_only_once_its_running_row_has_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "checkpoint");
+    args(&mut config).push("idle".into());
+    config.hibernate = true;
+    config.checkpoint_after = Some(Duration::from_millis(300));
+    let socket = config.socket.clone();
+    let file = dir.path().join("progress");
+    let host = tokio::spawn(run(config));
+    show_progress(&socket, &file, 2).await;
+    std::fs::write(&file, "+ a\n").unwrap();
+    let mut asker = Client::connect(&socket).await;
+    asker.control(json!({"op":"host_sleep"})).await;
+    let refused = asker.private().await;
+    assert_eq!(refused["op"], "host_sleep_refused");
+    assert!(refused["reason"].as_str().unwrap().contains("progress row"));
+    drop(asker);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(
+        !host.is_finished(),
+        "the running row keeps the session awake"
+    );
+
+    std::fs::remove_file(&file).unwrap();
+    let end = tokio::time::timeout(Duration::from_secs(10), host)
+        .await
+        .expect("the session sleeps once the row has ended")
+        .unwrap()
+        .unwrap();
+    assert_eq!(end, adroit_session_host::run::End::Sleeping);
+}

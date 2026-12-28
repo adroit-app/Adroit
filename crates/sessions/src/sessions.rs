@@ -1404,6 +1404,29 @@ impl Sessions {
             .map_err(|_| "the session did not answer in time".to_string())?
     }
 
+    /// Has the running session `id` show the progress a script appends to
+    /// `file` as a row of its conversation.
+    pub async fn show_progress(
+        &self,
+        id: &str,
+        title: &str,
+        file: &str,
+        total: Option<u64>,
+    ) -> Result<adroit_protocol::session::host::Shown, String> {
+        let id = self.resolve(id)?;
+        if !moving::plain(&id) {
+            return Err(format!("there is no session {id}"));
+        }
+        let request = adroit_protocol::session::host::Request::Progress {
+            title: title.into(),
+            file: file.into(),
+            total,
+        };
+        tokio::time::timeout(RELEASE, moving::show_progress(&self.socket(&id), &request))
+            .await
+            .map_err(|_| "the session did not answer in time".to_string())?
+    }
+
     /// Closes the session `id`, whether its agent runs, sleeps or has ended.
     async fn close(&self, id: &str) -> Result<(), String> {
         let id = self.resolve(id)?;

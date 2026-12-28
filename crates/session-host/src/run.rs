@@ -179,6 +179,8 @@ enum Event {
     Gone(ClientId),
     Agent(Value),
     AgentEnded,
+    /// A progress row should be shown anew.
+    Progress(String),
     AgentUnwritable(io::Error),
     AgentTooLarge,
     Tick,
@@ -367,6 +369,7 @@ pub async fn run(config: Config) -> io::Result<End> {
             acp: config.acp.clone(),
             session: opened.session.clone(),
             read_only: false,
+            progress: true,
             notices: correspondence.is_some()
                 && (config.acp.protocol != 2
                     || opened.initialized["_meta"]["acpAdapter"]["idle"] == 1),
@@ -408,6 +411,7 @@ pub async fn run(config: Config) -> io::Result<End> {
     }
     hub = hub.with_requests(config.requests);
 
+    let mut rows = crate::progress::Rows::new(crate::progress::SILENCE);
     let served: io::Result<End> = async {
         let (events, mut inbox) = mpsc::unbounded_channel();
         tokio::spawn(read_agent(agent_out, events.clone()));
@@ -429,7 +433,7 @@ pub async fn run(config: Config) -> io::Result<End> {
         // Room for a replay of the whole log and what follows it; a client
         // further behind than that is let go, to catch up from the log.
         let limit = config.cap.saturating_mul(2);
-        tokio::spawn(accept(listener, events, limit, max_entry));
+        tokio::spawn(accept(listener, events.clone(), limit, max_entry));
 
         let mut clients: HashMap<ClientId, Outbox> = HashMap::new();
         let mut managed = HashMap::<ClientId, Managed>::new();
@@ -553,6 +557,23 @@ pub async fn run(config: Config) -> io::Result<End> {
                     };
                     private(&mut clients, client, reply)?;
                     continue;
+                }
+                Event::Control(client, host::Request::Progress { title, file, total }) => {
+                    let events = events.clone();
+                    match rows.start(&title, file, total, move |id| events.send(Event::Progress(id)).is_ok()) {
+                        Ok((shown, update)) => {
+                            private(&mut clients, client, host::Reply::Progress(shown))?;
+                            hub.show_progress(update, now())?
+                        }
+                        Err(reason) => {
+                            private(&mut clients, client, host::Reply::ProgressRefused { reason })?;
+                            continue;
+                        }
+                    }
+                }
+                Event::Progress(id) => {
+                    let Some(update) = rows.show(&id) else { continue };
+                    hub.show_progress(update, now())?
                 }
                 Event::Control(client, host::Request::Sleep { after_turn: true }) if !managed.contains_key(&client) => {
                     let refusal = if !checkpoints {
@@ -926,6 +947,9 @@ pub async fn run(config: Config) -> io::Result<End> {
         Ok(End::Ended)
     }
     .await;
+    for update in rows.end() {
+        let _ = hub.show_progress(update, now());
+    }
     // The socket goes only after the agent has ended, so a client that sees
     // it gone may continue the agent's session elsewhere at once.
     running.stop().await;
@@ -1222,7 +1246,7 @@ impl Drop for Unlink {
     }
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)

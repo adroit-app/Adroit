@@ -11,6 +11,7 @@ For agents that accept standing instructions, Adroit gives its session rules
 through the agent's native instruction channel on every opening or resumption,
 including waking a sleeping host. These instructions ask the agent to record
 multi-step work on the visible task timeline and keep its progress current,
+to show a script's way through many items as a [progress row](progress.md),
 to keep the session's name in step with the work whenever it updates the
 timeline, to say when a turn ends with the user needed, and to put its
 session to sleep unasked once its work is certainly over, otherwise leaving it
@@ -43,6 +44,8 @@ The agent can:
   prompted and what its agent answered, in words;
 - record and read its own task timeline, with weighted steps, progress and
   revision history that continue with the conversation;
+- show the user how far a script is that handles many items, as a
+  [progress row](progress.md) the script itself moves;
 - name its own session for its work, while preserving a name the user gave it;
 - say that its turn ends with something the user has to answer, decide or do,
   so that its session stands as waiting on the user until the next prompt or

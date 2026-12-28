@@ -222,6 +222,7 @@ mod tests {
                 "close_session",
                 "timeline_tasks",
                 "timeline",
+                "progress",
                 "stop_session",
                 "terminals",
                 "start_terminal",
@@ -359,6 +360,7 @@ mod tests {
             ("stop_terminal", json!({"id":"one"})),
             ("rename_session", json!({"name":"Child name"})),
             ("wait_for_user", json!({})),
+            ("progress", json!({"title":"Forged","file":"/tmp/p"})),
             ("sleep_session", json!({})),
             ("close_session", json!({})),
             (
