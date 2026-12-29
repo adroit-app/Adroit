@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "acp-adapter"
-version = "0.24.0"
+version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80a85db5ffdc92613a864b9fb21e03e1d551313ec4ec65af8b9965173087e3fe"
+checksum = "5d95f6b1e808fd3a013e08a42a93cf88a8c79fa0d5e6c92eac327a8d1047330f"
 dependencies = [
  "agent-client-protocol",
  "base64 0.23.1",
@@ -66,9 +66,9 @@ dependencies = [
 
 [[package]]
 name = "adroit-chat"
-version = "0.29.0"
+version = "0.31.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1afd810b88732190c9ca43b1c033bee5cefc3a004600a299abdf5e1fc02cfb51"
+checksum = "4b7fb9785a3bd7d18d7269b904c8554f4237584b61034ee21a8ea6b1ea472827"
 dependencies = [
  "acp-adapter",
  "agent-client-protocol",
