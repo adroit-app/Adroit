@@ -27,6 +27,15 @@ subscription, keeps no session awake and wakes none that sleeps.
 before the one named, a page at a time. Of a progress row it tells only the
 first entry and the latest, as each says the whole of the row.
 
+## What the agent is doing now
+
+An agent can say what it does before the conversation has anything of it, such
+as thinking or writing a tool's input, with acp-adapter's
+`_acp-adapter/session/activity`. Every subscribed client is sent it as
+`{"op":"acp","acp":<notification>}`, and one that subscribes later is sent the
+latest once it has caught up, unless what it tells of has ended. It never
+enters the conversation log, so a saved conversation does not show it.
+
 ## Progress rows
 
 A host that can follow a script's [progress](progress.md) advertises

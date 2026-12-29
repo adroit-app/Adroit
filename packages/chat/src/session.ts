@@ -4,6 +4,7 @@
 // (crates/protocol/src/session.rs).
 
 import type {
+  Activity,
   ChatClient,
   ChatConnection,
   ContentBlock,
@@ -262,6 +263,8 @@ class Session {
   #sent: Array<{ key: string; said: string; promptId?: string }> = [];
   /** The prompts the queue last listed. */
   #queue: HeldPrompt[] = [];
+  /** What the agent is doing, as the host last told it; its log holds none of it. */
+  #activity: Activity | null = null;
 
   constructor(stream: Channel, blobs: Blobs | undefined, options: SessionChatOptions) {
     this.#stream = stream;
@@ -557,6 +560,7 @@ class Session {
     for (const message of told) {
       if (message.method === "session/update") this.#update(message);
     }
+    if (this.#activity) this.#tellActivity();
     if (this.#caughtUp) this.#askOpen();
     this.#finishReplay();
     if (this.#ended !== undefined) client.closed?.(this.#ended);
@@ -644,6 +648,11 @@ class Session {
         this.#finishReplay();
         return;
       case "acp":
+        if (reply.acp.method === "_acp-adapter/session/activity") {
+          this.#activity = (reply.acp.params as { activity: Activity | null }).activity;
+          this.#tellActivity();
+          return;
+        }
         if (reply.acp.id !== undefined) {
           this.#waiting.get(reply.acp.id)?.(reply.acp);
           this.#waiting.delete(reply.acp.id);
@@ -802,6 +811,15 @@ class Session {
   #after(step: () => void): void {
     this.#batch = null;
     this.#telling = this.#telling.then(step);
+  }
+
+  /** Tells what the agent is doing in its turn: a chat not yet told the agent runs drops it. */
+  #tellActivity(): void {
+    const client = this.#client;
+    const activity = this.#activity;
+    this.#after(() => {
+      if (this.#client === client) client?.activityChanged?.(activity);
+    });
   }
 
   /** The prompt with each image stored on the machine and linked to. */
