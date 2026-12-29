@@ -216,10 +216,13 @@ import { listedPrograms, type Listed as Program } from "./tree-programs.ts";
 import {
   baseName,
   type Closable,
+  type Headed,
+  LINKING,
   machineName,
   needing,
   sessionName,
   standing,
+  THIS_COMPUTER,
   windowName,
 } from "./tree-rows.ts";
 import { showsAgain, UnsettledPrompts } from "./unsettled.ts";
@@ -1982,6 +1985,11 @@ async function main(): Promise<void> {
       removeMachine(localStorage, machine.server);
       drop(machine);
     });
+  /** What `machine` is to the window: a page opened at another machine's address runs on neither. */
+  const seenFrom = (machine: Held): Headed["seen"] => {
+    if (!machine.home) return "remote";
+    return desktop || homeName === THIS_COMPUTER ? "here" : "serving";
+  };
   /** Puts an environment of `machine` in the window. */
   const enter = (machine: Held, listed: Listed): Place => {
     const { id, key } = listed;
@@ -2086,7 +2094,7 @@ async function main(): Promise<void> {
     places.set(key, place);
     // One removed and listed again keeps copies of its conversations again.
     if (id !== DEFAULT) void conversationCache.allowMachine(key);
-    place.tree.linked("linking");
+    place.tree.linked(LINKING);
     return place;
   };
   /** Takes an environment no longer listed out of the window. */
@@ -2129,6 +2137,7 @@ async function main(): Promise<void> {
       place.tree.headed({
         name: one.name,
         ...(one.machine === undefined ? {} : { machine: one.machine }),
+        seen: seenFrom(machine),
         environment: machine.told.length < 2 ? "only" : one.id === DEFAULT ? "default" : "other",
       });
       place.details.rename(one.title);

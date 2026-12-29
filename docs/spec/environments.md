@@ -29,7 +29,9 @@ cannot be removed. A client that names no environment works in it.
 
 The tree heads each environment's work with a row of its own, under the name
 of the environment and of its machine. A machine with only the default
-environment is headed by its machine's name alone. The same folder can be
+environment is headed by its machine's name alone. Each row tells the computer
+the window runs on from every other machine, and keeps the environment's name
+in sight however narrow the tree is. The same folder can be
 worked in from several environments, and each shows only its own sessions
 there.
 

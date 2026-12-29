@@ -861,8 +861,33 @@ export function sessionCrumbs(machine: string, session: Session): Crumb[] {
   ];
 }
 
+/** What heads an environment's part of the tree. */
+export interface Headed {
+  name: string;
+  /** Its machine's name, where `name` is not that. */
+  machine?: string;
+  /** Its machine, as seen from the window: the one it runs on, the one that serves it elsewhere, or another. */
+  seen?: "here" | "serving" | "remote";
+}
+
+/** The line under an environment's name: the machine it is on, and that it is not linked for `standing`. */
+export function headingNote(
+  { name, machine, seen }: Headed,
+  standing?: string,
+): string | undefined {
+  const where = seen === "here" ? (name === THIS_COMPUTER ? undefined : THIS_COMPUTER) : machine;
+  if (standing !== undefined && standing !== LINKING)
+    return where === undefined ? "Not linked" : `Not linked · ${where}`;
+  return where ?? (seen === "remote" ? "Remote" : undefined);
+}
+
+/** Why a machine is not linked while it is first being linked. */
+export const LINKING = "linking";
+
+export const THIS_COMPUTER = "This computer";
+
 /** What the tree calls the machine at `host`: this computer, or the host's first name. */
 export function machineName(host: string): string {
-  if (["", "localhost", "127.0.0.1", "[::1]", "::1"].includes(host)) return "This computer";
+  if (["", "localhost", "127.0.0.1", "[::1]", "::1"].includes(host)) return THIS_COMPUTER;
   return host.split(".")[0] ?? host;
 }

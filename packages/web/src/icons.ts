@@ -39,6 +39,7 @@ import copy from "@tabler/icons/outline/copy.svg?raw";
 import cpu from "@tabler/icons/outline/cpu.svg?raw";
 import database from "@tabler/icons/outline/database.svg?raw";
 import deviceDesktop from "@tabler/icons/outline/device-desktop.svg?raw";
+import deviceDesktopShare from "@tabler/icons/outline/device-desktop-share.svg?raw";
 import dots from "@tabler/icons/outline/dots.svg?raw";
 import eyeOff from "@tabler/icons/outline/eye-off.svg?raw";
 import file from "@tabler/icons/outline/file.svg?raw";
@@ -148,6 +149,7 @@ const SVGS = {
   cpu,
   database,
   "device-desktop": deviceDesktop,
+  "device-desktop-share": deviceDesktopShare,
   file,
   "file-text": fileText,
   files,
