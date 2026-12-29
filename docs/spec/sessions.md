@@ -95,8 +95,9 @@ still opens that older record.
 
 Under each workspace the tree lists its files, every session not closed, terminal and
 [editor](editors.md) in it, its worktrees included, and then its worktrees, each
-with its own. A session holds the terminals and editors opened from it, which
-are listed among the workspace's too. Each of these lists can be left out of
+with its own. A session that [another manages](families.md) stands folded under
+that one instead of beside it, whichever workspace it works in. A session holds
+the terminals and editors opened from it, which are listed among the workspace's too. Each of these lists can be left out of
 the tree, which the window remembers. A workspace, a worktree and each list
 tell how many of each kind run in them.
 

@@ -767,6 +767,15 @@ export const SessionWithFamily: StoryObj = {
     );
     expect(family.textContent).toContain("Carry the release through");
     expect(family.textContent).toContain("Children3");
+    const tree = [...canvasElement.querySelectorAll<HTMLElement>(".sidebar .list-row")];
+    const top = tree.find((row) => row.dataset.conversation === "top1");
+    const under = tree[tree.indexOf(top ?? family) + 1];
+    expect(under?.textContent).toContain("Children");
+    expect(under?.ariaExpanded).toBe("false");
+    under?.click();
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".sidebar .list-row.session.shown")).not.toBeNull(),
+    );
     expect(canvasElement.querySelector(".sidebar-inbox")?.textContent ?? "").not.toContain(
       "Draw a row's place",
     );

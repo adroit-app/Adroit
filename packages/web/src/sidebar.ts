@@ -432,7 +432,7 @@ function drawRow(
       {
         className: `list-row session${shown ? " shown" : ""}`,
         href: at(`#/session/${encodeURIComponent(row.id)}`),
-        title: row.from === undefined ? row.id : `${row.id}, ${row.agent}`,
+        title: row.from === undefined && !row.nested ? row.id : `${row.id}, ${row.agent}`,
       },
       glyph(row.state, 13, row.unread),
       ...(row.code
@@ -458,8 +458,11 @@ function drawRow(
             ),
           ]),
       element("span", { className: "list-row-meta" }, when(row.at, now)),
-      // The archive's rows say where each worked in its place.
-      ...(row.from === undefined ? [element("span", { className: "agent-badge" }, row.agent)] : []),
+      // The archive's rows say where each worked in its place, and one deep under
+      // another has no room for it beside its name.
+      ...(row.from === undefined && !row.nested
+        ? [element("span", { className: "agent-badge" }, row.agent)]
+        : []),
     );
     indent(link, row.depth);
     link.dataset.key = row.key;

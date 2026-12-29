@@ -725,6 +725,78 @@ describe("treeRows", () => {
   });
 });
 
+describe("the sessions one manages", () => {
+  const managedBy = (code: string) => ({ parent: { code, present: true } });
+  const family = [
+    session({ id: "p", code: "pppp", started: 1 }),
+    session({ id: "a", code: "aaaa", started: 3, ...managedBy("pppp") }),
+    session({
+      id: "b",
+      code: "bbbb",
+      started: 2,
+      workspace: "/src/api",
+      worktree: "/src/api",
+      cwd: "/src/api",
+      ...managedBy("aaaa"),
+    }),
+  ];
+  const drawn = (sessions: Session[], turned: ReadonlyMap<string, boolean> = new Map()) =>
+    treeRows(sessions, { machine: "mac", filter: "", now: NOW, turned });
+
+  it("stand folded under it, in whatever workspace they work, and not beside it", () => {
+    expect(outline(drawn(family))).toEqual([
+      "environment mac -",
+      "  workspace app -",
+      "    group Sessions (1) -",
+      "      session p",
+      "        group Children (1) +",
+      "  workspace api -",
+    ]);
+  });
+
+  it("open under it, each with those it manages itself", () => {
+    const turned = new Map([
+      ["session-children:pppp", true],
+      ["session-children:aaaa", true],
+    ]);
+    const rows = drawn(family, turned);
+    expect(outline(rows).slice(3)).toEqual([
+      "      session p",
+      "        group Children (1) -",
+      "          session a",
+      "            group Children (1) -",
+      "              session b",
+      "  workspace api -",
+    ]);
+    expect(rows.find((one) => one.kind === "session" && one.id === "b")).toMatchObject({
+      within: "api",
+      nested: true,
+    });
+  });
+
+  it("stand in their own workspace once the one that manages them is closed or not found", () => {
+    const [parent, child] = family;
+    if (!parent || !child) throw new Error("no family");
+    const closed: Session = { ...parent, running: false, state: "stopped" };
+    expect(outline(drawn([closed, child]))).toContain("      session a");
+    const found = treeRows([parent, { ...child, title: "Look into it" }], {
+      machine: "mac",
+      filter: "look into",
+      now: NOW,
+      turned: new Map(),
+    });
+    expect(outline(found)).toContain("      session a");
+  });
+
+  it("are never lost to a family that leads back to itself", () => {
+    const rows = drawn([
+      session({ id: "a", code: "aaaa", started: 2, ...managedBy("bbbb") }),
+      session({ id: "b", code: "bbbb", started: 1, ...managedBy("aaaa") }),
+    ]);
+    expect(outline(rows).filter((line) => line.includes("session "))).toHaveLength(2);
+  });
+});
+
 it("tells on a child's row what its parent is called, or its code where that is not known", () => {
   const rows = treeRows(
     [
@@ -732,7 +804,12 @@ it("tells on a child's row what its parent is called, or its code where that is 
       session({ id: "a", code: "a1a1", parent: { code: "k5m6", present: true } }),
       session({ id: "b", code: "b1b1", parent: { code: "gone", present: false } }),
     ],
-    { machine: "mac", filter: "", now: NOW, turned: new Map() },
+    {
+      machine: "mac",
+      filter: "",
+      now: NOW,
+      turned: new Map([["session-children:k5m6", true]]),
+    },
   );
   const parents = new Map(
     rows.flatMap((one) => (one.kind === "session" ? [[one.id, one.parent]] : [])),

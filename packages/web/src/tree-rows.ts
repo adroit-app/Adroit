@@ -1,6 +1,7 @@
 // The rows of the sidebar's tree: the machine, each workspace on it, the
 // sessions in the workspace's own folder under a heading, then its worktrees
-// with the sessions in each. A session holds the terminals opened from it.
+// with the sessions in each. A session holds the sessions it manages and the
+// terminals opened from it.
 // Below them all are the closed sessions, whatever workspace they were in.
 
 import { archivePeriod } from "./archive.ts";
@@ -13,8 +14,8 @@ import {
   type Stage,
   sessionTree,
   stageOf,
-  withoutContinued,
   type WorkedFolder,
+  withoutContinued,
   worktreeName,
 } from "./sessions.ts";
 import type { Crumb } from "./shell.ts";
@@ -162,6 +163,8 @@ export type TreeRow =
       within?: string;
       /** What the session that manages it is called, or its code where it is not known here. */
       parent?: string;
+      /** Listed under the session that manages it. */
+      nested?: true;
       /** Where a new session beside this one starts; a scratch one's starts in scratch. */
       startIn?: string;
     };
@@ -398,6 +401,21 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
     const known = latest.get(session.code);
     if (!known || session.started > known.started) latest.set(session.code, session);
   }
+  /** The session that manages `one`, where the tree lists it; none where that leads back to `one`. */
+  const managing = (one: Session): Session | undefined => {
+    const parentOf = ({ parent }: Session) => parent && latest.get(parent.code);
+    const passed = new Set<Session>();
+    for (let at = parentOf(one); at !== undefined && !passed.has(at); at = parentOf(at)) {
+      if (at === one) return undefined;
+      passed.add(at);
+    }
+    return parentOf(one);
+  };
+  const managed = new Map<Session, Session[]>();
+  for (const session of [...kept].sort((a, b) => b.started - a.started)) {
+    const parent = managing(session);
+    if (parent) managed.set(parent, [...(managed.get(parent) ?? []), session]);
+  }
   /** What runs in a place of the tree: its sessions, its terminals and its editors. */
   const workRows = (
     depth: number,
@@ -412,7 +430,15 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
       const name = within(one);
       return name === undefined ? {} : { within: name };
     };
-    if (listed.length > 0 && shows("sessions")) {
+    // A workspace lists each session under the one that manages it, wherever
+    // that works; a worktree only where both are in it, and so leaves none out.
+    const everywhere = prefix === "";
+    const isUnder = (one: Session) => {
+      const parent = managing(one);
+      return parent !== undefined && (everywhere || listed.includes(parent));
+    };
+    const top = listed.filter((one) => !isUnder(one));
+    if (top.length > 0 && shows("sessions")) {
       const key = `${prefix}sessions:${place}`;
       const opened = open(key, true);
       // A conversation's terminals are listed under the latest of its sessions alone.
@@ -425,14 +451,18 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         depth,
         key,
         name: "Sessions",
-        count: listed.length,
+        count: top.length,
         running: runningIn({ sessions: listed, terminals: listed.flatMap(opens) }),
         open: opened,
       });
-      for (const session of opened ? listed : []) {
+      const sessionRows = (session: Session, depth: number, nested = false) => {
+        const elsewhere =
+          session.workspace !== (listed[0]?.workspace ?? session.workspace)
+            ? { within: baseName(session.workspace) }
+            : inWorktree(session);
         rows.push({
           kind: "session",
-          depth: depth + 1,
+          depth,
           key: `${prefix}session:${session.id}`,
           id: session.id,
           code: session.code,
@@ -445,12 +475,31 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
           ...(session.parent === undefined
             ? {}
             : { parent: calledBy(session.parent.code, latest.get(session.parent.code)) }),
-          ...inWorktree(session),
+          ...(nested ? { nested } : {}),
+          ...elsewhere,
           ...(session.scratch ? {} : { startIn: session.worktree }),
         });
-        if (session.code === undefined) continue;
+        if (session.code === undefined) return;
+        const children = (managed.get(session) ?? []).filter(
+          (one) => everywhere || listed.includes(one),
+        );
+        if (children.length > 0) {
+          const key = `${prefix}session-children:${session.code}`;
+          // The user talks with the parent, and opens a child only to look into it.
+          const opened = open(key, false);
+          rows.push({
+            kind: "group",
+            depth: depth + 1,
+            key,
+            name: "Children",
+            count: children.length,
+            running: runningIn({ sessions: children, terminals: children.flatMap(opens) }),
+            open: opened,
+          });
+          if (opened) for (const child of children) sessionRows(child, depth + 2, true);
+        }
         programGroups(
-          depth + 2,
+          depth + 1,
           `${prefix}session-`,
           session.code,
           opens(session),
@@ -458,7 +507,8 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
           () => ({}),
           session.code,
         );
-      }
+      };
+      if (opened) for (const session of top) sessionRows(session, depth + 1);
     }
     const places = new Map(terminals.map(({ terminal, at }) => [terminal, at]));
     programGroups(depth, prefix, place, [...places.keys()], cwd, (terminal) => ({
