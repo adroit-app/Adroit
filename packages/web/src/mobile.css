@@ -123,6 +123,15 @@
   .list-row-start {
     opacity: 1;
   }
+  .list-row.environment {
+    height: 52px;
+  }
+  .list-row.environment > .list-row-start {
+    grid-row: 1 / span 2;
+  }
+  .environment-note {
+    grid-column-end: 5;
+  }
   .panel-tabs {
     overflow-x: auto;
     scrollbar-width: none;

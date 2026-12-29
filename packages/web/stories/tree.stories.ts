@@ -10,7 +10,7 @@ import { revealLabel } from "../src/row-menu.ts";
 import { bindRowMenu } from "../src/row-menu-dom.ts";
 import { rememberAgentLabels, type Session, stageOf } from "../src/sessions.ts";
 import { shell } from "../src/shell.ts";
-import { type Places, sidebar } from "../src/sidebar.ts";
+import { type Heading, type Places, sidebar } from "../src/sidebar.ts";
 import { every, sidebarFrame } from "../src/sidebar-frame.ts";
 import type { Terminal } from "../src/terminals.ts";
 import type { Folder } from "../src/work.ts";
@@ -497,6 +497,52 @@ export const EveryEnvironmentMenu: StoryObj = {
 /** Environments under one another, and what adds to them below. */
 export const SeveralEnvironments: StoryObj = {
   render: () => page(420, ["Default", "Work"]).frame.element,
+};
+
+const HEADINGS: readonly { heading: Heading; standing?: string }[] = [
+  { heading: { name: "Work", machine: "workstation", seen: "here" } },
+  { heading: { name: "Default", machine: "someone-long-macbook-pro", seen: "remote" } },
+  { heading: { name: "Work", machine: "someone-long-macbook-pro", seen: "remote" } },
+  { heading: { name: "build-server", seen: "remote" }, standing: "it did not answer" },
+];
+
+/** Environments of this computer and of others, in a narrow sidebar: each keeps its name in sight. */
+export const OtherMachines: StoryObj = {
+  render: () => {
+    const frame = shell();
+    frame.sidebar.style.setProperty("--panel-width", "232px");
+    const all = sidebarFrame({});
+    frame.sidebar.append(all.element);
+    all.list(
+      HEADINGS.map(({ heading, standing }) => {
+        const one = sidebar(() => NOW, heading, undefined, {
+          at: (hash) => hash,
+          addWorkspace() {},
+        });
+        one.linked(standing);
+        return one;
+      }),
+    );
+    return frame.element;
+  },
+  play: async ({ canvasElement }) => {
+    const rows = [...canvasElement.querySelectorAll<HTMLElement>(".list-row.environment")];
+    expect(rows.map((row) => row.querySelector(".environment-note")?.textContent)).toEqual([
+      "This computer",
+      "someone-long-macbook-pro",
+      "someone-long-macbook-pro",
+      "Not linked",
+    ]);
+    expect(rows.map((row) => row.dataset.seen)).toEqual(["here", "remote", "remote", "remote"]);
+    for (const row of rows) {
+      const edge = row.getBoundingClientRect();
+      const name = row.querySelector<HTMLElement>(".list-row-name");
+      expect(name?.clientWidth).toBeGreaterThan(0);
+      expect(name?.scrollWidth).toBeLessThanOrEqual(name?.clientWidth ?? 0);
+      for (const button of row.querySelectorAll("button"))
+        expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(edge.right);
+    }
+  },
 };
 
 /** A workspace moved to another environment of its machine from its menu, sessions and all. */

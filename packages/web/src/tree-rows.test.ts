@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { rememberAgentLabels, type Session } from "./sessions.ts";
 import {
+  headingNote,
   machineName,
   needing,
   sessionCrumbs,
@@ -799,6 +800,37 @@ describe("machineName", () => {
     expect(machineName("[::1]")).toBe("This computer");
     expect(machineName("")).toBe("This computer");
     expect(machineName("mac-studio.tail1234.ts.net")).toBe("mac-studio");
+  });
+});
+
+describe("headingNote", () => {
+  const work = { name: "Work", machine: "studio" };
+  const alone = { name: "studio" };
+
+  it("calls the machine the window runs on this computer, whatever its name", () => {
+    expect(headingNote({ ...work, seen: "here" })).toBe("This computer");
+    expect(headingNote({ ...alone, seen: "here" })).toBe("This computer");
+  });
+
+  it("names any other machine an environment is on", () => {
+    expect(headingNote({ ...work, seen: "remote" })).toBe("studio");
+    expect(headingNote({ ...work, seen: "serving" })).toBe("studio");
+  });
+
+  it("does not say again what the row is headed by", () => {
+    expect(headingNote({ ...alone, seen: "remote" })).toBe("Remote");
+    expect(headingNote({ ...alone, seen: "serving" })).toBeUndefined();
+    expect(headingNote({ name: "This computer", seen: "here" })).toBeUndefined();
+  });
+
+  it("says first that the machine is not linked", () => {
+    expect(headingNote({ ...work, seen: "remote" }, "timed out")).toBe("Not linked · studio");
+    expect(headingNote({ ...alone, seen: "remote" }, "timed out")).toBe("Not linked");
+    expect(headingNote({ ...work, seen: "here" }, "timed out")).toBe("Not linked · This computer");
+  });
+
+  it("does not call a machine not linked while it is first being linked", () => {
+    expect(headingNote({ ...work, seen: "remote" }, "linking")).toBe("studio");
   });
 });
 

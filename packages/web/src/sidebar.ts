@@ -15,12 +15,15 @@ import {
   baseName,
   type Closable,
   closable,
+  type Headed,
+  headingNote,
   type KnownWorktree,
   needing,
   type Part,
   type Running,
   sessionName,
   sessionState,
+  THIS_COMPUTER,
   type TreeOptions,
   type TreeRow,
   treeRows,
@@ -72,10 +75,7 @@ export interface Places {
 }
 
 /** What heads the part of the tree one environment has. */
-export interface Heading {
-  name: string;
-  /** Its machine's name, where `name` is not that. */
-  machine?: string;
+export interface Heading extends Headed {
   /** What the environment is to its machine. */
   environment?: Held;
 }
@@ -122,7 +122,7 @@ export function newSessionHref(cwd?: string): string {
 
 export function sidebar(
   now: () => number = Date.now,
-  heading: Heading = { name: "This computer" },
+  heading: Heading = { name: THIS_COMPUTER, seen: "here" },
   draft?: () => void,
   place: SidebarMachine = { at: (hash) => hash },
 ): Sidebar {
@@ -504,20 +504,34 @@ function drawRow(
   indent(drawn, row.depth);
   const chevron = () => mark(row.open ? "chevron-down" : "chevron-right", 13);
   switch (row.kind) {
-    case "environment":
+    case "environment": {
+      const note = headingNote(headed, standing);
       drawn.classList.add("environment");
       if (headed.environment) drawn.dataset.environment = headed.environment;
+      if (headed.seen) drawn.dataset.seen = headed.seen;
+      if (standing !== undefined) drawn.classList.add("unlinked");
+      if (note === undefined) drawn.classList.add("alone");
       drawn.append(
         chevron(),
-        element("span", {
-          className: `standing-dot ${standing === undefined ? "ok" : "off"}`,
-          title: standing === undefined ? "Linked" : `Not linked: ${standing}`,
-        }),
-        element("span", { className: "kind-mark" }, icon("device-desktop", 14)),
-        element("span", { className: "list-row-name" }, row.name),
-        ...(headed.machine === undefined
+        element(
+          "span",
+          { className: "machine-tile" },
+          icon(headed.seen === "remote" ? "device-desktop-share" : "device-desktop", 16),
+          element("span", {
+            className: `standing-dot ${standing === undefined ? "ok" : "off"}`,
+            title: standing === undefined ? "Linked" : `Not linked: ${standing}`,
+          }),
+        ),
+        element("span", { className: "list-row-name", title: row.name }, row.name),
+        ...(note === undefined
           ? []
-          : [element("span", { className: "list-row-meta" }, headed.machine)]),
+          : [
+              element(
+                "span",
+                { className: "environment-note", title: headed.machine ?? headed.name },
+                note,
+              ),
+            ]),
       );
       if (!row.open && row.waiting > 0)
         drawn.append(element("span", { className: "waiting-count" }, String(row.waiting)));
@@ -543,6 +557,7 @@ function drawRow(
           : []),
       ]);
       break;
+    }
     case "workspace":
       drawn.classList.add("head");
       drawn.title = row.path;
