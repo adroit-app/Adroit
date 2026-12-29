@@ -813,6 +813,8 @@ function specimen(component: PanelComponent, info: ComponentInfo): HTMLElement {
             since: null,
             who: "Claude Code",
             says: "Run the tests of the login form",
+            asked: false,
+            tended: false,
             failed: false,
             waiting: null,
             facts: [

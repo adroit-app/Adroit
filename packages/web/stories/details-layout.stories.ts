@@ -1,5 +1,6 @@
 import "@adroit-app/chat-ui";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, waitFor } from "storybook/test";
 import type { RunCommand } from "../src/added-view.ts";
 import { content } from "../src/content.ts";
 import type { Digest } from "../src/digest.ts";
@@ -8,6 +9,7 @@ import { createLayout, openResource, panes as panesOf, type Resource } from "../
 import { bindKeys } from "../src/page-keys.ts";
 import type { PanelComponent } from "../src/panel.ts";
 import { sessionScreen } from "../src/session-screen.ts";
+import type { Session } from "../src/sessions.ts";
 import type { Tree } from "../src/timeline.ts";
 import { fakeFind, fakeWork, SESSIONS } from "./machine.ts";
 import { framed } from "./window.ts";
@@ -68,6 +70,7 @@ function fixture(
   components: PanelComponent[] = ["status", "timeline", "images"],
   held: Digest = digest,
   run: RunCommand = async () => ({ op: "done" }),
+  stands: Partial<Session> = {},
 ): HTMLElement {
   const frame = framed({ shown: "s-wait" });
   frame.element.dataset.detailsFixture = "true";
@@ -85,8 +88,10 @@ function fixture(
       foot: [],
     }),
   );
-  const session = SESSIONS[0];
-  if (!session) throw new Error("missing fixture session");
+  const [first] = SESSIONS;
+  if (!first) throw new Error("missing fixture session");
+  const session: Session = { ...first, ...stands };
+  const prompt = element("textarea", { ariaLabel: "Prompt" });
   const panes = content(frame, {
     key: "details-layout-fixture",
     keep: { getItem: () => null, setItem() {} },
@@ -95,7 +100,10 @@ function fixture(
     async mount(_resource, pane) {
       const screen = sessionScreen(pane, "mac-studio", {
         session,
-        chat: Object.assign(element("div"), { imageActions: { openWithApp: async () => {} } }),
+        chat: Object.assign(element("div", {}, prompt), {
+          imageActions: { openWithApp: async () => {} },
+          focusInput: () => prompt.focus(),
+        }),
         conversation: (seen) => {
           seen(held);
           return () => {};
@@ -240,6 +248,52 @@ export const ShortLists: StoryObj = {
 };
 export const OverviewWithNoLinks: StoryObj = {
   render: () => fixture(true, ["status", "links"]),
+};
+
+/** A child whose answer ended by asking: its parent is to answer, and the user can from here. */
+export const AsksItsParentInWords: StoryObj = {
+  render: () =>
+    fixture(
+      true,
+      ["status"],
+      {
+        ...digest,
+        model: "Opus 5.6 with a long name",
+        prompts: [
+          {
+            id: "p",
+            text: "Publish the rule",
+            at: null,
+            images: [],
+            outcome: "ended",
+            takenIn: false,
+            startedAt: Date.now() - 600_000,
+            took: 60_000,
+            failure: null,
+            answer: "The checks pass.\n\nShall I push it to main?",
+            files: [],
+          },
+        ],
+      },
+      undefined,
+      {
+        state: "idle",
+        waiting: false,
+        ending: "asked",
+        parent: { code: "p4rt", present: true },
+      },
+    ),
+  play: async ({ canvasElement }) => {
+    const ask = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>(".session-status-ask");
+      if (!found) throw new Error("the question is not drawn as one");
+      return found;
+    });
+    expect(ask.textContent).toContain("Asks its parent");
+    expect(ask.textContent).toContain("Shall I push it to main?");
+    ask.querySelector("button")?.click();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Prompt");
+  },
 };
 
 /** What is open on GitHub, read again by the icon on a heading, which takes a while. */

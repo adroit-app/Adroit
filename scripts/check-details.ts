@@ -164,6 +164,34 @@ try {
     false,
     "an overview must leave a list of no links out",
   );
+  await page.goto(`${base}?id=details-layout--asks-its-parent-in-words&viewMode=story`);
+  await page.locator(".session-status .state-badge").waitFor();
+  for (const width of [260, 340, 480]) {
+    const line = await page.evaluate((width) => {
+      const status = document.querySelector<HTMLElement>(".session-status");
+      if (!status) throw new Error("Missing .session-status");
+      status.style.boxSizing = "border-box";
+      status.style.width = `${width}px`;
+      const badge = status.querySelector(".state-badge");
+      const words = document.createRange();
+      words.selectNodeContents(badge ?? status);
+      const pill = badge?.getBoundingClientRect();
+      const text = words.getBoundingClientRect();
+      return {
+        lines: words.getClientRects().length,
+        within: pill && text.left >= pill.left && text.right <= pill.right,
+        over: status.scrollWidth - status.clientWidth,
+      };
+    }, width);
+    assert.deepEqual(
+      line,
+      { lines: 1, within: true, over: 0 },
+      `a long state must stay on one line within its badge, ${width}px wide`,
+    );
+    await page
+      .locator(".session-status")
+      .screenshot({ path: `dist/shots/details-asks-${width}.png` });
+  }
   await page.goto(`${base}?id=details-layout--short-lists&viewMode=story`);
   for (const text of ["Nothing asked yet", "No links yet"]) await page.getByText(text).waitFor();
   await page.locator(".details-list-thumb").waitFor();

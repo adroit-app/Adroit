@@ -2530,12 +2530,14 @@ dialog.image-preview adroit-image-viewer {
 }
 .state-badge {
   display: inline-flex;
+  flex: none;
   align-items: center;
   height: 18px;
   padding: 0 7px;
   border-radius: 9px;
   font-size: 11.5px;
   font-weight: 500;
+  white-space: nowrap;
   background: color-mix(in srgb, currentColor 14%, transparent);
 }
 .state-badge.wait {

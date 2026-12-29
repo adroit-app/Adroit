@@ -125,7 +125,9 @@ describe("how a session stands", () => {
       label: "Waiting on you",
       since: "since 14:32",
       says: "Shall I merge it?",
+      asked: true,
     });
+    expect(status({ state: "idle" }, digest({ prompts: [asked] })).asked).toBe(false);
   });
 
   it("says why its last work failed", () => {
@@ -165,8 +167,8 @@ describe("how a session stands", () => {
 });
 
 it("says a child waits on its parent while the parent is there, and on the user otherwise", () => {
-  const label = (present: boolean) =>
-    status({ state: "waiting", waiting: true, parent: { code: "p", present } }).label;
-  expect(label(true)).toBe("Waiting on its parent");
-  expect(label(false)).toBe("Waiting on you");
+  const waits = (present: boolean) =>
+    status({ state: "waiting", waiting: true, parent: { code: "p", present } });
+  expect(waits(true)).toMatchObject({ label: "Waiting on its parent", tended: true });
+  expect(waits(false)).toMatchObject({ label: "Waiting on you", tended: false });
 });

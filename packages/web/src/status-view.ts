@@ -17,12 +17,19 @@ export interface StatusView extends DetailView {
   close(): void;
 }
 
-/** `answer` shows the entry of the conversation that waits; absent where it cannot. */
+/** Leads to where the session is answered; each absent where it cannot be. */
+export interface AnswerReach {
+  /** Shows the entry of the conversation that waits. */
+  entry?: ((id: string) => void) | undefined;
+  /** Goes to the prompt, for a question asked in words. */
+  prompt?: (() => void) | undefined;
+}
+
 export function statusView(
   session: Session,
   digest: Digest | undefined,
   branch: BranchWatch,
-  answer: ((entry: string) => void) | undefined,
+  answer: AnswerReach,
   relatives?: FamilySource,
 ): StatusView {
   const family = relatives && familyView(session, relatives);
@@ -85,9 +92,10 @@ export function statusView(
 export function statusParts(
   status: SessionStatus,
   since: HTMLElement,
-  answer?: (entry: string) => void,
+  answer: AnswerReach = {},
 ): HTMLElement[] {
-  const { waiting } = status;
+  const { waiting, says } = status;
+  const { entry, prompt } = answer;
   return [
     element(
       "div",
@@ -100,19 +108,30 @@ export function statusParts(
       since,
       element("span", { className: "session-status-who", title: status.who }, status.who),
     ),
-    ...(waiting === null ? [] : [question(waiting, answer)]),
-    ...(status.says === null
+    ...(waiting === null
       ? []
       : [
-          element(
-            "p",
-            {
-              className: `session-status-says${status.failed ? " failed" : ""}`,
-              title: status.says,
-            },
-            status.says,
+          question(
+            waiting.permission && !status.tended ? "Asks for your permission" : asks(status),
+            waiting.about,
+            waiting.permission,
+            entry && (() => entry(waiting.entry)),
           ),
         ]),
+    ...(says === null
+      ? []
+      : status.asked
+        ? [question(asks(status), says, false, prompt)]
+        : [
+            element(
+              "p",
+              {
+                className: `session-status-says${status.failed ? " failed" : ""}`,
+                title: says,
+              },
+              says,
+            ),
+          ]),
     element(
       "dl",
       { className: "detail-facts" },
@@ -124,9 +143,15 @@ export function statusParts(
   ];
 }
 
+function asks(status: SessionStatus): string {
+  return status.tended ? "Asks its parent" : "Asks you";
+}
+
 function question(
-  waiting: NonNullable<SessionStatus["waiting"]>,
-  answer: ((entry: string) => void) | undefined,
+  heading: string,
+  about: string,
+  command: boolean,
+  answer: (() => void) | undefined,
 ): HTMLElement {
   const go = element(
     "button",
@@ -134,16 +159,12 @@ function question(
     icon("message", 13),
     "Answer in the conversation",
   );
-  go.addEventListener("click", () => answer?.(waiting.entry));
+  go.addEventListener("click", () => answer?.());
   return element(
     "div",
     { className: "session-status-ask" },
-    element("h4", {}, waiting.permission ? "Asks for your permission" : "Asks you"),
-    element(
-      "p",
-      { className: `session-status-about${waiting.permission ? " mono" : ""}` },
-      waiting.about,
-    ),
+    element("h4", {}, heading),
+    element("p", { className: `session-status-about${command ? " mono" : ""}` }, about),
     ...(answer ? [go] : []),
   );
 }
