@@ -99,7 +99,9 @@ allow and to reject, and `--option` chooses one of them by its id.
 `field=text` for each field, repeated for a field that takes several, or a
 bare text when it asks one thing; a permission takes the name of one of its
 options. `--deny` declines a form. `interrupt` stops the session's turn,
-as the stop in a window does. Both return once the session has taken them.
+one the agent started by itself too, as the stop in a window does, and leaves
+running what the agent told it runs in the background. Both return once the
+session has taken them.
 
 `sleep` ends the session's agent until the session is next sent something, and
 is refused where it cannot sleep now. `end` closes the session, ending its
