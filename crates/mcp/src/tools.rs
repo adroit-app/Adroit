@@ -97,8 +97,9 @@ pub trait Adroit: crate::TerminalTools {
     fn rename(&self, id: &str, name: &str) -> impl Future<Output = Result<String, String>>;
     /// Has the calling session sleep once its turn is over.
     fn sleep(&self, id: &str) -> impl Future<Output = Result<(), String>>;
-    /// Has the calling session stand as waiting on the user once its turn is over.
-    fn await_user(&self, id: &str) -> impl Future<Output = Result<(), String>>;
+    /// Has the calling session stand as waiting on the user once its turn is
+    /// over, or no longer when not `needed`.
+    fn await_user(&self, id: &str, needed: bool) -> impl Future<Output = Result<(), String>>;
     /// Closes the calling session, leaving its conversation stopped in Adroit.
     fn close(&self, id: &str) -> impl Future<Output = Result<(), String>>;
     /// Stops the session `id`'s agent, keeping its record to be continued.
@@ -218,8 +219,8 @@ pub fn tools() -> Value {
         },
         {
             "name": "wait_for_user",
-            "description": "Have your own session shown as waiting on the user once this turn is over. Call it whenever the turn ends with something the user has to answer, decide or do before the work can go on, before you write the answer that says what; the user is told of it, and would otherwise take the session for completed. It holds until the user's next prompt or your next turn: call it again when a later turn ends with it still open. Do not call it when no reply is needed. It does not pause your turn or bring an answer back.",
-            "inputSchema": {"type":"object", "properties":{}, "additionalProperties":false},
+            "description": "Have your own session shown as waiting on the user once this turn is over. Call it whenever the turn ends with something the user has to answer, decide or do before the work can go on, before you write the answer that says what; the user is told of it, and would otherwise take the session for completed. It holds until the user's next prompt or your next turn: call it again when a later turn ends with it still open. Do not call it when no reply is needed: call it once you know that one is, not beside a call whose result may settle it. When it turns out before the turn is over that no reply is needed after all, take it back with `waiting` false. It does not pause your turn or bring an answer back.",
+            "inputSchema": {"type":"object", "properties":{"waiting":{"type":"boolean", "description":"False to take back an earlier call of this turn; true when left out."}}, "additionalProperties":false},
         },
         {
             "name": "sleep_session",
@@ -493,8 +494,13 @@ pub async fn call(
             Ok(json!({"name":name}).to_string())
         }
         "wait_for_user" => {
-            adroit.await_user(caller).await?;
-            Ok(json!({"waiting_after_this_turn":true}).to_string())
+            let waiting = match &arguments["waiting"] {
+                Value::Null => true,
+                Value::Bool(waiting) => *waiting,
+                _ => return Err("`waiting` is true or false".into()),
+            };
+            adroit.await_user(caller, waiting).await?;
+            Ok(json!({"waiting_after_this_turn":waiting}).to_string())
         }
         "sleep_session" => {
             adroit.sleep(caller).await?;
@@ -763,8 +769,10 @@ pub(crate) mod tests {
             self.asked.borrow_mut().push(format!("sleep {id}"));
             Ok(())
         }
-        async fn await_user(&self, id: &str) -> Result<(), String> {
-            self.asked.borrow_mut().push(format!("await user {id}"));
+        async fn await_user(&self, id: &str, needed: bool) -> Result<(), String> {
+            self.asked
+                .borrow_mut()
+                .push(format!("await user {id} {needed}"));
             Ok(())
         }
         async fn close(&self, id: &str) -> Result<(), String> {
@@ -1245,10 +1253,25 @@ pub(crate) mod tests {
             [
                 "rename me Fix login",
                 "sleep me",
-                "await user me",
+                "await user me true",
                 "close me"
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_session_takes_back_that_it_waits_on_the_user() {
+        let fake = Fake::default();
+        let taken_back = run(&fake, "wait_for_user", json!({"waiting":false}))
+            .await
+            .unwrap();
+        assert_eq!(taken_back, json!({"waiting_after_this_turn":false}));
+        assert!(
+            run(&fake, "wait_for_user", json!({"waiting":"no"}))
+                .await
+                .is_err()
+        );
+        assert_eq!(*fake.asked.borrow(), ["await user me false"]);
     }
 
     #[tokio::test]

@@ -1393,13 +1393,13 @@ impl Sessions {
     }
 
     /// Has the running session `id` stand as waiting on the user once the turn
-    /// it is in is over, as its agent says it will.
-    pub async fn await_user_after_turn(&self, id: &str) -> Result<(), String> {
+    /// it is in is over, as its agent says it will, or no longer when not `needed`.
+    pub async fn await_user_after_turn(&self, id: &str, needed: bool) -> Result<(), String> {
         let id = self.resolve(id)?;
         if !moving::plain(&id) {
             return Err(format!("there is no session {id}"));
         }
-        tokio::time::timeout(RELEASE, moving::await_user(&self.socket(&id)))
+        tokio::time::timeout(RELEASE, moving::await_user(&self.socket(&id), needed))
             .await
             .map_err(|_| "the session did not answer in time".to_string())?
     }

@@ -485,11 +485,13 @@ pub(super) async fn ask_to_sleep(socket: &Path, after_turn: bool) -> Result<(), 
 }
 
 /// Tells the host listening on `socket` that its agent needs the user once
-/// its turn is over.
-pub(super) async fn await_user(socket: &Path) -> Result<(), String> {
-    ask_host(socket, &host::Request::AwaitUser)
-        .await
-        .map(|_| ())
+/// its turn is over, or no longer does when not `needed`.
+pub(super) async fn await_user(socket: &Path, needed: bool) -> Result<(), String> {
+    let request = host::Request::AwaitUser { withdrawn: !needed };
+    match (ask_host(socket, &request).await?, needed) {
+        (host::Reply::AwaitsUser, true) | (host::Reply::AwaitWithdrawn, false) => Ok(()),
+        _ => Err("its host is of an older version, which cannot take that back".into()),
+    }
 }
 
 /// Has the host listening on `socket` show a script's progress.
@@ -524,6 +526,7 @@ async fn ask_host(socket: &Path, request: &host::Request) -> Result<host::Reply,
                 reply @ (host::Reply::Slept
                 | host::Reply::SleepPlanned
                 | host::Reply::AwaitsUser
+                | host::Reply::AwaitWithdrawn
                 | host::Reply::Progress(_)),
             ) => return Ok(reply),
             Ok(

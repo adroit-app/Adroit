@@ -670,8 +670,8 @@ impl Hub {
         )
     }
 
-    pub(crate) fn await_user(&mut self) -> bool {
-        self.activity.await_user()
+    pub(crate) fn await_user(&mut self, needed: bool) -> bool {
+        self.activity.await_user(needed)
     }
 
     /// Whether the last turn left the user a question, which a session put to

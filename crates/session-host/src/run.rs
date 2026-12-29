@@ -549,11 +549,11 @@ pub async fn run(config: Config) -> io::Result<End> {
                     native = Some(preparation);
                     continue;
                 }
-                Event::Control(client, host::Request::AwaitUser) => {
-                    let reply = if hub.await_user() {
-                        host::Reply::AwaitsUser
-                    } else {
-                        host::Reply::AwaitUserRefused { reason: "no turn is under way".into() }
+                Event::Control(client, host::Request::AwaitUser { withdrawn }) => {
+                    let reply = match (hub.await_user(!withdrawn), withdrawn) {
+                        (false, _) => host::Reply::AwaitUserRefused { reason: "no turn is under way".into() },
+                        (true, true) => host::Reply::AwaitWithdrawn,
+                        (true, false) => host::Reply::AwaitsUser,
                     };
                     private(&mut clients, client, reply)?;
                     continue;

@@ -95,9 +95,14 @@ pub enum Request {
         after_turn: bool,
     },
     /// The agent says that the turn under way ends with the user needed:
-    /// answered with `AwaitsUser`, or with why not.
+    /// answered with `AwaitsUser`, or with why not. With `withdrawn` it takes
+    /// that back: answered with `AwaitWithdrawn`, but by a host that knows no
+    /// taking back with `AwaitsUser`.
     #[serde(rename = "host_await_user")]
-    AwaitUser,
+    AwaitUser {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        withdrawn: bool,
+    },
     /// Shows the progress a script appends to `file` as a row of the
     /// conversation: answered with `Progress`, or with why not. Sent only to a
     /// host whose `hello` says it does so.
@@ -146,6 +151,8 @@ pub enum Reply {
     SleepRefused { reason: String },
     #[serde(rename = "host_awaits_user")]
     AwaitsUser,
+    #[serde(rename = "host_await_user_withdrawn")]
+    AwaitWithdrawn,
     #[serde(rename = "host_await_user_refused")]
     AwaitUserRefused { reason: String },
     #[serde(rename = "host_progress_shown")]

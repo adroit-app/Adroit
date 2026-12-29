@@ -12,6 +12,13 @@ pub(crate) struct Activity {
     /// Whether the agent told that this turn ends with the user needed.
     awaits: bool,
     saying: Option<Value>,
+    /// Whether the agent runs outside a turn it was prompted for, which it
+    /// reports as work beside its idle state and never as running.
+    unprompted: bool,
+    /// Whether that can no longer be told: it may have come to rest unreported.
+    unsure: bool,
+    /// Whether it spoke, or said that it needs the user, while it does.
+    in_own_turn: bool,
 }
 impl Activity {
     pub(crate) fn new(session: String) -> Self {
@@ -21,6 +28,9 @@ impl Activity {
             said: String::new(),
             awaits: false,
             saying: None,
+            unprompted: false,
+            unsure: false,
+            in_own_turn: false,
             status: SessionActivity {
                 state: SessionState::Idle,
                 completed: 0,
@@ -42,13 +52,49 @@ impl Activity {
         self.quiescent = false;
     }
     /// Takes the agent's word that the turn under way ends with the user
-    /// needed; whether one is.
-    pub(crate) fn await_user(&mut self) -> bool {
-        self.awaits = matches!(
-            self.status.state,
-            SessionState::Working | SessionState::Waiting
-        );
-        self.awaits
+    /// `needed`, or no longer; whether one is.
+    pub(crate) fn await_user(&mut self, needed: bool) -> bool {
+        self.enter_own_turn();
+        self.awaits = needed && self.in_turn();
+        self.judge_unsure_turn();
+        self.in_turn()
+    }
+    fn in_turn(&self) -> bool {
+        self.in_own_turn
+            || matches!(
+                self.status.state,
+                SessionState::Working | SessionState::Waiting
+            )
+    }
+    /// Begins a turn of the agent's own, if it runs one not begun yet. Running
+    /// alone does not: it is also reported while a prompted turn winds down,
+    /// whose question still stands.
+    fn enter_own_turn(&mut self) {
+        if self.unprompted && !self.in_turn() {
+            self.in_own_turn = true;
+            self.forget_said();
+            self.status.ending = None;
+        }
+    }
+    /// Tells how a turn of the agent's own stands so far where its end may
+    /// never be reported, which would hide what it asked.
+    fn judge_unsure_turn(&mut self) {
+        if self.in_own_turn && self.unsure {
+            self.status.ending = Some(self.ended());
+        }
+    }
+    /// How a turn that ran to its end did, by what was said in it.
+    fn ended(&self) -> TurnEnding {
+        if self.awaits || crate::question::asks(&self.said) {
+            TurnEnding::Asked
+        } else {
+            TurnEnding::Finished
+        }
+    }
+    fn forget_said(&mut self) {
+        self.awaits = false;
+        self.said.clear();
+        self.saying = None;
     }
     /// The user spoke, which may be what the agent said it waits for.
     pub(crate) fn prompted(&mut self) {
@@ -69,6 +115,16 @@ impl Activity {
         self.status.background = update["background"]
             .as_array()
             .is_some_and(|work| !work.is_empty());
+        let unreported = |reason: &str| {
+            update["state"] == "idle"
+                && update["background"].as_array().is_some_and(|work| {
+                    work.iter().any(|one| {
+                        one["type"] == "_acp-adapter/unreported-work" && one["reason"] == reason
+                    })
+                })
+        };
+        self.unsure = unreported("uncertain");
+        self.unprompted = self.unsure || unreported("native_running");
         self.quiescent = update["state"] == "idle"
             && update["background"].as_array().is_some_and(Vec::is_empty)
             && update["stopReason"] != "error"
@@ -80,30 +136,26 @@ impl Activity {
                     self.status.state,
                     SessionState::Working | SessionState::Waiting
                 ) {
-                    self.awaits = false;
-                    self.said.clear();
-                    self.saying = None;
+                    self.forget_said();
                 }
+                self.in_own_turn = false;
                 self.status.state = SessionState::Working;
                 self.status.ending = None;
             }
             Some("requires_action") => self.status.state = SessionState::Waiting,
             Some("idle") => {
-                if matches!(
-                    self.status.state,
-                    SessionState::Working | SessionState::Waiting
-                ) {
+                if self.in_own_turn && self.unprompted {
+                    self.judge_unsure_turn();
+                } else if self.in_turn() {
                     self.status.completed = seq;
                     self.status.ending = match update["stopReason"].as_str() {
-                        None | Some("end_turn")
-                            if self.awaits || crate::question::asks(&self.said) =>
-                        {
-                            Some(TurnEnding::Asked)
-                        }
-                        None | Some("end_turn") => Some(TurnEnding::Finished),
+                        // Tells of the prompted turn before one of the agent's own.
+                        _ if self.in_own_turn => Some(self.ended()),
+                        None | Some("end_turn") => Some(self.ended()),
                         // Cut short, by the user or by a limit.
                         Some(_) => None,
                     };
+                    self.in_own_turn = false;
                 }
                 self.status.state =
                     if update["stopReason"] == "error" || update.get("error").is_some() {
@@ -128,6 +180,7 @@ impl Activity {
             }
             _ => return,
         };
+        self.enter_own_turn();
         let id = &update["messageId"];
         if whole || self.saying.as_ref() != Some(id) {
             self.said.clear();
@@ -139,6 +192,7 @@ impl Activity {
             .map_or(std::slice::from_ref(content), Vec::as_slice);
         self.said
             .extend(blocks.iter().filter_map(|block| block["text"].as_str()));
+        self.judge_unsure_turn();
     }
 }
 
@@ -247,9 +301,9 @@ mod tests {
     #[test]
     fn a_turn_whose_agent_said_it_needs_the_user_ends_asked_whatever_it_said_last() {
         let mut activity = Activity::new("root".into());
-        assert!(!activity.await_user(), "no turn runs");
+        assert!(!activity.await_user(true), "no turn runs");
         report(&mut activity, "root", "running", 1);
-        assert!(activity.await_user());
+        assert!(activity.await_user(true));
         report(&mut activity, "root", "requires_action", 2);
         report(&mut activity, "root", "running", 3);
         says(&mut activity, "root", "a", "Tell me once it is merged.");
@@ -262,9 +316,123 @@ mod tests {
 
         // What it needed came before the turn was over.
         report(&mut activity, "root", "running", 7);
-        assert!(activity.await_user());
+        assert!(activity.await_user(true));
         activity.prompted();
         report(&mut activity, "root", "idle", 8);
+        assert_eq!(activity.status().ending, Some(TurnEnding::Finished));
+    }
+
+    fn rests(activity: &mut Activity, background: Value, seq: u64) {
+        activity.received(&json!({"method":"session/update","params":{"sessionId":"root","update":{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn","background":background}}}), seq);
+    }
+
+    /// A root at rest whose last turn asked, with a command left running.
+    fn asked_with_work_left() -> Activity {
+        let mut activity = Activity::new("root".into());
+        report(&mut activity, "root", "running", 1);
+        says(&mut activity, "root", "a", "Shall I push it?");
+        rests(&mut activity, json!([{"type":"terminal"}]), 2);
+        assert_eq!(activity.status().ending, Some(TurnEnding::Asked));
+        activity
+    }
+
+    fn on_its_own() -> Value {
+        json!([{"type":"terminal"},{"type":"_acp-adapter/unreported-work","reason":"native_running"}])
+    }
+
+    #[test]
+    fn a_turn_the_agent_starts_on_its_own_ends_by_what_it_said_in_it() {
+        for (said, ending) in [
+            ("CI passed. Nothing to decide.", TurnEnding::Finished),
+            ("CI passed. Shall I merge it?", TurnEnding::Asked),
+        ] {
+            let mut activity = asked_with_work_left();
+            rests(&mut activity, on_its_own(), 3);
+            says(&mut activity, "root", "b", said);
+            assert_eq!(activity.status().ending, None);
+            // Told again as its background work changes.
+            rests(&mut activity, on_its_own(), 4);
+            assert_eq!(activity.status().ending, None);
+            assert_eq!(activity.status().completed, 2);
+            rests(&mut activity, json!([]), 5);
+            assert_eq!(activity.status().ending, Some(ending), "{said}");
+            assert_eq!(activity.status().completed, 5);
+        }
+    }
+
+    #[test]
+    fn an_agent_can_say_it_needs_the_user_in_a_turn_it_started_on_its_own() {
+        let mut activity = asked_with_work_left();
+        assert!(!activity.await_user(true), "no turn runs");
+        rests(&mut activity, on_its_own(), 3);
+        assert!(activity.await_user(true));
+        says(&mut activity, "root", "b", "Tell me once it is merged.");
+        rests(&mut activity, json!([]), 4);
+        assert_eq!(activity.status().ending, Some(TurnEnding::Asked));
+
+        rests(&mut activity, on_its_own(), 5);
+        says(&mut activity, "root", "c", "It is merged.");
+        rests(&mut activity, json!([]), 6);
+        assert_eq!(activity.status().ending, Some(TurnEnding::Finished));
+    }
+
+    #[test]
+    fn a_question_stands_while_the_agent_says_nothing_after_it() {
+        let mut activity = asked_with_work_left();
+        rests(&mut activity, on_its_own(), 3);
+        says(&mut activity, "child", "b", "Built.");
+        rests(&mut activity, json!([]), 4);
+        assert_eq!(activity.status().ending, Some(TurnEnding::Asked));
+        assert_eq!(activity.status().completed, 2);
+    }
+
+    #[test]
+    fn a_turn_of_the_agents_own_is_followed_while_its_work_cannot_be_accounted_for() {
+        let uncertain = json!([{"type":"_acp-adapter/unreported-work","reason":"uncertain"}]);
+        let mut activity = asked_with_work_left();
+        rests(&mut activity, on_its_own(), 3);
+        says(&mut activity, "root", "b", "I schedule a check.");
+        // Told over the agent running, which may or may not go on.
+        rests(&mut activity, uncertain, 4);
+        assert_eq!(activity.status().ending, Some(TurnEnding::Finished));
+        says(&mut activity, "root", "c", "Shall I merge it?");
+        assert_eq!(activity.status().ending, Some(TurnEnding::Asked));
+        says(&mut activity, "root", "d", "It was merged.");
+        assert_eq!(activity.status().ending, Some(TurnEnding::Finished));
+        assert!(activity.await_user(true));
+        assert_eq!(activity.status().ending, Some(TurnEnding::Asked));
+        rests(&mut activity, json!([]), 5);
+        assert_eq!(activity.status().ending, Some(TurnEnding::Asked));
+        assert_eq!(activity.status().completed, 5);
+    }
+
+    #[test]
+    fn how_the_prompted_turn_before_it_stopped_says_nothing_of_a_turn_of_the_agents_own() {
+        let mut activity = Activity::new("root".into());
+        let stopped = |background| json!({"method":"session/update","params":{"sessionId":"root","update":{"sessionUpdate":"state_update","state":"idle","stopReason":"cancelled","background":background}}});
+        report(&mut activity, "root", "running", 1);
+        activity.received(&stopped(json!([])), 2);
+        assert_eq!(activity.status().ending, None);
+        activity.received(&stopped(on_its_own()), 3);
+        says(
+            &mut activity,
+            "root",
+            "a",
+            "The build ended. Shall I go on?",
+        );
+        activity.received(&stopped(json!([])), 4);
+        assert_eq!(activity.status().ending, Some(TurnEnding::Asked));
+    }
+
+    #[test]
+    fn an_agent_can_take_back_that_it_needs_the_user_before_its_turn_is_over() {
+        let mut activity = Activity::new("root".into());
+        assert!(!activity.await_user(false), "no turn runs");
+        report(&mut activity, "root", "running", 1);
+        assert!(activity.await_user(true));
+        assert!(activity.await_user(false));
+        says(&mut activity, "root", "a", "Nothing to decide.");
+        report(&mut activity, "root", "idle", 2);
         assert_eq!(activity.status().ending, Some(TurnEnding::Finished));
     }
 
@@ -273,7 +441,7 @@ mod tests {
         for stop in ["cancelled", "max_tokens", "refusal", "error"] {
             let mut activity = Activity::new("root".into());
             report(&mut activity, "root", "running", 1);
-            assert!(activity.await_user());
+            assert!(activity.await_user(true));
             says(&mut activity, "root", "a", "Shall I?");
             activity.received(&json!({"method":"session/update","params":{"sessionId":"root","update":{"sessionUpdate":"state_update","state":"idle","stopReason":stop}}}), 2);
             assert_eq!(activity.status().ending, None, "{stop}");
