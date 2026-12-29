@@ -277,6 +277,7 @@ pub(super) struct Shared {
     pub(super) requests: Option<Arc<dyn crate::requests::Preferences>>,
     pub(super) correspondence: Arc<adroit_delegation::Store>,
     pub(super) untold: crate::family::Untold,
+    pub(super) unanswered: crate::family::Unanswered,
     scratch: Arc<crate::scratch::Scratch>,
     pub(super) sessions: Sessions,
     pub(super) terminals: Terminals,
@@ -568,6 +569,7 @@ async fn open_shared(
     let shared = Arc::new(Shared {
         requests: opening.requests,
         untold: Default::default(),
+        unanswered: Default::default(),
         scratch: scratch.clone(),
         correspondence: Arc::new(adroit_delegation::Store::open(&state.join("delegation"))?),
         sessions: Sessions {

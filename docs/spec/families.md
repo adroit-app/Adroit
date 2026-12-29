@@ -36,11 +36,21 @@ is told once. News the parent has yet to take in is replaced by later news of
 the same child. A sleeping parent is woken. One that was closed, or whose host
 was lost, is told once it runs again.
 
+What a child says to its parent reaches it at once, and what a parent says to
+its child does too: neither waits for the user to review or allow it. A
+[relay](relays.md) in other words than the user's is refused between them, and
+a work request to a parent arrives as a message, for the parent to decide on.
+
 ## What the user sees
 
 While its parent runs or sleeps, a child is left out of the sessions that need
 the user and of notifications, as the parent deals with what it needs. When
 the parent is closed, failed to run on, was interrupted or cannot be told of
-them, its children need the user as any session does. The tree marks a child, and a session's status
-in its details names its parent and its children, with how each stands, and
-leads to them. There the user chooses the session that manages it, or none.
+them, its children need the user as any session does. So does a child that
+waits for an answer once its parent was told and came to rest without giving
+one or asking the user, until the child is answered.
+
+The tree keeps a child folded under its parent, from where the user can open
+it, and in its own workspace once its parent is closed. A session's status in
+its details names its parent and its children, with how each stands, and leads
+to them. There the user chooses the session that manages it, or none.

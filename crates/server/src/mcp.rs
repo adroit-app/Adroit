@@ -149,6 +149,29 @@ impl Machine {
             .map_err(|_| "the delegation settings cannot be read; starting sessions and work requests are disabled".into())
     }
 
+    /// Whether the conversation `code` manages this one.
+    async fn answers_to(&self, code: &str) -> Result<bool, String> {
+        let own = self.shared.sessions.conversation_code(&self.own)?;
+        let store = self.shared.correspondence.clone();
+        let parent = tokio::task::spawn_blocking(move || store.parent_of(&own))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+        Ok(parent.is_some_and(|parent| parent.code == code))
+    }
+
+    /// Whether what this conversation says to `code` counts as the user's.
+    async fn speaks_for_user_to(&self, code: &str) -> Result<bool, String> {
+        let own = self.shared.sessions.conversation_code(&self.own)?;
+        let store = self.shared.correspondence.clone();
+        let code = code.to_string();
+        let minds = tokio::task::spawn_blocking(move || store.minds(&own, &code))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+        Ok(minds && self.preferences()?.requests)
+    }
+
     async fn post(
         &self,
         id: &str,
@@ -526,14 +549,8 @@ impl Adroit for Machine {
         arguments: &Value,
     ) -> Result<(), String> {
         let child = self.child(id).await?;
-        let own = self.shared.sessions.conversation_code(&self.own)?;
         let code = self.shared.sessions.conversation_code(&child.id)?;
-        let store = self.shared.correspondence.clone();
-        let minds = tokio::task::spawn_blocking(move || store.minds(&own, &code))
-            .await
-            .map_err(|error| error.to_string())?
-            .map_err(|error| error.to_string())?;
-        if !minds || !self.preferences()?.requests {
+        if !self.speaks_for_user_to(&code).await? {
             return Err("the user does not let this session take decisions for that one; ask the user to answer there".into());
         }
         let (mut replies, _) = self.subscribe(&child.id, 0, false).await?;
@@ -576,6 +593,15 @@ impl Adroit for Machine {
         id: &str,
         text: &str,
     ) -> Result<adroit_protocol::delegation::Asked, String> {
+        let code = self.shared.sessions.conversation_code(id)?;
+        // As a request it would arrive marked as one not to take up.
+        if self.answers_to(&code).await? {
+            let mut receipt = self
+                .post(id, text, adroit_protocol::delegation::Kind::Message)
+                .await?;
+            receipt.note = Some("Queued for your parent session, which decides what to do with it. The user has nothing to allow.".into());
+            return Ok(receipt);
+        }
         self.post(id, text, adroit_protocol::delegation::Kind::Request)
             .await
     }
@@ -620,6 +646,18 @@ impl Adroit for Machine {
                 .map_err(|error| error.to_string())?
                 .map_err(|error| error.to_string())?
         };
+        if !quoting {
+            for recipient in &recipients {
+                if self.answers_to(&recipient.code).await?
+                    || self.speaks_for_user_to(&recipient.code).await?
+                {
+                    return Err(format!(
+                        "nothing was proposed: words between parent and child need no review by the user. Use `send` for {}, and propose only to the others",
+                        recipient.code
+                    ));
+                }
+            }
+        }
         // Waking recipients is only worth it for words that can go at once.
         let mut available = Vec::new();
         if quoting {

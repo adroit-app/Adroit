@@ -197,7 +197,7 @@ pub fn tools() -> Value {
         },
         {
             "name":"propose_relay",
-            "description":"Pass the user's exact words to other conversations. When the body is the whole text of a prompt the user typed to you, unchanged, Adroit sends it at once as the user's words. Any other body sends nothing: Adroit shows the complete body and recipients for the user to review, exclude recipients, approve once or decline, and you cannot approve it. Words relayed to you are not yours to relay again until the user writes directly to you.",
+            "description":"Pass the user's exact words to other conversations. When the body is the whole text of a prompt the user typed to you, unchanged, Adroit sends it at once as the user's words. Any other body sends nothing: Adroit shows the complete body and recipients for the user to review, exclude recipients, approve once or decline, and you cannot approve it. Your parent and your children need none of this: use `send` for them. Words relayed to you are not yours to relay again until the user writes directly to you.",
             "inputSchema":{"type":"object","properties":{"to":{"type":"array","minItems":1,"maxItems":32,"items":id},"body":{"type":"string","description":"The user's prompt exactly as typed, or other exact visible words for the user to review, within 64 KiB."}},"required":["to","body"],"additionalProperties":false},
         },
         {

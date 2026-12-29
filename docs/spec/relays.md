@@ -12,9 +12,10 @@ its own ([`--from`](command-line.md)) is not the user's and never matches. If
 none of the named conversations can receive the words, they wait for review
 instead.
 
-Any other proposal sends nothing. Adroit shows a banner in each window and a
-review containing the entire proposed body and the named recipients. The user
-can exclude recipients, approve those exact words once, decline them, or leave
+Any other proposal sends nothing. One that names the conversation's own
+[parent or child](families.md) is refused, as their words need no review.
+Otherwise Adroit shows a banner in each window and a review containing the
+entire proposed body and the named recipients. The user can exclude recipients, approve those exact words once, decline them, or leave
 them for later. The Messages of each session concerned show the same words,
 whole, and take the same decision. Neither an agent's tools nor the command line can approve a
 proposal.
