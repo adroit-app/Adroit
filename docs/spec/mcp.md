@@ -49,7 +49,7 @@ The agent can:
 - name its own session for its work, while preserving a name the user gave it;
 - say that its turn ends with something the user has to answer, decide or do,
   so that its session stands as waiting on the user until the next prompt or
-  turn;
+  turn, and take that back before the turn is over;
 - see how the sessions it manages stand, answer what they ask, and bring one
   back that ended;
 - put its own session to sleep once the turn it is in is over, or be told why

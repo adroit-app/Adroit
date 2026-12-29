@@ -1183,6 +1183,10 @@ async fn an_agent_done_with_its_work_sleeps_after_its_turn_and_wakes_when_sent_s
     assert!(!failed, "{reply}");
     assert_eq!(state_of().await, "working");
 
+    let (reply, failed) = mcp.call("wait_for_user", json!({"waiting":false})).await;
+    assert!(!failed, "{reply}");
+    assert!(reply.to_string().contains("false"), "{reply}");
+
     let (reply, failed) = mcp.call("sleep_session", json!({})).await;
 
     assert!(!failed, "{reply}");

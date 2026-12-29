@@ -121,7 +121,9 @@ It waits for the user when the agent said that it needs them, or when its answer
 ends with a question. It completed only when the turn ran to its end with
 nothing asked, no goal of the session's timeline left open, and no work reported
 in the background. A turn that was cut short or left its plan unfinished leaves
-the session idle, as one that has had no turn yet is.
+the session idle, as one that has had no turn yet is. A turn the agent starts on
+its own, such as to go on once work in the background ended, counts as any other
+once it says something.
 
 A completed turn is marked unread in each window until that window shows
 its conversation in the foreground. Opening another window or leaving a
