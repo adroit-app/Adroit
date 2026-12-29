@@ -155,7 +155,7 @@ import {
   serverBehind,
 } from "./server.ts";
 import { serverNotice } from "./server-notice.ts";
-import { sessionProvider } from "./session-mentions.ts";
+import { offerSessionLinks, sessionProvider } from "./session-mentions.ts";
 import { movedAway, type SessionMove, SessionMoves } from "./session-moves.ts";
 import { namePrompts } from "./session-names.ts";
 import { readTarget } from "./session-reading.ts";
@@ -368,6 +368,8 @@ interface Place {
   terminalEnds: Map<string, (() => void)[]>;
   /** Told when a terminal of the machine ended, in which the user may have signed in. */
   maybeSignedIn: Set<() => void>;
+  /** What looks at the sessions again once they were listed anew: the links to them in what is shown. */
+  sessionLinks: Set<() => void>;
   tree: Sidebar;
   details: ReturnType<typeof machineView>;
   relayNotices?: ReturnType<typeof relayReview>;
@@ -983,6 +985,7 @@ async function main(): Promise<void> {
             id: session.id,
           }),
         signInOn,
+        (id) => contents.open({ kind: "session", machine: place.key, id }),
       );
       return {
         draft,
@@ -2085,6 +2088,7 @@ async function main(): Promise<void> {
       startedTerminals: new Set(),
       terminalEnds: new Map(),
       maybeSignedIn: new Set(),
+      sessionLinks: new Set(),
       sight: { folders: [], worktrees: [] },
       worktrees: new Map(),
       files: new Map(),
@@ -2663,6 +2667,7 @@ async function main(): Promise<void> {
         ))
           followMove(move);
         place.sessions = listed.map((session) => readings.apply(session));
+        for (const look of place.sessionLinks) look();
         const shown: { machine: string; id: string }[] = [];
         contents.each((resource) => {
           if (resource.kind === "session")
@@ -2909,6 +2914,7 @@ async function showDraft(
   sendInitial: (place: Place, listed: Session[]) => void,
   became: (session: Session) => void,
   signInOn: SignInOn,
+  bringForward: (session: string) => void,
 ): Promise<import("./draft.ts").DraftScreen | undefined> {
   const agents = await link.ask<SessionsReply>("sessions", { op: "agents" });
   if (!current()) return;
@@ -2934,6 +2940,13 @@ async function showDraft(
       offerImagePicker(chat, desktop ? shellHost(desktop) : undefined);
       const theme = chatTheme();
       if (theme !== undefined) chat.theme = theme;
+      const links = offerSessionLinks(
+        chat,
+        () => place.sessions,
+        () => undefined,
+        (session) => bringForward(session.id),
+      );
+      place.sessionLinks.add(links);
       let open = true;
       const written = desktop ? promptInNeovim(desktop) : Promise.resolve(undefined);
       void written.then((input) => {
@@ -2942,6 +2955,7 @@ async function showDraft(
       });
       return () => {
         open = false;
+        place.sessionLinks.delete(links);
         void written.then((input) =>
           input?.close().catch((error) => console.debug("Neovim had closed already", error)),
         );
@@ -3288,6 +3302,14 @@ async function showSession(
       () => id,
     ),
   ];
+  const links = offerSessionLinks(
+    chat,
+    () => place.sessions,
+    () => id,
+    (one) => bringForward(one.id),
+  );
+  place.sessionLinks.add(links);
+  signal.addEventListener("abort", () => place.sessionLinks.delete(links), { once: true });
   offerSessionPaths(chat, host, session.cwd);
   void offerWindowRequests(chat, {
     shell: desktop ? shellHost(desktop) : undefined,

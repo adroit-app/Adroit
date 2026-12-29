@@ -51,6 +51,11 @@ sessions, found by code, name or folder, those closed last, and writes the
 code, as `#k2m4`. A draft does too. A number alone is left as an issue's or a
 pull request's. Agents are told that a code written so names the session.
 
+A code written so in a message, or in the prompt being written, is a link
+that opens the session it names, the latest of its conversation, closed ones
+included; the pointer over it tells the session's name. A code that names no
+session of the machine, or the conversation's own, stays text.
+
 A closed conversation can be continued from the agent's own record, in a
 new running session with the same agent and working folder. The cached
 conversation of the closed session stays available by its full id. The tree
