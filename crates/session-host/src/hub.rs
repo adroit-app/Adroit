@@ -29,6 +29,10 @@ const PROGRESS_RUNS: &str = "a progress row in it still runs, which ends once it
 mod doing_tests;
 
 #[cfg(test)]
+#[path = "hub/heading_tests.rs"]
+mod heading_tests;
+
+#[cfg(test)]
 #[path = "hub/progress_tests.rs"]
 mod progress_tests;
 

@@ -76,10 +76,10 @@ import {
   toldLast,
 } from "./environments.ts";
 import { watchEnvironments } from "./environments-watch.ts";
+import { type FileBar, fileBar } from "./file-bar.ts";
 import { carryFiles } from "./file-carry.ts";
 import { FileClipboard, type SystemFiles } from "./file-clipboard.ts";
 import type { Clip } from "./file-operations.ts";
-import { fileBar, type FileBar } from "./file-bar.ts";
 import { fileView } from "./file-view.ts";
 import { shownFile, textKey, textsGone } from "./file-views.ts";
 import { firstPromptPreview, showFirst } from "./first-prompt-preview.ts";
@@ -132,6 +132,7 @@ import { areaNow, bindKeys, type Row } from "./page-keys.ts";
 import { pairScreen } from "./pair-screen.ts";
 import { pairWhenAccepted } from "./pairing-attempt.ts";
 import { pairingNotices } from "./pairing-notices.ts";
+import { namedPeer, openPeer } from "./peers.ts";
 import { type PickerFiles, pickable } from "./picker.ts";
 import { showPicker } from "./picker-dialog.ts";
 import { askProfiles } from "./profiles.ts";
@@ -3155,6 +3156,8 @@ async function showSession(
     savedPreview.mount(frame.center);
     signal.addEventListener("abort", savedPreview.close, { once: true });
   }
+  // The watch may not have told the sessions yet when the page opens on one.
+  let asked: readonly Session[] = [];
   let session = place.sessions.find((one) => one.id === id);
   if (session === undefined) {
     const listed = await link.ask<SessionsReply>("sessions", { op: "list" }).catch((error) => {
@@ -3167,7 +3170,8 @@ async function showSession(
       signal.removeEventListener("abort", waiting.close);
       return;
     }
-    session = listed.op === "sessions" ? listed.sessions.find((one) => one.id === id) : undefined;
+    asked = listed.op === "sessions" ? listed.sessions : [];
+    session = asked.find((one) => one.id === id);
   }
   session = place.sessions.find((one) => one.id === id) ?? session;
   if (session === undefined) {
@@ -3187,6 +3191,7 @@ async function showSession(
     return { waiting: true, close: () => starting.close() };
   }
   const historyId = id;
+  const peer = namedPeer(() => (place.sessions.length > 0 ? place.sessions : asked));
   const opening = await openCachedConversation({
     parent: frame.center,
     signal,
@@ -3206,6 +3211,7 @@ async function showSession(
             {
               history: (read) => conversationCache.remember(place.key, historyId, read),
               resume,
+              peer,
             },
           ),
       ),
@@ -3225,6 +3231,15 @@ async function showSession(
   // The sessions watch may have told more of it while the chat connected.
   session = place.sessions.find((one) => one.id === id) ?? session;
   const chat = document.createElement("adroit-chat");
+  chat.openPeer = openPeer(
+    () => place.sessions,
+    bringForward,
+    ({ code }) =>
+      showOn(place)(
+        "Could not open the session",
+        element("p", {}, `#${code} is no longer on this machine.`),
+      ),
+  );
   const watched = new ConversationWatch();
   const renameSession = async (title: string) => {
     const reply = await link.ask<SessionsReply>("sessions", { op: "rename", id, title });
@@ -3315,7 +3330,10 @@ async function showSession(
       const replacement = await sessionChat(
         link.open(`session/${next.id}`),
         linkBlobs(() => link.open("blob"), next.id),
-        { history: (read) => conversationCache.remember(place.key, next.id, read) },
+        {
+          history: (read) => conversationCache.remember(place.key, next.id, read),
+          peer,
+        },
       );
       if (!current()) {
         replacement.close();

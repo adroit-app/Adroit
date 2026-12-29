@@ -15,6 +15,15 @@ did not arrive. From there the other session is opened, and whether this one
 Reading them does not start either agent. Stopped conversations retain their
 correspondence and a continued conversation keeps it under its stable code.
 
+In the conversation itself, a message from another session or of Adroit about a
+child, and one its agent sent with Adroit's [tools](mcp.md), is told to the
+Chat as a message between sessions rather than as the user's prompt or any
+other tool call: with the other session, what was said without what Adroit adds
+for the agent, and what it is, such as a work request or how a child stands.
+This holds for conversations already kept as for new ones. A prompt without
+Adroit's own heading, and a call that does not say which session it is for, are
+shown as any other.
+
 ## Window stream
 
 An admitted window opens `correspondence` and sends one JSON request:

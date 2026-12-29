@@ -21,6 +21,7 @@ import type {
   UpdateSessionNotification,
 } from "@adroit-app/chat-core";
 
+import { type NamedPeer, PeerMessages } from "./peer-messages.ts";
 import type { ConversationReplay } from "./replay.ts";
 
 /** The stream a session is spoken to over; a link's `Stream` is one. */
@@ -172,6 +173,8 @@ export interface SessionChatOptions {
    * copy ends.
    */
   resume?: ConversationReplay;
+  /** Finds the session an agent sent a message to: a call names no more than its id or code. */
+  peer?: NamedPeer;
 }
 
 const RESUME_REFUSED = "the host's log does not go on from the saved conversation";
@@ -201,6 +204,7 @@ class Session {
   readonly #blobs: Blobs | undefined;
   readonly #options: SessionChatOptions;
   readonly #shownUpdates = new WeakMap<UpdateSessionNotification, UpdateSessionNotification>();
+  readonly #peers: PeerMessages;
   /** The images shown, by the URI the log links them by. */
   readonly #images = new Map<string, Promise<ContentBlock | undefined>>();
   /** Image reads waiting for one of the few the link may carry at once. */
@@ -270,13 +274,18 @@ class Session {
     this.#stream = stream;
     this.#blobs = blobs;
     this.#options = options;
+    this.#peers = new PeerMessages(options.peer);
   }
 
   /** Takes up `copy` as what was told so far. */
   #goOnFrom(copy: ConversationReplay): void {
     this.#copy = copy;
     copy.updates.forEach((params, at) => {
-      this.#log.push({ jsonrpc: "2.0", method: "session/update", params });
+      this.#log.push({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: this.#peers.mark(params),
+      });
       this.#seqs.push(copy.seqs?.[at] ?? 0);
     });
     this.#received = copy.through;
@@ -307,12 +316,19 @@ class Session {
       if (before === null || before <= 1) return { updates: [], more: false };
       const answer = await this.#askEarlier(before);
       this.#oldest = answer.more ? (answer.entries[0]?.seq ?? 1) : 1;
-      const run = answer.entries.filter(
+      const read = answer.entries.filter(
         (entry) =>
           entry.acp.method === "session/update" &&
           (entry.acp.params as UpdateSessionNotification).update.sessionUpdate !==
             "replay_complete",
       );
+      const marked = this.#peers.markEarlier(
+        read.map((entry) => entry.acp.params as UpdateSessionNotification),
+      );
+      const run = read.map((entry, at) => ({
+        ...entry,
+        acp: { ...entry.acp, params: marked[at] },
+      }));
       for (const entry of run) this.#prefetch(entry.acp.params as UpdateSessionNotification);
       const updates = await Promise.all(
         run.map(async (entry) => {
@@ -602,7 +618,7 @@ class Session {
         this.#hello(reply.session);
         return;
       case "entry":
-        this.#entry(reply.acp, reply.seq);
+        this.#entry(this.#marked(reply.acp), reply.seq);
         this.#received = Math.max(this.#received, reply.seq);
         this.#historyChanged();
         for (const ready of this.#progress) ready();
@@ -616,7 +632,10 @@ class Session {
         this.#status = reply;
         return;
       case "standing":
-        this.#standing = reply.entries;
+        this.#standing = reply.entries.map((entry) => ({
+          ...entry,
+          acp: this.#marked(entry.acp),
+        }));
         this.#standingOutput = new Set(
           reply.entries
             .filter((entry) =>
@@ -661,6 +680,12 @@ class Session {
       default:
         return;
     }
+  }
+
+  /** A logged update, told as a message between sessions where it is one. */
+  #marked(message: Message): Message {
+    if (message.method !== "session/update") return message;
+    return { ...message, params: this.#peers.mark(message.params as UpdateSessionNotification) };
   }
 
   /** Gives up on going on from the saved copy: what it holds is not followed by what comes. */
