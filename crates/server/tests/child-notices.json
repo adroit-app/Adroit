@@ -1,0 +1,12 @@
+{
+  "asks": "Fix the parser (again) (#k2m4) waits for an answer. Answer with `answer_child`, or ask the user when it is theirs to decide. It asks:\n\n{\"question\":\"q1\",\"kind\":\"permission\",\"options\":[{\"optionId\":\"allow\",\"name\":\"Allow\",\"kind\":\"allow_once\"}],\"title\":\"Run cargo test\",\"subject\":{\"type\":\"tool_call\",\"toolCall\":{\"toolCallId\":\"t1\",\"title\":\"Run cargo test\"}}}\n\n{\"question\":2,\"kind\":\"form\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"q0\":{\"type\":\"string\",\"title\":\"Port\",\"description\":\"Which port?\"},\"q1\":{\"type\":\"string\",\"title\":\"Host\",\"description\":\"Which host?\"}}},\"mode\":\"form\",\"message\":\"The agent has questions for you.\"}",
+  "waits": "Fix the parser (again) (#k2m4) ended its turn and waits for an answer.\n\nIts last answer:\n\nAll **done**.\n\nIts last answer:\n\nis quoted.",
+  "finished": "Fix the parser (again) (#k2m4) ended its turn with nothing left open.\n\nIts last answer:\n\nAll **done**.\n\nIts last answer:\n\nis quoted.",
+  "finished without words": "Your child session (#k2m4) ended its turn with nothing left open.",
+  "finished with work behind it": "Fix the parser (again) (#k2m4) ended its turn with nothing left open. Work it started goes on in the background.\n\nIts last answer:\n\nAll **done**.\n\nIts last answer:\n\nis quoted.",
+  "stopped early": "Fix the parser (again) (#k2m4) ended its turn with its plan unfinished, or was cut short.\n\nIts last answer:\n\nAll **done**.\n\nIts last answer:\n\nis quoted.",
+  "failed": "Fix the parser (again) (#k2m4) ended its turn with an error. Read it with `read_session`, and `send` it what to do.",
+  "quiet": "Fix the parser (again) (#k2m4) works, but nothing was heard of it for 15 minutes. Look into it with `read_session`.",
+  "interrupted": "Fix the parser (again) (#k2m4) was interrupted: its host ended unexpectedly. `continue_session` brings it back.",
+  "closed": "Fix the parser (again) (#k2m4) was closed. `continue_session` opens it again.\n\nIts last answer:\n\nAll **done**.\n\nIts last answer:\n\nis quoted."
+}

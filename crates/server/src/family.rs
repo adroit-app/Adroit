@@ -15,6 +15,9 @@ use tokio::sync::watch;
 use crate::mcp::{Machine, now_ms, unique};
 use crate::serve::Shared;
 
+#[cfg(test)]
+mod notice_tests;
+
 /// How long a working child logs nothing before its parent is told.
 const QUIET: Duration = Duration::from_secs(15 * 60);
 

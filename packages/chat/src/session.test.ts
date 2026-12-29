@@ -6,6 +6,7 @@ import type {
 } from "@adroit-app/chat-core";
 import { ChatController } from "@adroit-app/chat-core";
 import { assert, describe, expect, it } from "vitest";
+import headings from "../../../crates/session-host/tests/peer-headings.json";
 import type { ConversationReplay } from "./replay.ts";
 import { type Blobs, type Channel, resumeRefused, sessionChat, unanswered } from "./session.ts";
 
@@ -1787,6 +1788,66 @@ describe("opening a long conversation at its end", () => {
 
     expect(asked(stream, "subscribe")).toEqual([{ op: "subscribe", from: 801 }]);
     expect(asked(stream, "standing")).toEqual([{ op: "standing", before: 801 }]);
+  });
+
+  it("tells messages between sessions live, read back, in what stands and in a saved copy", async () => {
+    const sent = (seq: number, fields: object) =>
+      entry(seq, {
+        method: "session/update",
+        params: {
+          sessionId: "s1",
+          update: { sessionUpdate: "tool_call_update", toolCallId: `t${seq}`, ...fields },
+        },
+      });
+    const call = {
+      name: "mcp__adroit__send",
+      title: "mcp__adroit__send",
+      rawInput: { to: "efgh", body: "Hello" },
+    };
+    const told = (update: unknown) =>
+      (update as { _meta?: { adroitChat?: { message?: { text: string } } } })._meta?.adroitChat
+        ?.message?.text;
+    const stream = new FakeStream();
+    const histories: Array<() => ConversationReplay> = [];
+    const saved = userMessage(900, `${headings.message}Saved`).acp as unknown as {
+      params: UpdateSessionNotification;
+    };
+    const opening = sessionChat(stream, undefined, {
+      history: (read) => histories.push(read),
+      peer: (named) => ({ id: "s2", code: named, name: null }),
+      resume: { ...copy(900), updates: [saved.params] },
+    });
+    while (!stream.acp().some((m) => m.method === "initialize")) await settle();
+    stream.reply(status(901), initialized(), hello);
+    while (asked(stream, "subscribe").length === 0) await settle();
+    stream.reply(
+      { op: "standing", entries: [sent(3, call)] },
+      userMessage(901, `${headings.parent}Live`),
+      { op: "caught_up", last: 901 },
+    );
+    const connection = await opening;
+    const seen: Array<string | undefined> = [];
+    connection.connect({
+      ...recorder().client,
+      sessionUpdate: ({ update }) => seen.push(told(update)),
+    });
+    await connection.replayed();
+    expect(seen).toEqual(["Hello", "Saved", "Live"]);
+
+    const reading = connection.earlier?.();
+    while (asked(stream, "earlier").length === 0) await settle();
+    stream.reply({
+      op: "earlier",
+      entries: [userMessage(1, `${headings.notice}News`), sent(2, call)],
+      more: false,
+    });
+    const earlier = await reading;
+    expect(earlier?.updates.map(({ update }) => told(update))).toEqual(["News", "Hello"]);
+    expect(
+      histories
+        .at(-1)?.()
+        .updates.map(({ update }) => told(update)),
+    ).toEqual(["News", "Hello", "Saved", "Live"]);
   });
 
   it("asks for the whole of a short conversation", async () => {
