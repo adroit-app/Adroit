@@ -328,7 +328,11 @@ impl Hub {
                 Route::ToAgent { acp, log: false } => Ok(vec![Out::Agent(acp)]),
                 Route::ToAgent { mut acp, log: true } => {
                     self.input_epoch = self.input_epoch.wrapping_add(1);
-                    self.activity.sent();
+                    // An agent at rest has nothing to cancel, and would report no
+                    // state again that lets the session sleep.
+                    if acp["method"] != "session/cancel" {
+                        self.activity.sent();
+                    }
                     if acp["method"] == "session/prompt" {
                         self.activity.prompted();
                     }
@@ -1769,6 +1773,33 @@ mod tests {
         );
         hub.from_agent(idle(), 5).unwrap();
         assert!(hub.checkpoint_candidate());
+    }
+    #[test]
+    fn a_cancel_outside_a_turn_reaches_the_agent_and_leaves_a_session_at_rest_free_to_sleep() {
+        let (mut hub, _dir) = hub(u64::MAX);
+        let client = hub.connect();
+        let idle = |background| json!({"method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"state_update","state":"idle","background":background}}});
+        let cancel =
+            || json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"s1"}});
+        hub.from_agent(
+            idle(json!([{"type":"_acp-adapter/unreported-work","reason":"native_running"}])),
+            1,
+        )
+        .unwrap();
+
+        let sent = acp(&mut hub, client, cancel());
+
+        assert!(sent.contains(&Out::Agent(cancel())), "{sent:?}");
+        assert!(!hub.checkpoint_candidate());
+
+        // The work can end by itself just before the cancel arrives; the agent
+        // then has nothing to stop and reports no state again.
+        hub.from_agent(idle(json!([])), 2).unwrap();
+        let sent = acp(&mut hub, client, cancel());
+
+        assert!(sent.contains(&Out::Agent(cancel())), "{sent:?}");
+        assert!(hub.checkpoint_candidate());
+        assert_eq!(hub.sleep_refusal(), None);
     }
     #[test]
     fn a_client_leaving_does_not_make_its_outstanding_agent_request_quiescent() {
