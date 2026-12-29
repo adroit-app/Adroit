@@ -18,8 +18,15 @@ use crate::router::{ClientId, Route, Router};
 /// acp-adapter's notice of what its queue holds; each one says all of it.
 const QUEUE_CHANGED: &str = "_acp-adapter/queue/changed";
 
+/// acp-adapter's notice of what the agent is doing right now; each one says all of it.
+const DOING: &str = "_acp-adapter/session/activity";
+
 /// Why a session with a progress row running does not sleep: the row would end.
 const PROGRESS_RUNS: &str = "a progress row in it still runs, which ends once its script says `done` or its file is removed";
+
+#[cfg(test)]
+#[path = "hub/doing_tests.rs"]
+mod doing_tests;
 
 #[cfg(test)]
 #[path = "hub/progress_tests.rs"]
@@ -68,6 +75,8 @@ pub struct Hub {
     delivering: Option<String>,
     /// The progress rows still running.
     progress: BTreeSet<String>,
+    /// The agent's latest word on what it is doing, until it has done it.
+    doing: Option<Value>,
 }
 
 impl Hub {
@@ -95,6 +104,7 @@ impl Hub {
             inbox_poll_at: 0,
             delivering: None,
             progress: BTreeSet::new(),
+            doing: None,
         }
     }
 
@@ -433,11 +443,15 @@ impl Hub {
                 self.dispatch_queued(at)
             };
         }
+        if acp["method"] == DOING {
+            return Ok(self.show_doing(acp));
+        }
         if acp["method"] == "session/update"
             && acp["params"]["sessionId"] == self.session
             && acp["params"]["update"]["sessionUpdate"] == "state_update"
             && acp["params"]["update"]["state"] == "idle"
         {
+            self.doing = None;
             self.queue_retry_at = 0;
             // The agent alone changes its plan, and does so within its turns.
             self.read_plan();
@@ -639,6 +653,21 @@ impl Hub {
         activity
     }
 
+    /// Tells the subscribers what the agent is doing. It changes by the second
+    /// and says nothing of the conversation, so the log does not keep it.
+    fn show_doing(&mut self, acp: Value) -> Vec<Out> {
+        if acp["params"]["sessionId"] != self.session {
+            return Vec::new();
+        }
+        let out = self
+            .subscribed
+            .iter()
+            .map(|&client| Out::Client(client, SessionReply::Acp { acp: acp.clone() }))
+            .collect();
+        self.doing = (!acp["params"]["activity"].is_null()).then_some(acp);
+        out
+    }
+
     /// Shows a progress row anew. It is the host's word and not the agent's: it
     /// says nothing of the agent's turn.
     pub(crate) fn show_progress(
@@ -805,6 +834,11 @@ impl Hub {
             client,
             SessionReply::CaughtUp { last: replay.last },
         ));
+        out.extend(
+            self.doing
+                .clone()
+                .map(|acp| Out::Client(client, SessionReply::Acp { acp })),
+        );
         self.subscribed.insert(client);
         out
     }

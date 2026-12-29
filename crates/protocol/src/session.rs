@@ -124,9 +124,9 @@ pub enum SessionReply {
     CaughtUp {
         last: u64,
     },
-    /// An ACP JSON-RPC message for this client alone: the response to a
-    /// request it sent. Responses are not logged; what they change reaches
-    /// every client as an entry.
+    /// An ACP JSON-RPC message that is not logged: the response to a request
+    /// this client sent, whose effects reach every client as an entry, or
+    /// acp-adapter's word on what the agent is doing right now.
     Acp {
         acp: Value,
     },

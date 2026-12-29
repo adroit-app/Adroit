@@ -1183,6 +1183,68 @@ describe("prompts sent during a turn", () => {
     expect(told.at(-1)).toEqual([{ idempotencyKey: "k1", delivery: "next" }]);
   });
 
+  it("tells the chat what the agent is doing, one that connects later the latest", async () => {
+    const s = stream();
+    const chat = await queued(s);
+    const thinking = (tokens: number) => ({ type: "thinking", startedAt: 1000, tokens });
+    const doing = (activity: unknown) =>
+      s.reply({
+        op: "acp",
+        acp: {
+          jsonrpc: "2.0",
+          method: "_acp-adapter/session/activity",
+          params: { sessionId: "s1", activity },
+        },
+      });
+    const first: unknown[] = [];
+    chat.connect({ ...recorder().client, activityChanged: (activity) => first.push(activity) });
+    doing(thinking(50));
+    doing(thinking(100));
+    await settle();
+    expect(first).toEqual([thinking(50), thinking(100)]);
+
+    const second: unknown[] = [];
+    chat.connect({ ...recorder().client, activityChanged: (activity) => second.push(activity) });
+    await settle();
+    expect(second).toEqual([thinking(100)]);
+
+    doing(null);
+    await settle();
+    expect(second).toEqual([thinking(100), null]);
+
+    const third: unknown[] = [];
+    chat.connect({ ...recorder().client, activityChanged: (activity) => third.push(activity) });
+    await settle();
+    expect(third).toEqual([]);
+  });
+
+  it("shows what the agent is doing in a chat opened in the middle of it", async () => {
+    const s = stream();
+    const chat = await queued(s);
+    const thinking = { type: "thinking", startedAt: 1000, tokens: 50 };
+    s.reply(
+      entry(1, {
+        method: "session/update",
+        params: { sessionId: "s1", update: { sessionUpdate: "state_update", state: "running" } },
+      }),
+    );
+    s.reply({ op: "caught_up", last: 1 });
+    s.reply({
+      op: "acp",
+      acp: {
+        jsonrpc: "2.0",
+        method: "_acp-adapter/session/activity",
+        params: { sessionId: "s1", activity: thinking },
+      },
+    });
+    await settle();
+
+    const controller = new ChatController(chat);
+    await settle();
+
+    expect(controller.state?.doing).toEqual(thinking);
+  });
+
   it("changes and withdraws a queued prompt through acp-adapter's queue", async () => {
     const s = stream();
     const chat = await queued(s);
