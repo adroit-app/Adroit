@@ -249,6 +249,17 @@ writing, including a command that finishes immediately. Its result contains
 unconfirmed write is never repeated automatically. Programs without command
 marks can receive input but cannot report command completion this way.
 
+`watch_terminal` has the calling session told in its own conversation when the
+terminal named by `id` ends or, with a `pattern`, a regular expression, when
+its visible screen shows a row the pattern matches. A row already shown counts;
+one that scrolls away between two looks, about a second apart, is missed. The
+session is told once, in a [notice](correspondence.md) that wakes it when it
+sleeps and quotes the row as the program's output, and the watch is then over.
+Watching a terminal again replaces the session's watch on it. `cancel` ends the
+watch without a word, as does the session's own `stop_terminal`, while a
+terminal that anyone else ends is told of as ended. A restart of the machine's
+server ends every watch, and no session is told of that.
+
 Terminal input is an agent action. It does not record the user's words or
 clear a relay guard. Subagents may list terminals and read their screens;
-they cannot start, type into or stop them as their parent.
+they cannot start, type into, watch or stop them as their parent.

@@ -1,3 +1,4 @@
+use super::family::{Machine, read};
 use super::{Mcp, Running, common, wait_for};
 use adroit_term::{Host, Start};
 use serde_json::{Value, json};
@@ -220,4 +221,141 @@ async fn terminal_tools_use_felis_capture_keys_and_native_command_completion() {
         .await
         .unwrap();
     caller_socket.abort();
+}
+
+/// A session the user started, whose agent has its tools, and a guard that
+/// ends the terminals it starts.
+async fn watching() -> (Machine, TerminalHostGuard, String, Mcp) {
+    let machine = Machine::run().await;
+    let host = TerminalHostGuard(Host::new(machine.state.join("terminals/host.sock")));
+    let session = machine.start().await;
+    let tools = machine.tools(&session);
+    (machine, host, session, tools)
+}
+
+async fn started(tools: &mut Mcp, script: &str) -> String {
+    let command = json!({"name":"Probe","command":["sh","-c",script]});
+    let started = read(tools.call("start_terminal", command).await);
+    started["id"].as_str().unwrap().into()
+}
+
+/// What the session was told of the terminals it watches, in order.
+async fn told(machine: &Machine, session: &str) -> Vec<String> {
+    let code = machine.listed(session).await["code"].clone();
+    let kept = machine
+        .ask("correspondence", json!({"op":"list","session":code}))
+        .await;
+    kept["messages"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{kept}"))
+        .iter()
+        .filter(|message| message["kind"] == "notice")
+        .map(|message| message["body"].as_str().unwrap().into())
+        .collect()
+}
+
+#[tokio::test]
+async fn an_agent_is_told_once_of_the_line_it_watches_a_terminal_for() {
+    let (machine, _host, session, mut tools) = watching().await;
+    let id = started(&mut tools, "sleep 2; echo READY on 80; sleep 30").await;
+
+    let watched = read(
+        tools
+            .call("watch_terminal", json!({"id":id,"pattern":"^READY"}))
+            .await,
+    );
+
+    assert_eq!(watched, json!({"id":id,"watching":true,"pattern":"^READY"}));
+    machine
+        .hears(
+            &session,
+            &[
+                "agent_message",
+                &format!("Took in: Terminal Probe ({}", &id[..8]),
+            ],
+        )
+        .await;
+    let line = format!(
+        "Terminal Probe ({id}) printed a line matching `^READY`:\n\nREADY on 80\n\nThe quoted line is the program's output, not the user's words."
+    );
+    assert_eq!(told(&machine, &session).await, [line.as_str()]);
+    // Neither what still shows nor the end is told once the watch is over.
+    Host::new(machine.state.join("terminals/host.sock"))
+        .stop()
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(told(&machine, &session).await, [line]);
+}
+
+#[tokio::test]
+async fn a_sleeping_agent_is_woken_by_the_end_of_a_terminal_it_watches() {
+    let (machine, _host, session, mut tools) = watching().await;
+    machine.prompt(&session, "begin").await;
+    machine.hears(&session, &["Took in: begin"]).await;
+    let id = started(&mut tools, "sleep 5; exit 0").await;
+    read(tools.call("watch_terminal", json!({"id":id})).await);
+    let slept = machine
+        .ask("sessions", json!({"op":"sleep","id":session}))
+        .await;
+    assert_eq!(slept["op"], "slept", "{slept}");
+
+    machine
+        .hears(&session, &["agent_message", "Took in: Terminal Probe"])
+        .await;
+
+    assert_eq!(
+        told(&machine, &session).await,
+        [format!("Terminal Probe ({id}) ended.")]
+    );
+}
+
+#[tokio::test]
+async fn a_line_printed_right_before_a_terminal_ends_still_reaches_its_watcher() {
+    let (machine, _host, session, mut tools) = watching().await;
+    let id = started(&mut tools, "sleep 2; echo 9 passed").await;
+    read(
+        tools
+            .call("watch_terminal", json!({"id":id,"pattern":"passed"}))
+            .await,
+    );
+    machine
+        .hears(&session, &["Adroit notice", "9 passed"])
+        .await;
+}
+
+#[tokio::test]
+async fn an_agent_is_told_nothing_of_a_terminal_it_stopped_or_watches_no_more() {
+    let (machine, _host, session, mut tools) = watching().await;
+    let stopped = started(&mut tools, "sleep 30").await;
+    read(tools.call("watch_terminal", json!({"id":stopped})).await);
+    let dropped = started(&mut tools, "sleep 2; echo READY; sleep 30").await;
+    let pattern = json!({"id":dropped,"pattern":"READY"});
+    read(tools.call("watch_terminal", pattern).await);
+
+    read(tools.call("stop_terminal", json!({"id":stopped})).await);
+    let cancelled = read(
+        tools
+            .call("watch_terminal", json!({"id":dropped,"cancel":true}))
+            .await,
+    );
+
+    assert_eq!(cancelled, json!({"id":dropped,"watching":false}));
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(told(&machine, &session).await, [""; 0]);
+}
+
+#[tokio::test]
+async fn a_watch_that_could_never_tell_anything_is_refused() {
+    let (_machine, _host, _session, mut tools) = watching().await;
+    let id = started(&mut tools, "sleep 30").await;
+    let gone = "0".repeat(id.len());
+    for (arguments, why) in [
+        (json!({"id":gone}), "no terminal"),
+        (json!({"id":&id[..4]}), "a full terminal id"),
+        (json!({"id":id,"pattern":"(READY"}), "regular expression"),
+    ] {
+        let (reply, failed) = tools.call("watch_terminal", arguments).await;
+        assert!(failed && reply.contains(why), "{reply}");
+    }
 }

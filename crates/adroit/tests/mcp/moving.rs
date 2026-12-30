@@ -18,7 +18,7 @@ impl Machine {
         stream.send(line).await.unwrap();
     }
 
-    async fn prompt(&self, id: &str, text: &str) {
+    pub(super) async fn prompt(&self, id: &str, text: &str) {
         self.say(
             id,
             json!({"jsonrpc":"2.0","id":text,"method":"session/prompt","params":{

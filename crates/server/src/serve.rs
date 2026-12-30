@@ -281,6 +281,8 @@ pub(super) struct Shared {
     scratch: Arc<crate::scratch::Scratch>,
     pub(super) sessions: Sessions,
     pub(super) terminals: Terminals,
+    /// The terminals agents asked to be told of.
+    pub(super) watches: crate::watches::Watches,
     /// The changes of how the sessions stand, numbered for those who follow them.
     changes: crate::changes::Changes,
     clones: crate::cloning::Clones,
@@ -570,6 +572,7 @@ async fn open_shared(
         requests: opening.requests,
         untold: Default::default(),
         unanswered: Default::default(),
+        watches: Default::default(),
         scratch: scratch.clone(),
         correspondence: Arc::new(adroit_delegation::Store::open(&state.join("delegation"))?),
         sessions: Sessions {
@@ -633,6 +636,7 @@ async fn open_shared(
     // to wake first must not hold up.
     let telling = tokio::spawn(crate::family::watch_over(shared.clone(), stands));
     let moving = tokio::spawn(crate::moves::watch_over(shared.clone(), listed.subscribe()));
+    let terminals = tokio::spawn(crate::watches::watch_over(shared.clone()));
     let watching = tokio::spawn({
         let shared = shared.clone();
         async move {
@@ -655,6 +659,7 @@ async fn open_shared(
             watching.abort_handle(),
             telling.abort_handle(),
             moving.abort_handle(),
+            terminals.abort_handle(),
         ],
     ))
 }

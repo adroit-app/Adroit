@@ -20,6 +20,7 @@ adroit-protocol.workspace = true
 adroit-sessions.workspace = true
 adroit-term.workspace = true
 adroit-work.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

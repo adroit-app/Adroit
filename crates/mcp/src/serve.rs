@@ -231,6 +231,7 @@ mod tests {
                 "start_terminal",
                 "terminal_input",
                 "terminal_screen",
+                "watch_terminal",
                 "stop_terminal"
             ]
         );
@@ -362,6 +363,7 @@ mod tests {
                 json!({"id":"one","text":"forged","keys":["enter"]}),
             ),
             ("stop_terminal", json!({"id":"one"})),
+            ("watch_terminal", json!({"id":"one"})),
             ("rename_session", json!({"name":"Child name"})),
             ("wait_for_user", json!({})),
             ("progress", json!({"title":"Forged","file":"/tmp/p"})),

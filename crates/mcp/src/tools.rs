@@ -315,7 +315,8 @@ pub async fn call(
     arguments: &Value,
 ) -> Result<String, String> {
     match name {
-        "terminals" | "start_terminal" | "terminal_input" | "terminal_screen" | "stop_terminal" => {
+        "terminals" | "start_terminal" | "terminal_input" | "terminal_screen"
+        | "watch_terminal" | "stop_terminal" => {
             crate::terminals::call(adroit, name, arguments).await
         }
         "models" => serde_json::to_string(
