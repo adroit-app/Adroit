@@ -4,6 +4,7 @@
 use strict;
 use warnings;
 use JSON::PP;
+use Cwd qw(getcwd);
 $| = 1;
 alarm 60;
 my $json = JSON::PP->new->canonical;
@@ -28,12 +29,23 @@ while (my $line = <STDIN>) {
     }
     my $result = {};
     if ($method eq 'initialize') {
-        $result = {protocolVersion => 2, capabilities => {session => {mcp => {stdio => {}}}}, _meta => {acpAdapter => {idle => 1}}};
+        $result = {protocolVersion => 2, capabilities => {session => {mcp => {stdio => {}}}}, _meta => {acpAdapter => {idle => 1, checkpoint => 1, checkpointMove => 1}}};
     } elsif ($method eq 'session/new') {
         $result = {sessionId => $session};
     } elsif ($method eq 'session/resume') {
         $session = $request->{params}{sessionId};
         $result = {sessionId => $session};
+    } elsif ($method eq '_acp-adapter/session/checkpoint') {
+        $result = {checkpoint => getcwd()};
+    } elsif ($method eq '_acp-adapter/session/restore') {
+        # As the adapter does, it takes a checkpoint only from where it was taken.
+        die 'a checkpoint of another folder' unless $request->{params}{checkpoint} eq ($request->{params}{cwd} // getcwd());
+        if (getcwd() =~ m{/refused(-[^/]*)?$}) {
+            if ($1) { open my $notes, '>', 'notes.txt' or die $!; }
+            say_json(id => $request->{id}, error => {code => -32000, message => 'the model is not offered here'});
+            next;
+        }
+        $result = {configOptions => []};
     } elsif ($method eq '_acp-adapter/session/idle') {
         $result = {idle => $asking ? JSON::PP::false : JSON::PP::true};
     } elsif ($method eq 'session/prompt') {
@@ -49,7 +61,7 @@ while (my $line = <STDIN>) {
                     {optionId => 'always', name => 'Always allow', kind => 'allow_always'},
                 ]});
         } else {
-            finish("Took in: " . substr($text, 0, 40));
+            finish("Took in: " . substr($text, 0, 40) . ' in ' . getcwd());
         }
         next;
     }

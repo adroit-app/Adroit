@@ -10,6 +10,7 @@ mod host;
 mod launch;
 mod mcp;
 mod metrics;
+mod moves;
 pub mod page;
 pub mod pairing;
 pub mod places;

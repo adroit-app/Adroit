@@ -260,6 +260,7 @@ dependencies = [
  "listeners",
  "serde",
  "sysinfo",
+ "tempfile",
 ]
 
 [[package]]

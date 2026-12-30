@@ -22,7 +22,20 @@ pub struct Worktree {
     native: String,
     /// The branch, or jj's bookmark, made for it, which goes with it.
     branch: Option<String>,
+    /// The change jj made for it; none for Git, or when it could not be read.
+    change: Option<Change>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct Change {
+    commit: String,
+    /// The repository's operation that was the last once it was made.
+    operation: String,
+}
+
+/// The most operations of a repository looked through for what was done in a
+/// worktree.
+const OPERATIONS: usize = 100;
 
 /// The folder a worktree would use, without creating or reserving it.
 pub async fn planned_as(
@@ -90,7 +103,7 @@ async fn create_through(
     .await?;
     spot.make(&base, description).await?;
     let branch = (spot.backend == Backend::Git).then(|| spot.native.clone());
-    Ok(spot.with(base, branch))
+    Ok(spot.with(base, branch).await)
 }
 
 /// Makes a worktree named `name` of the repository holding `source`, through
@@ -123,7 +136,7 @@ pub async fn create_fetched(
             base
         }
     };
-    Ok(spot.with(base, Some(native)))
+    Ok(spot.with(base, Some(native)).await)
 }
 
 /// Makes a worktree of the repository holding `source`, through `backend`
@@ -162,7 +175,7 @@ pub async fn create_on_branch(
             let bookmark = remote_bookmark(branch, remote);
             let base = revision(&spot.source, spot.backend, &bookmark, false).await?;
             spot.workspace(&base, description).await?;
-            Ok(spot.with(base, None))
+            Ok(spot.with(base, None).await)
         }
         Backend::Git => {
             // Named in full: a tag of the same short name would come first.
@@ -188,7 +201,7 @@ pub async fn create_on_branch(
                     ));
                 }
                 spot.git(&[spot.path.as_os_str(), branch.as_ref()]).await?;
-                Ok(spot.with(base, None))
+                Ok(spot.with(base, None).await)
             } else {
                 // A branch the remote's configured fetch leaves out, as a
                 // single branch's clone does, git would not track.
@@ -214,7 +227,7 @@ pub async fn create_on_branch(
                     tracked.as_ref(),
                 ])
                 .await?;
-                Ok(spot.with(base, Some(branch.to_string())))
+                Ok(spot.with(base, Some(branch.to_string())).await)
             }
         }
     }
@@ -386,7 +399,11 @@ impl Spot {
         Ok(())
     }
 
-    fn with(self, base: String, branch: Option<String>) -> Worktree {
+    async fn with(self, base: String, branch: Option<String>) -> Worktree {
+        let change = match self.backend {
+            Backend::Jj => Change::of(&self.root, &self.native).await.ok(),
+            Backend::Git => None,
+        };
         Worktree {
             path: self.path,
             base,
@@ -394,13 +411,67 @@ impl Spot {
             root: self.root,
             native: self.native,
             branch,
+            change,
         }
     }
 }
 
+impl Change {
+    async fn of(root: &Path, workspace: &str) -> Result<Self> {
+        let operation = operations(root, 1).await?.pop();
+        let operation = operation.ok_or("jj told no operation")?;
+        Ok(Self {
+            commit: Self::at(root, workspace, &operation).await?,
+            operation,
+        })
+    }
+
+    /// The commit `workspace` had checked out at `operation`.
+    async fn at(root: &Path, workspace: &str, operation: &str) -> Result<String> {
+        let operation = format!("--at-operation={operation}");
+        let revision = format!("--revisions={}@", revset_string(workspace));
+        command(
+            root,
+            "jj",
+            &[
+                "--no-pager".as_ref(),
+                "--color=never".as_ref(),
+                "--ignore-working-copy".as_ref(),
+                operation.as_ref(),
+                "log".as_ref(),
+                "--no-graph".as_ref(),
+                revision.as_ref(),
+                "-T".as_ref(),
+                "commit_id".as_ref(),
+            ],
+        )
+        .await
+    }
+}
+
+/// The last operations of the repository at `root`, the newest first.
+async fn operations(root: &Path, most: usize) -> Result<Vec<String>> {
+    let most = format!("--limit={most}");
+    let told = jj(
+        root,
+        &[
+            "operation".as_ref(),
+            "log".as_ref(),
+            "--no-graph".as_ref(),
+            most.as_ref(),
+            "-T".as_ref(),
+            "id ++ \"\\n\"".as_ref(),
+        ],
+    )
+    .await?;
+    Ok(told.lines().map(str::to_string).collect())
+}
+
 /// Undoes `create` for a worktree nothing has worked in yet: the directory,
-/// the worktree or workspace, and the branch or change made for it.
+/// the worktree or workspace, and the branch or change made for it. One that
+/// is not as it was made is left whole, and what differs is the error.
 pub async fn remove(worktree: &Worktree) -> Result<()> {
+    untouched(worktree).await?;
     let native: &OsStr = worktree.native.as_ref();
     match worktree.backend {
         Backend::Jj => {
@@ -449,7 +520,6 @@ pub async fn remove(worktree: &Worktree) -> Result<()> {
                 &[
                     "worktree".as_ref(),
                     "remove".as_ref(),
-                    "--force".as_ref(),
                     worktree.path.as_os_str(),
                 ],
             )
@@ -461,6 +531,135 @@ pub async fn remove(worktree: &Worktree) -> Result<()> {
                     &["branch".as_ref(), "-D".as_ref(), branch.as_ref()],
                 )
                 .await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether `worktree` holds nothing but what it was made with, ignored files
+/// and commits since dropped included, or how it differs.
+async fn untouched(worktree: &Worktree) -> Result<()> {
+    if let Some(branch) = &worktree.branch {
+        let named = match worktree.backend {
+            Backend::Git => format!("refs/heads/{branch}"),
+            Backend::Jj => format!("bookmarks(exact:{})", revset_string(branch)),
+        };
+        if revision(&worktree.root, worktree.backend, &named, false).await? != worktree.base {
+            return Err(format!("{branch} is no longer where it was made"));
+        }
+    }
+    match worktree.backend {
+        Backend::Git => untouched_by_git(worktree).await,
+        Backend::Jj => untouched_by_jj(worktree).await,
+    }
+}
+
+async fn untouched_by_git(worktree: &Worktree) -> Result<()> {
+    let path = &worktree.path;
+    // Its first entry tells that it is whole: Git drops the oldest ones.
+    let reflog = command(
+        path,
+        "git",
+        &[
+            "rev-parse".as_ref(),
+            "--path-format=absolute".as_ref(),
+            "--git-path".as_ref(),
+            "logs/HEAD".as_ref(),
+        ],
+    )
+    .await?;
+    let reflog = std::fs::read_to_string(reflog.trim_end_matches('\n'))
+        .map_err(|error| format!("what was checked out in it cannot be read: {error}"))?;
+    let mut been = reflog.lines().map(|line| line.split(' '));
+    let whole = been.next().is_some_and(|mut first| {
+        first
+            .next()
+            .is_some_and(|from| from.bytes().all(|byte| byte == b'0'))
+            && first.next() == Some(&worktree.base)
+    });
+    let stayed = been.all(|entry| entry.take(2).all(|commit| commit == worktree.base));
+    let head = revision(path, Backend::Git, "HEAD", false).await?;
+    if head != worktree.base || !whole || !stayed {
+        return Err("commits were made or checked out in it".into());
+    }
+    let changed = command(
+        path,
+        "git",
+        &[
+            "status".as_ref(),
+            "--porcelain".as_ref(),
+            "--ignored".as_ref(),
+            "--untracked-files=all".as_ref(),
+            "--ignore-submodules=none".as_ref(),
+        ],
+    )
+    .await?;
+    if !changed.is_empty() {
+        return Err("files in it were changed or added".into());
+    }
+    // Git was told not to look at a file marked otherwise.
+    let files = command(path, "git", &["ls-files".as_ref(), "-v".as_ref()]).await?;
+    if files.lines().any(|file| !file.starts_with("H ")) {
+        return Err("Git does not tell whether files in it were changed".into());
+    }
+    Ok(())
+}
+
+async fn untouched_by_jj(worktree: &Worktree) -> Result<()> {
+    let path = &worktree.path;
+    let made = worktree
+        .change
+        .as_ref()
+        .ok_or("what it was made with is not known")?;
+    let run = |args: &'static [&'static str]| {
+        let args: Vec<&OsStr> = ["--no-pager", "--color=never"]
+            .iter()
+            .chain(args)
+            .map(OsStr::new)
+            .collect();
+        async move { command(path, "jj", &args).await }
+    };
+    // Its change alone: one with others on it is not empty of work.
+    let now = run(&[
+        "log",
+        "--no-graph",
+        "--revisions=@::",
+        "-T",
+        "commit_id ++ \" \" ++ local_bookmarks.join(\" \") ++ \"\\n\"",
+    ])
+    .await?;
+    if now.trim_end() != made.commit {
+        return Err("its change is no longer as it was made".into());
+    }
+    // It may have been left for another change and come back to since.
+    let since = operations(&worktree.root, OPERATIONS).await?;
+    let first = since
+        .iter()
+        .position(|operation| *operation == made.operation)
+        .ok_or("too much was done in the repository since to tell what was done in it")?;
+    for operation in &since[..first] {
+        if Change::at(&worktree.root, &worktree.native, operation).await? != made.commit {
+            return Err("commits were made or checked out in it".into());
+        }
+    }
+    // jj says nothing of the files it ignores.
+    let tracked = run(&["file", "list"]).await?;
+    let tracked: std::collections::HashSet<&Path> = tracked.lines().map(Path::new).collect();
+    let mut folders = vec![path.clone()];
+    while let Some(folder) = folders.pop() {
+        let unread = |error| format!("cannot read {}: {error}", folder.display());
+        for entry in std::fs::read_dir(&folder).map_err(unread)? {
+            let entry = entry.map_err(unread)?;
+            let at = entry.path();
+            let inner = at.strip_prefix(path).map_err(|error| error.to_string())?;
+            if inner == Path::new(".jj") || inner == Path::new(".git") {
+                continue;
+            }
+            if entry.file_type().map_err(unread)?.is_dir() {
+                folders.push(at);
+            } else if !tracked.contains(inner) {
+                return Err("files in it were changed or added".into());
             }
         }
     }
@@ -999,6 +1198,186 @@ mod tests {
         assert!(!worktrees.contains("review"), "{worktrees}");
         let branches = run(&source, "git", &["branch", "--list", "review"]);
         assert!(branches.trim().is_empty(), "{branches}");
+    }
+
+    type Touch = (&'static str, Box<dyn Fn(&Path)>);
+
+    /// What anyone may have done in a worktree since it was made.
+    fn touched(program: &'static str) -> Vec<Touch> {
+        let write = |name: &'static str| {
+            move |path: &Path| std::fs::write(path.join(name), "written since").unwrap()
+        };
+        let mut touched: Vec<Touch> = vec![
+            ("a changed file", Box::new(write("a.txt"))),
+            ("a new file", Box::new(write("new.txt"))),
+            ("an ignored file", Box::new(write("secret.env"))),
+            (
+                "a file in an ignored folder",
+                Box::new(|path| {
+                    std::fs::create_dir(path.join("target")).unwrap();
+                    std::fs::write(path.join("target/built"), "built").unwrap();
+                }),
+            ),
+            (
+                "a deleted file",
+                Box::new(|path| std::fs::remove_file(path.join("a.txt")).unwrap()),
+            ),
+        ];
+        let commit = move |path: &Path| {
+            std::fs::write(path.join("new.txt"), "new").unwrap();
+            if program == "git" {
+                run(path, "git", &["add", "new.txt"]);
+                run(path, "git", &["commit", "-q", "-m", "work"]);
+            } else {
+                run(path, "jj", &["commit", "-m", "work"]);
+            }
+        };
+        touched.push(("a commit", Box::new(commit)));
+        if program == "git" {
+            touched.push((
+                "a commit dropped and forgotten",
+                Box::new(move |path| {
+                    commit(path);
+                    run(path, "git", &["reset", "-q", "--hard", "HEAD~"]);
+                    run(path, "git", &["reflog", "delete", "HEAD@{1}"]);
+                    run(path, "git", &["reflog", "delete", "HEAD@{1}"]);
+                }),
+            ));
+            for unseen in ["--assume-unchanged", "--skip-worktree"] {
+                touched.push((
+                    unseen,
+                    Box::new(move |path| {
+                        run(path, "git", &["update-index", unseen, "a.txt"]);
+                        std::fs::write(path.join("a.txt"), "written since").unwrap();
+                    }),
+                ));
+            }
+            touched.push((
+                "a commit dropped again",
+                Box::new(move |path| {
+                    commit(path);
+                    run(path, "git", &["reset", "-q", "--hard", "HEAD~"]);
+                }),
+            ));
+        } else {
+            touched.push((
+                "a change described",
+                Box::new(|path| {
+                    run(path, "jj", &["describe", "-m", "what to do"]);
+                }),
+            ));
+            touched.push((
+                "a change made on its own",
+                Box::new(|path| {
+                    run(path, "jj", &["new", "--no-edit", "@", "-m", "next"]);
+                }),
+            ));
+            touched.push((
+                "a commit elsewhere, and its first change taken up again",
+                Box::new(|path| {
+                    let first = run(
+                        path,
+                        "jj",
+                        &["log", "--no-graph", "-r", "@", "-T", "commit_id"],
+                    );
+                    // Its empty change would go when it is left undescribed.
+                    run(path, "jj", &["new", "@-", "-m", "work"]);
+                    std::fs::write(path.join("new.txt"), "new").unwrap();
+                    run(path, "jj", &["edit", first.trim()]);
+                }),
+            ));
+        }
+        touched
+    }
+
+    fn contents(path: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(path).unwrap() {
+            let at = entry.unwrap().path();
+            if at.ends_with(".git") || at.ends_with(".jj") {
+                continue;
+            }
+            if at.is_dir() {
+                found.extend(contents(&at));
+            } else {
+                found.push((at.clone(), std::fs::read(&at).unwrap()));
+            }
+        }
+        found.sort();
+        found
+    }
+
+    #[tokio::test]
+    async fn a_git_worktree_anything_was_done_in_is_left_whole() {
+        for (what, touch) in touched("git") {
+            let dir = tempfile::tempdir().unwrap();
+            let source = git_repository(dir.path());
+            std::fs::write(source.join(".git/info/exclude"), "*.env\ntarget\n").unwrap();
+            let made = create(&source, "review", None, "review").await.unwrap();
+            touch(&made.path);
+            let before = contents(&made.path);
+            let at = run(&made.path, "git", &["rev-parse", "HEAD"]);
+
+            let refused = remove(&made).await;
+
+            assert!(refused.is_err(), "{what}");
+            assert_eq!(contents(&made.path), before, "{what}");
+            let branch = run(&source, "git", &["rev-parse", "review"]);
+            assert_eq!(branch, at, "{what}");
+            let worktrees = run(&source, "git", &["worktree", "list"]);
+            assert!(worktrees.contains("review"), "{what}: {worktrees}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_git_worktree_whose_branch_got_a_commit_elsewhere_is_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = git_repository(dir.path());
+        let made = create(&source, "review", None, "review").await.unwrap();
+        run(
+            &source,
+            "git",
+            &["commit", "-q", "--allow-empty", "-m", "n"],
+        );
+        run(&source, "git", &["update-ref", "refs/heads/review", "HEAD"]);
+
+        assert!(remove(&made).await.is_err());
+
+        assert!(made.path.join("a.txt").exists());
+        run(&source, "git", &["rev-parse", "--verify", "review"]);
+    }
+
+    #[tokio::test]
+    #[cfg_attr(windows, ignore = "runs jj")]
+    async fn a_jj_workspace_anything_was_done_in_is_left_whole() {
+        for (what, touch) in touched("jj") {
+            let dir = tempfile::tempdir().unwrap();
+            let source = dir.path().join("api");
+            std::fs::create_dir(&source).unwrap();
+            run(&source, "jj", &["git", "init", "--colocate"]);
+            std::fs::write(source.join(".gitignore"), "*.env\ntarget\n").unwrap();
+            std::fs::write(source.join("a.txt"), "a").unwrap();
+            let made = create(&source, "review", None, "review").await.unwrap();
+            touch(&made.path);
+            let before = contents(&made.path);
+            let changes = [
+                "log",
+                "--no-graph",
+                "-r",
+                "all()",
+                "-T",
+                "commit_id ++ \"\\n\"",
+            ];
+            let logged = run(&made.path, "jj", &changes);
+
+            let refused = remove(&made).await;
+
+            assert!(refused.is_err(), "{what}");
+            assert_eq!(contents(&made.path), before, "{what}");
+            assert_eq!(run(&made.path, "jj", &changes), logged, "{what}");
+            let workspaces = run(&source, "jj", &["workspace", "list"]);
+            assert!(workspaces.contains("review"), "{what}: {workspaces}");
+        }
     }
 
     #[tokio::test]

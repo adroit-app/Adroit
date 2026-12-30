@@ -56,7 +56,7 @@ while (defined(my $line = next_line())) {
     my $method = $msg->{method} // '';
     if ($method eq 'initialize') {
         my $initialized = {protocolVersion => 2, agentInfo => {name => 'fake', version => '0'}, capabilities => {session => {mcp => {stdio => {}}}}};
-        $initialized->{_meta} = {acpAdapter => {checkpoint => 1}} if $mode{checkpoint};
+        $initialized->{_meta} = {acpAdapter => {checkpoint => 1, $mode{moved} ? (checkpointMove => 1) : ()}} if $mode{checkpoint};
         $initialized->{_meta}{acpAdapter}{idle} = 1 if $mode{'idle-query'};
         $initialized->{_meta}{acpAdapter}{tui} = 1 if $mode{tui};
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => $initialized}), "\n";
@@ -95,6 +95,7 @@ while (defined(my $line = next_line())) {
     } elsif ($method eq '_acp-adapter/session/restore') {
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => {sessionUpdate => 'state_update', state => 'idle', background => []}}}), "\n" if $mode{'restore-notify'};
         die "invalid checkpoint" unless $msg->{params}{checkpoint} eq 'opaque' && $msg->{params}{sessionId} eq 'fake-1';
+        die 'not the folder it was opened in' if $mode{moved} && ($msg->{params}{cwd} // '') ne '/was/here';
         print $json->encode({jsonrpc => '2.0', id => $msg->{id}, result => {configOptions => []}}), "\n";
     } elsif ($method eq 'session/prompt') {
         if ($mode{states}) {

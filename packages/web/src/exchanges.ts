@@ -50,6 +50,8 @@ export function exchanges(
     told.set(peer.code, had);
   };
   for (const message of messages) {
+    // What Adroit told the conversation of itself is no word with another.
+    if (message.sender.code === message.recipient.code) continue;
     const ours = self(message.sender);
     const { delivery } = message;
     add(ours ? message.recipient : message.sender, {

@@ -112,6 +112,9 @@ pub enum SessionReply {
         /// This host follows a script's progress into a row of the conversation.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         progress: bool,
+        /// This host asks for the server what an agent's permission request asks.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        asks: bool,
     },
     Entry(Entry),
     /// The log no longer holds entries before `first`: the client starts
@@ -456,6 +459,7 @@ mod tests {
                 relays: false,
                 notices: false,
                 progress: false,
+                asks: false,
             },
             json!({"op": "hello", "acp": {"protocol": 2, "sdk": "5.6.1"}, "session": "sess-1"}),
         );

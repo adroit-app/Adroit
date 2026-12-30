@@ -9,8 +9,8 @@ A session an agent starts is its child unless it was started apart. A session
 has one parent at most, a child can have children of its own, and none can
 manage a session it answers to. Parent and child can work in different
 repositories, within one [environment](environments.md). The relation belongs
-to the conversations, and so outlasts their hosts, restarts of the server and
-continuation. A conversation that moves to another environment leaves its
+to the conversations, and so outlasts their hosts, restarts of the server,
+continuation and a move to another folder. A conversation that moves to another environment leaves its
 parent and its children.
 
 ## What a parent can do

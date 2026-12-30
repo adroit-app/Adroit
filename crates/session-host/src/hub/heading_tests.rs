@@ -10,36 +10,10 @@ fn a_heading_is_worded_as_clients_know_it() {
     let known: Value =
         serde_json::from_str(include_str!("../../tests/peer-headings.json")).unwrap();
     let headed = |handling: Option<Handling>, quoted: Option<bool>| {
-        heading(&Message {
-            sequence: 1,
-            draft: Draft {
-                relay: quoted.map(|quoted| Relayed {
-                    proposal: "p1".into(),
-                    approved_at: 1_767_000_000_000,
-                    quoted,
-                }),
-                kind: Kind::Message,
-                id: "letter".into(),
-                sender: Party {
-                    code: "k2m4".into(),
-                    session: "runtime-k2m4".into(),
-                    name: Some("Fix \"it\". Context: {x} 日本語".into()),
-                    cwd: "/work".into(),
-                },
-                recipient: Party {
-                    code: "efgh".into(),
-                    session: "runtime-efgh".into(),
-                    name: None,
-                    cwd: "/work".into(),
-                },
-                body: String::new(),
-                at: 1,
-            },
-            delivery: Delivery::Pending,
-            handling,
-        })
-        .unwrap()
+        heading(&message(handling, quoted)).unwrap()
     };
+    let mut own = message(Some(Handling::Notice), None);
+    own.draft.recipient = own.draft.sender.clone();
     let written = json!({
         "message": headed(Some(Handling::Message), None),
         "unhandled": headed(None, None),
@@ -47,6 +21,7 @@ fn a_heading_is_worded_as_clients_know_it() {
         "information": headed(Some(Handling::Information), None),
         "parent": headed(Some(Handling::Parent), None),
         "notice": headed(Some(Handling::Notice), None),
+        "own notice": heading(&own).unwrap(),
         "approved words": headed(Some(Handling::UserWords), Some(false)),
         "repeated words": headed(Some(Handling::UserWords), Some(true)),
     });
@@ -56,4 +31,35 @@ fn a_heading_is_worded_as_clients_know_it() {
         "clients must learn a new wording: write it into tests/peer-headings.json\n{}",
         serde_json::to_string_pretty(&written).unwrap()
     );
+}
+
+fn message(handling: Option<Handling>, quoted: Option<bool>) -> Message {
+    Message {
+        sequence: 1,
+        draft: Draft {
+            relay: quoted.map(|quoted| Relayed {
+                proposal: "p1".into(),
+                approved_at: 1_767_000_000_000,
+                quoted,
+            }),
+            kind: Kind::Message,
+            id: "letter".into(),
+            sender: Party {
+                code: "k2m4".into(),
+                session: "runtime-k2m4".into(),
+                name: Some("Fix \"it\". Context: {x} 日本語".into()),
+                cwd: "/work".into(),
+            },
+            recipient: Party {
+                code: "efgh".into(),
+                session: "runtime-efgh".into(),
+                name: None,
+                cwd: "/work".into(),
+            },
+            body: String::new(),
+            at: 1,
+        },
+        delivery: Delivery::Pending,
+        handling,
+    }
 }

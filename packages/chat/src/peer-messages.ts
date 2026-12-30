@@ -16,6 +16,7 @@ const MARKS = [
   "Adroit peer message.",
   "[parent] Adroit message.",
   "[child] Adroit notice.",
+  "[adroit] Adroit notice.",
   "[user] Adroit reviewed words.",
 ] as const;
 const HEADING = new RegExp(
@@ -44,6 +45,8 @@ export function receivedMessage(text: string): PeerMessage | undefined {
       return { ...message, label: "Parent" };
     case "[child] Adroit notice.":
       return { ...message, ...notice(body, peer.code) };
+    case "[adroit] Adroit notice.":
+      return { ...message, ...become(body) };
     case "[user] Adroit reviewed words.":
       return { ...message, words: true };
   }
@@ -64,6 +67,13 @@ const STANDS: ReadonlyArray<[begins: string, label: string, state?: PeerMessage[
   ["was interrupted", "Interrupted", "failed"],
   ["was closed.", "Closed"],
 ];
+/** What became of a move a session asked for, by how `body` of crates/server/src/moves.rs says it. */
+function become(body: string): Partial<PeerMessage> {
+  if (body.startsWith("You asked to move, and work in ")) return { label: "Moved" };
+  if (body.startsWith("You asked to move to ")) return { label: "Not moved", state: "failed" };
+  return {};
+}
+
 const QUIET = /^works, but nothing was heard of it for (\d+) minutes\./;
 const ASKS = "It asks:\n\n";
 const ANSWER = "\n\nIts last answer:\n\n";

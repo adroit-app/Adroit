@@ -121,6 +121,113 @@ export const TabsAndSplits: StoryObj = {
     return frame.element;
   },
 };
+/** A conversation shown twice, whose views take images in once `read`, with buttons that open both anew. */
+function reopening(read: Promise<void>): HTMLElement {
+  const frame = shell();
+  const fixture = content(frame, {
+    keep: { getItem: () => null, setItem() {} },
+    key: "fixture.reopened",
+    label: () => "Session A",
+    selected() {},
+    changed() {},
+    async mount(_, pane) {
+      const list = element("ul", { ariaLabel: "Attached images" });
+      pane.center.append(list);
+      const names: string[] = [];
+      const attach = (added: readonly string[]) => {
+        names.push(...added);
+        list.append(...added.map((name) => element("li", {}, name)));
+      };
+      list.addEventListener("click", () => attach(["shot.png"]));
+      return {
+        close: () => list.remove(),
+        focus() {},
+        images: {
+          attached: () =>
+            names.map((name) => ({
+              id: name,
+              name,
+              mimeType: "image/png",
+              data: "AA==",
+              size: 1,
+            })),
+          attach: async (files) => {
+            list.ariaBusy = "true";
+            await read;
+            list.ariaBusy = null;
+            attach(files.map((file) => file.name));
+          },
+        },
+      };
+    },
+  });
+  fixture.open({ kind: "session", machine: "fixture", id: "session-a" });
+  fixture.split("columns");
+  for (const [name, run] of [
+    ["Reopen", () => fixture.each((_resource, _view, pane) => fixture.retry(pane))],
+    ["Reconnect", () => fixture.remount("fixture")],
+  ] as const) {
+    const button = element("button", { type: "button", className: "button" }, name);
+    button.addEventListener("click", run);
+    frame.sidebar.append(button);
+  }
+  return frame.element;
+}
+
+export const ReopenedWithImages: StoryObj = {
+  render: () => reopening(Promise.resolve()),
+  play: async ({ canvasElement }) => {
+    const lists = () => [
+      ...canvasElement.querySelectorAll<HTMLElement>('[aria-label="Attached images"]'),
+    ];
+    const shown = () => lists().map((list) => list.textContent);
+    await waitFor(() => expect(shown()).toEqual(["", ""]));
+    const before = lists();
+    before[0]?.click();
+    for (const button of canvasElement.querySelectorAll("button"))
+      if (button.textContent === "Reopen") button.click();
+    await waitFor(() => expect(shown()).toEqual(["shot.png", ""]));
+    expect(lists()).not.toContain(before[0]);
+  },
+};
+
+let finishReading = () => {};
+/** Opened anew once more, by `again`, before the images carried over were taken in. */
+function reopenedWhileTaking(again: "Reopen" | "Reconnect"): StoryObj {
+  return {
+    render: () =>
+      reopening(
+        new Promise((resolve) => {
+          finishReading = resolve;
+        }),
+      ),
+    play: async ({ canvasElement }) => {
+      const lists = () => [
+        ...canvasElement.querySelectorAll<HTMLElement>('[aria-label="Attached images"]'),
+      ];
+      const press = (name: string) => {
+        for (const button of canvasElement.querySelectorAll("button"))
+          if (button.textContent === name) button.click();
+      };
+      await waitFor(() => expect(lists()).toHaveLength(2));
+      lists()[0]?.click();
+      lists()[0]?.click();
+      press("Reopen");
+      await waitFor(() => expect(lists()[0]?.ariaBusy).toBe("true"));
+      const taking = lists()[0];
+      press(again);
+      await waitFor(() => expect(lists()).toHaveLength(2));
+      expect(lists()).not.toContain(taking);
+      finishReading();
+      await waitFor(() =>
+        expect(lists().map((list) => list.textContent)).toEqual(["shot.pngshot.png", ""]),
+      );
+    },
+  };
+}
+export const ReopenedWhileTakingImages = reopenedWhileTaking("Reopen");
+export const ReconnectedWhileTakingImages = reopenedWhileTaking("Reconnect");
+
 let releaseKeys = () => {};
 /** An editor, a view with nothing to write in, and a prompt, side by side between the tree and the details. */
 export const PanesByKeys: StoryObj = {

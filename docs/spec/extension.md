@@ -372,7 +372,8 @@ name their `call`:
   `worktree`, is kept by the core and handed back as it was to
   `remove_worktree`.
 - `worktrees` is asked often, so it is to be cheap.
-- `remove_worktree` takes back a worktree just made. `delete_worktree` deletes
+- `remove_worktree` takes back a worktree just made, and refuses one that
+  holds anything else than it was made with. `delete_worktree` deletes
   one the user worked in, with what is not committed in it, keeping its branch
   and commits; the main one is refused.
 - A provider answers each request on its own; a slow one holds no other up.

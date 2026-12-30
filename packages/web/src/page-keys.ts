@@ -52,6 +52,8 @@ export interface KeyParts {
    * where it was asked for.
    */
   stop?(row: Row | undefined, area: Area): void;
+  /** Has a session go on in another folder, asked for first. */
+  moveSession?(row: Row | undefined): void;
   close?(row: Row | undefined): void;
   forget?(row: Row | undefined): void;
   /** Zooms the window a level in or out, or back to the zoom the settings keep. */
@@ -137,6 +139,8 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         return;
       case "program.stop":
         return parts.stop?.(selectedRow(frame), area);
+      case "session.move":
+        return parts.moveSession?.(selectedRow(frame));
       case "session.close":
         return parts.close?.(selectedRow(frame));
       case "session.forget":

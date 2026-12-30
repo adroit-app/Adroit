@@ -1913,6 +1913,22 @@ async function main(): Promise<void> {
     void shutOn(place, id).catch((error: unknown) =>
       status.failed("The session was not closed", error),
     );
+  /** Has `session` of `place` go on in a folder the user chooses, or stay where it is. */
+  const moveTo = async (place: Place, session: Session): Promise<void> => {
+    const linked = place.link;
+    if (!linked) throw new Error(`${place.name} is not linked`);
+    const cwd = await chooseDirectory(
+      place,
+      linked,
+      session.cwd,
+      "The folder to move the session to",
+    );
+    if (cwd === null || cwd === session.cwd) return;
+    const reply = await linked.ask<SessionsReply>("sessions", { op: "move", id: session.id, cwd });
+    if (reply.op === "refused") throw new Error(reply.reason);
+    if (reply.op !== "moved") throw new Error("The machine did not answer with the moved session");
+    status.say(`Moved ${windowName(session)} to ${baseName(reply.session.cwd)}`);
+  };
   /** Puts `session` of `place` to sleep, and asks to close it instead where it cannot sleep. */
   const sleepOn = (place: Place, session: Session, area: Area) =>
     void endings.press({
@@ -2580,6 +2596,15 @@ async function main(): Promise<void> {
           return deleteOn(place, session);
       }
     },
+    moveSession(row) {
+      const place = (row?.machine && places.get(row.machine)) || current();
+      const id = row === undefined ? shownId(place) : row.session;
+      const session = place.sessions.find((one) => one.id === id);
+      if (session && stageOf(session) !== "closed")
+        moveTo(place, session).catch((error: unknown) =>
+          status.failed("The session was not moved", error),
+        );
+    },
     close(row) {
       const place = (row?.machine && places.get(row.machine)) || current();
       const id = row === undefined ? shownId(place) : row.session;
@@ -2716,7 +2741,11 @@ async function main(): Promise<void> {
           if (resource.kind !== "session" || resource.machine !== place.key) return;
           const session = place.sessions.find((one) => one.id === resource.id);
           if (session) view.session?.update(session);
-          if (view.waiting && session?.state !== "starting") contents.retry(paneId);
+          if (
+            (view.waiting && session?.state !== "starting") ||
+            (session && view.outdated?.(session))
+          )
+            contents.retry(paneId);
         });
         contents.refresh();
         markShownRead();
@@ -3634,6 +3663,15 @@ async function showSession(
     displayed: async (through) => {
       await connection.displayed(through);
       await chat.updateComplete;
+    },
+    outdated: (now) => now.cwd !== cwd,
+    images: {
+      attached: () => chat.attachments,
+      // The chat takes images only once its agent told that it does.
+      attach: async (files) => {
+        await connection.replayed();
+        await chat.attach(files);
+      },
     },
   };
   await chat.updateComplete;

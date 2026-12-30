@@ -1,0 +1,5 @@
+{
+  "moved": "You asked to move, and work in /src/app now, under that folder's instructions and settings. Files you made in /scratch are still there. Go on with the work.",
+  "stayed": "You asked to move to /src/app, and still work in /scratch: the user declined it. Go on with what can be done from here, or tell the user what stands in the way.",
+  "left": "You asked to move to /src/app, which was called off, but the worktree made for it is left at /src/app-wt/fix: files in it were changed or added. Leave it as it is, and tell the user where it is."
+}

@@ -7,6 +7,8 @@ pub(crate) struct Activity {
     session: String,
     status: SessionActivity,
     quiescent: bool,
+    /// Whether the agent is idle without telling what runs in the background.
+    unaccounted: bool,
     /// The last thing the agent said in the turn, and the message it is.
     said: String,
     /// Whether the agent told that this turn ends with the user needed.
@@ -25,6 +27,7 @@ impl Activity {
         Self {
             session,
             quiescent: false,
+            unaccounted: false,
             said: String::new(),
             awaits: false,
             saying: None,
@@ -36,6 +39,7 @@ impl Activity {
                 completed: 0,
                 background: false,
                 ending: None,
+                cancelled: None,
             },
         }
     }
@@ -45,11 +49,22 @@ impl Activity {
     pub(crate) fn retain_ending(&mut self, ending: Option<TurnEnding>) {
         self.status.ending = ending;
     }
+    pub(crate) fn retain_cancelled(&mut self, cancelled: Option<u64>) {
+        self.status.cancelled = cancelled;
+    }
+    pub(crate) fn retain_rest(&mut self) {
+        self.quiescent = true;
+        self.unaccounted = false;
+    }
     pub(crate) fn checkpoint_candidate(&self) -> bool {
         self.quiescent
     }
+    pub(crate) fn unaccounted(&self) -> bool {
+        self.unaccounted
+    }
     pub(crate) fn sent(&mut self) {
         self.quiescent = false;
+        self.unaccounted = false;
     }
     /// Takes the agent's word that the turn under way ends with the user
     /// `needed`, or no longer; whether one is.
@@ -125,6 +140,7 @@ impl Activity {
         };
         self.unsure = unreported("uncertain");
         self.unprompted = self.unsure || unreported("native_running");
+        self.unaccounted = update["state"] == "idle" && !update["background"].is_array();
         self.quiescent = update["state"] == "idle"
             && update["background"].as_array().is_some_and(Vec::is_empty)
             && update["stopReason"] != "error"
@@ -148,6 +164,9 @@ impl Activity {
                     self.judge_unsure_turn();
                 } else if self.in_turn() {
                     self.status.completed = seq;
+                    if update["stopReason"] == "cancelled" {
+                        self.status.cancelled = Some(crate::run::now());
+                    }
                     self.status.ending = match update["stopReason"].as_str() {
                         // Tells of the prompted turn before one of the agent's own.
                         _ if self.in_own_turn => Some(self.ended()),
@@ -214,6 +233,22 @@ mod tests {
         report(&mut activity, "root", "idle", 5);
         assert_eq!(activity.status().state, SessionState::Idle);
         assert_eq!(activity.status().completed, 5);
+    }
+    #[test]
+    fn when_the_user_cut_a_turn_short_is_told_past_the_turns_after_it() {
+        let mut activity = Activity::new("root".into());
+        let before = crate::run::now();
+        for (stop, cancelled) in [
+            ("end_turn", false),
+            ("max_tokens", false),
+            ("cancelled", true),
+            ("end_turn", true),
+        ] {
+            report(&mut activity, "root", "running", 1);
+            activity.received(&json!({"method":"session/update","params":{"sessionId":"root","update":{"sessionUpdate":"state_update","state":"idle","stopReason":stop}}}), 2);
+            let told = activity.status().cancelled;
+            assert_eq!(told.is_some_and(|at| at >= before), cancelled, "{stop}");
+        }
     }
     #[test]
     fn child_updates_cannot_finish_the_root_turn_and_a_reported_failure_is_retained() {

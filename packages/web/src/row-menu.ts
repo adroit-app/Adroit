@@ -114,6 +114,9 @@ export function rowEntries(row: RowShape): Entry[] {
         { label: "Open in new tab", open: "tab" },
         { label: "Rename", action: "session.rename", apart: true },
         { label: "Copy name", copy: row.name },
+        ...(row.stage === "closed"
+          ? []
+          : [{ label: "Move to folder…", action: "session.move" } as const]),
         ...HERE,
         ...ENDINGS[row.stage ?? "running"].map((entry, at) =>
           at === 0 ? { ...entry, apart: true as const } : entry,
@@ -204,6 +207,7 @@ export function revealLabel(userAgent: string, directory: boolean): string {
 const ACTION_ICONS: Partial<Record<Action, IconName>> = {
   "terminal.new_tab": "terminal",
   "session.rename": "pencil",
+  "session.move": "folder-open",
   "program.stop": "player-stop",
   "session.close": "archive",
   "session.forget": "trash",

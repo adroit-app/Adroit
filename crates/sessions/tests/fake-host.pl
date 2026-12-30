@@ -21,6 +21,11 @@ if (grep { $_ eq q(--startup-stdin) } @ARGV) {
     print $told $startup;
     close $told;
 }
+# An agent that does not take its conversation up in another folder.
+if (grep({ $_ eq '--refuse-move' } @ARGV) && grep({ $_ eq '--checkpoint-cwd' } @ARGV)) {
+    print STDERR "the agent could not restore the saved session state: it no longer offers the saved model\n";
+    exit 1;
+}
 (my $id = $socket) =~ s{.*/}{};
 $id =~ s/\.sock$//;
 my ($resume) = map { $ARGV[$_ + 1] } grep { $ARGV[$_] eq '--resume' } 0 .. $#ARGV;
@@ -35,7 +40,8 @@ if (grep { $_ eq '--bind-before-ready' } @ARGV) {
 }
 (my $metadata = $socket) =~ s/\.sock$/.host.json/;
 open my $saved, '>', $metadata or die "$metadata: $!";
-print $saved encode_json({hello => {op => 'hello', acp => {protocol => 2, sdk => '5.6.1'}, session => $session}, initialized => {protocolVersion => 2}});
+my @moves = grep({ $_ eq '--bound-to-folder' } @ARGV) ? () : (_meta => {acpAdapter => {checkpointMove => 1}});
+print $saved encode_json({hello => {op => 'hello', acp => {protocol => 2, sdk => '5.6.1'}, session => $session}, initialized => {protocolVersion => 2, @moves}});
 close $saved;
 open my $account, '>', "$socket.account" or die "$socket.account: $!";
 print $account $ENV{ACCOUNT} // '';
@@ -115,6 +121,19 @@ while (my $client = $listener->accept) {
         close $listener;
         unlink $socket;
         exit 0;
+    } elsif (defined $line && $line =~ /"op":"host_ask"/) {
+        my ($answer) = map { $ARGV[$_ + 1] } grep { $ARGV[$_] eq '--user-says' } 0 .. $#ARGV;
+        if ($answer eq 'later') {
+            open my $asked, '>', "$socket.asked" or die "$socket.asked: $!";
+            close $asked;
+            <$client>;
+            close $client;
+            next;
+        }
+        my $reply = $answer eq 'nothing'
+            ? {op => 'host_ask_refused', reason => 'withdrawn'}
+            : {op => 'host_allowed', allowed => $answer eq 'allow' ? JSON::PP::true : JSON::PP::false};
+        print $client "\x1e" . encode_json($reply) . "\n";
     } elsif (defined $line) {
         print $client qq({"op":"status","waiting":false,"last":0}\n);
     }

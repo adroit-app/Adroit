@@ -18,6 +18,24 @@ the whole archive can be deleted together, after the user confirms. While the
 tree is filtered, that deletes only what the filter shows. The archive
 keeps a session until the user deletes it.
 
+A session can move to another folder of its machine and go on there with its
+conversation. The user moves one from the tree, choosing the folder; its agent
+moves its own with [a tool](mcp.md#moving-to-another-folder). It stays the same
+session: its name, code, timeline, parent and children, correspondence and
+unread mark go with it, open windows go on showing it, and the tree lists it
+where it works now. The new folder's instructions, hooks and settings apply to
+its agent from then on, while a permission the agent was given to keep in the
+old folder no longer holds. Files stay where they are, and terminals opened
+from the session run on in their folders.
+
+A session moves while it is at rest, asleep or not. One that cannot sleep now,
+is closed, was interrupted, or whose agent cannot take its conversation to
+another folder is not moved, and the user is told why. When the move fails, as
+when the agent does not offer the session's model there, the session goes on
+where it was and the user is told why. Closed after a move, it is continued in
+the folder it moved to; among the conversations its agent kept, which a draft
+offers, it may still be listed in the folder it began in.
+
 A session that failed or was interrupted stays in its workspace until it is
 continued or closed. One that does not run, asleep or ended, and has been left
 untouched for the days `kept_days` of the `[sessions]` setting says, `7` by
@@ -284,7 +302,9 @@ Adroit must have its settings changed after opening that conversation.
 For a new worktree, the provider of version control resolves its future folder
 before Adroit reads the agent's choices. This creates no worktree or
 destination directories. If its destination changes before starting, Adroit refuses the
-changed selections, takes back the worktree it just made and keeps the draft.
+changed selections, takes back the worktree it just made and keeps the draft. A
+worktree something was changed in or works in by then stays, and the refusal
+says where.
 
 A draft for a new worktree lets the user keep the current work as its base,
 keep the base offered by an extension, or enter a different revision in the

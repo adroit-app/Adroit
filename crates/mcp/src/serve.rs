@@ -17,8 +17,9 @@ Adroit sessions: list them, start one with a prompt, prompt one, read what one s
 Each is shown to the user in Adroit. A `#` and a short code in the user's words, such as `#k2m4`, \
 name the session with that code. The user cannot talk with you while your turn runs: do yourself only simple work that is over in a \
 few minutes, with your own subagents for its parts, and start a session for work that is complex or takes longer, \
-unless you are yourself the child it was given to. Give work in a different context or another repository \
-to another session too, in the folder it belongs to. A session you start is your child: you manage it for the user, \
+unless you are yourself the child it was given to. Once you know that what this conversation is about belongs to \
+one repository, move your session there with move_session, above all out of scratch. Give work in a different context \
+or another repository than this conversation's to another session too, in the folder it belongs to. A session you start is your child: you manage it for the user, \
 with children, answer_child and continue_session, and are told when its turn ends or it needs something. For multi-step work, keep your plan and progress current \
 with timeline_tasks instead of a private to-do list; the user follows that timeline in Adroit. \
 Each time you update it, check that your session's name still says what the work is now, and \
@@ -210,6 +211,7 @@ mod tests {
                 "models",
                 "sessions",
                 "start_session",
+                "move_session",
                 "children",
                 "answer_child",
                 "continue_session",
@@ -363,6 +365,7 @@ mod tests {
             ("rename_session", json!({"name":"Child name"})),
             ("wait_for_user", json!({})),
             ("progress", json!({"title":"Forged","file":"/tmp/p"})),
+            ("move_session", json!({"cwd":"/work"})),
             ("sleep_session", json!({})),
             ("close_session", json!({})),
             (

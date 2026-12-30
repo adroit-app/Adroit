@@ -91,6 +91,19 @@ pub enum SessionsRequest {
     /// Puts the running session to sleep now: its agent stops, and the next
     /// input wakes it where it was.
     Sleep { id: String },
+    /// Moves the session to `cwd`, an absolute path on the machine, where it
+    /// goes on with its conversation. One that cannot sleep now, or whose
+    /// agent does not go on there, stays where it was.
+    Move {
+        id: String,
+        cwd: String,
+        /// Moves it to a new worktree of `cwd`'s repository, named so.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
+        /// What the new worktree is made on, when not what `cwd` works on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<Fetched>,
+    },
     /// Closes the session: its agent stops when it runs, and the conversation
     /// stays, to be read and continued.
     Stop { id: String },
@@ -253,6 +266,10 @@ pub enum SessionsReply {
     Slept {
         id: String,
     },
+    /// The session as it runs in the folder it was moved to.
+    Moved {
+        session: Session,
+    },
     Stopped {
         id: String,
     },
@@ -385,6 +402,9 @@ pub struct SessionActivity {
     /// or left its plan unfinished, and from a host too old to tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ending: Option<TurnEnding>,
+    /// When the user last cut a turn short, as Unix time in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancelled: Option<u64>,
 }
 
 /// The session another answers to.
@@ -829,6 +849,31 @@ mod tests {
                 }],
             },
             json!({"op": "kept", "sessions": [{"id": "kept-1", "title": "earlier"}]}),
+        );
+    }
+
+    #[test]
+    fn a_move_names_the_folder_and_the_worktree_to_make_in_it_when_one_is() {
+        round_trip_request(
+            SessionsRequest::Move {
+                id: "s1".into(),
+                cwd: "/work".into(),
+                worktree: None,
+                from: None,
+            },
+            json!({"op": "move", "id": "s1", "cwd": "/work"}),
+        );
+        round_trip_request(
+            SessionsRequest::Move {
+                id: "s1".into(),
+                cwd: "/work".into(),
+                worktree: Some("fix".into()),
+                from: Some(Fetched::Revision {
+                    revision: "main".into(),
+                }),
+            },
+            json!({"op": "move", "id": "s1", "cwd": "/work", "worktree": "fix",
+                   "from": {"kind": "revision", "revision": "main"}}),
         );
     }
 

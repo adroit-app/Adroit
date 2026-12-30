@@ -123,6 +123,7 @@ export type SessionsReply =
   | { op: "slept"; id: string }
   | { op: "forgotten"; id: string; earlier?: string[] }
   | { op: "renamed"; session: Session }
+  | { op: "moved"; session: Session }
   | { op: "seen"; id: string }
   | { op: "agents"; agents: string[]; labels?: Record<string, string>; default?: string }
   | { op: "kept"; sessions: KeptSession[] }

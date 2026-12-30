@@ -66,6 +66,7 @@ fn start_host_with_modes(sessions: &Path, id: &str, code: Option<&str>, modes: &
         instance: None,
         checkpoint_after: None,
         checkpoint: None,
+        checkpoint_cwd: None,
         requests: None,
         correspondence: code.map(|code| adroit_session_host::run::Correspondence {
             dir: sessions.parent().unwrap().join("delegation"),
@@ -1383,6 +1384,7 @@ async fn an_agent_reads_a_stopped_conversation_even_if_its_host_ends_during_the_
         relays: false,
         notices: false,
         progress: false,
+        asks: false,
     };
     std::fs::write(
         sessions.join("stopped.host.json"),

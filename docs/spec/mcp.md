@@ -20,7 +20,10 @@ user told it to.
 They also ask it to stay free for the user to talk to: simple work stays in
 the conversation, with the agent's own subagents for its parts, while work that
 is complex or takes long goes to a child, also when it continues the
-conversation. Work in a different context or another repository goes to a
+conversation. A session whose conversation turns out to be about one repository,
+above all one in scratch, is asked to move there, and to stay and start children
+when the work spans several. Work in a different context, or in another
+repository than the conversation is about, goes to a
 session already on it or to a new one where the work belongs. The user is told
 where the work continues. A child does the work it was given itself. They tell
 a session how to manage the [children](families.md) it starts, and a child to
@@ -54,6 +57,8 @@ The agent can:
   turn, and take that back before the turn is over;
 - see how the sessions it manages stand, answer what they ask, and bring one
   back that ended;
+- move its own session to another folder once the turn it is in is over, as
+  [below](#moving-to-another-folder);
 - put its own session to sleep once the turn it is in is over, or be told why
   it cannot; a prompt that arrives before then keeps the session awake;
 - close its own session, receiving the answer before its process stops and
@@ -170,6 +175,32 @@ A successful `start_session` returns `id`, its retained `code`, its nullable
 The first prompt is a [work request](work-requests.md) from the calling
 conversation, so the result also carries `taken_up` and the optional `note` of
 a `request` receipt.
+
+## Moving to another folder
+
+`move_session` has the calling session go on in the existing folder `cwd`, or in
+a new `worktree` of its repository made on an optional `base`, as
+`start_session` makes one. It returns the folder in `to`, and in `user_is_asked`
+whether the user has to allow the move, which they do unless the session works
+in [scratch](scratch.md). They are asked as for any permission of the agent's,
+and a [parent](families.md) may answer for them.
+
+The move is made once the turn is over and the user needs to answer nothing.
+The agent then goes on without being prompted: Adroit tells it, in its
+conversation, that it works in the new folder, or why it was not moved. A turn
+the user cuts short takes the move back without a word, and so does a move the
+user makes to another folder meanwhile. A second call takes the place of the
+first, and withdraws what the user was asked for it. A planned move outlives a
+restart of the server.
+
+A move that cannot be made for a reason known at once is refused by the tool:
+to no existing folder, to the one it works in, or for an agent that cannot take
+its conversation elsewhere.
+
+A worktree made for a move that does not come about is taken back only while it
+is as it was made, with nothing changed, added or committed in it, and nothing
+runs in it. Otherwise, or when that cannot be told, it stays, and the session is
+told where it is.
 
 ## Managing children
 

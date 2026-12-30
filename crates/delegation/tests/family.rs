@@ -252,3 +252,25 @@ fn a_store_from_before_families_is_taken_over_with_its_openers() {
     assert_eq!(store.parent_of("child").unwrap(), None);
     assert!(store.takes_requests("opener", "child").unwrap());
 }
+
+#[test]
+fn a_conversation_is_told_once_what_became_of_what_it_asked_for() {
+    let (store, _dir) = store();
+    let told = draft("move-1", Kind::Notice, "child", "child", "You moved.");
+    let first = store.tell_own(told.clone()).unwrap();
+    let again = store.tell_own(told).unwrap();
+    assert_eq!(first.sequence, again.sequence);
+    assert_eq!(handling(&store, "move-1", true), Some(Handling::Notice));
+}
+
+#[test]
+fn only_a_notice_to_itself_is_told_a_conversation_as_its_own() {
+    let (store, _dir) = store();
+    for refused in [
+        draft("1", Kind::Notice, "parent", "child", "You moved."),
+        draft("2", Kind::Request, "child", "child", "Move."),
+        draft("3", Kind::Notice, "child", "child", " "),
+    ] {
+        assert!(store.tell_own(refused).is_err());
+    }
+}
