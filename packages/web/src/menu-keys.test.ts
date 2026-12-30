@@ -19,8 +19,8 @@ describe("menuKeys", () => {
     expect(keys["tab.close"]).toBe("Cmd+W");
     expect(keys["tab.1"]).toBe("Cmd+1");
     expect(keys["tab.next"]).toBe("Cmd+]");
-    expect(keys["session.new"]).toBe("Cmd+N");
-    expect(keys["session.new_tab"]).toBe("Cmd+Shift+N");
+    expect(keys["session.scratch"]).toBe("Cmd+N");
+    expect(keys["session.scratch_tab"]).toBe("Cmd+Shift+N");
   });
 
   it("leaves out keys pressed one after another, and keys without Command", () => {

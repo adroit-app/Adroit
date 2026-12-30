@@ -92,17 +92,17 @@ const GLOBAL: Bindings = {
   "Mod+k": "session.prev_waiting",
   // A browser keeps Mod with n, t and w for its own windows and tabs, so each
   // has the same letter after Ctrl+q g.
-  "Mod+n": "session.new",
-  "Ctrl+q g n": "session.new",
+  "Mod+n": "session.scratch",
+  "Ctrl+q g n": "session.scratch",
   "Mod+t": "terminal.new",
   "Ctrl+q g t": "terminal.new",
   "Mod+w": "tab.close",
   "Ctrl+q g w": "tab.close",
   // Where Mod holds Shift itself, no chord tells Mod+N from Mod+n; these come
   // first, as the keys named for the actions on every platform.
-  "Ctrl+q g N": "session.new_tab",
+  "Ctrl+q g N": "session.scratch_tab",
   "Ctrl+q g T": "terminal.new_tab",
-  "Mod+N": "session.new_tab",
+  "Mod+N": "session.scratch_tab",
   "Mod+T": "terminal.new_tab",
   "Mod+]": "tab.next",
   "Mod+[": "tab.prev",

@@ -246,6 +246,16 @@ waited for it can be sent again. The offer also goes once the agent works
 again. The user can also say that the sign-in is done, and does so for an
 agent whose sign-in cannot be read.
 
+The machine a draft starts on is chosen in its "Machine" field, among the
+[environments](environments.md) the tree lists. One that is not linked or
+cannot be used is listed but cannot be chosen. Changing it keeps the prompt
+and its images, and offers that environment's agents, settings and folders in place
+of the ones before. An agent the user picked stays picked where the other
+has one of the same name. The folder stays between environments of one machine;
+on another machine the draft starts in scratch until a folder there is
+chosen. When the other cannot be reached, the draft stays where it was and
+says why.
+
 Where a draft starts is chosen under its "Starts in" field: scratch, the
 folders the machine's sessions started in lately, and, once a path is typed,
 the folders inside it. Scratch is offered on its own and never among the

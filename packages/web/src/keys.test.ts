@@ -433,11 +433,11 @@ describe("sessions, terminals, editors and stopping", () => {
     return pressed.map((key) => keys.press(key, area)).at(-1);
   };
 
-  it("drafts a session and opens a terminal, in a tab of its own with Shift, from every area", () => {
+  it("drafts a scratch session and opens a terminal, in a tab of its own with Shift, from every area", () => {
     for (const area of AREA_NAMES)
       for (const [key, run] of [
-        ["n", "session.new"],
-        ["N", "session.new_tab"],
+        ["n", "session.scratch"],
+        ["N", "session.scratch_tab"],
         ["t", "terminal.new"],
         ["T", "terminal.new_tab"],
       ] as const) {

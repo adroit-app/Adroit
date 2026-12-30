@@ -80,6 +80,120 @@ export const Start: StoryObj = {
   },
 };
 
+/** A start taken to another machine, whose agents and folders it then offers, with its prompt kept. */
+export const StartOnAnotherMachine: StoryObj = {
+  render: () => {
+    const frame = framed();
+    const on = (name: string, server: string, agents: string[], recent: string) => ({
+      machine: name,
+      server,
+      agents: agents.map((id) => ({ id, label: id })),
+      kept: async () => [],
+      choose: async () => null,
+      folders: {
+        places: async () => ({ recent: [{ path: recent, agent: null }], home: null }),
+        complete: async () => [],
+      },
+      start: async ({ cwd, agent }: { cwd: string; agent: string }) => {
+        await new Promise((resolve) =>
+          frame.element.addEventListener("fixture-started", resolve, { once: true }),
+        );
+        return `Asked ${name} to start ${agent} in ${cwd || "scratch"}`;
+      },
+    });
+    const studio = on("mac-studio", "studio", ["claude", "codex"], "/Users/me/src/app");
+    const offered = [
+      { key: "studio", name: "mac-studio" },
+      { key: "work", name: "Work · mac-studio" },
+      { key: "build", name: "build box" },
+      { key: "broken", name: "broken box" },
+      { key: "travel", name: "travel", unavailable: "it did not answer" },
+    ];
+    drafting(frame, {
+      ...studio,
+      focus: false,
+      cwd: "/Users/me/src/app",
+      prompt: "Fix the login",
+      machines: {
+        key: "studio",
+        list: () => offered,
+        watch: () => () => {},
+        moved: (key, folder) => {
+          frame.element.dataset.moved = `${key}:${folder}`;
+        },
+        read: async (key) => {
+          if (key === "studio") return studio;
+          if (key === "work") return on("Work · mac-studio", "studio", ["claude"], "/work/app");
+          if (key === "build") return on("build box", "build", ["codex", "pi"], "/srv/app");
+          throw new Error("it went away");
+        },
+      },
+    });
+    return frame.element;
+  },
+  play: async ({ canvasElement }) => {
+    const field = <T extends HTMLElement>(name: string) => {
+      const found = canvasElement.querySelector<T>(`.launch-form [aria-label="${name}"]`);
+      if (!found) throw new Error(`no field ${name}`);
+      return found;
+    };
+    const machine = field<HTMLSelectElement>("Machine");
+    const agent = field<HTMLSelectElement>("Agent setup");
+    const where = field<HTMLInputElement>("Starts in");
+    const chat = canvasElement.querySelector("adroit-chat");
+    if (!chat) throw new Error("no prompt");
+    const moved = () => canvasElement.querySelector<HTMLElement>("[data-moved]")?.dataset.moved;
+    const state = () => JSON.stringify(chat.controller?.state);
+
+    expect([...machine.options].filter((one) => one.disabled).map((one) => one.value)).toEqual([
+      "travel",
+    ]);
+
+    // Another environment of the machine has the same folders.
+    await userEvent.selectOptions(machine, "work");
+    await waitFor(() => expect(moved()).toBe("work:/Users/me/src/app"));
+    expect(where.value).toBe("/Users/me/src/app");
+    await userEvent.selectOptions(machine, "studio");
+    await waitFor(() => expect(moved()).toMatch(/^studio:/));
+
+    await userEvent.selectOptions(agent, "codex");
+    await userEvent.selectOptions(machine, "build");
+    await waitFor(() => expect(moved()).toBe("build:"));
+    expect(where.value).toBe("");
+    expect([...agent.options].map((one) => one.value)).toEqual(["codex", "pi"]);
+    expect(chat.draft).toBe("Fix the login");
+    where.focus();
+    await waitFor(() => {
+      const listed = canvasElement.querySelector(".launch-folders")?.textContent;
+      expect(listed).toContain("/srv");
+      expect(listed).not.toContain("/Users/me");
+    });
+    where.blur();
+
+    // An agent picked stays so through a machine whose default it is.
+    await userEvent.selectOptions(machine, "studio");
+    await waitFor(() => expect(moved()).toMatch(/^studio:/));
+    expect(agent.value).toBe("codex");
+    await userEvent.selectOptions(machine, "build");
+    await waitFor(() => expect(moved()).toBe("build:"));
+
+    await userEvent.selectOptions(machine, "broken");
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".launch-option-status")?.textContent).toContain(
+        "It went away",
+      ),
+    );
+    expect(machine.value).toBe("build");
+    expect(agent.value).toBe("codex");
+
+    chat.controller?.send([{ type: "text", text: "Fix the login" }]);
+    await waitFor(() => expect(machine.disabled).toBe(true));
+    canvasElement.firstElementChild?.dispatchEvent(new Event("fixture-started"));
+    await waitFor(() => expect(state()).toContain("Asked build box to start codex in scratch"));
+    expect(machine.disabled).toBe(false);
+  },
+};
+
 /** Another session named in a first prompt, by the code the list after `#` writes. */
 export const StartNamingSession: StoryObj = {
   render: () => {

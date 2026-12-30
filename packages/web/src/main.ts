@@ -44,7 +44,13 @@ import { noticeExtra, tappedNotice } from "./desktop-notice.ts";
 import { type Device, deviceCalled, loadDevice, pairingCode, saveDevice } from "./device.ts";
 import { ConversationWatch } from "./digest.ts";
 import { element, type OpenWhere } from "./dom.ts";
-import { draftPlace, draftScreen } from "./draft.ts";
+import {
+  type DraftMachine,
+  type DraftMachines,
+  draftAddress,
+  draftPlace,
+  draftScreen,
+} from "./draft.ts";
 import { EditedFile } from "./edited-file.ts";
 import {
   chosenEditor,
@@ -973,19 +979,34 @@ async function main(): Promise<void> {
         pane,
         place,
         linked,
-        current,
+        alive,
         resource.id,
         focused,
         draftOffers.get(resource.id),
         sendInitial,
-        (session) =>
+        (there, session) =>
           contents.become(pane.center, {
             kind: "session",
-            machine: place.key,
+            machine: there.key,
             id: session.id,
           }),
         signInOn,
-        (id) => contents.open({ kind: "session", machine: place.key, id }),
+        (there, id) => contents.open({ kind: "session", machine: there.key, id }),
+        {
+          list: () =>
+            everyPlace().map(({ key, name, problem, machine }) => {
+              const unavailable =
+                problem ?? (machine.link ? undefined : (machine.unlinked ?? "linking"));
+              return { key, name, ...(unavailable === undefined ? {} : { unavailable }) };
+            }),
+          watch: machinesHere.watch,
+          moved: (key, folder) =>
+            contents.retarget(pane.center, {
+              kind: "draft",
+              machine: key,
+              id: draftAddress(folder, draftsOn(key)),
+            }),
+        },
       );
       return {
         draft,
@@ -1030,6 +1051,11 @@ async function main(): Promise<void> {
    */
   const shownDraftFolder = (place: Place): string | undefined =>
     contents.current?.machine === place.key ? contents.view?.draft?.folder() : undefined;
+  /** The addresses of the drafts any tab shows on the place `machine`. */
+  const draftsOn = (machine: string): string[] =>
+    contents
+      .resources()
+      .flatMap((one) => (one.kind === "draft" && one.machine === machine ? [one.id] : []));
   /** Moves the page to `address`, opened at `where`. */
   const go = (address: string, where: OpenWhere) => {
     if (location.hash === address) {
@@ -1440,11 +1466,15 @@ async function main(): Promise<void> {
   let picker: ReturnType<typeof showPicker> | undefined;
   let pickerOperation = 0;
   const scratchDraft = (place: Place, where: OpenWhere = "tab") => {
-    contents.each((resource, view) => {
-      if (resource.kind === "draft" && resource.id === NEW && resource.machine === place.key)
-        view.draft?.scratch();
+    // A draft being written for a folder chosen in it stays as it is, and another begins beside it.
+    let written = false;
+    contents.each((resource, { draft }) => {
+      if (resource.kind !== "draft" || resource.id !== NEW || resource.machine !== place.key)
+        return;
+      if (draft?.unsent() && draft.folder() !== "") written = true;
+      else draft?.scratch();
     });
-    go(on(place, newSessionHref()), where);
+    go(on(place, draftAddress("", written ? draftsOn(place.key) : [])), where);
   };
   // What the machines told the picker last, offered at once while it asks them again.
   const pickerFolders = new Map<string, readonly string[]>();
@@ -2907,46 +2937,65 @@ async function showDraft(
   frame: Shell,
   place: Place,
   link: Link,
-  current: () => boolean,
+  alive: () => boolean,
   hash: string,
   focused: () => boolean,
   offer: DraftOffer | undefined,
   sendInitial: (place: Place, listed: Session[]) => void,
-  became: (session: Session) => void,
+  became: (place: Place, session: Session) => void,
   signInOn: SignInOn,
-  bringForward: (session: string) => void,
+  bringForward: (place: Place, session: string) => void,
+  machines: Omit<DraftMachines, "key" | "read">,
 ): Promise<import("./draft.ts").DraftScreen | undefined> {
-  const agents = await link.ask<SessionsReply>("sessions", { op: "agents" });
-  if (!current()) return;
+  const readMachine = (there: Place, linked: Link) =>
+    draftMachine(there, linked, alive, focused, sendInitial, became, signInOn);
+  const opened = await readMachine(place, link);
+  if (!alive() || place.link !== link) return;
+  let shown = place;
+  let links: (() => void) | undefined;
   return draftScreen(frame, {
+    ...opened,
     focus: focused(),
-    machine: place.name,
-    agents: startAgents(agents),
-    agent: defaultAgent(agents),
+    machines: {
+      ...machines,
+      key: place.key,
+      read: async (key) => {
+        const there = places.get(key);
+        if (!there?.link) throw new Error(`${there?.name ?? "The machine"} is not linked`);
+        const linked = there.link;
+        const read = await readMachine(there, linked);
+        if (places.get(key) !== there || there.link !== linked)
+          throw new Error(`${there.name} is no longer linked`);
+        return read;
+      },
+      moved(key, folder) {
+        const there = places.get(key);
+        if (there && links) {
+          shown.sessionLinks.delete(links);
+          there.sessionLinks.add(links);
+          shown = there;
+          links();
+        }
+        machines.moved(key, folder);
+      },
+    },
     cwd: offer?.cwd ?? draftPlace(hash) ?? "",
     worktree: offer?.worktree ?? "",
     from: offer?.from,
     prompt: offer?.prompt,
     images: offer?.images,
-    signIn: (agent) => signInOn(place, link, agent),
-    completions: (starts) => [
-      draftPaths(machineHost(link), starts),
-      sessionProvider(
-        () => place.sessions,
-        () => undefined,
-      ),
-    ],
     prepare: (chat) => {
       offerImagePicker(chat, desktop ? shellHost(desktop) : undefined);
       const theme = chatTheme();
       if (theme !== undefined) chat.theme = theme;
-      const links = offerSessionLinks(
+      const look = offerSessionLinks(
         chat,
-        () => place.sessions,
+        () => shown.sessions,
         () => undefined,
-        (session) => bringForward(session.id),
+        (session) => bringForward(shown, session.id),
       );
-      place.sessionLinks.add(links);
+      links = look;
+      shown.sessionLinks.add(look);
       let open = true;
       const written = desktop ? promptInNeovim(desktop) : Promise.resolve(undefined);
       void written.then((input) => {
@@ -2955,12 +3004,39 @@ async function showDraft(
       });
       return () => {
         open = false;
-        place.sessionLinks.delete(links);
+        shown.sessionLinks.delete(look);
         void written.then((input) =>
           input?.close().catch((error) => console.debug("Neovim had closed already", error)),
         );
       };
     },
+  });
+}
+
+/** What a draft asks of `place` over `link`, with the agents it runs. */
+async function draftMachine(
+  place: Place,
+  link: Link,
+  alive: () => boolean,
+  focused: () => boolean,
+  sendInitial: (place: Place, listed: Session[]) => void,
+  became: (place: Place, session: Session) => void,
+  signInOn: SignInOn,
+): Promise<DraftMachine> {
+  const agents = await link.ask<SessionsReply>("sessions", { op: "agents" });
+  return {
+    machine: place.name,
+    server: place.machine.server,
+    agents: startAgents(agents),
+    agent: defaultAgent(agents),
+    signIn: (agent) => signInOn(place, link, agent),
+    completions: (starts) => [
+      draftPaths(machineHost(link), starts),
+      sessionProvider(
+        () => place.sessions,
+        () => undefined,
+      ),
+    ],
     kept: async (agent, cwd) => {
       const folder = cwd || (await scratchDirectory(link, false));
       return keptChoices(
@@ -3040,14 +3116,14 @@ async function showDraft(
         ...place.sessions.filter((one) => one.id !== started.session.id),
         place.sessions.find((one) => one.id === started.session.id) ?? started.session,
       ]);
-      if (!current()) return undefined;
+      if (!alive() || place.link !== link) return undefined;
       const wasFocused = focused();
-      became(started.session);
+      became(place, started.session);
       if (wasFocused)
         location.hash = on(place, `#/session/${encodeURIComponent(started.session.id)}`);
       return undefined;
     },
-  });
+  };
 }
 
 /** Shows what is on this machine in its file manager; only the app sees its folders. */
