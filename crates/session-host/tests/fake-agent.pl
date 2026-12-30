@@ -8,6 +8,7 @@
 # update N bytes long. Each prompt's first update names, as `mcp`, the MCP
 # servers the session was opened with, and as `account` its FAKE_ACCOUNT. It keeps one earlier session, `kept-1`, which
 # `session/list` names and `session/resume` opens, replaying one update.
+# With `edits=PATH`, each prompt is first answered with an edit of that file.
 # With `asks`, it runs a turn by itself that ends with a question.
 # With `session-bytes=N`, the session it opens has an id N bytes long instead;
 # with `early-tui`, it answers the request for its native interface once it
@@ -108,6 +109,7 @@ while (defined(my $line = next_line())) {
             }
         }
 
+        print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {sessionId => 'fake-1', update => {sessionUpdate => 'tool_call_update', toolCallId => 'e1', kind => 'edit', status => 'completed', locations => [{path => $mode{edits}}]}}}), "\n" if $mode{edits};
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {pad => 'x' x $mode{big}}}), "\n" if $mode{big};
         print $json->encode({jsonrpc => '2.0', method => 'session/update', params => {text => "thinking", cwd => getcwd(), account => $ENV{FAKE_ACCOUNT}, mcp => [@mcp]}}), "\n";
         my $ask = 'p' . ++$asked;

@@ -1,7 +1,7 @@
 //! Session-authenticated MCP: only its tools cross this entrance.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,6 +18,11 @@ use tokio::net::{UnixListener, UnixStream};
 use super::serve::{Served, Shared};
 
 const STOPPING_ONESELF: Duration = Duration::from_secs(2);
+
+/// How long the hosts have to tell what was logged lately, so that one that
+/// hangs does not hold up a list of all sessions.
+const TELLING_LATELY: Duration = Duration::from_secs(2);
+
 mod terminals;
 
 struct SessionPeers(Arc<Served>);
@@ -302,20 +307,7 @@ impl Machine {
     ) -> Result<(Replies, String), String> {
         let socket = socket_for(&shared.sessions.dir, &format!("session/{id}"))
             .ok_or("invalid session id")?;
-        let stream = UnixStream::connect(socket)
-            .await
-            .map_err(|e| e.to_string())?;
-        let (read, write) = stream.into_split();
-        let mut replies = Replies {
-            write,
-            read: BufReader::new(read).lines(),
-            correspondence: false,
-            requests: false,
-            relays: false,
-            notices: false,
-            progress: false,
-            asks: false,
-        };
+        let mut replies = Replies::connect(&socket).await?;
         replies.send(&SessionRequest::Status).await?;
         let last = loop {
             if let SessionReply::Status { last, .. } = replies.next().await? {
@@ -766,6 +758,31 @@ impl Adroit for Machine {
         }
     }
 
+    async fn logged_lately(&self, ids: &[&str], count: u32) -> HashMap<String, Vec<Value>> {
+        let mut asking = tokio::task::JoinSet::new();
+        for id in ids {
+            let id = id.to_string();
+            let Some(socket) = socket_for(&self.shared.sessions.dir, &format!("session/{id}"))
+            else {
+                continue;
+            };
+            asking.spawn(async move {
+                let logged = Replies::connect(&socket).await?.lately(count).await?;
+                Ok::<_, String>((id, logged))
+            });
+        }
+        let mut lately = HashMap::new();
+        let _ = tokio::time::timeout(TELLING_LATELY, async {
+            while let Some(told) = asking.join_next().await {
+                if let Ok(Ok((id, logged))) = told {
+                    lately.insert(id, logged);
+                }
+            }
+        })
+        .await;
+        lately
+    }
+
     async fn timeline(&self) -> Result<Vec<adroit_protocol::timeline::Tree>, String> {
         let code = self.shared.sessions.conversation_code(&self.own)?;
         let store = self.shared.correspondence.clone();
@@ -959,6 +976,38 @@ struct Replies {
 }
 
 impl Replies {
+    async fn connect(socket: &Path) -> Result<Self, String> {
+        let stream = UnixStream::connect(socket)
+            .await
+            .map_err(|e| e.to_string())?;
+        let (read, write) = stream.into_split();
+        Ok(Self {
+            write,
+            read: BufReader::new(read).lines(),
+            correspondence: false,
+            requests: false,
+            relays: false,
+            notices: false,
+            progress: false,
+            asks: false,
+        })
+    }
+
+    /// The last `count` or so ACP messages logged. Not read by subscribing,
+    /// which a host takes for input and stays awake for.
+    async fn lately(&mut self, count: u32) -> Result<Vec<Value>, String> {
+        self.send(&SessionRequest::Earlier {
+            before: u64::MAX,
+            most: count,
+        })
+        .await?;
+        loop {
+            if let SessionReply::Earlier { entries, .. } = self.next().await? {
+                return Ok(entries.into_iter().map(|entry| entry.acp).collect());
+            }
+        }
+    }
+
     /// The open requests of the agent, which a host tells whoever subscribes
     /// before it says the log is caught up.
     async fn questions(&mut self) -> Result<Vec<Value>, String> {

@@ -4,6 +4,7 @@
 //! [`Adroit`].
 
 mod conversation;
+mod edited;
 mod family;
 mod serve;
 mod terminals;
