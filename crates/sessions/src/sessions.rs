@@ -2132,6 +2132,7 @@ fn session(
         closed,
         scratch: grouping.and_then(|grouping| grouping.place(Path::new(&record.cwd))),
         title: crate::labels::title(dir, &record.id),
+        named_by_user: crate::labels::named_by_user(dir, &record.id),
         code,
         state: Some(state),
         completed: activity.as_ref().map_or(0, |activity| activity.completed),
@@ -3016,6 +3017,28 @@ mod tests {
         sessions.close("s").await.unwrap();
 
         assert!(!sessions.list_for(Some("a")).await.unwrap()[0].unread);
+    }
+
+    #[tokio::test]
+    async fn a_listed_session_says_whether_the_user_named_it() {
+        let (sessions, _dir) = sessions(fake_host());
+        for id in ["theirs", "agents"] {
+            stopped(&sessions, id, SystemTime::now());
+        }
+
+        sessions
+            .rename("theirs", "Fix the cart", false)
+            .await
+            .unwrap();
+        sessions
+            .name_from_agent("agents", "Fix the cart")
+            .await
+            .unwrap();
+
+        let listed = sessions.list().await.unwrap();
+        let named = |id: &str| listed.iter().find(|one| one.id == id).unwrap();
+        assert!(named("theirs").named_by_user);
+        assert!(!named("agents").named_by_user);
     }
 
     #[tokio::test]

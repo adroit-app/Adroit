@@ -153,7 +153,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "sessions",
-            "description": "List the machine's Adroit sessions: each one's id, folder, agent, state and recorded opener. The one marked `yours` is the session calling. `parent` is the code of the session that manages it, if one does. `opened_by` is the authenticated identity snapshot from when it was opened through MCP, or null when none was recorded.",
+            "description": "List the machine's Adroit sessions: each one's id, folder, agent, state and recorded opener. The one marked `yours` is the session calling. `parent` is the code of the session that manages it, if one does. `opened_by` is the authenticated identity snapshot from when it was opened through MCP, or null when none was recorded. `named_by_user` marks a name the user gave, which `rename_session` keeps.",
             "inputSchema": {"type": "object", "properties": {
                 "repo":{"type":"string", "description":"An absolute folder in the repository to list, across its worktrees."},
                 "dir":{"type":"string", "description":"An absolute folder; include sessions working there or below it."}
@@ -350,6 +350,9 @@ pub async fn call(
                 }
                 if let Some(title) = &session.title {
                     entry["title"] = json!(title);
+                }
+                if session.named_by_user {
+                    entry["named_by_user"] = json!(true);
                 }
                 listed.push(entry);
             }
@@ -874,6 +877,7 @@ pub(crate) mod tests {
             started: 0,
             running,
             waiting,
+            named_by_user: false,
             released: false,
             closed: None,
         }
@@ -953,6 +957,24 @@ pub(crate) mod tests {
                 {"id": "old", "cwd": "/src/old", "agent": "claude", "state": "stopped", "yours": false, "opened_by": null},
             ])
         );
+    }
+
+    #[tokio::test]
+    async fn a_listed_session_is_marked_only_where_the_user_named_it() {
+        let mut theirs = session("theirs", true, false);
+        theirs.title = Some("Fix the cart".into());
+        theirs.named_by_user = true;
+        let mut agents = session("agents", true, false);
+        agents.title = Some("Fix the cart".into());
+        let fake = Fake {
+            sessions: vec![theirs, agents],
+            ..Fake::default()
+        };
+
+        let listed = run(&fake, "sessions", json!({})).await.unwrap();
+
+        assert_eq!(listed[0]["named_by_user"], true);
+        assert_eq!(listed[1].get("named_by_user"), None);
     }
 
     #[tokio::test]

@@ -26,6 +26,9 @@ pub(crate) fn shown(child: &Child, whole: bool) -> Value {
         "state": crate::tools::state(session),
         "asks": child.asks.iter().map(asked).collect::<Vec<_>>(),
     });
+    if session.named_by_user {
+        shown["named_by_user"] = json!(true);
+    }
     if session.background {
         shown["background"] = json!(true);
     }
@@ -175,6 +178,19 @@ mod tests {
             "sessionId": "s", "mode": "form", "message": "Which port?",
             "requestedSchema": {"type": "object", "properties": {"q0": {"type": "string"}}},
         }})
+    }
+
+    #[test]
+    fn a_child_is_marked_only_where_the_user_named_it() {
+        let mut child = Child {
+            session: crate::tools::tests::session("child", true, false),
+            quiet_seconds: None,
+            asks: Vec::new(),
+            plan: Vec::new(),
+        };
+        assert_eq!(shown(&child, false).get("named_by_user"), None);
+        child.session.named_by_user = true;
+        assert_eq!(shown(&child, false)["named_by_user"], true);
     }
 
     #[test]

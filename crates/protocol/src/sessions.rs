@@ -427,6 +427,9 @@ pub struct Session {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// Whether the user gave it its title, which its agent cannot replace.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub named_by_user: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -524,11 +527,21 @@ mod tests {
                 started: 1_700_000_000_000,
                 running: true,
                 waiting: false,
+                named_by_user: false,
                 released: false,
                 closed: None,
             },
             json!({"id": "s1", "cwd": "/src/adroit", "workspace": "/src/adroit", "worktree": "/src/adroit", "agent": "claude", "started": 1_700_000_000_000u64, "running": true, "waiting": false}),
         )
+    }
+
+    #[test]
+    fn a_session_says_the_user_named_it_only_when_they_did() {
+        let (mut named, mut wire) = session();
+        named.named_by_user = true;
+        wire["named_by_user"] = json!(true);
+        assert_eq!(serde_json::to_value(&named).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<Session>(wire).unwrap(), named);
     }
 
     #[test]

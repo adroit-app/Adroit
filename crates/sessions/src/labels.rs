@@ -37,6 +37,14 @@ pub(crate) fn title(dir: &Path, id: &str) -> Option<String> {
     }
 }
 
+/// Whether the name of `id` is one the user gave, which its agent keeps.
+pub(crate) fn named_by_user(dir: &Path, id: &str) -> bool {
+    std::fs::read(dir.join(format!("{id}.name.json")))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Label>(&bytes).ok())
+        .is_some_and(|label| label.manual)
+}
+
 pub(crate) fn rename(dir: &Path, id: &str, asked: &str) -> Result<(), String> {
     let asked = asked.trim();
     if asked.chars().count() > 256 || asked.chars().any(char::is_control) {
@@ -122,10 +130,7 @@ pub(crate) fn inherit(dir: &Path, from: &str, to: &str) -> io::Result<()> {
     let Some(title) = title(dir, from) else {
         return Ok(());
     };
-    let manual = std::fs::read(dir.join(format!("{from}.name.json")))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Label>(&bytes).ok())
-        .is_some_and(|label| label.manual);
+    let manual = named_by_user(dir, from);
     write(
         dir,
         to,
@@ -185,6 +190,21 @@ mod tests {
         rename(dir.path(), "s", "").unwrap();
         rename_by_agent(dir.path(), "s", "A different goal").unwrap();
         assert_eq!(title(dir.path(), "s").as_deref(), Some("A different goal"));
+    }
+
+    #[test]
+    fn only_a_name_the_user_gave_counts_as_named_by_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        agent(dir.path(), "Automatic", 1);
+        assert!(!named_by_user(dir.path(), "s"));
+        rename_by_agent(dir.path(), "s", "Agent's work").unwrap();
+        assert!(!named_by_user(dir.path(), "s"));
+        rename(dir.path(), "s", "User's name").unwrap();
+        assert!(named_by_user(dir.path(), "s"));
+        inherit(dir.path(), "s", "continued").unwrap();
+        assert!(named_by_user(dir.path(), "continued"));
+        rename(dir.path(), "s", "").unwrap();
+        assert!(!named_by_user(dir.path(), "s"));
     }
 
     #[test]
