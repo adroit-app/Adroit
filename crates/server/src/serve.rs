@@ -334,11 +334,17 @@ pub fn listen(state: &Path) -> io::Result<Listening> {
     // finds the socket can always read whom it is linking to.
     local::publish(&state, &identity)?;
     let bind = |name: &str| {
+        // A socket's path appears when it is bound, before it listens, and a
+        // client that connects in between is refused. So it is bound under a
+        // name no client looks for, no longer than its own as a socket's path
+        // is short, and moved into place once it listens; the move also
+        // replaces a socket left behind by a server that is gone.
         let socket = state.join(name);
-        // A socket left behind by a server that is gone would refuse the bind.
-        let _ = std::fs::remove_file(&socket);
-        let listener = std::os::unix::net::UnixListener::bind(&socket)?;
+        let binding = socket.with_extension("bind");
+        let _ = std::fs::remove_file(&binding);
+        let listener = std::os::unix::net::UnixListener::bind(&binding)?;
         listener.set_nonblocking(true)?;
+        std::fs::rename(&binding, &socket)?;
         Ok::<_, io::Error>(listener)
     };
     Ok(Listening {

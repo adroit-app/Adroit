@@ -2297,3 +2297,52 @@ async fn an_idle_session_sleeps_only_once_its_running_row_has_ended() {
         .unwrap();
     assert_eq!(end, adroit_session_host::run::End::Sleeping);
 }
+
+#[tokio::test]
+async fn a_socket_a_client_finds_is_listening() {
+    for _ in 0..5 {
+        let dir = tempfile::tempdir().unwrap();
+        let config = config(dir.path());
+        let socket = config.socket.clone();
+        // Connects the moment the socket appears, as the server does when it
+        // asks whether a host it started is up.
+        let finder = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while !socket.exists() {
+                if std::time::Instant::now() > deadline {
+                    return Err(std::io::ErrorKind::TimedOut);
+                }
+                std::thread::yield_now();
+            }
+            std::os::unix::net::UnixStream::connect(&socket)
+                .map(drop)
+                .map_err(|e| e.kind())
+        });
+        let host = tokio::spawn(run(config));
+        let found = tokio::task::spawn_blocking(move || finder.join().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(found, Ok(()));
+        host.abort();
+    }
+}
+
+#[tokio::test]
+async fn a_socket_as_long_as_a_socket_can_be_is_listened_on() {
+    // The longest path a Unix socket can have on this system.
+    let longest: usize = if cfg!(target_os = "macos") { 103 } else { 107 };
+    let base = tempfile::tempdir().unwrap();
+    let room = longest
+        .checked_sub(base.path().as_os_str().len() + "/".len() + "/session.sock".len())
+        .expect("a temporary folder short enough to pad");
+    let dir = base.path().join("s".repeat(room));
+    std::fs::create_dir(&dir).unwrap();
+    let config = config(&dir);
+    let socket = config.socket.clone();
+    assert_eq!(socket.as_os_str().len(), longest);
+    let host = tokio::spawn(run(config));
+    let mut client = Client::connect(&socket).await;
+    client.send(SessionRequest::Status).await;
+    assert!(matches!(client.next().await, SessionReply::Status { .. }));
+    host.abort();
+}
