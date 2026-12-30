@@ -318,6 +318,15 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_ends_asked_by_a_japanese_question_without_a_mark() {
+        let mut activity = Activity::new("root".into());
+        report(&mut activity, "root", "running", 1);
+        says(&mut activity, "root", "a", "どうしますか。");
+        report(&mut activity, "root", "idle", 2);
+        assert_eq!(activity.status().ending, Some(TurnEnding::Asked));
+    }
+
+    #[test]
     fn a_turn_whose_agent_said_it_needs_the_user_ends_asked_whatever_it_said_last() {
         let mut activity = Activity::new("root".into());
         assert!(!activity.await_user(true), "no turn runs");
