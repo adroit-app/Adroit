@@ -18,7 +18,8 @@ Otherwise Adroit shows a banner in each window and a review containing the
 entire proposed body and the named recipients. The user can exclude recipients, approve those exact words once, decline them, or leave
 them for later. The Messages of each session concerned show the same words,
 whole, and take the same decision. Neither an agent's tools nor the command line can approve a
-proposal.
+proposal. The proposing conversation is told once what the user decided,
+and which conversations the words did not reach.
 
 Approved words reach the selected conversations through their normal durable
 inbox, between turns, headed as the user's words with their source and approval

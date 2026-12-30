@@ -1940,6 +1940,30 @@ async fn relay_proposals_wait_for_window_review_and_never_forward_received_user_
         "{first}"
     );
     assert_eq!(first, second);
+    // Heard between turns, so one with a question open has it queued.
+    let told = async |code: &str| {
+        for _ in 0..250 {
+            let told: Vec<_> = store
+                .messages_of(code)
+                .unwrap()
+                .into_iter()
+                .filter(|message| message.draft.kind == adroit_delegation::Kind::Notice)
+                .collect();
+            if !told.is_empty() {
+                return told;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("#{code} was never told what the user decided");
+    };
+    let notices = told("abcd").await;
+    assert_eq!(notices.len(), 1, "a decision is told once: {notices:?}");
+    assert_eq!(notices[0].draft.sender.code, "abcd");
+    assert_eq!(notices[0].draft.recipient.code, "abcd");
+    assert_eq!(
+        notices[0].draft.body,
+        format!("The user passed on the words you proposed (\"{words}\") to #efgh.")
+    );
     for _ in 0..250 {
         if store.messages_of("efgh").unwrap().iter().any(|message| {
             matches!(
@@ -2016,7 +2040,14 @@ async fn relay_proposals_wait_for_window_review_and_never_forward_received_user_
     assert_eq!(paraphrased["sent"], serde_json::json!([]));
     let declined = window(serde_json::json!({"op":"decline","id":paraphrased["proposed"]})).await;
     assert_eq!(declined["proposal"]["decision"]["state"], "declined");
-    assert_eq!(store.messages_of("abcd").unwrap().len(), 1);
+    let notices = told("efgh").await;
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(
+        notices[0].draft.body,
+        "The user declined to pass on the words you proposed (\"Fresh instructions, in other words\")."
+    );
+    // The words it sent and what it was told: nothing of what was declined.
+    assert_eq!(store.messages_of("abcd").unwrap().len(), 2);
     let quoted = tool(
         &receiving,
         "propose_relay",
@@ -2033,10 +2064,10 @@ async fn relay_proposals_wait_for_window_review_and_never_forward_received_user_
     let count = window(serde_json::json!({"op":"count"})).await;
     assert_eq!(count["pending"], 0);
     let sent = store.messages_of("abcd").unwrap();
-    assert_eq!(sent.len(), 2);
+    assert_eq!(sent.len(), 3);
     let sent = sent
         .iter()
-        .find(|message| message.draft.recipient.code == "abcd")
+        .find(|message| message.draft.sender.code == "efgh")
         .unwrap();
     assert_eq!(sent.draft.body, "Fresh direct instructions");
     assert!(sent.draft.relay.as_ref().is_some_and(|relay| relay.quoted));

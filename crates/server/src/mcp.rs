@@ -132,19 +132,6 @@ impl Machine {
     /// Tells the session itself what became of what it asked for, once for
     /// each `id`.
     pub(crate) async fn tell_own(&self, id: &str, body: String) -> Result<(), String> {
-        if self.shared.sessions.is_sleeping(&self.own) {
-            self.shared.sessions.wake(&self.own).await?;
-        }
-        // One that is closed hears of it once it is continued.
-        let replies = if self.shared.sessions.is_closed(&self.own) {
-            None
-        } else {
-            let (replies, _) = self.subscribe(&self.own, 0, true).await?;
-            if !replies.notices {
-                return Err("this host must be restarted before it is told of anything".into());
-            }
-            Some(replies)
-        };
         let own = self.shared.sessions.party(&self.own)?;
         let draft = adroit_protocol::delegation::Draft {
             relay: None,
@@ -155,6 +142,8 @@ impl Machine {
             body,
             at: now_ms(),
         };
+        // Retained before the host is reached: a host that cannot be woken or
+        // reached now reads it from the inbox once it runs.
         let store = self.shared.correspondence.clone();
         let message = tokio::task::spawn_blocking(move || match store.message(&draft.id)? {
             Some(told) => Ok(told),
@@ -163,14 +152,23 @@ impl Machine {
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
-        // Only a wake hint, as for any other message.
-        if let Some(mut replies) = replies {
-            let _ = replies
-                .send(&SessionRequest::Deliver {
-                    id: message.draft.id,
-                })
-                .await;
+        if self.shared.sessions.is_sleeping(&self.own) {
+            self.shared.sessions.wake(&self.own).await?;
         }
+        // One that is closed hears of it once it is continued.
+        if self.shared.sessions.is_closed(&self.own) {
+            return Ok(());
+        }
+        let (mut replies, _) = self.subscribe(&self.own, 0, true).await?;
+        if !replies.notices {
+            return Err("this host must be restarted before it is told of anything".into());
+        }
+        // Only a wake hint, as for any other message.
+        let _ = replies
+            .send(&SessionRequest::Deliver {
+                id: message.draft.id,
+            })
+            .await;
         Ok(())
     }
 
