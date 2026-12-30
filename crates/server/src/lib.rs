@@ -23,4 +23,5 @@ pub mod serve;
 pub mod settings;
 pub mod terminals;
 mod timeline;
+mod watches;
 mod worktrees;

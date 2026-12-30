@@ -11,6 +11,9 @@ held it. While the terminal host does not answer, its terminals are taken to
 run still. A failed clone waits for Enter before it ends, so that why it failed
 can be read.
 
+A session's agent can ask to be [told](mcp.md#terminal-tools) when a terminal
+ends or shows a line it waits for.
+
 Restarting the terminal host, which a window asks of its machine, ends every
 terminal there and starts the host again on the program the machine's server
 runs, so terminals started after it run there. The terminal host is shared by

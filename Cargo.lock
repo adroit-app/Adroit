@@ -300,6 +300,7 @@ dependencies = [
  "adroit-term",
  "adroit-vcs",
  "adroit-work",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

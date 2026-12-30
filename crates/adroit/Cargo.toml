@@ -31,7 +31,7 @@ adroit-sessions.workspace = true
 adroit-term.workspace = true
 adroit-session-host.workspace = true
 clap = { version = "4.6.10", features = ["derive", "env"] }
-regex = "1.13.2"
+regex.workspace = true
 unicode-width = "0.2.3"
 serde.workspace = true
 tempfile.workspace = true

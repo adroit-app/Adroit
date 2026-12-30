@@ -1,5 +1,6 @@
 //! MCP terminal operations are headless; they never report a user's window input.
 use super::Machine;
+use crate::watches::Watch;
 use adroit_mcp::TerminalTools;
 use adroit_protocol::terminals::Terminal;
 use serde_json::{Value, json};
@@ -82,6 +83,42 @@ impl TerminalTools for Machine {
 
     async fn stop_terminal(&self, terminal: &str) -> Result<(), String> {
         whole(terminal)?;
-        self.shared.terminals.stop(terminal).await
+        // What it ends itself is no news to it, and would wake it after it
+        // went to sleep.
+        let own = self.shared.sessions.conversation_code(&self.own).ok();
+        let watch = own
+            .as_deref()
+            .and_then(|own| self.shared.watches.cancel(terminal, own));
+        let stopped = self.shared.terminals.stop(terminal).await;
+        if stopped.is_err()
+            && let Some((own, watch)) = own.zip(watch)
+        {
+            self.shared.watches.set(terminal, &own, watch);
+        }
+        stopped
+    }
+
+    async fn watch_terminal(&self, terminal: &str, pattern: Option<&str>) -> Result<(), String> {
+        whole(terminal)?;
+        let pattern = pattern
+            .map(regex::Regex::new)
+            .transpose()
+            .map_err(|error| format!("`pattern` is not a regular expression: {error}"))?;
+        let own = self.shared.sessions.conversation_code(&self.own)?;
+        let listed = self.shared.terminals.list().await?;
+        let found = listed
+            .into_iter()
+            .find(|one| one.id == terminal)
+            .ok_or_else(|| format!("no terminal {terminal} runs on this machine"))?;
+        let watch = Watch::new(found.name, pattern);
+        self.shared.watches.set(terminal, &own, watch);
+        Ok(())
+    }
+
+    async fn unwatch_terminal(&self, terminal: &str) -> Result<(), String> {
+        whole(terminal)?;
+        let own = self.shared.sessions.conversation_code(&self.own)?;
+        self.shared.watches.cancel(terminal, &own);
+        Ok(())
     }
 }
