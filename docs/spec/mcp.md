@@ -17,12 +17,14 @@ timeline, to say when a turn ends with the user needed, and to put its
 session to sleep unasked once its work is certainly over, otherwise leaving it
 awake without asking the user. A session is closed by its agent only when the
 user told it to.
-They also ask it to place work by the context it needs: small work stays in
-the conversation, larger work that continues it goes to the agent's own
-subagents, and work in a different context or another repository goes to a
-session already on it or to a new one where the work belongs, with the user
-told where it continues. They tell a session how to manage the
-[children](families.md) it starts, and a child to answer to its parent.
+They also ask it to stay free for the user to talk to: simple work stays in
+the conversation, with the agent's own subagents for its parts, while work that
+is complex or takes long goes to a child, also when it continues the
+conversation. Work in a different context or another repository goes to a
+session already on it or to a new one where the work belongs. The user is told
+where the work continues. A child does the work it was given itself. They tell
+a session how to manage the [children](families.md) it starts, and a child to
+answer to its parent.
 They remain separate from the user's messages. Agents without that channel
 continue to receive the MCP server's instructions.
 

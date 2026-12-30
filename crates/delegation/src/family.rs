@@ -133,6 +133,17 @@ impl Store {
         minds(&*self.connection()?, parent, child)
     }
 
+    /// Whether `parent` has taken in all it was told of `child`.
+    pub fn heard(&self, parent: &str, child: &str) -> io::Result<bool> {
+        self.connection()?
+            .query_row(
+                "SELECT NOT EXISTS(SELECT 1 FROM messages WHERE sender=?1 AND recipient=?2 AND state IN ('pending','sending') AND json_extract(message,'$.kind')='notice')",
+                params![child, parent],
+                |row| row.get(0),
+            )
+            .map_err(database)
+    }
+
     /// Tells a parent how its child stands, named by `told`; none when it was
     /// told that already or is no longer its parent. A parent that has yet to
     /// take in earlier news of the same child is told the latest instead.

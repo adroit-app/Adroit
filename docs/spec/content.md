@@ -95,8 +95,8 @@ As Adroit ships it, the panel opens on an overview of the session, followed by
 a tab each for its activity, its conversation, its files, its changes, its
 timeline, what GitHub holds for it and its messages with other sessions. The
 overview says first how the session stands: what it does and for how long, or
-what it waits on the user for, which leads to where that is answered in the
-conversation; once it rests, since when and what it answered. Its agent and
+what it asks the user or its [parent](families.md), in a dialog or in words,
+which leads to where that is answered in the conversation; once it rests, since when and what it answered. Its agent and
 model, branch and folder stand with it. Under that are its
 timeline, the files it changed, the pull request of its branch, what runs
 and the links of its conversation. A part with nothing in it is not drawn, and the tabs of the timeline,

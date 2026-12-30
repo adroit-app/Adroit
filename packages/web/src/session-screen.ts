@@ -516,7 +516,16 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
   const make = (placed: Placed): DetailView => {
     const { component } = placed;
     if (component === "status") {
-      const made = statusView(session, digest, branch, reach.entry, parts.family);
+      const made = statusView(
+        session,
+        digest,
+        branch,
+        {
+          entry: reach.entry,
+          prompt: chat.focusInput && (() => inConversation(() => chat.focusInput?.())),
+        },
+        parts.family,
+      );
       statuses.push(made);
       followDigest();
       return paused(closed(made));

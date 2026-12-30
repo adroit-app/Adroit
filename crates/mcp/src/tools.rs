@@ -139,7 +139,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "start_session",
-            "description": "Start a new Adroit session and send it a first prompt. Use it for work in a different context or another repository, even when it came up in your own work, unless a session is already on it; what continues your conversation belongs to you and your own subagents. It is listed in Adroit without opening in the user's window. It is your child: your words count there as the user's, and Adroit tells you when its turn ends, with its last answer, and when it asks something, fails or goes quiet, so do not wait for it. The receipt reports whether the prompt is taken up.",
+            "description": "Start a new Adroit session and send it a first prompt. Use it for work that is complex or takes longer than a few minutes, so that the user can go on talking with you, and for work in a different context or another repository, even when it came up in your own work, unless a session is already on it; simple work belongs to you and your own subagents, as does the work you were given as a child. It is listed in Adroit without opening in the user's window. It is your child: your words count there as the user's, and Adroit tells you when its turn ends, with its last answer, and when it asks something, fails or goes quiet, so do not wait for it. The receipt reports whether the prompt is taken up.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -197,7 +197,7 @@ pub fn tools() -> Value {
         },
         {
             "name":"propose_relay",
-            "description":"Pass the user's exact words to other conversations. When the body is the whole text of a prompt the user typed to you, unchanged, Adroit sends it at once as the user's words. Any other body sends nothing: Adroit shows the complete body and recipients for the user to review, exclude recipients, approve once or decline, and you cannot approve it. Words relayed to you are not yours to relay again until the user writes directly to you.",
+            "description":"Pass the user's exact words to other conversations. When the body is the whole text of a prompt the user typed to you, unchanged, Adroit sends it at once as the user's words. Any other body sends nothing: Adroit shows the complete body and recipients for the user to review, exclude recipients, approve once or decline, and you cannot approve it. Your parent and your children need none of this: use `send` for them. Words relayed to you are not yours to relay again until the user writes directly to you.",
             "inputSchema":{"type":"object","properties":{"to":{"type":"array","minItems":1,"maxItems":32,"items":id},"body":{"type":"string","description":"The user's prompt exactly as typed, or other exact visible words for the user to review, within 64 KiB."}},"required":["to","body"],"additionalProperties":false},
         },
         {

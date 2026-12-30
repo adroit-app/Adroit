@@ -143,11 +143,13 @@ fn a_parent_is_told_once_of_how_its_child_stands() {
     store.adopt("child", &party("parent")).unwrap();
     let ended = || draft("n1", Kind::Notice, "child", "parent", "ended");
     assert!(store.notify(ended(), "turn 4").unwrap().is_some());
+    assert!(!store.heard("parent", "child").unwrap());
     drop(store);
     let store = Store::open(dir.path()).unwrap();
     let kin = store.family().unwrap();
     assert_eq!(kin[0].told.as_deref(), Some("turn 4"));
     assert_eq!(handling(&store, "n1", true), Some(Handling::Notice));
+    assert!(store.heard("parent", "child").unwrap());
     let again = draft("n2", Kind::Notice, "child", "parent", "ended");
     assert!(store.notify(again, "turn 4").unwrap().is_none());
     assert_eq!(store.messages_of("parent").unwrap().len(), 1);

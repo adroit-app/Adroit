@@ -33,6 +33,63 @@ const TOLD: usize = 8_000;
 #[derive(Default)]
 pub(crate) struct Untold(Mutex<HashMap<(String, String), Instant>>);
 
+/// The children left waiting: their parent took in what they ask, and rests
+/// without having answered. Each is kept by the news of what it asks, so one
+/// left to the user stays so whatever else its parent does.
+#[derive(Default)]
+pub(crate) struct Unanswered(Mutex<HashMap<String, Left>>);
+
+struct Left {
+    parent: String,
+    told: String,
+    /// The parent's last turn when it was first seen to rest.
+    completed: u64,
+    sure: bool,
+}
+
+impl Unanswered {
+    fn has(&self, kin: &Kin) -> bool {
+        self.lock().get(&kin.child).is_some_and(|left| {
+            left.sure && left.parent == kin.parent.code && Some(&left.told) == kin.told.as_ref()
+        })
+    }
+
+    /// Notes at each look whether the parent of `kin`, told what the child
+    /// asks, rests after its turn `completed`; none while it does not. It
+    /// counts from the second look alike: the news is marked as taken in just
+    /// before the parent is seen to work on it.
+    fn look(&self, kin: &Kin, completed: Option<u64>) {
+        if self.has(kin) {
+            return;
+        }
+        let mut all = self.lock();
+        let (Some(completed), Some(told)) = (completed, &kin.told) else {
+            all.remove(&kin.child);
+            return;
+        };
+        let again = all.get(&kin.child).is_some_and(|left| {
+            left.parent == kin.parent.code && left.told == *told && left.completed == completed
+        });
+        all.insert(
+            kin.child.clone(),
+            Left {
+                parent: kin.parent.code.clone(),
+                told: told.clone(),
+                completed,
+                sure: again,
+            },
+        );
+    }
+
+    fn answered(&self, child: &str) {
+        self.lock().remove(child);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Left>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 impl Untold {
     fn of(kin: &Kin) -> (String, String) {
         (kin.child.clone(), kin.parent.code.clone())
@@ -77,10 +134,15 @@ async fn name_parents(shared: &Shared, sessions: &mut [Session]) {
     let Ok(Ok(family)) = tokio::task::spawn_blocking(move || store.family()).await else {
         return;
     };
-    set_parents(family, sessions, &shared.untold);
+    set_parents(family, sessions, &shared.untold, &shared.unanswered);
 }
 
-fn set_parents(family: Vec<Kin>, sessions: &mut [Session], untold: &Untold) {
+fn set_parents(
+    family: Vec<Kin>,
+    sessions: &mut [Session],
+    untold: &Untold,
+    unanswered: &Unanswered,
+) {
     if family.is_empty() {
         return;
     }
@@ -91,8 +153,9 @@ fn set_parents(family: Vec<Kin>, sessions: &mut [Session], untold: &Untold) {
     let parents: HashMap<String, Parent> = family
         .into_iter()
         .map(|kin| {
-            let present =
-                there.get(&kin.parent.code).copied().unwrap_or_default() && !untold.has(&kin);
+            let present = there.get(&kin.parent.code).copied().unwrap_or_default()
+                && !untold.has(&kin)
+                && !unanswered.has(&kin);
             let code = kin.parent.code;
             (kin.child, Parent { code, present })
         })
@@ -118,6 +181,27 @@ pub(crate) fn latest(sessions: &[Session]) -> HashMap<&str, &Session> {
 /// Whether a session can be told something: it runs, or wakes to it.
 fn present(session: &Session) -> bool {
     session.running || session.state == Some(SessionState::Sleeping)
+}
+
+/// Whether a session waits for an answer, to a dialog or to its last words.
+fn waits(session: &Session) -> bool {
+    match session.state {
+        Some(SessionState::Waiting) => true,
+        Some(SessionState::Idle | SessionState::Sleeping) => {
+            session.ending == Some(TurnEnding::Asked)
+        }
+        _ => false,
+    }
+}
+
+/// Whether a session does nothing more by itself, nor waits for the user,
+/// whom it may have asked what its child asks.
+fn rests(session: &Session) -> bool {
+    matches!(
+        session.state,
+        Some(SessionState::Idle | SessionState::Sleeping | SessionState::Failed)
+    ) && !session.background
+        && !waits(session)
 }
 
 /// How long nothing was logged of a session that works.
@@ -191,6 +275,9 @@ pub(crate) async fn watch_over(shared: Arc<Shared>, mut sessions: watch::Receive
             ) else {
                 continue;
             };
+            if !waits(child) {
+                shared.unanswered.answered(&kin.child);
+            }
             // Told once the parent is back, of how the child stands then.
             if !present(parent) || shared.untold.just_tried(&kin) {
                 continue;
@@ -200,17 +287,34 @@ pub(crate) async fn watch_over(shared: Arc<Shared>, mut sessions: watch::Receive
             };
             let told = tell(&shared, parent, child, news, kin.told.as_deref()).await;
             shared.untold.tried(&kin, told.is_ok());
+            // News told only now is looked at the next time, with its name.
+            if told == Ok(false) && waits(child) {
+                let left = rests(parent) && heard(&shared, &kin).await;
+                shared
+                    .unanswered
+                    .look(&kin, left.then_some(parent.completed));
+            }
         }
     }
 }
 
+async fn heard(shared: &Shared, kin: &Kin) -> bool {
+    let store = shared.correspondence.clone();
+    let (parent, child) = (kin.parent.code.clone(), kin.child.clone());
+    tokio::task::spawn_blocking(move || store.heard(&parent, &child))
+        .await
+        .is_ok_and(|heard| heard.unwrap_or_default())
+}
+
+/// Tells `parent` the `news` of `child` unless it was `told` it before;
+/// whether it was told now.
 async fn tell(
     shared: &Arc<Shared>,
     parent: &Session,
     child: &Session,
     news: News,
     told: Option<&str>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let machine = Machine::of(shared.clone(), child.id.clone());
     let asks = match news {
         News::Asks => machine.questions(&child.id).await?,
@@ -220,7 +324,7 @@ async fn tell(
         News::Asks => {
             // Answered since the sessions were listed.
             if asks.is_empty() {
-                return Ok(());
+                return Ok(true);
             }
             asks.iter()
                 .map(|ask| ask["id"].to_string())
@@ -235,7 +339,7 @@ async fn tell(
     };
     let named = news.named(child, &detail);
     if told == Some(named.as_str()) {
-        return Ok(());
+        return Ok(false);
     }
     let said = match news {
         News::TurnEnded | News::Ended => adroit_mcp::said(&machine, &child.id, 1)
@@ -255,7 +359,8 @@ async fn tell(
         body: body(child, news, &asks, said.as_deref()),
         at: now_ms(),
     };
-    machine.notify(&parent.id, draft, named).await
+    machine.notify(&parent.id, draft, named).await?;
+    Ok(true)
 }
 
 fn body(child: &Session, news: News, asks: &[serde_json::Value], said: Option<&str>) -> String {
@@ -274,7 +379,9 @@ fn body(child: &Session, news: News, asks: &[serde_json::Value], said: Option<&s
                 .into()
         }
         News::TurnEnded => match child.ending {
-            Some(TurnEnding::Asked) => "ended its turn and waits for an answer.",
+            Some(TurnEnding::Asked) => {
+                "ended its turn and waits for an answer. Answer it with `send`, or ask the user when it is theirs to decide."
+            },
             Some(TurnEnding::Finished) => "ended its turn with nothing left open.",
             None => "ended its turn with its plan unfinished, or was cut short.",
         }
@@ -342,7 +449,12 @@ mod tests {
         let untold = Untold::default();
         let present = || {
             let mut listed = [parent.clone(), session(SessionState::Waiting, 0)];
-            set_parents(vec![kin.clone()], &mut listed, &untold);
+            set_parents(
+                vec![kin.clone()],
+                &mut listed,
+                &untold,
+                &Unanswered::default(),
+            );
             assert_eq!(listed[0].parent, None);
             listed[1].parent.clone().unwrap().present
         };
@@ -352,6 +464,47 @@ mod tests {
         assert!(untold.just_tried(&kin));
         untold.tried(&kin, true);
         assert!(present());
+    }
+
+    #[test]
+    fn a_question_its_parent_left_is_the_users_until_the_child_asks_something_else() {
+        let kin = |told: &str| Kin {
+            child: "abcd".into(),
+            parent: serde_json::from_value(serde_json::json!({
+                "code": "top1", "session": "p1", "name": null, "cwd": "/w",
+            }))
+            .unwrap(),
+            told: Some(told.into()),
+        };
+        let unanswered = Unanswered::default();
+        let asks = kin("turn s1 9");
+        unanswered.look(&asks, Some(4));
+        assert!(!unanswered.has(&asks), "it may be about to take it up");
+        unanswered.look(&asks, None);
+        unanswered.look(&asks, Some(7));
+        assert!(!unanswered.has(&asks), "it worked in between");
+        unanswered.look(&asks, Some(7));
+        assert!(unanswered.has(&asks));
+        unanswered.look(&asks, None);
+        assert!(unanswered.has(&asks), "its parent works on something else");
+        assert!(!unanswered.has(&kin("turn s1 12")));
+        unanswered.answered("abcd");
+        assert!(!unanswered.has(&asks));
+    }
+
+    #[test]
+    fn a_parent_that_works_or_asked_the_user_has_not_left_its_child() {
+        let mut parent = session(SessionState::Idle, 4);
+        parent.ending = Some(TurnEnding::Finished);
+        assert!(rests(&parent) && !waits(&parent));
+        parent.background = true;
+        assert!(!rests(&parent));
+        parent.background = false;
+        parent.ending = Some(TurnEnding::Asked);
+        assert!(!rests(&parent) && waits(&parent));
+        for state in [SessionState::Working, SessionState::Waiting] {
+            assert!(!rests(&session(state, 4)));
+        }
     }
 
     #[test]
@@ -393,6 +546,7 @@ mod tests {
         let body = body(&child, News::TurnEnded, &[], Some(&long));
         assert!(body.starts_with("Fix the parser (#abcd)"), "{body}");
         assert!(body.contains("waits for an answer"));
+        assert!(body.contains("`send`"));
         assert!(body.ends_with("これでよいですか？"));
         assert!(!body.contains("start"));
     }

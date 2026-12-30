@@ -56,11 +56,14 @@ async fn session_rules_reach_supported_agents_on_new_resume_and_checkpoint_resto
                                     assert!(told.contains("keep it current"), "{told}");
                                     assert!(told.contains("in place of a todo list"), "{told}");
                                     for rule in [
-                                        "Choose where work is done by the context it needs",
-                                        "small investigations and fixes: yourself",
-                                        "your own subagents",
-                                        "Work in a different context or another repository: another session",
-                                        "even when it came up here and the user did not ask for a session",
+                                        "The user cannot talk with you while your turn runs",
+                                        "simple work that is over in a few minutes",
+                                        "A child, which you start with `start_session`: work that is complex or takes longer",
+                                        "When work you took for simple grows, stop and give the rest to a child",
+                                        "A session that is itself a child does the work it was given",
+                                        "Your own subagents are for parts of the work you do yourself",
+                                        "Work in a different context or another repository goes to another session",
+                                        "also when it continues what this conversation is about and the user did not ask for a session",
                                         "a session already on that work",
                                         "Otherwise open one with `start_session` in the folder the work belongs to",
                                         "When either receipt says the work is not taken up",

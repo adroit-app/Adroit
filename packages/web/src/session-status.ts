@@ -24,6 +24,10 @@ export interface SessionStatus {
   who: string;
   /** What it does, or what its last work came to. */
   says: string | null;
+  /** Whether what it says is a question its answer ended by, which a prompt answers. */
+  asked: boolean;
+  /** Whether its parent is to answer it, though the user can as well. */
+  tended: boolean;
   failed: boolean;
   /** What it waits on the user for. */
   waiting: Waiting | null;
@@ -56,6 +60,7 @@ export function sessionStatus(
   const last = digest?.prompts.at(-1);
   const began = digest?.prompts.findLast((one) => one.startedAt !== null);
   const waiting = digest?.waiting ?? null;
+  const tended = state === "wait" && isTended(session);
   const working = state === "run";
   // In its answer, not by a request that waits to be answered.
   const asked = state === "wait" && waiting === null && session.ending === "asked";
@@ -80,11 +85,13 @@ export function sessionStatus(
   };
   return {
     state,
-    label: state === "wait" && isTended(session) ? "Waiting on its parent" : STATES[state],
+    label: tended ? "Waiting on its parent" : STATES[state],
     unread: session.unread === true,
     since: since(),
     who: [agentLabel(session.agent), digest?.model].filter(Boolean).join(" · "),
     says: says(),
+    asked,
+    tended,
     failed: failed && !working && waiting === null,
     waiting,
     facts: [

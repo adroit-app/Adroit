@@ -186,6 +186,71 @@ async fn a_parent_is_told_what_its_child_asks_answers_it_and_is_told_how_it_ende
 }
 
 #[tokio::test]
+async fn parent_and_child_speak_without_the_users_review() {
+    let machine = Machine::run().await;
+    let parent = machine.start().await;
+    let mut tools = machine.tools(&parent);
+    let child = read(tools.call("start_session", json!({"prompt":"begin"})).await);
+    let id = child["id"].as_str().unwrap();
+    machine.hears(&parent, &["[child]", "Took in: begin"]).await;
+    let mut childs = machine.tools(id);
+
+    for (from, to) in [(&mut childs, &parent), (&mut tools, &id.to_string())] {
+        let (refused, failed) = from
+            .call("propose_relay", json!({"to":[to],"body":"In other words"}))
+            .await;
+        assert!(failed && refused.contains("`send`"), "{refused}");
+    }
+    let waiting = machine.ask("relays", json!({"op":"count"})).await;
+    assert_eq!(waiting["pending"], 0, "{waiting}");
+
+    let receipt = read(
+        childs
+            .call(
+                "request",
+                json!({"to":parent,"body":"look at the other one"}),
+            )
+            .await,
+    );
+    assert!(
+        receipt["note"]
+            .as_str()
+            .unwrap()
+            .contains("nothing to allow"),
+        "{receipt}"
+    );
+    machine
+        .hears(&parent, &["Peer message", "look at the other one"])
+        .await;
+}
+
+#[tokio::test]
+async fn a_question_its_parent_lets_pass_comes_to_the_user() {
+    let machine = Machine::run().await;
+    let parent = machine.start().await;
+    let mut tools = machine.tools(&parent);
+    let child = read(
+        tools
+            .call("start_session", json!({"prompt":"ask to run the tests"}))
+            .await,
+    );
+    let id = child["id"].as_str().unwrap();
+    machine
+        .hears(&parent, &["[child]", "Run the tests", "answer_child"])
+        .await;
+    // The agent takes the news in, and ends its turn without answering.
+    for _ in 0..500 {
+        let listed = machine.listed(id).await;
+        assert_eq!(listed["state"], "waiting", "{listed}");
+        if listed["parent"]["present"] == false {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the question never came to the user");
+}
+
+#[tokio::test]
 async fn a_parent_brings_an_interrupted_child_back_until_the_user_takes_it_away() {
     let machine = Machine::run().await;
     let parent = machine.start().await;
