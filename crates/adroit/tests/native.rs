@@ -208,6 +208,7 @@ fn sessions_in(dir: &Path) -> Sessions {
         surroundings: None,
         asked: Default::default(),
         archive: Default::default(),
+        plans: Default::default(),
     }
 }
 

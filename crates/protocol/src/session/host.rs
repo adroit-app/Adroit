@@ -113,6 +113,12 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         total: Option<u64>,
     },
+    /// Asks whoever answers the session's questions to allow what `title` says,
+    /// as the agent's permission requests ask: answered with `Allowed` once
+    /// someone chose, or with why nobody did. Sent only to a host whose `hello`
+    /// says it asks.
+    #[serde(rename = "host_ask")]
+    Ask { title: String, description: String },
     #[serde(rename = "host_attach")]
     Attach {
         version: u32,
@@ -159,6 +165,10 @@ pub enum Reply {
     Progress(Shown),
     #[serde(rename = "host_progress_refused")]
     ProgressRefused { reason: String },
+    #[serde(rename = "host_allowed")]
+    Allowed { allowed: bool },
+    #[serde(rename = "host_ask_refused")]
+    AskRefused { reason: String },
     #[serde(rename = "host_attached")]
     Attached {
         version: u32,

@@ -271,6 +271,27 @@ impl Store {
         Ok(message)
     }
 
+    /// Tells a conversation what became of what it asked the machine for,
+    /// once for each id.
+    pub fn tell_own(&self, draft: Draft) -> io::Result<Message> {
+        if draft.kind != Kind::Notice
+            || draft.relay.is_some()
+            || draft.sender.code != draft.recipient.code
+        {
+            return Err(invalid(
+                "a conversation is told of what it asked for in a notice of its own",
+            ));
+        }
+        words(&draft)?;
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(database)?;
+        let message = append_in(&transaction, draft)?;
+        transaction.commit().map_err(database)?;
+        Ok(message)
+    }
+
     pub fn message(&self, id: &str) -> io::Result<Option<Message>> {
         read(&*self.connection()?, id)
     }
@@ -475,16 +496,22 @@ fn contended(error: &io::Error) -> bool {
 }
 
 fn check(draft: &Draft) -> io::Result<()> {
+    if draft.sender.code == draft.recipient.code {
+        return Err(invalid("a message needs two different conversations"));
+    }
+    words(draft)
+}
+
+fn words(draft: &Draft) -> io::Result<()> {
     if draft.id.is_empty()
         || draft.id.len() > 128
         || draft.sender.code.is_empty()
         || draft.recipient.code.is_empty()
-        || draft.sender.code == draft.recipient.code
         || draft.body.trim().is_empty()
         || draft.body.len() > 1024 * 1024
     {
         return Err(invalid(
-            "a message needs an id, two different conversations and nonempty words within 1 MiB",
+            "a message needs an id, its conversations and nonempty words within 1 MiB",
         ));
     }
     Ok(())

@@ -1,3 +1,5 @@
+import type { AttachedImage } from "@adroit-app/chat-core";
+import { CarriedImages } from "./carried-images.ts";
 import { type Choice, showContextMenu } from "./context-menu.ts";
 import { element, type OpenWhere } from "./dom.ts";
 import type { DraftScreen } from "./draft.ts";
@@ -46,6 +48,7 @@ import {
 } from "./layout.ts";
 import { pointerDrag } from "./pointer-drag.ts";
 import type { SessionScreen } from "./session-screen.ts";
+import type { Session } from "./sessions.ts";
 import type { Crumb, Keep, Shell } from "./shell.ts";
 import { bindSideSwipe } from "./side-swipe.ts";
 import { NARROW_QUERY } from "./sides.ts";
@@ -66,6 +69,10 @@ export interface ContentView {
   /** Whether it holds what the user wrote and closing it would lose. */
   unsent?(): boolean;
   displayed?(through: number): Promise<void>;
+  /** Whether what it shows of `session` reads another folder than the one it works in now. */
+  outdated?(session: Session): boolean;
+  /** The images of a prompt not sent yet, which a view opened anew in its pane takes over. */
+  images?: { attached(): readonly AttachedImage[]; attach(files: File[]): Promise<void> };
   /** Told the resource of its pane when another session opened the same one. */
   opened?(resource: Resource): void;
   waiting?: boolean;
@@ -128,6 +135,7 @@ export function content(frame: Shell, parts: ContentParts) {
     { capture: true, signal: inputEvents.signal },
   );
   const mounts = new Map<string, Mounted>();
+  const carried = new CarriedImages();
   const previousPanes = new Map<string, string>();
   const nodes = new Map<string, HTMLElement>();
   /** Where each tab shown so far is drawn: its panes stay there while another is shown. */
@@ -472,6 +480,10 @@ export function content(frame: Shell, parts: ContentParts) {
             return;
           }
           one.view = view ?? undefined;
+          if (view?.images)
+            carried
+              .handOver(carriedKey(pane), view.images.attach)
+              .catch((error) => console.debug("A view ended before it took images over", error));
           selected();
         })
         .catch((error: unknown) => {
@@ -480,6 +492,15 @@ export function content(frame: Shell, parts: ContentParts) {
         });
     });
     return one;
+  }
+
+  function closeToReopen(id: string, one: Mounted): void {
+    // One still opening leaves what it is to take over to the next.
+    if (one.view?.images) carried.hold(carriedKey(one.pane), one.view.images.attached());
+    mounts.delete(id);
+    one.abort.abort();
+    one.view?.close();
+    one.element.remove();
   }
 
   function clearDrop(): void {
@@ -642,6 +663,7 @@ export function content(frame: Shell, parts: ContentParts) {
         )
       ) {
         mounts.delete(id);
+        carried.drop(carriedKey(one.pane));
         one.abort.abort();
         one.view?.close();
         one.element.remove();
@@ -968,21 +990,14 @@ export function content(frame: Shell, parts: ContentParts) {
     /** Mounts again whatever shows `machine`, as its link came or went. */
     remount(machine: string) {
       for (const [id, one] of mounts) {
-        if (one.pane.resource.machine !== machine) continue;
-        mounts.delete(id);
-        one.abort.abort();
-        one.view?.close();
-        one.element.remove();
+        if (one.pane.resource.machine === machine) closeToReopen(id, one);
       }
       render();
     },
     retry(id: string) {
       const one = mounts.get(id);
       if (!one) return;
-      mounts.delete(id);
-      one.abort.abort();
-      one.view?.close();
-      one.element.remove();
+      closeToReopen(id, one);
       render();
     },
     each(visit: (resource: Resource, view: ContentView, paneId: string) => void) {
@@ -1088,6 +1103,11 @@ export function content(frame: Shell, parts: ContentParts) {
       root.remove();
     },
   };
+}
+
+/** A pane can come to show another session while its view is closed, which is not to get the images. */
+function carriedKey(pane: PaneNode): string {
+  return JSON.stringify([pane.id, resourceKey(pane.resource)]);
 }
 
 /** Takes the focus from a tab in `tree` no longer shown, whichever shadow root has it. */

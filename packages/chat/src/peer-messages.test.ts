@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from "vitest";
 // Written by the machine's own tests, which fail when it words them otherwise.
 import notices from "../../../crates/server/tests/child-notices.json";
+import moves from "../../../crates/server/tests/move-notices.json";
 import headings from "../../../crates/session-host/tests/peer-headings.json";
 import { type NamedPeer, PeerMessages, receivedMessage } from "./peer-messages.ts";
 
@@ -83,6 +84,19 @@ describe("a message another session sent", () => {
     const cut = '(cut; `read_session` has all of it) …":"form","message":"Which?"}';
     const said = `Fix it (#k2m4) waits for an answer. Answer with \`answer_child\`. It asks:\n\n${cut}`;
     expect(receivedMessage(headings.notice + said)).toMatchObject({ label: "Asks", text: cut });
+  });
+
+  it.each([
+    ["moved", { label: "Moved" }],
+    ["stayed", { label: "Not moved", state: "failed" }],
+    ["left", { label: "Not moved", state: "failed" }],
+  ] as const)("is what became of a move the session asked for: %s", (kind, told) => {
+    expect(receivedMessage(headings["own notice"] + moves[kind])).toEqual({
+      direction: "in",
+      peer: sender,
+      text: moves[kind],
+      ...told,
+    });
   });
 
   it("is told whole, without a label, where a notice is worded in a way not known", () => {

@@ -32,6 +32,22 @@ pub struct StartSession<'a> {
     pub independent: bool,
 }
 
+/// Where the calling session is to go on.
+pub struct MoveSession<'a> {
+    pub cwd: &'a str,
+    pub worktree: Option<&'a str>,
+    pub base: Option<&'a str>,
+}
+
+/// A move of the calling session that is to come.
+pub struct Moving {
+    pub folder: String,
+    /// Whether the user has to allow it first.
+    pub asks: bool,
+    /// What the move it asked for before leaves behind.
+    pub left: Option<String>,
+}
+
 /// What a script writes to move its progress row.
 const PROGRESS_LINES: &str = "Have the script append one line to the file for each event, ended by a newline: `+ <item>` succeeded, `! <item>` failed, `> <item>` is being handled now, `= <n>` handled so far, `total <n>`, and `done` at the very end, also when it gives up. In a shell: printf '+ %s\\n' \"$item\" >> \"$file\"";
 
@@ -95,6 +111,12 @@ pub trait Adroit: crate::TerminalTools {
     ) -> impl Future<Output = Result<Shown, String>>;
     /// Names a session as its agent, preserving a name the user gave it.
     fn rename(&self, id: &str, name: &str) -> impl Future<Output = Result<String, String>>;
+    /// Has the calling session go on in another folder once its turn is over.
+    fn move_to(
+        &self,
+        id: &str,
+        to: MoveSession<'_>,
+    ) -> impl Future<Output = Result<Moving, String>>;
     /// Has the calling session sleep once its turn is over.
     fn sleep(&self, id: &str) -> impl Future<Output = Result<(), String>>;
     /// Has the calling session stand as waiting on the user once its turn is
@@ -156,6 +178,15 @@ pub fn tools() -> Value {
                 },
                 "required": ["prompt"],
             },
+        },
+        {
+            "name": "move_session",
+            "description": "Move your own session, with its conversation, to the folder its work belongs to. Use it once you know that what this conversation is about belongs to one repository, above all when the session began in scratch; when the work spans several, stay and start a session in each instead. The move is made once this turn is over: end the turn, and you are told there of the move, or here of why it was not made, and go on without the user. The folder's own instructions and settings then apply. Out of a folder someone chose for the session, the user is asked first. Its name, code, timeline, parent and children stay; files you made stay where they are.",
+            "inputSchema": {"type":"object", "properties":{
+                "cwd": {"type":"string", "minLength":1, "description":"The absolute path of an existing folder."},
+                "worktree": {"type":"string", "description":"A name for a new worktree of the folder's repository to work in, instead of the folder itself."},
+                "base": {"type":"string", "description":"The revision for the new worktree, in its version-control provider's syntax. Requires worktree."}
+            }, "required":["cwd"], "additionalProperties":false},
         },
         {
             "name": "children",
@@ -502,6 +533,28 @@ pub async fn call(
             adroit.await_user(caller, waiting).await?;
             Ok(json!({"waiting_after_this_turn":waiting}).to_string())
         }
+        "move_session" => {
+            let moving = adroit
+                .move_to(
+                    caller,
+                    MoveSession {
+                        cwd: text(arguments, "cwd")?,
+                        worktree: optional(arguments, "worktree")?,
+                        base: optional(arguments, "base")?,
+                    },
+                )
+                .await?;
+            let note = if moving.asks {
+                "The user is asked to allow it. End your turn now: once they allow it you go on there, and are told if they do not."
+            } else {
+                "End your turn now: you go on there, and are told once you do."
+            };
+            let mut told = json!({"moving_after_this_turn":true,"to":moving.folder,"user_is_asked":moving.asks,"note":note});
+            if let Some(left) = moving.left {
+                told["left_behind"] = format!("Of the move you asked for before, {left}. Leave it as it is, and tell the user where it is.").into();
+            }
+            Ok(told.to_string())
+        }
         "sleep_session" => {
             adroit.sleep(caller).await?;
             Ok(json!({"sleeping_after_this_turn":true}).to_string())
@@ -764,6 +817,22 @@ pub(crate) mod tests {
         async fn rename(&self, id: &str, name: &str) -> Result<String, String> {
             self.asked.borrow_mut().push(format!("rename {id} {name}"));
             Ok(name.into())
+        }
+        async fn move_to(&self, id: &str, to: MoveSession<'_>) -> Result<Moving, String> {
+            let MoveSession {
+                cwd,
+                worktree,
+                base,
+            } = to;
+            self.asked
+                .borrow_mut()
+                .push(format!("move {id} {cwd} {worktree:?} {base:?}"));
+            Ok(Moving {
+                folder: cwd.into(),
+                asks: cwd == "/asks",
+                left: (cwd == "/again")
+                    .then(|| "the worktree made for it is left at /fix: why".into()),
+            })
         }
         async fn sleep(&self, id: &str) -> Result<(), String> {
             self.asked.borrow_mut().push(format!("sleep {id}"));
@@ -1223,6 +1292,38 @@ pub(crate) mod tests {
             idle.ending = ending;
             assert_eq!(state(&idle), told);
         }
+    }
+
+    #[tokio::test]
+    async fn a_session_moves_itself_and_is_told_whether_the_user_is_asked() {
+        let fake = Fake::default();
+        let moving = run(
+            &fake,
+            "move_session",
+            json!({"cwd":"/src/app", "worktree":"fix", "base":"main", "id":"someone-else"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(moving["to"], "/src/app");
+        assert_eq!(moving["user_is_asked"], false);
+        let asked = run(&fake, "move_session", json!({"cwd":"/asks"}))
+            .await
+            .unwrap();
+        assert_eq!(asked["user_is_asked"], true);
+        assert!(asked.get("left_behind").is_none());
+        let again = run(&fake, "move_session", json!({"cwd":"/again"}))
+            .await
+            .unwrap();
+        assert!(again["left_behind"].as_str().unwrap().contains("/fix: why"));
+        assert!(run(&fake, "move_session", json!({})).await.is_err());
+        assert_eq!(
+            *fake.asked.borrow(),
+            [
+                "move me /src/app Some(\"fix\") Some(\"main\")",
+                "move me /asks None None",
+                "move me /again None None"
+            ]
+        );
     }
 
     #[tokio::test]

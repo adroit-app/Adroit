@@ -66,6 +66,7 @@ export type Action =
   | "session.new"
   | "session.new_tab"
   | "session.rename"
+  | "session.move"
   | "cursor.down"
   | "cursor.up"
   | "cursor.first"
@@ -642,6 +643,8 @@ const DOES: Readonly<Record<Action, string>> = {
     "Draft a new session in the directory selected or shown, in place of what the focused pane shows",
   "session.new_tab": "Draft a new session in the directory selected or shown, in a tab of its own",
   "session.rename": "Rename the session",
+  "session.move":
+    "Move the session selected in the tree, or else the one shown, to another folder with its conversation, after asking which",
   "cursor.down": "Move to the next row",
   "cursor.up": "Move to the previous row",
   "cursor.first": "Move to the first row",

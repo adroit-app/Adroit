@@ -227,6 +227,12 @@ impl Sessions {
         }
         let _changing = self.wake_lock(&id).await?;
         self.recover_wake(&id).await?;
+        self.wake_locked(&id).await
+    }
+
+    /// `wake`, by a caller that holds the wake lock of `id` and recovered it.
+    pub(super) async fn wake_locked(&self, id: &str) -> Result<Session, Refusal> {
+        let id = id.to_string();
         let path = self.dir.join(format!("{id}.json"));
         let read = || -> Result<Record, String> {
             serde_json::from_slice::<Record>(&std::fs::read(&path).map_err(|e| e.to_string())?)
@@ -295,6 +301,7 @@ impl Sessions {
             .map_err(|e| e.to_string())?;
         let mut record = Record {
             launch: Some(agent.clone()),
+            checkpoint_cwd: None,
             ..old.clone()
         };
         let checkpoint = self.dir.join(format!("{id}.checkpoint.json"));
@@ -303,7 +310,11 @@ impl Sessions {
                 &mut record,
                 agent,
                 Some(&marker.session),
-                Some((&checkpoint, &replacement)),
+                Some(Restored {
+                    file: &checkpoint,
+                    instance: &replacement,
+                    cwd: old.checkpoint_cwd.as_deref(),
+                }),
                 &[],
             )
             .await

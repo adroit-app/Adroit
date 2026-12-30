@@ -6,10 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use adroit_link::{Accepted, Fingerprint, Origin, Peers, Server, Stream, byte_stream};
-use adroit_mcp::{Adroit, Child, SessionsFilter, StartSession};
+use adroit_mcp::{Adroit, Child, MoveSession, Moving, SessionsFilter, StartSession};
 use adroit_protocol::session::{SessionReply, SessionRequest, line};
-use adroit_protocol::sessions::{Session, SessionsReply, SessionsRequest};
+use adroit_protocol::sessions::{Fetched, Session, SessionsReply, SessionsRequest};
 use adroit_sessions::relay::socket_for;
+use adroit_sessions::sessions::Destination;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -119,6 +120,51 @@ impl Machine {
             .map_err(|error| error.to_string())?;
         if let Some(message) = message {
             // Only a wake hint, as for any other message.
+            let _ = replies
+                .send(&SessionRequest::Deliver {
+                    id: message.draft.id,
+                })
+                .await;
+        }
+        Ok(())
+    }
+
+    /// Tells the session itself what became of what it asked for, once for
+    /// each `id`.
+    pub(crate) async fn tell_own(&self, id: &str, body: String) -> Result<(), String> {
+        if self.shared.sessions.is_sleeping(&self.own) {
+            self.shared.sessions.wake(&self.own).await?;
+        }
+        // One that is closed hears of it once it is continued.
+        let replies = if self.shared.sessions.is_closed(&self.own) {
+            None
+        } else {
+            let (replies, _) = self.subscribe(&self.own, 0, true).await?;
+            if !replies.notices {
+                return Err("this host must be restarted before it is told of anything".into());
+            }
+            Some(replies)
+        };
+        let own = self.shared.sessions.party(&self.own)?;
+        let draft = adroit_protocol::delegation::Draft {
+            relay: None,
+            kind: adroit_protocol::delegation::Kind::Notice,
+            id: id.into(),
+            sender: own.clone(),
+            recipient: own,
+            body,
+            at: now_ms(),
+        };
+        let store = self.shared.correspondence.clone();
+        let message = tokio::task::spawn_blocking(move || match store.message(&draft.id)? {
+            Some(told) => Ok(told),
+            None => store.tell_own(draft),
+        })
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+        // Only a wake hint, as for any other message.
+        if let Some(mut replies) = replies {
             let _ = replies
                 .send(&SessionRequest::Deliver {
                     id: message.draft.id,
@@ -270,6 +316,7 @@ impl Machine {
             relays: false,
             notices: false,
             progress: false,
+            asks: false,
         };
         replies.send(&SessionRequest::Status).await?;
         let last = loop {
@@ -287,6 +334,7 @@ impl Machine {
                 relays,
                 notices,
                 progress,
+                asks,
                 ..
             } = replies.next().await?
             {
@@ -295,6 +343,7 @@ impl Machine {
                 replies.relays = relays;
                 replies.notices = notices;
                 replies.progress = progress;
+                replies.asks = asks;
                 return Ok((replies, session));
             }
         }
@@ -778,6 +827,33 @@ impl Adroit for Machine {
             .ok_or_else(|| "the session has no name".into())
     }
 
+    async fn move_to(&self, id: &str, to: MoveSession<'_>) -> Result<Moving, String> {
+        if id != self.own {
+            return Err("a session can only move itself".into());
+        }
+        let sessions = &self.shared.sessions;
+        let to = Destination {
+            cwd: to.cwd.into(),
+            worktree: to.worktree.map(str::to_string),
+            from: to.base.map(|revision| Fetched::Revision {
+                revision: revision.into(),
+            }),
+        };
+        let folder = sessions.preview_move(id, &to).await?;
+        let asks = !sessions.in_scratch(id);
+        if asks {
+            let (replies, _) =
+                tokio::time::timeout(Duration::from_secs(5), self.subscribe(id, 0, false))
+                    .await
+                    .map_err(|_| "the session host did not answer in time".to_string())??;
+            if !replies.asks {
+                return Err("the user has to allow this move, and this session's host is too old to ask them; ask them to move it in Adroit".into());
+            }
+        }
+        let left = sessions.plan_move(id, to, asks).await?;
+        Ok(Moving { folder, asks, left })
+    }
+
     async fn sleep(&self, id: &str) -> Result<(), String> {
         if id != self.own {
             return Err("a session can only put itself to sleep".into());
@@ -881,6 +957,7 @@ struct Replies {
     relays: bool,
     notices: bool,
     progress: bool,
+    asks: bool,
 }
 
 impl Replies {

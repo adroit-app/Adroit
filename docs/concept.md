@@ -16,9 +16,11 @@ Agent Client Protocol, you write to it in Neovim, and you move around the
 whole window the way you move around Vim. When you want an agent's own
 terminal interface, the session opens there and comes back when you leave it.
 
-You start a session by choosing the directory it works in, its **workspace**,
-and talking. What the work turns out to be shows as you go; nothing has to be
-named or declared before the first word.
+You start a session by talking. What the work turns out to be, and where it
+belongs, shows as you go; nothing has to be chosen, named or declared before the
+first word. A session begun in no particular place moves, with its conversation,
+to the directory its work turns out to belong to, its **workspace**. When you
+know the place beforehand, you start there.
 
 A workspace holds every session Adroit runs in it. When the workspace is a git
 or jj repository, its worktrees divide it: each session sits under the
@@ -99,11 +101,12 @@ multiply what runs past you unread.
   explorer, actions on what is selected. Nothing requires the mouse. A phone
   is touch first.
 - **Every session talks to you.** A session is one conversation that plans its
-  work, does it and answers to you. Sessions stand beside one another: none
-  reports to another or waits on another's result, and nothing stands between
-  you and any of them.
-- **The session comes first.** Starting asks only where. Structure is never
-  asked for up front.
+  work, does it and answers to you. One that manages others for you is told how
+  they come along and may decide for you what you left to it, but nothing stands
+  between you and any of them.
+- **The session comes first.** Starting asks nothing, not even where. A session
+  finds its place as the work shows it, and structure is never asked for up
+  front.
 - **Sessions outlive the window.** Every session and terminal runs apart from
   any window, and apart from the server that serves them, so closing every
   window, losing the network or updating Adroit leaves them running, and
@@ -123,10 +126,10 @@ multiply what runs past you unread.
 
 ## What it does not do
 
-- It does not orchestrate, and it is no frame for one session to run others
-  as its workers. Each session plans and does its own work; Adroit keeps no
-  plan, task or verdict, shows where the work stands and gives you the
-  controls.
+- It does not orchestrate. A session that manages others does so in its own
+  conversation, as you asked it to; Adroit carries what they say, shows the
+  plans they keep and where the work stands, and gives you the controls. It
+  decides no order of work, hands out no tasks and gives no verdict.
 - It is not an editor or an IDE. Files, logs and diffs are there to be read;
   real editing happens in your usual editor, or in the Neovim Adroit embeds.
 - It does not reach across the internet. Devices meet on the local network or

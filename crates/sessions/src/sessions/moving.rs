@@ -505,6 +505,20 @@ pub(super) async fn show_progress(
     }
 }
 
+/// Has the host listening on `socket` ask the user to allow something, for as
+/// long as they take; none when the question was withdrawn.
+pub(super) async fn ask_user(
+    socket: &Path,
+    title: String,
+    description: String,
+) -> Result<Option<bool>, String> {
+    match ask_host(socket, &host::Request::Ask { title, description }).await? {
+        host::Reply::Allowed { allowed } => Ok(Some(allowed)),
+        host::Reply::AskRefused { .. } => Ok(None),
+        _ => Err("its host answered something other than what the user chose".into()),
+    }
+}
+
 /// What the host listening on `socket` answers `request`, or why it refuses.
 async fn ask_host(socket: &Path, request: &host::Request) -> Result<host::Reply, String> {
     let stream = UnixStream::connect(socket)
@@ -527,7 +541,9 @@ async fn ask_host(socket: &Path, request: &host::Request) -> Result<host::Reply,
                 | host::Reply::SleepPlanned
                 | host::Reply::AwaitsUser
                 | host::Reply::AwaitWithdrawn
-                | host::Reply::Progress(_)),
+                | host::Reply::Progress(_)
+                | host::Reply::Allowed { .. }
+                | host::Reply::AskRefused { .. }),
             ) => return Ok(reply),
             Ok(
                 host::Reply::SleepRefused { reason }

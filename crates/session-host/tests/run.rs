@@ -133,6 +133,7 @@ fn config(dir: &Path) -> Config {
         instance: None,
         checkpoint_after: None,
         checkpoint: None,
+        checkpoint_cwd: None,
         correspondence: None,
         requests: None,
     }
@@ -555,6 +556,7 @@ async fn a_client_s_initialize_is_answered_with_what_the_agent_answered_the_host
                 state: adroit_protocol::sessions::SessionState::Idle,
                 completed: 0,
                 background: false,
+                cancelled: None,
                 ending: None,
             }),
             standing: true,
@@ -886,7 +888,7 @@ async fn a_restored_host_keeps_its_log_title_and_unread_completion_without_nativ
     let metadata = config.log.with_extension("host.json");
     std::fs::write(
         &metadata,
-        json!({"hello":{"session":"fake-1"},"title":"Kept title","title_revision":7,"activity":{"state":"idle","completed":1}})
+        json!({"hello":{"session":"fake-1"},"title":"Kept title","title_revision":7,"activity":{"state":"idle","completed":1,"cancelled":12}})
             .to_string(),
     )
     .unwrap();
@@ -918,11 +920,42 @@ async fn a_restored_host_keeps_its_log_title_and_unread_completion_without_nativ
     assert_eq!(kept["title"], "Kept title");
     assert_eq!(kept["title_revision"], 7);
     assert_eq!(kept["activity"]["completed"], 1);
+    assert_eq!(kept["activity"]["cancelled"], 12);
     client.send(SessionRequest::Stop).await;
     host.await.unwrap().unwrap();
     let log = std::fs::read_to_string(path).unwrap();
     assert!(!log.contains("opaque"));
     assert!(!log.contains("before"));
+}
+
+#[tokio::test]
+async fn a_checkpoint_is_restored_from_the_folder_as_its_session_was_opened_there() {
+    use adroit_session_host::checkpoint::Checkpoint;
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config_in_mode(dir.path(), "checkpoint");
+    args(&mut config).push("moved".into());
+    config.resume = Some("fake-1".into());
+    std::fs::write(
+        config.log.with_extension("host.json"),
+        json!({"hello":{"session":"fake-1"}}).to_string(),
+    )
+    .unwrap();
+    let checkpoint = dir.path().join("checkpoint.json");
+    Checkpoint::new("fake-1".into(), 0, "opaque".into())
+        .unwrap()
+        .write(&checkpoint)
+        .unwrap();
+    config.checkpoint = Some(checkpoint);
+    config.checkpoint_cwd = Some("/was//./here".into());
+    let socket = config.socket.clone();
+    let host = tokio::spawn(run(config));
+    let mut client = Client::connect(&socket).await;
+    client.send(SessionRequest::Subscribe { from: 1 }).await;
+    assert!(
+        matches!(client.next().await, SessionReply::Hello { session, .. } if session == "fake-1")
+    );
+    client.send(SessionRequest::Stop).await;
+    host.await.unwrap().unwrap();
 }
 
 #[tokio::test]

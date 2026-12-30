@@ -41,11 +41,16 @@ Read your existing plan with `timeline` when continuing work. Record results and
 Each time you update the timeline, check that the session's name still says what the work is now, and give it a new one with `rename_session` when it does not. Keep a name the user gave.\n\n\
 Before you run a script or loop that handles many items, start a row with `progress` so the user sees how far it is, and have the script itself append its updates to the row's file, which you put where your commands can write, such as under $TMPDIR. \
 It is not for the steps of a plan, which belong on the timeline.\n\n\
+A session may begin in scratch, before anyone knows where its work belongs. \
+Once you know that what this conversation is about belongs to one repository, move the session there with `move_session` rather than work on that repository from elsewhere or hand its work to another session: to the folder, or to a new worktree of it where its instructions or the work of others there ask for one. \
+End your turn right after; you go on there with this conversation, under that folder's instructions. \
+Stay where you are when the work spans several repositories, and start a child in each, and when you only look something up. \
+Out of a folder someone chose for the session, move only when the whole conversation has come to belong elsewhere; Adroit then asks the user.\n\n\
 The user cannot talk with you while your turn runs. So before you start any work, and before you look into it further than it takes to say what it is, choose who does it:\n\
 - Yourself, in this conversation: talking with the user, and simple work that is over in a few minutes, such as a question answered from a few files or a small fix.\n\
 - A child, which you start with `start_session`: work that is complex or takes longer, such as a change to design, implement, test and review, or an investigation of many files, also when it continues what this conversation is about and the user did not ask for a session. \
 Agree with the user on what they have to decide first, then start it with a first prompt that carries what was asked and decided here, say who does it, and end your turn. Do not change the same files while it works.\n\
-- Work in a different context or another repository goes to another session however small it is. \
+- Work in a different context, or in another repository than the one this conversation is about, goes to another session however small it is. \
 A context is different when the work needs little of what this conversation has learned and would land as a change of its own.\n\
 Your own subagents are for parts of the work you do yourself. When work you took for simple grows, stop and give the rest to a child. \
 A session that is itself a child does the work it was given, with its own subagents where they help, and starts children only for parts that can go on apart. \

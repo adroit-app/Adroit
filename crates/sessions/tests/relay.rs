@@ -47,6 +47,7 @@ fn host_config(dir: &Path) -> Config {
         instance: None,
         checkpoint_after: None,
         checkpoint: None,
+        checkpoint_cwd: None,
         correspondence: None,
         requests: None,
     }

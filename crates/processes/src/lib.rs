@@ -239,6 +239,92 @@ pub fn details(host: u32, asked: &[Process], process: Process) -> std::io::Resul
     }))
 }
 
+/// How much earlier than it did a process may be told to have begun: Linux
+/// counts it from a boot time that is rounded too.
+const ROUNDED: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The name of a process that works in `folder` or names it in its command,
+/// as an editor does. One of this user's that began since `folder` was made
+/// and hides where it works is an error; those of others are not known.
+pub fn working_in(folder: impl AsRef<std::path::Path>) -> std::io::Result<Option<String>> {
+    working_in_among(folder.as_ref(), |_| true)
+}
+
+fn working_in_among(
+    named: &std::path::Path,
+    looked_at: impl Fn(u32) -> bool,
+) -> std::io::Result<Option<String>> {
+    use sysinfo::{
+        Pid, Process, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind,
+    };
+    let real = std::fs::canonicalize(named)?;
+    // Older ones that hide it, as a key agent does, run on most machines and
+    // would have every folder taken for used. Where the machine does not tell
+    // when it was made, any may have begun since.
+    let made = std::fs::metadata(&real)?
+        .created()
+        .ok()
+        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |at| at.saturating_sub(ROUNDED).as_secs());
+    let told = ProcessRefreshKind::nothing()
+        .with_cmd(UpdateKind::Always)
+        .with_cwd(UpdateKind::Always)
+        .with_user(UpdateKind::Always);
+    let mut system = System::new().map_err(std::io::Error::other)?;
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, told);
+    let uses = |process: &Process| {
+        process.cwd().is_some_and(|cwd| cwd.starts_with(&real))
+            || process.cmd().iter().any(|part| {
+                let part = part.to_string_lossy();
+                [named, &real]
+                    .iter()
+                    .any(|folder| names(&part, &folder.to_string_lossy()))
+            })
+    };
+    let used = system
+        .processes()
+        .values()
+        .find(|process| looked_at(process.pid().as_u32()) && uses(process));
+    if let Some(process) = used {
+        return Ok(Some(process.name().to_string_lossy().into_owned()));
+    }
+    let unread = || std::io::Error::other("where a process works cannot be read");
+    let own = system
+        .process(Pid::from_u32(std::process::id()))
+        .filter(|own| own.cwd().is_some())
+        .and_then(|own| own.user_id().cloned())
+        .ok_or_else(unread)?;
+    let hides = |process: &Process| {
+        process.cwd().is_none()
+            && process.user_id() == Some(&own)
+            && process.start_time() >= made
+            && process.thread_kind().is_none()
+            && process.status() != ProcessStatus::Zombie
+    };
+    let hidden: Vec<Pid> = system
+        .processes()
+        .iter()
+        .filter(|(pid, process)| looked_at(pid.as_u32()) && hides(process))
+        .map(|(pid, _)| *pid)
+        .collect();
+    // One that was ending as it was read is gone by the second look.
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&hidden), true, told);
+    let hides = |pid| system.process(pid).is_some_and(hides);
+    if hidden.into_iter().any(hides) {
+        return Err(unread());
+    }
+    Ok(None)
+}
+
+/// Whether `text` names `folder` or something in it, rather than another
+/// whose name begins the same.
+fn names(text: &str, folder: &str) -> bool {
+    text.match_indices(folder).any(|(at, _)| {
+        !text[at + folder.len()..]
+            .starts_with(|next: char| next.is_alphanumeric() || matches!(next, '-' | '_'))
+    })
+}
+
 fn folder(pid: u32) -> std::io::Result<Option<String>> {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     let pid = Pid::from_u32(pid);
@@ -346,6 +432,70 @@ mod tests {
         let from = client.local_addr().unwrap().port();
         let found = ports(std::process::id());
         assert!(!found.contains(&from), "{from} is in {found:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tells_a_process_that_works_in_a_folder_or_names_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("fix");
+        let inner = folder.join("src");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::create_dir(dir.path().join("fix-2")).unwrap();
+        let run = |cwd: &std::path::Path, named: &std::path::Path| {
+            std::process::Command::new("sh")
+                .args(["-c", "read line; exit", "sh"])
+                .arg(named)
+                .current_dir(cwd)
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let elsewhere = dir.path();
+        let beside = dir.path().join("fix-2");
+        for (cwd, named, uses) in [
+            (folder.as_path(), elsewhere, true),
+            (&inner, elsewhere, true),
+            (elsewhere, folder.as_path(), true),
+            (elsewhere, &inner.join("main.rs"), true),
+            (elsewhere, elsewhere, false),
+            (&beside, &beside, false),
+        ] {
+            let mut child = run(cwd, named);
+            let told = working_in_among(&folder, |pid| pid == child.id()).unwrap();
+            child.kill().unwrap();
+            child.wait().unwrap();
+            assert_eq!(told.is_some(), uses, "{cwd:?} {named:?}: {told:?}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_that_hides_where_it_works_is_not_taken_for_one_that_works_elsewhere() {
+        use std::io::Read;
+        let prctl = libc::SYS_prctl;
+        let hide = format!("syscall({prctl}, 4, 0) == 0 or die; $| = 1; print 1; <STDIN>");
+        let run = |cwd: &std::path::Path| {
+            let mut child = std::process::Command::new("perl")
+                .args(["-e", &hide])
+                .current_dir(cwd)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut hidden = [0];
+            let told = child.stdout.as_mut().unwrap();
+            told.read_exact(&mut hidden).unwrap();
+            child
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut child = run(dir.path());
+
+        let told = working_in_among(dir.path(), |pid| pid == child.id());
+
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(told.is_err(), "{told:?}");
     }
 
     #[test]

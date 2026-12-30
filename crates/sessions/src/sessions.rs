@@ -36,6 +36,8 @@ mod processes;
 mod profiles;
 pub use profiles::*;
 mod moving;
+mod relocating;
+pub use relocating::*;
 mod sleeping;
 use native::Held;
 pub use native::{NativeHandoff, run_native_tui};
@@ -65,6 +67,7 @@ const FILES: &[&str] = &[
     "name.lock",
     "seen.json",
     "native-terminal.json",
+    "move.json",
     "err",
 ];
 
@@ -102,6 +105,7 @@ pub struct Sessions {
     pub surroundings: Option<Arc<dyn crate::surroundings::Surroundings>>,
     pub asked: processes::Asked,
     pub archive: archive::Archive,
+    pub plans: Arc<Plans>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -125,6 +129,9 @@ pub struct Startup<'a> {
 struct Record {
     id: String,
     cwd: String,
+    /// Where its checkpoint was taken, when it was moved here since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checkpoint_cwd: Option<String>,
     agent: String,
     /// Unset when what is kept is not an agent as adroit-chat describes one.
     #[serde(
@@ -166,6 +173,15 @@ struct Record {
     /// When it was closed, in milliseconds since the Unix epoch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     closed: Option<u64>,
+}
+
+/// The checkpoint a waking host restores.
+struct Restored<'a> {
+    file: &'a Path,
+    /// What tells the new launch from the one that slept.
+    instance: &'a str,
+    /// The folder it was taken in, when not the one the host runs in.
+    cwd: Option<&'a str>,
 }
 
 #[derive(Default)]
@@ -417,6 +433,22 @@ impl Sessions {
                 Ok(()) => SessionsReply::Slept { id },
                 Err(reason) => SessionsReply::Refused { reason },
             },
+            SessionsRequest::Move {
+                id,
+                cwd,
+                worktree,
+                from,
+            } => {
+                let to = Destination {
+                    cwd,
+                    worktree,
+                    from,
+                };
+                match self.move_session(&id, &to).await {
+                    Ok(session) => SessionsReply::Moved { session },
+                    Err(reason) => SessionsReply::Refused { reason },
+                }
+            }
             SessionsRequest::Stop { id } => match self.close(&id).await {
                 Ok(()) => SessionsReply::Stopped { id },
                 Err(reason) => SessionsReply::Refused { reason },
@@ -841,6 +873,7 @@ impl Sessions {
             pid_identity: None,
             host_instance: None,
             max_entry: None,
+            checkpoint_cwd: None,
             start_timeout_ms: None,
             launch_barrier: false,
             mcp_secret: None,
@@ -929,8 +962,8 @@ impl Sessions {
 
     /// Starts a session in a new worktree of the repository holding `cwd`,
     /// named `name` and made on what `from` fetched when it is given; the
-    /// worktree is taken back when the session does not start, so a refusal
-    /// leaves nothing behind.
+    /// worktree is taken back when the session does not start, unless anything
+    /// was done in it meanwhile: the refusal then says where it is.
     pub async fn start_in_worktree(
         &self,
         cwd: &str,
@@ -986,16 +1019,23 @@ impl Sessions {
         let started = self
             .start_named(&worktree, agent, resume, None, None, options)
             .await;
-        if started.is_err()
-            || started
-                .as_ref()
-                .is_ok_and(|session| session.cwd != worktree)
-        {
-            // The refusal is what the client is told; a worktree that cannot
-            // be taken back is left for the user to see in the repository.
-            let _ = self.worktrees.remove(&worktree).await;
+        match started {
+            Ok(session) if session.cwd == worktree => Ok(session),
+            Ok(session) => {
+                // The answer that it goes on has no place for this.
+                match self.unmake(&session.id, &worktree, None).await {
+                    Some(left) => Err(format!("it goes on in {}; {left}", session.cwd).into()),
+                    None => Ok(session),
+                }
+            }
+            Err(refusal) => {
+                let left = self.unmake("", &worktree, None).await;
+                Err(Refusal {
+                    reason: relocating::with_note(refusal.reason, left),
+                    ..refusal
+                })
+            }
         }
-        started
     }
 
     /// A host's command, with the variables of the environment it runs in.
@@ -1124,7 +1164,7 @@ impl Sessions {
         record: &mut Record,
         agent: &Agent,
         resume: Option<&str>,
-        checkpoint: Option<(&Path, &str)>,
+        checkpoint: Option<Restored<'_>>,
         options: &[serde_json::Value],
     ) -> Result<(), Refusal> {
         let file = |ext: &str| self.dir.join(format!("{}.{ext}", record.id));
@@ -1137,7 +1177,8 @@ impl Sessions {
         record.start_timeout_ms = (checkpoint.is_some() || !options.is_empty()).then_some(45_000);
         record.host_instance = Some(
             checkpoint
-                .map(|(_, instance)| instance.to_string())
+                .as_ref()
+                .map(|checkpoint| checkpoint.instance.to_string())
                 .unwrap_or_else(|| uuid::Uuid::now_v7().simple().to_string()),
         );
         let max_entry = *record.max_entry.get_or_insert(self.max_entry);
@@ -1187,8 +1228,11 @@ impl Sessions {
         if let Some(resume) = resume {
             command.arg("--resume").arg(resume);
         }
-        if let Some((checkpoint, _)) = checkpoint {
-            command.arg("--checkpoint").arg(checkpoint);
+        if let Some(checkpoint) = checkpoint {
+            command.arg("--checkpoint").arg(checkpoint.file);
+            if let Some(cwd) = checkpoint.cwd {
+                command.arg("--checkpoint-cwd").arg(cwd);
+            }
         }
         if !options.is_empty() {
             command
@@ -1816,6 +1860,11 @@ impl Sessions {
         if moving::journaled(&self.dir, &record.id) {
             return Err("it is moving to another environment".into());
         }
+        if self.leaves_worktree(&record.id) {
+            return Err(
+                "the worktree made for its move is still seen to; delete it in a moment".into(),
+            );
+        }
         if native::keeps_source(&self.dir, &record.id).map_err(|error| error.to_string())? {
             return Err("its conversation goes on in its agent's own interface".into());
         }
@@ -1839,6 +1888,7 @@ impl Sessions {
             "name.lock",
             "seen.json",
             "native-terminal.json",
+            "move.json",
             "err",
             "blobs",
         ]
@@ -2553,6 +2603,7 @@ mod tests {
             surroundings: None,
             asked: Default::default(),
             archive: Default::default(),
+            plans: Default::default(),
         };
         std::fs::create_dir(&sessions.dir).unwrap();
         (sessions, dir)
@@ -2777,6 +2828,7 @@ mod tests {
             pid_identity: None,
             host_instance: None,
             max_entry: None,
+            checkpoint_cwd: None,
             start_timeout_ms: None,
             launch_barrier: false,
             mcp_secret: None,
@@ -3831,9 +3883,21 @@ mod tests {
     /// Worktrees made beside the folder they are asked for, and those taken
     /// back.
     #[derive(Default)]
-    struct Made {
-        removed: std::sync::Mutex<Vec<String>>,
-        deleted: std::sync::Mutex<Vec<String>>,
+    pub(super) struct Made {
+        pub(super) removed: std::sync::Mutex<Vec<String>>,
+        /// What this one made, which it knows no longer once started anew.
+        pub(super) made: std::sync::Mutex<Vec<String>>,
+        /// Whether what it made is no longer as it was.
+        pub(super) changed: bool,
+        /// Holds up the making of a worktree.
+        pub(super) held: Option<Held>,
+        pub(super) deleted: std::sync::Mutex<Vec<String>>,
+    }
+
+    #[derive(Default)]
+    pub(super) struct Held {
+        pub(super) begun: tokio::sync::Notify,
+        pub(super) ends: tokio::sync::Notify,
     }
 
     impl Worktrees for Made {
@@ -3851,7 +3915,12 @@ mod tests {
                     None => String::new(),
                 };
                 let made = format!("{cwd}-{}{}", name.replace(' ', "-"), on.replace('/', "-"));
+                if let Some(held) = &self.held {
+                    held.begun.notify_one();
+                    held.ends.notified().await;
+                }
                 std::fs::create_dir(&made).map_err(|e| e.to_string())?;
+                self.made.lock().unwrap().push(made.clone());
                 Ok(made)
             })
         }
@@ -3865,7 +3934,34 @@ mod tests {
 
         fn remove<'a>(&'a self, path: &'a str) -> crate::worktrees::Boxed<'a, Result<(), String>> {
             Box::pin(async move {
+                if !self.made.lock().unwrap().iter().any(|made| made == path) {
+                    return Err(format!("no worktree was made at {path}"));
+                }
+                if self.changed {
+                    return Err("files in it were changed".into());
+                }
                 self.removed.lock().unwrap().push(path.into());
+                Ok(())
+            })
+        }
+
+        fn receipt<'a>(
+            &'a self,
+            path: &'a str,
+        ) -> crate::worktrees::Boxed<'a, Option<serde_json::Value>> {
+            Box::pin(async move { Some(path.into()) })
+        }
+
+        fn take_back<'a>(
+            &'a self,
+            receipt: &'a serde_json::Value,
+        ) -> crate::worktrees::Boxed<'a, Result<(), String>> {
+            Box::pin(async move {
+                if self.changed {
+                    return Err("files in it were changed".into());
+                }
+                let path = receipt.as_str().unwrap().into();
+                self.removed.lock().unwrap().push(path);
                 Ok(())
             })
         }
@@ -3920,6 +4016,45 @@ mod tests {
             panic!("expected started, got {started:?}");
         };
         assert_eq!(session.cwd, format!("{cwd}-pr-12@refs-pull-12-head"));
+    }
+
+    #[tokio::test]
+    async fn a_worktree_changed_before_its_session_failed_to_start_stays_and_its_place_is_told() {
+        let (mut sessions, dir) = sessions(fake_host());
+        sessions.worktrees = Arc::new(Made {
+            changed: true,
+            ..Made::default()
+        });
+        let cwd = workspace(&dir);
+
+        let refused = sessions
+            .start_in_worktree(&cwd, "fix", None, "nobody", None)
+            .await
+            .unwrap_err();
+
+        assert!(refused.contains(&format!("{cwd}-fix")), "{refused}");
+    }
+
+    #[tokio::test]
+    async fn a_worktree_changed_while_its_conversation_goes_on_elsewhere_stays_and_its_place_is_told()
+     {
+        let (mut sessions, dir) = sessions(fake_host());
+        sessions.worktrees = Arc::new(Made {
+            changed: true,
+            ..Made::default()
+        });
+        let cwd = workspace(&dir);
+        let running = sessions.start(&cwd, "claude", None).await.unwrap();
+        let conversation = format!("agent-session-{}", running.id);
+
+        let refused = sessions
+            .start_in_worktree(&cwd, "fix", None, "claude", Some(&conversation))
+            .await
+            .unwrap_err();
+
+        assert!(refused.contains(&format!("{cwd}-fix")), "{refused}");
+        assert_eq!(sessions.list().await.unwrap().len(), 1);
+        sessions.close(&running.id).await.unwrap();
     }
 
     #[tokio::test]

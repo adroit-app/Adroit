@@ -7,7 +7,8 @@ a folder chosen in it stays as it is, and another begins beside it. The menu
 of a row in the tree starts one in that row's folder. The picker offers a
 scratch draft or terminal without requiring a project. Opening a draft does not create the folder; using it for
 a session or terminal does. Starting without a project never chooses a recent
-project implicitly.
+project implicitly. Once the work turns out to belong to a project, the session
+[moves there](sessions.md) with its conversation, by itself or by the user.
 
 The settings file's top-level `scratch_dir` is an absolute directory, or a
 path under `~/` on the machine. Empty, the default, uses

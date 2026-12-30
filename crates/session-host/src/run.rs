@@ -67,6 +67,9 @@ pub struct Config {
     pub startup_meta: Option<Value>,
     /// A private checkpoint of this session at the current log position.
     pub checkpoint: Option<PathBuf>,
+    /// The folder the checkpoint was taken in, when the session was moved to
+    /// `cwd` since.
+    pub checkpoint_cwd: Option<PathBuf>,
     /// The revision of ACP the agent speaks, named to every client.
     pub acp: AcpRevision,
     /// The MCP servers the agent is given for the session, as ACP's
@@ -350,6 +353,11 @@ pub async fn run(config: Config) -> io::Result<End> {
         Some(cwd) => std::path::absolute(cwd)?,
         None => std::env::current_dir()?,
     };
+    let checkpoint_cwd = config
+        .checkpoint_cwd
+        .as_deref()
+        .map(std::path::absolute)
+        .transpose()?;
     let opened = crate::handshake::open_with_startup(
         &mut agent_in,
         &mut agent_out,
@@ -358,6 +366,7 @@ pub async fn run(config: Config) -> io::Result<End> {
         &config.mcp_servers,
         crate::handshake::Startup {
             checkpoint: checkpoint.as_ref().map(|checkpoint| checkpoint.token()),
+            checkpoint_cwd: checkpoint_cwd.as_deref(),
             options: &config.config_options,
             meta: config.startup_meta.as_ref(),
             defaults: Some(&defaults),
@@ -370,6 +379,7 @@ pub async fn run(config: Config) -> io::Result<End> {
             session: opened.session.clone(),
             read_only: false,
             progress: true,
+            asks: true,
             notices: correspondence.is_some()
                 && (config.acp.protocol != 2
                     || opened.initialized["_meta"]["acpAdapter"]["idle"] == 1),
@@ -398,7 +408,11 @@ pub async fn run(config: Config) -> io::Result<End> {
         .with_completed(completed)
         .with_ending(
             serde_json::from_value(saved_metadata["activity"]["ending"].clone()).unwrap_or(None),
-        );
+        )
+        .with_cancelled(saved_metadata["activity"]["cancelled"].as_u64());
+    if checkpoint.is_some() {
+        hub = hub.with_rest();
+    }
     for acp in opened.early {
         let _ = crate::metadata::remember_title(&metadata, &acp);
         hub.from_agent(acp, now())?;
@@ -504,7 +518,7 @@ pub async fn run(config: Config) -> io::Result<End> {
                         preparing.paused.remove(&client);
                     }
                     hub.disconnect(client);
-                    continue;
+                    hub.withdraw_asks(Some(client), now())?
                 }
                 Event::Request(client, request) => {
                     if managed.contains_key(&client) {
@@ -557,6 +571,9 @@ pub async fn run(config: Config) -> io::Result<End> {
                     };
                     private(&mut clients, client, reply)?;
                     continue;
+                }
+                Event::Control(client, host::Request::Ask { title, description }) => {
+                    hub.ask(client, &title, &description, now())?
                 }
                 Event::Control(client, host::Request::Progress { title, file, total }) => {
                     let events = events.clone();
@@ -910,6 +927,13 @@ pub async fn run(config: Config) -> io::Result<End> {
                         if let Ok(line) = adroit_protocol::session::line(&reply) {
                             queue(&mut clients, &mut sent, client, line);
                         }
+                    }
+                    Out::Allowed(client, allowed) => {
+                        let reply = match allowed {
+                            Some(allowed) => host::Reply::Allowed { allowed },
+                            None => host::Reply::AskRefused { reason: "the question was withdrawn before anyone answered it".into() },
+                        };
+                        private(&mut clients, client, reply)?;
                     }
                     Out::Agent(acp) => {
                         let mut line = serde_json::to_vec(&acp)?;

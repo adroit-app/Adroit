@@ -29,6 +29,8 @@ mod instructions_tests;
 #[derive(Default)]
 pub struct Startup<'a> {
     pub checkpoint: Option<&'a str>,
+    /// The folder the checkpoint was taken in, when not the session's.
+    pub checkpoint_cwd: Option<&'a Path>,
     pub options: &'a [Value],
     pub meta: Option<&'a Value>,
     /// The values the agent is set up to give the session's options, by
@@ -152,6 +154,7 @@ async fn open_inner(
 ) -> io::Result<Opened> {
     let Startup {
         checkpoint,
+        checkpoint_cwd,
         options,
         meta,
         defaults,
@@ -164,6 +167,11 @@ async fn open_inner(
             || initialized["_meta"]["acpAdapter"]["checkpoint"] != 1)
     {
         return Err(io::Error::other("the agent cannot restore this checkpoint"));
+    }
+    if checkpoint_cwd.is_some() && initialized["_meta"]["acpAdapter"]["checkpointMove"] != 1 {
+        return Err(io::Error::other(
+            "the agent cannot take the conversation to another folder",
+        ));
     }
     if !options.is_empty() && !initialized["capabilities"]["session"]["options"].is_object() {
         return Err(io::Error::other(
@@ -278,16 +286,28 @@ async fn open_inner(
         }
     }
     if let Some(checkpoint) = checkpoint {
+        let mut params = json!({"sessionId":session,"checkpoint":checkpoint});
+        if let Some(cwd) = checkpoint_cwd {
+            params["cwd"] = json!(cwd);
+        }
         let restored = ask(
             to,
             from,
             &mut early,
             "adroit-host-restore",
             "_acp-adapter/session/restore",
-            json!({"sessionId":session,"checkpoint":checkpoint}),
+            params,
         )
         .await
-        .map_err(|_| io::Error::other("the agent could not restore the saved session state"))?;
+        .map_err(|error| {
+            let failed = "the agent could not restore the saved session state";
+            let reason = error.to_string();
+            io::Error::other(if may_tell(&reason, checkpoint) {
+                failed.to_string()
+            } else {
+                format!("{failed}: {reason}")
+            })
+        })?;
         let options = restored
             .get("configOptions")
             .filter(|options| options.is_array())
@@ -479,11 +499,33 @@ pub fn too_large() -> io::Error {
     io::Error::other("the agent sent a message larger than a session's message may be")
 }
 
+/// Whether `text` may hold `secret`: as it is, or quoted, which leaves a
+/// backslash wherever the two then differ.
+fn may_tell(text: &str, secret: &str) -> bool {
+    text.contains(secret) || text.contains('\\')
+}
+
 #[cfg(test)]
 mod tests {
     use tokio::io::{AsyncBufReadExt, BufReader, duplex};
 
     use super::*;
+
+    #[test]
+    fn a_secret_is_known_however_it_was_quoted() {
+        for secret in [r#"{"session":"kept"}"#, "first\nsecond", "plain"] {
+            let once = json!(secret).to_string();
+            let twice = json!(once).to_string();
+            for text in [secret, &once, &twice] {
+                assert!(may_tell(&format!("refused {text}"), secret), "{text}");
+            }
+        }
+        assert!(may_tell(r"refused \u9752", "青"));
+        assert!(!may_tell(
+            "the model \"fast\" is not offered",
+            "first\nsecond"
+        ));
+    }
 
     /// Runs `open` against an agent that reads each request and answers with
     /// the lines `answer` gives for it.
@@ -759,8 +801,65 @@ mod tests {
         assert!(error.to_string().contains("sessionId"), "{error}");
     }
     #[tokio::test]
+    async fn a_checkpoint_taken_elsewhere_is_restored_only_by_an_agent_that_moves_it() {
+        for moves in [false, true] {
+            let (host, agent) = duplex(1 << 16);
+            let (host_read, mut host_write) = tokio::io::split(host);
+            let (agent_read, mut agent_write) = tokio::io::split(agent);
+            let task = tokio::spawn(async move {
+                let mut requests = BufReader::new(agent_read).lines();
+                let mut restored = None;
+                while let Ok(Some(line)) = requests.next_line().await {
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    let answer = match request["method"].as_str().unwrap() {
+                        "initialize" => {
+                            let mut adapter = json!({"checkpoint":1});
+                            if moves {
+                                adapter["checkpointMove"] = json!(1);
+                            }
+                            json!({"protocolVersion":2,"_meta":{"acpAdapter":adapter}})
+                        }
+                        "session/resume" => {
+                            assert_eq!(request["params"]["cwd"], "/there");
+                            json!({})
+                        }
+                        _ => {
+                            restored = Some(request["params"].clone());
+                            json!({"configOptions":[]})
+                        }
+                    };
+                    let line = adroit_protocol::session::line(&result(&request, answer)).unwrap();
+                    agent_write.write_all(&line).await.unwrap();
+                }
+                restored
+            });
+            let mut lines = Lines::new(BufReader::new(host_read), 4096);
+            let opened = open_with_startup(
+                &mut host_write,
+                &mut lines,
+                Path::new("/there"),
+                Some("kept"),
+                &[],
+                Startup {
+                    checkpoint: Some("opaque"),
+                    checkpoint_cwd: Some(Path::new("/here")),
+                    ..Startup::default()
+                },
+            )
+            .await;
+            assert_eq!(opened.is_ok(), moves);
+            drop((host_write, lines));
+            assert_eq!(
+                task.await.unwrap(),
+                moves.then(|| json!({"sessionId":"kept","checkpoint":"opaque","cwd":"/here"}))
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn restoring_a_checkpoint_resumes_without_replay_and_applies_it_before_opening() {
-        for refuses in [false, true] {
+        let told = "the agent no longer offers the saved value of model";
+        for refuses in [None, Some("cannot restore opaque"), Some(told)] {
             let (host, agent) = duplex(1 << 16);
             let (host_read, mut host_write) = tokio::io::split(host);
             let (agent_read, mut agent_write) = tokio::io::split(agent);
@@ -787,8 +886,8 @@ mod tests {
                                 request["params"],
                                 json!({"sessionId":"kept","checkpoint":"opaque"})
                             );
-                            if refuses {
-                                json!({"id":request["id"],"error":{"code":-32602,"message":"cannot restore opaque","data":{"checkpoint":"opaque"}}})
+                            if let Some(reason) = refuses {
+                                json!({"id":request["id"],"error":{"code":-32602,"message":reason,"data":{"checkpoint":"opaque"}}})
                             } else {
                                 result(
                                     &request,
@@ -818,8 +917,9 @@ mod tests {
                 "opaque",
             )
             .await;
-            assert_eq!(restored.is_err(), refuses);
+            assert_eq!(restored.is_err(), refuses.is_some());
             if let Err(error) = &restored {
+                assert_eq!(error.to_string().contains(told), refuses == Some(told));
                 assert!(
                     !error.to_string().contains("opaque"),
                     "private failure details: {error}"

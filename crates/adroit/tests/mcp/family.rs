@@ -3,15 +3,15 @@
 use super::*;
 use adroit_protocol::sessions::SessionsRequest;
 
-struct Machine {
+pub(super) struct Machine {
     _server: Running,
-    connection: adroit_link::Connection,
-    state: PathBuf,
-    dir: tempfile::TempDir,
+    pub(super) connection: adroit_link::Connection,
+    pub(super) state: PathBuf,
+    pub(super) dir: tempfile::TempDir,
 }
 
 impl Machine {
-    async fn run() -> Self {
+    pub(super) async fn run() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let state = common::seeded(dir.path());
         let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/family-agent.pl");
@@ -34,7 +34,8 @@ impl Machine {
                 .unwrap(),
         );
         wait_for(
-            || state.join(local::SOCKET_FILE).exists(),
+            // Its file is there a moment before it listens.
+            || std::os::unix::net::UnixStream::connect(state.join(local::SOCKET_FILE)).is_ok(),
             "the server listening",
         )
         .await;
@@ -58,7 +59,7 @@ impl Machine {
         }
     }
 
-    async fn ask(&self, stream: &str, request: Value) -> Value {
+    pub(super) async fn ask(&self, stream: &str, request: Value) -> Value {
         let mut stream = self.connection.open(stream).unwrap();
         stream
             .send(serde_json::to_vec(&request).unwrap())
@@ -72,12 +73,13 @@ impl Machine {
     }
 
     /// A session the user started.
-    async fn start(&self) -> String {
+    pub(super) async fn start(&self) -> String {
+        self.start_in(self.dir.path()).await
+    }
+
+    pub(super) async fn start_in(&self, cwd: &Path) -> String {
         let started = self
-            .ask(
-                "sessions",
-                json!({"op":"start","cwd":self.dir.path(),"agent":"fake"}),
-            )
+            .ask("sessions", json!({"op":"start","cwd":cwd,"agent":"fake"}))
             .await;
         started["session"]["id"]
             .as_str()
@@ -85,7 +87,7 @@ impl Machine {
             .to_string()
     }
 
-    async fn listed(&self, id: &str) -> Value {
+    pub(super) async fn listed(&self, id: &str) -> Value {
         let request = serde_json::to_value(SessionsRequest::List).unwrap();
         self.ask("sessions", request).await["sessions"]
             .as_array()
@@ -96,16 +98,16 @@ impl Machine {
             .clone()
     }
 
-    fn record(&self, id: &str) -> Value {
+    pub(super) fn record(&self, id: &str) -> Value {
         let file = self.state.join("sessions").join(format!("{id}.json"));
         serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
     }
 
-    fn tools(&self, id: &str) -> Mcp {
+    pub(super) fn tools(&self, id: &str) -> Mcp {
         Mcp::run(&self.state, self.record(id)["mcp_secret"].as_str().unwrap())
     }
 
-    async fn hears(&self, id: &str, words: &[&str]) {
+    pub(super) async fn hears(&self, id: &str, words: &[&str]) {
         let log = self.state.join("sessions").join(format!("{id}.jsonl"));
         let heard = || {
             std::fs::read_to_string(&log).is_ok_and(|log| {
@@ -126,7 +128,7 @@ impl Machine {
     }
 }
 
-fn read(reply: (String, bool)) -> Value {
+pub(super) fn read(reply: (String, bool)) -> Value {
     assert!(!reply.1, "{}", reply.0);
     serde_json::from_str(&reply.0).unwrap()
 }

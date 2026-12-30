@@ -59,6 +59,9 @@ describe("what a session said with others", () => {
     ]);
     expect(told[0]?.said.map((one) => one.ours)).toEqual([true, false, true]);
   });
+  it("leaves out what the session was told of itself", () => {
+    expect(said([message(1, me, me, { kind: "notice" })])).toEqual([]);
+  });
   it("names the other session as it was named last", () => {
     const [only] = said([message(1, me, ann), message(2, party("ann", "Renamed"), me)]);
     expect(only?.peer.name).toBe("Renamed");

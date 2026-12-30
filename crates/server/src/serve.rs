@@ -590,6 +590,7 @@ async fn open_shared(
             })),
             asked: Default::default(),
             archive: Default::default(),
+            plans: Default::default(),
         },
         terminals: match &opening.keep_settings {
             Some(settings) => terminals.with_settings(settings.clone()),
@@ -631,6 +632,7 @@ async fn open_shared(
     // Apart from the look at the sessions, which telling a parent that has
     // to wake first must not hold up.
     let telling = tokio::spawn(crate::family::watch_over(shared.clone(), stands));
+    let moving = tokio::spawn(crate::moves::watch_over(shared.clone(), listed.subscribe()));
     let watching = tokio::spawn({
         let shared = shared.clone();
         async move {
@@ -652,6 +654,7 @@ async fn open_shared(
             closing.abort_handle(),
             watching.abort_handle(),
             telling.abort_handle(),
+            moving.abort_handle(),
         ],
     ))
 }

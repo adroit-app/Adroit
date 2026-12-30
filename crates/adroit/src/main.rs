@@ -290,6 +290,10 @@ enum Command {
         /// Restore private adapter state before admitting clients.
         #[arg(long, requires = "resume", conflicts_with = "list")]
         checkpoint: Option<PathBuf>,
+        /// The directory the checkpoint was taken in, when the session has
+        /// moved to `--cwd` since.
+        #[arg(long, requires = "checkpoint")]
+        checkpoint_cwd: Option<PathBuf>,
         /// Print the sessions the agent kept in the directory, as JSON, instead
         /// of running one.
         #[arg(long, conflicts_with_all = ["socket", "log", "resume"])]
@@ -1459,6 +1463,7 @@ fn run(command: Command) -> Result<(), String> {
             checkpoint_after_seconds,
             hibernate,
             checkpoint,
+            checkpoint_cwd,
             socket,
             log,
             cap,
@@ -1572,6 +1577,7 @@ fn run(command: Command) -> Result<(), String> {
                         checkpoint_after: checkpoint_after_seconds
                             .map(std::time::Duration::from_secs),
                         checkpoint,
+                        checkpoint_cwd,
                         socket,
                         log,
                         cap,

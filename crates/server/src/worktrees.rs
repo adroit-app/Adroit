@@ -7,6 +7,7 @@ use adroit_extension::vcs::{Made, Planned, Request};
 use adroit_extension_host::Host;
 use adroit_protocol::sessions::Fetched;
 use adroit_sessions::worktrees::{Boxed, Worktrees};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::Mutex;
 
@@ -14,7 +15,15 @@ use tokio::sync::Mutex;
 /// each said of what it made, to have it taken back by the same.
 pub(crate) struct Provided {
     extensions: Arc<Host>,
-    made: Mutex<Vec<(String, String, Value)>>,
+    made: Mutex<Vec<Receipt>>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Receipt {
+    path: String,
+    provider: String,
+    /// What the provider said of it.
+    worktree: Value,
 }
 
 impl Provided {
@@ -87,10 +96,11 @@ impl Worktrees for Provided {
                 .ask_vcs(&provider, &asked)
                 .await
                 .map_err(|e| format!("the worktree could not be made: {e}"))?;
-            self.made
-                .lock()
-                .await
-                .push((made.path.clone(), provider, made.worktree));
+            self.made.lock().await.push(Receipt {
+                path: made.path.clone(),
+                provider,
+                worktree: made.worktree,
+            });
             Ok(made.path)
         })
     }
@@ -110,19 +120,35 @@ impl Worktrees for Provided {
 
     fn remove<'a>(&'a self, path: &'a str) -> Boxed<'a, Result<(), String>> {
         Box::pin(async move {
-            let (provider, worktree) = {
-                let made = self.made.lock().await;
-                made.iter()
-                    .find(|(at, ..)| at == path)
-                    .map(|(_, provider, worktree)| (provider.clone(), worktree.clone()))
-                    .ok_or_else(|| format!("no worktree was made at {path}"))?
-            };
+            let receipt = self
+                .receipt(path)
+                .await
+                .ok_or_else(|| format!("no worktree was made at {path}"))?;
+            self.take_back(&receipt).await
+        })
+    }
+
+    fn receipt<'a>(&'a self, path: &'a str) -> Boxed<'a, Option<Value>> {
+        Box::pin(async move {
+            let made = self.made.lock().await;
+            let receipt = made.iter().find(|receipt| receipt.path == path)?;
+            serde_json::to_value(receipt).ok()
+        })
+    }
+
+    fn take_back<'a>(&'a self, receipt: &'a Value) -> Boxed<'a, Result<(), String>> {
+        Box::pin(async move {
+            let Receipt {
+                path,
+                provider,
+                worktree,
+            } = Receipt::deserialize(receipt).map_err(|e| e.to_string())?;
             let asked = Request::RemoveWorktree { worktree };
             self.extensions
                 .ask_vcs::<()>(&provider, &asked)
                 .await
                 .map_err(|e| e.to_string())?;
-            self.made.lock().await.retain(|(at, ..)| at != path);
+            self.made.lock().await.retain(|made| made.path != path);
             Ok(())
         })
     }

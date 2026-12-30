@@ -8,6 +8,7 @@ describe("what a tree row's menu offers", () => {
       { label: "Open in new tab", open: "tab" },
       { label: "Rename", action: "session.rename", apart: true },
       { label: "Copy name", copy: "Fix the bug" },
+      { label: "Move to folder…", action: "session.move" },
       { label: "New session here", start: true, apart: true },
       { label: "Terminal here", action: "terminal.new_tab" },
       { label: "Sleep", action: "program.stop", icon: "moon", mild: true, apart: true },
@@ -15,16 +16,26 @@ describe("what a tree row's menu offers", () => {
     ]);
   });
 
+  it("offers to move a session that is not closed", () => {
+    const moves = (stage: "running" | "resting" | "closed") =>
+      rowEntries({ kind: "session", name: "Fix the bug", stage }).some(
+        (entry) => entryAction(entry) === "session.move",
+      );
+    expect([moves("running"), moves("resting"), moves("closed")]).toEqual([true, true, false]);
+  });
+
   /** What the menu of a session offers below what starts beside it, with the action whose keys it shows. */
-  const last = (stage: "running" | "resting" | "closed") =>
-    rowEntries({
+  const last = (stage: "running" | "resting" | "closed") => {
+    const entries = rowEntries({
       kind: "session",
       name: "Fix the bug",
       stage,
       ...(stage === "closed" ? { acts: [{ label: "Delete this and older…", icon: "trash" }] } : {}),
-    })
-      .slice(6)
+    });
+    return entries
+      .slice(entries.findIndex((entry) => entry.label === "Terminal here") + 1)
       .map((entry) => [entry.label, entryAction(entry)]);
+  };
 
   it("closes a session that rests, and deletes one closed, with the keys that put one to sleep", () => {
     expect(last("running")).toEqual([
