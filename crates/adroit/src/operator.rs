@@ -447,6 +447,7 @@ mod tests {
             started: 0,
             running,
             waiting,
+            named_by_user: false,
             released: false,
             closed: None,
         }
@@ -474,6 +475,7 @@ mod tests {
         };
         assert_eq!(line(&asked), "s1  waiting  claude  /work");
         let released = Session {
+            named_by_user: false,
             released: true,
             ..session(false, false)
         };

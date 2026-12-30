@@ -118,7 +118,9 @@ Each `sessions` entry includes `opened_by`: the authenticated opener's
 `code`, `session`, nullable `name` and `cwd`, as recorded when the conversation
 was opened through MCP, or null when no opener was recorded. It belongs to
 the retained conversation, so stopping it, replacing its host or restarting
-the server does not change that identity snapshot.
+the server does not change that identity snapshot. An entry whose
+name the user gave carries `named_by_user`, as does one `children` answers,
+and `rename_session` refuses to replace that name.
 
 The `propose_relay` tool takes `to`, an array of recipient codes, and `body`.
 It returns `proposed`, the retained proposal id, `to`, the resolved parties,
