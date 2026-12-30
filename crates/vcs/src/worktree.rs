@@ -1312,6 +1312,8 @@ mod tests {
         for (what, touch) in touched("git") {
             let dir = tempfile::tempdir().unwrap();
             let source = git_repository(dir.path());
+            // A user's init template need not hold info/.
+            std::fs::create_dir_all(source.join(".git/info")).unwrap();
             std::fs::write(source.join(".git/info/exclude"), "*.env\ntarget\n").unwrap();
             let made = create(&source, "review", None, "review").await.unwrap();
             touch(&made.path);
