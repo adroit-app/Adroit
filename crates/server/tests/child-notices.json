@@ -5,6 +5,8 @@
   "finished without words": "Your child session (#k2m4) ended its turn with nothing left open.",
   "finished with work behind it": "Fix the parser (again) (#k2m4) ended its turn with nothing left open. Work it started goes on in the background.\n\nIts last answer:\n\nAll **done**.\n\nIts last answer:\n\nis quoted.",
   "stopped early": "Fix the parser (again) (#k2m4) ended its turn with its plan unfinished, or was cut short.\n\nIts last answer:\n\nAll **done**.\n\nIts last answer:\n\nis quoted.",
+  "stopped early with a plan": "Fix the parser (again) (#k2m4) ended its turn with its plan unfinished, or was cut short.\n\nIts plan:\n\n- Fix it: 1 of 4 steps done (25%); under way: Make it pass; blocked: Ship it (CI is down)\n- 1 goal completed\n\nIts last answer:\n\nAll **done**.\n\nIts last answer:\n\nis quoted.",
+  "finished with a plan, without words": "Fix the parser (again) (#k2m4) ended its turn with nothing left open.\n\nIts plan:\n\n- Fix it: 1 of 4 steps done (25%); under way: Make it pass; blocked: Ship it (CI is down)\n- 1 goal completed",
   "failed": "Fix the parser (again) (#k2m4) ended its turn with an error. Read it with `read_session`, and `send` it what to do.",
   "quiet": "Fix the parser (again) (#k2m4) works, but nothing was heard of it for 15 minutes. Look into it with `read_session`.",
   "interrupted": "Fix the parser (again) (#k2m4) was interrupted: its host ended unexpectedly. `continue_session` brings it back.",

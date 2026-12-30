@@ -10,6 +10,7 @@ use adroit_protocol::delegation::{Draft, Kind};
 use adroit_protocol::sessions::{
     Parent, Session, SessionState, SessionsReply, SessionsRequest, TurnEnding,
 };
+use adroit_protocol::timeline::Tree;
 use tokio::sync::watch;
 
 use crate::mcp::{Machine, now_ms, unique};
@@ -350,20 +351,44 @@ async fn tell(
             .map(|message| message.text),
         _ => None,
     };
+    let plan = match news {
+        News::TurnEnded | News::Ended => plan_of(shared, child).await,
+        _ => Vec::new(),
+    };
     let draft = Draft {
         relay: None,
         kind: Kind::Notice,
         id: unique(),
         sender: shared.sessions.party(&child.id)?,
         recipient: shared.sessions.party(&parent.id)?,
-        body: body(child, news, &asks, said.as_deref()),
+        body: body(child, news, &asks, said.as_deref(), &plan),
         at: now_ms(),
     };
     machine.notify(&parent.id, draft, named).await?;
     Ok(true)
 }
 
-fn body(child: &Session, news: News, asks: &[serde_json::Value], said: Option<&str>) -> String {
+/// The plan `child` recorded; none when it cannot be read, as the news must
+/// reach its parent all the same.
+async fn plan_of(shared: &Shared, child: &Session) -> Vec<Tree> {
+    let Some(code) = child.code.clone() else {
+        return Vec::new();
+    };
+    let store = shared.correspondence.clone();
+    tokio::task::spawn_blocking(move || store.timeline(&code).map(|plan| plan.trees()))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default()
+}
+
+fn body(
+    child: &Session,
+    news: News,
+    asks: &[serde_json::Value],
+    said: Option<&str>,
+    plan: &[Tree],
+) -> String {
     let code = child.code.as_deref().unwrap_or(&child.id);
     let name = child.title.as_deref().unwrap_or("Your child session");
     let stands = match news {
@@ -399,6 +424,10 @@ fn body(child: &Session, news: News, asks: &[serde_json::Value], said: Option<&s
     let mut body = format!("{name} (#{code}) {stands}");
     if child.background {
         body.push_str(" Work it started goes on in the background.");
+    }
+    if let Some(plan) = adroit_mcp::plan_in_words(plan) {
+        body.push_str("\n\nIts plan:\n\n");
+        body.push_str(&plan);
     }
     if let Some(said) = said.filter(|said| !said.trim().is_empty()) {
         body.push_str("\n\nIts last answer:\n\n");
@@ -543,7 +572,7 @@ mod tests {
         let mut child = session(SessionState::Idle, 9);
         child.ending = Some(TurnEnding::Asked);
         let long = format!("start{}これでよいですか？", "あ".repeat(TOLD));
-        let body = body(&child, News::TurnEnded, &[], Some(&long));
+        let body = body(&child, News::TurnEnded, &[], Some(&long), &[]);
         assert!(body.starts_with("Fix the parser (#abcd)"), "{body}");
         assert!(body.contains("waits for an answer"));
         assert!(body.contains("`send`"));

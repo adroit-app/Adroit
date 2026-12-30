@@ -51,6 +51,17 @@ describe("a message another session sent", () => {
     ["finished without words", { label: "Finished", text: notices["finished without words"] }],
     ["finished with work behind it", { label: "Finished", text: answer }],
     ["stopped early", { label: "Stopped early", text: answer }],
+    [
+      "stopped early with a plan",
+      {
+        label: "Stopped early",
+        text: `${answer}\n\nIts plan:\n\n- Fix it: 1 of 4 steps done (25%); under way: Make it pass; blocked: Ship it (CI is down)\n- 1 goal completed`,
+      },
+    ],
+    [
+      "finished with a plan, without words",
+      { label: "Finished", text: notices["finished with a plan, without words"] },
+    ],
     ["failed", { label: "Failed", state: "failed", text: notices.failed }],
     ["quiet", { label: "Quiet for 15 min", state: "quiet", text: notices.quiet }],
     ["interrupted", { label: "Interrupted", state: "failed", text: notices.interrupted }],
@@ -78,6 +89,15 @@ describe("a message another session sent", () => {
       label: "Asks",
       state: "asks",
       text: "Which one?",
+    });
+  });
+
+  it("leaves a plan that the last answer quotes in the answer", () => {
+    const quoted = "Done.\n\nIts plan:\n\n- none";
+    const said = `Fix it (#k2m4) was closed.\n\nIts last answer:\n\n${quoted}`;
+    expect(receivedMessage(headings.notice + said)).toMatchObject({
+      label: "Closed",
+      text: quoted,
     });
   });
 

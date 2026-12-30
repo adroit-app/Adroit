@@ -30,11 +30,11 @@ this refuse every session that is not the child of the one calling.
 ## What a parent is told
 
 Adroit tells the parent, in the parent's conversation, when a child's turn
-ends, with its last answer; when it asks something; when it fails, is
-interrupted or is closed; and when it has worked for long without a sign. Each
-is told once. News the parent has yet to take in is replaced by later news of
-the same child. A sleeping parent is woken. One that was closed, or whose host
-was lost, is told once it runs again.
+ends, with its last answer and how its plan stands; when it asks something;
+when it fails, is interrupted or is closed; and when it has worked for long
+without a sign. Each is told once. News the parent has yet to take in is
+replaced by later news of the same child. A sleeping parent is woken. One that
+was closed, or whose host was lost, is told once it runs again.
 
 What a child says to its parent reaches it at once, and what a parent says to
 its child does too: neither waits for the user to review or allow it. A
