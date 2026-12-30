@@ -17,8 +17,6 @@ pub(crate) struct Activity {
     /// Whether the agent runs outside a turn it was prompted for, which it
     /// reports as work beside its idle state and never as running.
     unprompted: bool,
-    /// Whether that can no longer be told: it may have come to rest unreported.
-    unsure: bool,
     /// Whether it spoke, or said that it needs the user, while it does.
     in_own_turn: bool,
 }
@@ -32,7 +30,6 @@ impl Activity {
             awaits: false,
             saying: None,
             unprompted: false,
-            unsure: false,
             in_own_turn: false,
             status: SessionActivity {
                 state: SessionState::Idle,
@@ -71,7 +68,6 @@ impl Activity {
     pub(crate) fn await_user(&mut self, needed: bool) -> bool {
         self.enter_own_turn();
         self.awaits = needed && self.in_turn();
-        self.judge_unsure_turn();
         self.in_turn()
     }
     fn in_turn(&self) -> bool {
@@ -89,13 +85,6 @@ impl Activity {
             self.in_own_turn = true;
             self.forget_said();
             self.status.ending = None;
-        }
-    }
-    /// Tells how a turn of the agent's own stands so far where its end may
-    /// never be reported, which would hide what it asked.
-    fn judge_unsure_turn(&mut self) {
-        if self.in_own_turn && self.unsure {
-            self.status.ending = Some(self.ended());
         }
     }
     /// How a turn that ran to its end did, by what was said in it.
@@ -130,16 +119,14 @@ impl Activity {
         self.status.background = update["background"]
             .as_array()
             .is_some_and(|work| !work.is_empty());
-        let unreported = |reason: &str| {
-            update["state"] == "idle"
-                && update["background"].as_array().is_some_and(|work| {
-                    work.iter().any(|one| {
-                        one["type"] == "_acp-adapter/unreported-work" && one["reason"] == reason
-                    })
+        self.unprompted = update["state"] == "idle"
+            && update["background"].as_array().is_some_and(|work| {
+                work.iter().any(|one| {
+                    one["type"] == "_acp-adapter/unreported-work"
+                        && one["reason"] != "uncertain"
+                        && one["reason"] != "coverage_lost"
                 })
-        };
-        self.unsure = unreported("uncertain");
-        self.unprompted = self.unsure || unreported("native_running");
+            });
         self.unaccounted = update["state"] == "idle" && !update["background"].is_array();
         self.quiescent = update["state"] == "idle"
             && update["background"].as_array().is_some_and(Vec::is_empty)
@@ -160,9 +147,7 @@ impl Activity {
             }
             Some("requires_action") => self.status.state = SessionState::Waiting,
             Some("idle") => {
-                if self.in_own_turn && self.unprompted {
-                    self.judge_unsure_turn();
-                } else if self.in_turn() {
+                if self.in_turn() && !(self.in_own_turn && self.unprompted) {
                     self.status.completed = seq;
                     if update["stopReason"] == "cancelled" {
                         self.status.cancelled = Some(crate::run::now());
@@ -211,7 +196,6 @@ impl Activity {
             .map_or(std::slice::from_ref(content), Vec::as_slice);
         self.said
             .extend(blocks.iter().filter_map(|block| block["text"].as_str()));
-        self.judge_unsure_turn();
     }
 }
 
@@ -422,23 +406,47 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_of_the_agents_own_is_followed_while_its_work_cannot_be_accounted_for() {
-        let uncertain = json!([{"type":"_acp-adapter/unreported-work","reason":"uncertain"}]);
-        let mut activity = asked_with_work_left();
-        rests(&mut activity, on_its_own(), 3);
-        says(&mut activity, "root", "b", "I schedule a check.");
-        // Told over the agent running, which may or may not go on.
-        rests(&mut activity, uncertain, 4);
-        assert_eq!(activity.status().ending, Some(TurnEnding::Finished));
-        says(&mut activity, "root", "c", "Shall I merge it?");
-        assert_eq!(activity.status().ending, Some(TurnEnding::Asked));
-        says(&mut activity, "root", "d", "It was merged.");
-        assert_eq!(activity.status().ending, Some(TurnEnding::Finished));
-        assert!(activity.await_user(true));
-        assert_eq!(activity.status().ending, Some(TurnEnding::Asked));
-        rests(&mut activity, json!([]), 5);
-        assert_eq!(activity.status().ending, Some(TurnEnding::Asked));
-        assert_eq!(activity.status().completed, 5);
+    fn a_turn_of_the_agents_own_is_over_once_only_work_it_lost_track_of_is_left() {
+        let lost = || json!([{"type":"_acp-adapter/unreported-work","reason":"uncertain"}]);
+        for (said, ending) in [
+            ("I schedule a check.", TurnEnding::Finished),
+            ("Shall I merge it?", TurnEnding::Asked),
+        ] {
+            let mut activity = asked_with_work_left();
+            rests(&mut activity, on_its_own(), 3);
+            says(&mut activity, "root", "b", said);
+            assert_eq!(activity.status().ending, None);
+            assert_eq!(activity.status().completed, 2);
+
+            rests(&mut activity, lost(), 4);
+            assert_eq!(activity.status().ending, Some(ending), "{said}");
+            assert_eq!(activity.status().completed, 4);
+            assert!(activity.status().background);
+            assert!(!activity.checkpoint_candidate());
+            assert!(!activity.await_user(true), "no turn runs");
+
+            // That work can stay listed for as long as the session lives.
+            rests(&mut activity, lost(), 5);
+            assert_eq!(activity.status().completed, 4);
+        }
+    }
+
+    #[test]
+    fn unreported_work_of_a_reason_not_known_is_taken_for_a_turn_of_the_agents_own() {
+        for (reason, own) in [
+            ("native_running", true),
+            ("something_new", true),
+            ("uncertain", false),
+            ("coverage_lost", false),
+        ] {
+            let mut activity = asked_with_work_left();
+            rests(
+                &mut activity,
+                json!([{"type":"_acp-adapter/unreported-work","reason":reason}]),
+                3,
+            );
+            assert_eq!(activity.await_user(true), own, "{reason}");
+        }
     }
 
     #[test]
