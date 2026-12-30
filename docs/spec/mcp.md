@@ -38,8 +38,9 @@ The agent can:
 - list the machine's sessions, each with its folder, its agent, its recorded
   opener and whether it
   runs, waits on the user, or was stopped or released, the calling session
-  marked; the list can be narrowed to a repository across its worktrees,
-  or to a folder and the folders below it;
+  marked, and for a running one the files its agent edited lately, apart from
+  those it changed through shell commands; the list can be narrowed to a
+  repository across its worktrees, or to a folder and the folders below it;
 - start a session with a first prompt, in a folder and with an agent it
   names, or else in its own folder with the machine's default profile, and in a new worktree
   when it names one;

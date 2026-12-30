@@ -1,5 +1,6 @@
 //! The tools an agent is given, and what each does, through [`Adroit`].
 
+use std::collections::HashMap;
 use std::future::Future;
 
 use adroit_protocol::delegation::Party;
@@ -9,6 +10,7 @@ use adroit_protocol::timeline::{Op, Report, Tree};
 use serde_json::{Value, json};
 
 use crate::conversation::{Message, messages};
+use crate::edited::edited;
 use crate::family::{Child, shown};
 
 /// Where the sessions listed by a tool work; neither filter changes them.
@@ -98,6 +100,14 @@ pub trait Adroit: crate::TerminalTools {
     ) -> impl Future<Output = Result<adroit_protocol::relay::Proposed, String>>;
     /// The last `count` or so ACP messages the session `id` logged, in order.
     fn logged(&self, id: &str, count: u64) -> impl Future<Output = Result<Vec<Value>, String>>;
+    /// The last `count` or so ACP messages each of the running sessions `ids`
+    /// logged, in order, read without counting as input to any of them. A
+    /// session that does not tell them in time is left out.
+    fn logged_lately(
+        &self,
+        ids: &[&str],
+        count: u32,
+    ) -> impl Future<Output = HashMap<String, Vec<Value>>>;
     /// The calling conversation's task trees, independent of its current host.
     fn timeline(&self) -> impl Future<Output = Result<Vec<Tree>, String>>;
     fn record_timeline(&self, ops: Vec<Op>) -> impl Future<Output = Result<Report, String>>;
@@ -139,6 +149,13 @@ const LOGGED_PER_MESSAGE: u64 = 200;
 /// little over a long log is not read whole.
 const MOST_LOGGED: u64 = 1 << 16;
 
+/// How many of the latest logged ACP messages `sessions` looks through for the
+/// files an agent edited.
+const LOOKED_THROUGH: u32 = 500;
+
+/// The most edited files `sessions` names of one session.
+const MOST_EDITED: usize = 20;
+
 /// The tools, as `tools/list` answers them.
 pub fn tools() -> Value {
     let id = json!({"type": "string", "description": "The session's id or short code, as `sessions` lists it."});
@@ -153,7 +170,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "sessions",
-            "description": "List the machine's Adroit sessions: each one's id, folder, agent, state and recorded opener. The one marked `yours` is the session calling. `parent` is the code of the session that manages it, if one does. `opened_by` is the authenticated identity snapshot from when it was opened through MCP, or null when none was recorded. `named_by_user` marks a name the user gave, which `rename_session` keeps.",
+            "description": "List the machine's Adroit sessions: each one's id, folder, agent, state and recorded opener. The one marked `yours` is the session calling. `parent` is the code of the session that manages it, if one does. `opened_by` is the authenticated identity snapshot from when it was opened through MCP, or null when none was recorded. `named_by_user` marks a name the user gave, which `rename_session` keeps. `edited` names the files the agent of a running session edited lately, the latest first, apart from those it changed through shell commands: look there before you edit files another session may be working on.",
             "inputSchema": {"type": "object", "properties": {
                 "repo":{"type":"string", "description":"An absolute folder in the repository to list, across its worktrees."},
                 "dir":{"type":"string", "description":"An absolute folder; include sessions working there or below it."}
@@ -332,6 +349,14 @@ pub async fn call(
                     dir: optional(arguments, "dir")?,
                 })
                 .await?;
+            // The saved log of one that does not run is only read whole, which
+            // is too much to do for every session of a list.
+            let running: Vec<&str> = sessions
+                .iter()
+                .filter(|session| session.running)
+                .map(|session| session.id.as_str())
+                .collect();
+            let lately = adroit.logged_lately(&running, LOOKED_THROUGH).await;
             let mut listed = Vec::with_capacity(sessions.len());
             for session in &sessions {
                 let mut entry = json!({
@@ -354,6 +379,13 @@ pub async fn call(
                 }
                 if session.named_by_user {
                     entry["named_by_user"] = json!(true);
+                }
+                let edited = lately
+                    .get(&session.id)
+                    .map(|logged| edited(logged, MOST_EDITED))
+                    .unwrap_or_default();
+                if !edited.is_empty() {
+                    entry["edited"] = json!(edited);
                 }
                 listed.push(entry);
             }
@@ -650,6 +682,8 @@ pub(crate) mod tests {
         pub(crate) sessions: Vec<Session>,
         pub(crate) openers: std::collections::HashMap<String, adroit_protocol::delegation::Party>,
         pub(crate) logged: Vec<Value>,
+        /// What each session logged lately, by its id.
+        pub(crate) lately: HashMap<String, Vec<Value>>,
         pub(crate) asked: RefCell<Vec<String>>,
     }
 
@@ -789,6 +823,15 @@ pub(crate) mod tests {
                 .len()
                 .saturating_sub(usize::try_from(count).unwrap());
             Ok(self.logged[skip..].to_vec())
+        }
+        async fn logged_lately(&self, ids: &[&str], count: u32) -> HashMap<String, Vec<Value>> {
+            let mut lately = self.lately.clone();
+            lately.retain(|id, _| ids.contains(&id.as_str()));
+            for logged in lately.values_mut() {
+                let skip = logged.len().saturating_sub(count as usize);
+                logged.drain(..skip);
+            }
+            lately
         }
         async fn timeline(&self) -> Result<Vec<Tree>, String> {
             self.asked.borrow_mut().push("timeline".into());
@@ -976,6 +1019,38 @@ pub(crate) mod tests {
 
         assert_eq!(listed[0]["named_by_user"], true);
         assert_eq!(listed[1].get("named_by_user"), None);
+    }
+
+    #[tokio::test]
+    async fn a_running_session_is_listed_with_the_files_its_agent_edited_lately() {
+        let edit = |path: &str| {
+            vec![
+                json!({"jsonrpc": "2.0", "method": "session/update", "params": {"update": {
+                    "sessionUpdate": "tool_call_update", "toolCallId": path, "kind": "edit",
+                    "locations": [{"path": path}],
+                }}}),
+            ]
+        };
+        let fake = Fake {
+            sessions: vec![
+                session("me", true, false),
+                session("other", true, false),
+                session("old", false, false),
+            ],
+            lately: [
+                ("other".into(), edit("/src/other/lib.rs")),
+                ("old".into(), edit("/src/old/lib.rs")),
+            ]
+            .into(),
+            ..Fake::default()
+        };
+
+        let listed = run(&fake, "sessions", json!({})).await.unwrap();
+
+        assert_eq!(listed[1]["edited"], json!(["/src/other/lib.rs"]));
+        for untold in [&listed[0], &listed[2]] {
+            assert!(untold.get("edited").is_none(), "{untold}");
+        }
     }
 
     #[tokio::test]

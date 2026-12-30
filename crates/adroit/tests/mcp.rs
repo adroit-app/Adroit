@@ -145,7 +145,7 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     std::fs::write(
         &settings,
         format!(
-            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, \"idle-query\"]\n[[agents]]\nid = \"catalog\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"ok\"]\n[[agents]]\nid = \"unavailable\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"fail\"]\n[[agents]]\nid = \"unsupported\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"unsupported\"]\n",
+            "[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, \"idle-query\", \"edits=/src/edited.rs\"]\n[[agents]]\nid = \"catalog\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"ok\"]\n[[agents]]\nid = \"unavailable\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"fail\"]\n[[agents]]\nid = \"unsupported\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}, {:?}, \"unsupported\"]\n",
             agent.display().to_string(), catalog_agent.display().to_string(), catalog_log.display().to_string(), catalog_agent.display().to_string(), catalog_log.display().to_string(), catalog_agent.display().to_string(), catalog_log.display().to_string()
         ),
     )
@@ -344,7 +344,7 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     assert!(listed[1].get("opened_by").is_some());
     assert_eq!(
         listed[0],
-        json!({"id": id, "code": code, "cwd": cwd, "agent": "fake", "state": "waiting on the user", "yours": false, "opened_by": opened_by, "title": "Investigate retry 日本語"})
+        json!({"id": id, "code": code, "cwd": cwd, "agent": "fake", "state": "waiting on the user", "yours": false, "opened_by": opened_by, "title": "Investigate retry 日本語", "edited": ["/src/edited.rs"]})
     );
     assert_eq!(listed[1]["id"], "calling");
     assert_eq!(listed[1]["yours"], true);
