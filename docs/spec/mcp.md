@@ -82,7 +82,8 @@ Peer messages identify their authenticated sending session separately from
 their body and confer no user permission, unless they come from the session's
 [parent](families.md). The receiving host waits for the
 root turn and its user questions to finish before submitting queued prompts
-in order. Acceptance acknowledges the queue, not the agent's completion.
+in order, but not for work the agent left running in the background.
+Acceptance acknowledges the queue, not the agent's completion.
 Acceptance means the machine has retained the correspondence, including the
 sender and recipient as they were named then. Disconnecting the sender or
 restarting the server does not cancel it. The receiving host records native

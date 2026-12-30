@@ -86,7 +86,10 @@ error when refused. Acceptance is local to the running host, does not wait
 for the turn, and survives the submitting connection closing.
 
 The host dispatches these prompts in order between root turns, while no
-user question or agent response remains outstanding. ACP v2 queueing requires
+user question or agent response remains outstanding. A turn the agent runs
+on its own holds them back as any other does; a command or subagent it left
+running in the background does not, though it keeps the session from
+sleeping. ACP v2 queueing requires
 the adapter's idle-query capability: the host verifies there is no accepted
 prompt still waiting to run, including before the native conversation has
 been written. These private probes never reach subscribers or the

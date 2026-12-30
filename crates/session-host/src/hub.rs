@@ -1284,6 +1284,34 @@ mod tests {
     }
 
     #[test]
+    fn a_queued_prompt_reaches_an_agent_whose_command_still_runs_while_sleep_is_refused() {
+        let (mut hub, _dir) = queue_hub();
+        let client = hub.connect();
+        hub.from_agent(json!({"method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"state_update","state":"idle","background":[{"type":"terminal","terminalId":"t1"}]}}}), 1).unwrap();
+        assert_eq!(
+            hub.sleep_refusal(),
+            Some("its agent has work running in the background")
+        );
+
+        let queued = hub
+            .from_client(
+                client,
+                SessionRequest::Enqueue {
+                    acp: json!({"id":"peer","method":"session/prompt","params":{"sessionId":"s1"}}),
+                },
+                2,
+            )
+            .unwrap();
+        let sent = pass_probe(&mut hub, &queued, 3);
+
+        assert!(
+            sent.iter()
+                .any(|out| matches!(out, Out::Agent(acp) if acp["method"] == "session/prompt"))
+        );
+        assert!(!hub.checkpoint_candidate());
+    }
+
+    #[test]
     fn a_v2_agent_without_a_boundary_capability_refuses_queue_acceptance() {
         let (mut hub, _dir) = hub(u64::MAX);
         let client = hub.connect();
