@@ -645,3 +645,40 @@ fn an_upgraded_store_keeps_earlier_direct_inputs_and_records_the_text_of_new_one
     typed(&store, "sender", "new", "New words");
     assert!(store.quotes_direct_prompt("sender", "New words").unwrap());
 }
+
+#[test]
+fn a_decision_and_what_the_proposer_is_told_of_it_are_retained_together_and_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    proposed(&store, "declined", &["one"]);
+    proposed(&store, "approved", &["one"]);
+    let told =
+        |proposal: &adroit_protocol::relay::Proposal| Some(format!("decided on {}", proposal.id));
+
+    let (declined, notice) = store.decline_relay_telling("declined", 20, told).unwrap();
+    let notice = notice.unwrap();
+    assert_eq!(notice.draft.body, "decided on declined");
+    assert_eq!(notice.draft.sender.code, "sender");
+    assert_eq!(notice.draft.recipient.code, "sender");
+    assert_eq!(
+        store.message(&notice.draft.id).unwrap(),
+        Some(notice.clone())
+    );
+    let again = store.decline_relay_telling("declined", 30, told).unwrap();
+    assert_eq!(
+        again,
+        (declined, None),
+        "a decision already made tells nothing more"
+    );
+
+    let (_, notice) = store
+        .approve_relay_telling("approved", &["one".into()], &[party("one")], 20, told)
+        .unwrap();
+    assert_eq!(notice.unwrap().draft.body, "decided on approved");
+    let (_, again) = store
+        .approve_relay_telling("approved", &["one".into()], &[party("one")], 30, told)
+        .unwrap();
+    assert_eq!(again, None);
+    assert_eq!(store.messages_of("sender").unwrap().len(), 3);
+    assert!(store.decline_relay_telling("missing", 20, told).is_err());
+}

@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 // Written by the machine's own tests, which fail when it words them otherwise.
 import notices from "../../../crates/server/tests/child-notices.json";
 import moves from "../../../crates/server/tests/move-notices.json";
+import relays from "../../../crates/server/tests/relay-notices.json";
 import headings from "../../../crates/session-host/tests/peer-headings.json";
 import { type NamedPeer, PeerMessages, receivedMessage } from "./peer-messages.ts";
 
@@ -95,6 +96,19 @@ describe("a message another session sent", () => {
       direction: "in",
       peer: sender,
       text: moves[kind],
+      ...told,
+    });
+  });
+
+  it.each([
+    ["passed on", { label: "Words passed on" }],
+    ["passed on in part", { label: "Words passed on" }],
+    ["declined", { label: "Words not passed on", state: "failed" }],
+  ] as const)("is what the user decided on the words the session proposed: %s", (kind, told) => {
+    expect(receivedMessage(headings["own notice"] + relays[kind])).toEqual({
+      direction: "in",
+      peer: sender,
+      text: relays[kind],
       ...told,
     });
   });

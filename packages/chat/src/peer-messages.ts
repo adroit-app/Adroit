@@ -67,10 +67,19 @@ const STANDS: ReadonlyArray<[begins: string, label: string, state?: PeerMessage[
   ["was interrupted", "Interrupted", "failed"],
   ["was closed.", "Closed"],
 ];
-/** What became of a move a session asked for, by how `body` of crates/server/src/moves.rs says it. */
+/**
+ * What became of what a session asked for, by how `body` of
+ * crates/server/src/moves.rs or crates/server/src/relays.rs says it.
+ */
 function become(body: string): Partial<PeerMessage> {
   if (body.startsWith("You asked to move, and work in ")) return { label: "Moved" };
   if (body.startsWith("You asked to move to ")) return { label: "Not moved", state: "failed" };
+  if (body.startsWith("The user passed on the words you proposed ")) {
+    return { label: "Words passed on" };
+  }
+  if (body.startsWith("The user declined to pass on the words you proposed ")) {
+    return { label: "Words not passed on", state: "failed" };
+  }
   return {};
 }
 

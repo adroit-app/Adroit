@@ -229,6 +229,18 @@ impl Store {
     }
 
     pub fn decline_relay(&self, id: &str, at: u64) -> io::Result<Proposal> {
+        Ok(self.decline_relay_telling(id, at, |_| None)?.0)
+    }
+
+    /// Declines as [`Self::decline_relay`] does, and tells the proposer what
+    /// `told` says of the declined proposal in the same step, so that neither
+    /// is retained without the other.
+    pub fn decline_relay_telling(
+        &self,
+        id: &str,
+        at: u64,
+        told: impl FnOnce(&Proposal) -> Option<String>,
+    ) -> io::Result<(Proposal, Option<Message>)> {
         let mut connection = self.connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -237,14 +249,15 @@ impl Store {
             read(&transaction, id)?.ok_or_else(|| invalid("no proposal has this id"))?;
         match proposal.decision {
             Decision::Pending => proposal.decision = Decision::Declined { at },
-            Decision::Declined { .. } => return Ok(proposal),
+            Decision::Declined { .. } => return Ok((proposal, None)),
             Decision::Approved { .. } => {
                 return Err(invalid("the user already approved these words"));
             }
         }
         save(&transaction, &proposal)?;
+        let notice = tell_in(&transaction, &proposal, at, told)?;
         transaction.commit().map_err(database)?;
-        Ok(proposal)
+        Ok((proposal, notice))
     }
 
     /// Available recipients were resolved by the window's server, never by an agent.
@@ -255,6 +268,22 @@ impl Store {
         available: &[Party],
         at: u64,
     ) -> io::Result<Proposal> {
+        Ok(self
+            .approve_relay_telling(id, selected, available, at, |_| None)?
+            .0)
+    }
+
+    /// Approves as [`Self::approve_relay`] does, and tells the proposer what
+    /// `told` says of the approved proposal in the same step, so that neither
+    /// is retained without the other.
+    pub fn approve_relay_telling(
+        &self,
+        id: &str,
+        selected: &[String],
+        available: &[Party],
+        at: u64,
+        told: impl FnOnce(&Proposal) -> Option<String>,
+    ) -> io::Result<(Proposal, Option<Message>)> {
         let mut connection = self.connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -277,7 +306,9 @@ impl Store {
             .map(|party| party.code.clone())
             .collect();
         match &proposal.decision {
-            Decision::Approved { selected, .. } if *selected == chosen => return Ok(proposal),
+            Decision::Approved { selected, .. } if *selected == chosen => {
+                return Ok((proposal, None));
+            }
             Decision::Pending => (),
             _ => return Err(invalid("this proposal already has another decision")),
         }
@@ -291,8 +322,9 @@ impl Store {
                 "none of the reviewed recipients can receive these words",
             ));
         }
+        let notice = tell_in(&transaction, &proposal, at, told)?;
         transaction.commit().map_err(database)?;
-        Ok(proposal)
+        Ok((proposal, notice))
     }
 
     /// `text` is what the user typed, kept so the user's own words can be
@@ -345,6 +377,30 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Retains for the proposer what `told` says of the decided `proposal`, as a
+/// notice of its own.
+fn tell_in(
+    connection: &Connection,
+    proposal: &Proposal,
+    at: u64,
+    told: impl FnOnce(&Proposal) -> Option<String>,
+) -> io::Result<Option<Message>> {
+    let Some(body) = told(proposal) else {
+        return Ok(None);
+    };
+    let draft = Draft {
+        id: format!("adroit-relay:{}:decided", proposal.sequence),
+        kind: Kind::Notice,
+        relay: None,
+        sender: proposal.proposer.clone(),
+        recipient: proposal.proposer.clone(),
+        body,
+        at,
+    };
+    words(&draft)?;
+    append_in(connection, draft).map(Some)
 }
 
 /// Queues the words for the `chosen` recipients that are `available` and
