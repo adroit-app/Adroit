@@ -89,10 +89,9 @@ export class DaemonCase {
           (options.scratchDir
             ? `scratch_dir = ${JSON.stringify(options.scratchDir(test.folder))}\n`
             : "") +
-          "[agents]\n" +
           (options.agent
-            ? `[agents.${JSON.stringify(options.agent.name)}]\ncommand = ${JSON.stringify(options.agent.command(test.folder))}\nacp_sdk = ${JSON.stringify(options.agent.acpSdk)}\n`
-            : "") +
+            ? `[[agents]]\nid = ${JSON.stringify(options.agent.name)}\nkind = "acp"\ncommand = ${JSON.stringify(options.agent.command(test.folder))}\n`
+            : "agents = []\n") +
           ["adroit.resources", "adroit.git", "adroit.jj", "adroit.github", "adroit.usage-limits"]
             .map(
               (name) =>
