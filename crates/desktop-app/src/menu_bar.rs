@@ -168,10 +168,10 @@ pub fn menus(mac: bool) -> Vec<MenuSpec> {
             title: "Session",
             role: Role::Plain,
             items: vec![
-                page("session.new", "New Session"),
-                page("session.new_tab", "New Session in New Tab"),
-                page("session.scratch", "New Scratch Session"),
-                page("session.scratch_tab", "New Scratch Session in New Tab"),
+                page("session.scratch", "New Session"),
+                page("session.scratch_tab", "New Session in New Tab"),
+                page("session.new", "New Session Here"),
+                page("session.new_tab", "New Session Here in New Tab"),
                 page("picker.open", "Go to Anything…"),
                 Sep,
                 page("terminal.new", "New Terminal"),
@@ -623,9 +623,12 @@ mod tests {
 
     #[test]
     fn a_new_window_leaves_the_keys_of_a_new_session_to_the_page() {
-        let page_keys = keys(&[("session.new", "Cmd+N"), ("session.new_tab", "Cmd+Shift+N")]);
+        let page_keys = keys(&[
+            ("session.scratch", "Cmd+N"),
+            ("session.scratch_tab", "Cmd+Shift+N"),
+        ]);
         assert_eq!(
-            key_of(&find(true, "session.new"), &page_keys).as_deref(),
+            key_of(&find(true, "session.scratch"), &page_keys).as_deref(),
             Some("Cmd+N")
         );
         assert_eq!(

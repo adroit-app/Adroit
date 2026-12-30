@@ -13,7 +13,8 @@ import { icon } from "./icons.ts";
 import { reasonOf } from "./reason.ts";
 import { SEND_KEY, type Shell } from "./shell.ts";
 import type { SignIn } from "./sign-in.ts";
-import { answerSignIn } from "./sign-in-card.ts";
+import { newSessionHref } from "./sidebar.ts";
+import { answerSignIn, type SignInCard } from "./sign-in-card.ts";
 import {
   type FolderOption,
   folderOptions,
@@ -30,6 +31,12 @@ import { type WorktreeBase, worktreeBase } from "./worktree-base.ts";
 export function draftPlace(hash: string): string | undefined {
   const folder = /^#\/new\/(.+)$/.exec(hash)?.[1];
   return folder === undefined ? undefined : decodeURIComponent(folder);
+}
+
+/** Where a draft starting in `folder`, or in scratch, is shown, apart from the drafts at `taken`. */
+export function draftAddress(folder: string, taken: readonly string[]): string {
+  const address = newSessionHref(folder || undefined);
+  return taken.includes(address) ? `${newSessionHref()}?draft=${crypto.randomUUID()}` : address;
 }
 
 /** An agent a draft may start, by the name the machine runs it under. */
@@ -68,19 +75,15 @@ export interface DraftOptions {
   options: unknown;
 }
 
-export interface DraftParts {
-  focus?: boolean;
+/** A machine's environment a draft may start in, and what the draft asks of it. */
+export interface DraftMachine {
+  /** What it is called. */
   machine: string;
+  /** What names the machine whose folders it holds, which its environments share. */
+  server?: string;
   agents: readonly DraftAgent[];
   /** The agent chosen at first; the first of `agents` when it is none of them. */
   agent?: string | undefined;
-  cwd: string;
-  worktree?: string;
-  from?: Fetched;
-  /** The first prompt, written in already for the user to edit. */
-  prompt?: string;
-  /** The images attached to it already. */
-  images?: readonly File[];
   /** The sessions `agent` kept in `cwd`, to continue one. */
   kept(agent: string, cwd: string): Promise<DraftKept[]>;
   /** The agent's ACP snapshot; null when the capability is unavailable. */
@@ -104,6 +107,40 @@ export interface DraftParts {
   signIn?(agent: () => string): SignIn;
   /** What the prompt completes besides commands, given where the draft starts as it stands. */
   completions?(starts: () => DraftStart): CompletionProvider[];
+}
+
+/** An environment the "Machine" field offers. */
+export interface MachineOption {
+  key: string;
+  name: string;
+  /** Why no session can start there, while none can. */
+  unavailable?: string;
+}
+
+/** The environments a draft can be taken to. */
+export interface DraftMachines {
+  /** The one the draft opened in. */
+  key: string;
+  list(): MachineOption[];
+  /** Tells each change of what `list` gives, until what it returns is called. */
+  watch(changed: () => void): () => void;
+  /** Reads what a draft needs of the environment `key`. */
+  read(key: string): Promise<DraftMachine>;
+  /** Told that the draft now starts in the environment `key`, in `folder`. */
+  moved(key: string, folder: string): void;
+}
+
+export interface DraftParts extends DraftMachine {
+  focus?: boolean;
+  /** Where else it can start; without it, the machine is only named. */
+  machines?: DraftMachines;
+  cwd: string;
+  worktree?: string;
+  from?: Fetched;
+  /** The first prompt, written in already for the user to edit. */
+  prompt?: string;
+  /** The images attached to it already. */
+  images?: readonly File[];
   /** Sets the Chat the prompt is written in up as a session's; what it returns lets it go. */
   prepare?(chat: AdroitChat): () => void;
 }
@@ -134,6 +171,7 @@ export interface DraftScreen {
 }
 
 export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
+  let on: DraftMachine = parts;
   let cwd = parts.cwd;
   const path = element("div", { className: "console-empty-path" }, cwd || "Scratch");
   const where = element("input", {
@@ -159,12 +197,18 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   });
 
   const choose = element("button", { type: "button", className: "button" }, "Choose…");
-  const agent = element(
-    "select",
-    { className: "launch-input", ariaLabel: "Agent setup" },
-    ...parts.agents.map((one) => element("option", { value: one.id }, one.label)),
-  );
-  if (parts.agents.some((one) => one.id === parts.agent)) agent.value = parts.agent ?? "";
+  const machine = element("select", { className: "launch-input", ariaLabel: "Machine" });
+  const agent = element("select", { className: "launch-input", ariaLabel: "Agent setup" });
+  const offersAgent = (id: string | undefined) => on.agents.some((one) => one.id === id);
+  const firstAgent = () => (offersAgent(on.agent) ? on.agent : on.agents[0]?.id) ?? "";
+  const listAgents = (chosen: string) => {
+    agent.replaceChildren(
+      ...on.agents.map((one) => element("option", { value: one.id }, one.label)),
+    );
+    agent.value = offersAgent(chosen) ? chosen : firstAgent();
+  };
+  listAgents(firstAgent());
+  let pickedAgent: string | undefined;
   const worktree = element("input", {
     className: "launch-input",
     ariaLabel: "New worktree",
@@ -196,7 +240,9 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     revisionFields,
   );
   const offeredFrom = () =>
-    cwd === parts.cwd && worktree.value.trim() === parts.worktree ? parts.from : undefined;
+    on.server === parts.server && cwd === parts.cwd && worktree.value.trim() === parts.worktree
+      ? parts.from
+      : undefined;
   let baseChoice: WorktreeBase = offeredFrom() ? "offered" : "current";
   const updateBase = () => {
     const offered = offeredFrom();
@@ -231,7 +277,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     "div",
     { className: "launch-form" },
     label("Machine"),
-    element("span", { className: "launch-form-where" }, parts.machine),
+    parts.machines ? machine : element("span", { className: "launch-form-where" }, parts.machine),
     label("Starts in"),
     element(
       "div",
@@ -271,14 +317,27 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   chat.className = "draft-chat";
   chat.append(empty);
   const letGo = parts.prepare?.(chat);
-  if (parts.completions)
-    chat.completionProviders = parts.completions(() => ({
-      cwd,
-      worktree: cwd !== "" && worktree.value.trim() !== "",
-    }));
-  const signIn = parts.signIn?.(() => agent.value);
-  const signInCard = signIn && answerSignIn(chat, signIn);
-  const connection = draftConnection((prompt) => started(prompt), signIn?.auth);
+  let signIn: SignIn | undefined;
+  let signInCard: SignInCard | undefined;
+  /** Has the Chat complete and sign in on the machine the draft is on. */
+  const answerChat = () => {
+    if (on.completions)
+      chat.completionProviders = on.completions(() => ({
+        cwd,
+        worktree: cwd !== "" && worktree.value.trim() !== "",
+      }));
+    signInCard?.close();
+    signIn = on.signIn?.(() => agent.value);
+    signInCard = signIn && answerSignIn(chat, signIn);
+  };
+  answerChat();
+  const connection = draftConnection(
+    (prompt) => started(prompt),
+    signIn && {
+      methods: signIn.auth.methods,
+      authenticate: async (method) => signIn?.auth.authenticate(method),
+    },
+  );
   chat.connection = connection;
   if (parts.prompt) chat.draft = parts.prompt;
   if (parts.images?.length) void chat.attach(parts.images);
@@ -286,7 +345,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   frame.describes(false);
   const crumbs = () =>
     frame.crumbs([
-      { icon: "device-desktop", text: parts.machine },
+      { icon: "device-desktop", text: on.machine },
       { icon: "folder", text: cwd ? baseName(cwd) : "Scratch", title: cwd },
       { icon: "message-plus", text: "new session" },
     ]);
@@ -303,7 +362,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     const epoch = ++optionsEpoch;
     lostPicks = [];
     connection.offer(
-      parts.options && !resume.value ? (parts.knownOptions?.(agent.value, cwd) ?? []) : [],
+      on.options && !resume.value ? (on.knownOptions?.(agent.value, cwd) ?? []) : [],
     );
     optionsCwd = undefined;
     retryOptions.hidden = true;
@@ -316,14 +375,14 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
       return;
     }
     optionStatus.textContent = "";
-    if (!parts.options) return;
+    if (!on.options) return;
     loadingOptions = true;
     if (!connection.configOptions?.length) optionStatus.textContent = "Reading agent options…";
     try {
       const folder = resume.value
         ? (keptChoices.find((one) => one.id === resume.value)?.cwd ?? cwd)
         : cwd;
-      const read = await parts.options(
+      const read = await on.options(
         agent.value,
         folder,
         resume.value || undefined,
@@ -382,7 +441,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     keptChoices = [];
     resume.replaceChildren(element("option", { value: "" }, "A new conversation"));
     void loadOptions();
-    const kept = await parts.kept(agent.value, cwd).catch(() => []);
+    const kept = await on.kept(agent.value, cwd).catch(() => []);
     if (ask !== asked) return;
     keptChoices = kept;
     resume.append(...kept.map((one) => element("option", { value: one.id }, one.title)));
@@ -396,7 +455,10 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     crumbs();
     void listKept();
   };
-  agent.addEventListener("change", () => void listKept());
+  agent.addEventListener("change", () => {
+    pickedAgent = agent.value;
+    void listKept();
+  });
 
   // The field lists scratch, the folders used lately and, after a typed
   // path, the folders completing it, as Adroit Chat's start form does.
@@ -408,17 +470,24 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   let completed: string[] = [];
   let completing = 0;
   let settle: ReturnType<typeof setTimeout> | undefined;
-  void parts.folders
-    ?.places()
-    .then((found) => {
-      recent = found.recent;
-      home = found.home;
-      if (!listing) return;
-      // A path written from `~` before home was known is completed now.
-      askCompletions();
-      drawFolders();
-    })
-    .catch((error: unknown) => console.debug("The folders used lately could not be read", error));
+  const readFolders = () => {
+    const read = on;
+    recent = [];
+    home = null;
+    void read.folders
+      ?.places()
+      .then((found) => {
+        if (read !== on) return;
+        recent = found.recent;
+        home = found.home;
+        if (!listing) return;
+        // A path written from `~` before home was known is completed now.
+        askCompletions();
+        drawFolders();
+      })
+      .catch((error: unknown) => console.debug("The folders used lately could not be read", error));
+  };
+  readFolders();
   const options = (): FolderOption[] =>
     folderOptions({ recent, completions: completed, typed: typed ? where.value : "", home });
   const drawFolders = () => {
@@ -457,7 +526,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
               element(
                 "span",
                 { className: "launch-folder-by" },
-                parts.agents.find((one) => one.id === option.agent)?.label ?? option.agent,
+                on.agents.find((one) => one.id === option.agent)?.label ?? option.agent,
               ),
             ]
           : []),
@@ -488,8 +557,8 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     const path = where.value;
     // What completed the path written before must not be taken for this one.
     completed = [];
-    if (!parts.folders || !typed || !isPath(path)) return;
-    const folders = parts.folders;
+    if (!on.folders || !typed || !isPath(path)) return;
+    const folders = on.folders;
     settle = setTimeout(() => {
       folders.complete(path, home).then(
         (paths) => {
@@ -586,19 +655,92 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
   });
   choose.addEventListener("click", async () => {
     closeFolders();
-    const chosen = await parts.choose(cwd);
-    if (chosen !== null) place(chosen);
+    const asked = on;
+    const chosen = await asked.choose(cwd);
+    if (chosen !== null && asked === on) place(chosen);
+  });
+
+  let machineKey = parts.machines?.key ?? "";
+  let machinesDrawn = "";
+  const drawMachines = () => {
+    const listed = parts.machines?.list() ?? [];
+    // Drawn only once it changed: a list the user has open stays.
+    const next = JSON.stringify(listed);
+    if (next === machinesDrawn) return;
+    machinesDrawn = next;
+    const chosen = machine.value || machineKey;
+    machine.replaceChildren(
+      ...listed.map(({ key, name, unavailable }) =>
+        element(
+          "option",
+          { value: key, disabled: unavailable !== undefined, title: unavailable ?? "" },
+          unavailable === undefined ? name : `${name} (unavailable)`,
+        ),
+      ),
+    );
+    machine.value = chosen;
+  };
+  drawMachines();
+  const unwatchMachines = parts.machines?.watch(drawMachines);
+  const arrive = (next: DraftMachine, key: string) => {
+    const folder = next.server !== undefined && next.server === on.server ? cwd : "";
+    on = next;
+    machineKey = key;
+    listAgents(pickedAgent ?? firstAgent());
+    if (!folder) worktree.value = "";
+    closeFolders();
+    readFolders();
+    answerChat();
+    parts.machines?.moved(key, folder);
+    place(folder);
+  };
+  let moves = 0;
+  let moving: Promise<string | undefined> | undefined;
+  /** Takes the draft to the environment `key`; resolves with why not, if it stays where it is. */
+  const moveTo = async (key: string): Promise<string | undefined> => {
+    const move = ++moves;
+    if (!parts.machines || key === machineKey) {
+      optionStatus.textContent = "";
+      return undefined;
+    }
+    optionStatus.textContent = "Reading the machine's agents…";
+    try {
+      const next = await parts.machines.read(key);
+      if (move === moves) arrive(next, key);
+      return undefined;
+    } catch (error) {
+      if (move !== moves) return undefined;
+      const reason = reasonOf(error);
+      machine.value = machineKey;
+      optionStatus.replaceChildren(
+        "The machine could not be changed.",
+        element("span", { className: "launch-option-reason" }, reason),
+      );
+      return `The machine could not be changed: ${reason}`;
+    }
+  };
+  machine.addEventListener("change", () => {
+    const move = moveTo(machine.value).finally(() => {
+      if (moving === move) moving = undefined;
+    });
+    moving = move;
   });
   let starting = 0;
   async function started(prompt: ContentBlock[]): Promise<StartRefused | undefined> {
     starting++;
+    // The prompt goes to the machine chosen when it was sent.
+    machine.disabled = true;
     try {
       return await start(prompt);
     } finally {
       starting--;
+      machine.disabled = starting > 0;
     }
   }
   async function start(prompt: ContentBlock[]): Promise<StartRefused | undefined> {
+    let stayed: string | undefined;
+    while (moving) stayed = await moving;
+    if (stayed !== undefined) return stayed;
     if (revisionDirty) await loadOptions();
     if (loadingOptions) {
       while (loadingOptions) await optionsRead;
@@ -611,7 +753,7 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
       return reasonOf(error);
     }
     const kept = keptChoices.find((one) => one.id === resume.value);
-    return parts
+    return on
       .start({
         cwd: resume.value ? (kept?.cwd ?? cwd) : cwd,
         agent: agent.value,
@@ -646,6 +788,8 @@ export function draftScreen(frame: Shell, parts: DraftParts): DraftScreen {
     },
     unsent: () => starting > 0 || chat.draft.trim() !== "" || chat.attachments.length > 0,
     close() {
+      ++moves;
+      unwatchMachines?.();
       letGo?.();
       signInCard?.close();
     },

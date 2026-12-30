@@ -53,7 +53,8 @@ gone.
 Sessions that continue one conversation move together.
 
 A session or terminal starts in the environment of the row it is started from,
-or else of what the window shows. The settings opened are that environment's,
+or else of what the window shows; a draft can be
+[taken to another](sessions.md#starting-a-conversation) before it starts. The settings opened are that environment's,
 and say which it is. Sessions waiting on the user are told of from every
 environment.
 
