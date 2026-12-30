@@ -76,6 +76,7 @@ function become(body: string): Partial<PeerMessage> {
 
 const QUIET = /^works, but nothing was heard of it for (\d+) minutes\./;
 const ASKS = "It asks:\n\n";
+const PLAN = "\n\nIts plan:\n\n";
 const ANSWER = "\n\nIts last answer:\n\n";
 
 function notice(body: string, code: string): Partial<PeerMessage> {
@@ -88,8 +89,16 @@ function notice(body: string, code: string): Partial<PeerMessage> {
   const known = STANDS.find(([begins]) => stands.startsWith(begins));
   if (!known) return {};
   const [, label, state] = known;
-  const text = asked(stands) ?? after(stands, ANSWER);
+  const text = asked(stands) ?? answered(stands);
   return { label, ...(state ? { state } : {}), ...(text ? { text } : {}) };
+}
+
+/** What a child said last, and then how its plan stands: a row shows the first line alone. */
+function answered(stands: string): string | undefined {
+  const answer = after(stands, ANSWER);
+  if (answer === undefined) return undefined;
+  const plan = after(stands.slice(0, stands.indexOf(ANSWER)), PLAN);
+  return plan === undefined ? answer : `${answer}${PLAN}${plan}`;
 }
 
 /** What a child's agent asks, in words rather than as the requests it is told by. */

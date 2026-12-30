@@ -1,4 +1,6 @@
+use adroit_delegation::timeline::Timeline;
 use adroit_protocol::sessions::{Session, SessionState, TurnEnding};
+use adroit_protocol::timeline::Entry;
 use serde_json::{Value, json};
 
 use super::{News, QUIET, body};
@@ -35,18 +37,33 @@ fn a_notice_is_worded_as_clients_know_it() {
             "q1": {"type": "string", "title": "Host", "description": "Which host?"},
         }},
     }});
+    let ops = json!([
+        {"op": "add", "id": "read", "title": "Read the code", "status": "completed"},
+        {"op": "add", "id": "fix", "title": "Fix it"},
+        {"op": "add", "id": "test", "parent": "fix", "title": "Write a test", "status": "completed"},
+        {"op": "add", "id": "code", "parent": "fix", "title": "Make it pass", "status": "in_progress"},
+        {"op": "add", "id": "ship", "parent": "fix", "title": "Ship it", "status": "blocked", "note": "CI is down"},
+        {"op": "add", "id": "tell", "parent": "fix", "title": "Tell the user"},
+    ]);
+    let plan = Timeline::replay(&[Entry {
+        at_ms: 1,
+        ops: serde_json::from_value(ops).unwrap(),
+    }])
+    .trees();
     let answer = Some("All **done**.\n\nIts last answer:\n\nis quoted.");
     let written = json!({
-        "asks": body(&child(SessionState::Waiting, None), News::Asks, &[permission, form], None),
-        "waits": body(&idle(Some(TurnEnding::Asked)), News::TurnEnded, &[], answer),
-        "finished": body(&idle(Some(TurnEnding::Finished)), News::TurnEnded, &[], answer),
-        "finished without words": body(&unnamed, News::TurnEnded, &[], None),
-        "finished with work behind it": body(&background, News::TurnEnded, &[], answer),
-        "stopped early": body(&idle(None), News::TurnEnded, &[], answer),
-        "failed": body(&child(SessionState::Failed, None), News::TurnEnded, &[], None),
-        "quiet": body(&child(SessionState::Working, None), News::Quiet(QUIET), &[], None),
-        "interrupted": body(&child(SessionState::Suspended, None), News::Interrupted, &[], None),
-        "closed": body(&child(SessionState::Stopped, None), News::Ended, &[], answer),
+        "asks": body(&child(SessionState::Waiting, None), News::Asks, &[permission, form], None, &[]),
+        "waits": body(&idle(Some(TurnEnding::Asked)), News::TurnEnded, &[], answer, &[]),
+        "finished": body(&idle(Some(TurnEnding::Finished)), News::TurnEnded, &[], answer, &[]),
+        "finished without words": body(&unnamed, News::TurnEnded, &[], None, &[]),
+        "finished with work behind it": body(&background, News::TurnEnded, &[], answer, &[]),
+        "stopped early": body(&idle(None), News::TurnEnded, &[], answer, &[]),
+        "stopped early with a plan": body(&idle(None), News::TurnEnded, &[], answer, &plan),
+        "finished with a plan, without words": body(&idle(Some(TurnEnding::Finished)), News::TurnEnded, &[], None, &plan),
+        "failed": body(&child(SessionState::Failed, None), News::TurnEnded, &[], None, &[]),
+        "quiet": body(&child(SessionState::Working, None), News::Quiet(QUIET), &[], None, &[]),
+        "interrupted": body(&child(SessionState::Suspended, None), News::Interrupted, &[], None, &[]),
+        "closed": body(&child(SessionState::Stopped, None), News::Ended, &[], answer, &[]),
     });
     assert_eq!(
         written,

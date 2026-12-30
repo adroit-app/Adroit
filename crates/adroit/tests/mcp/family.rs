@@ -177,11 +177,24 @@ async fn a_parent_is_told_what_its_child_asks_answers_it_and_is_told_how_it_ende
         )
         .await;
     assert!(failed, "a session answers for itself: {refused}");
+    let plan = json!({"ops":[
+        {"op":"add","id":"ship","title":"Ship the parser"},
+        {"op":"add","id":"test","parent":"ship","title":"Run them","status":"in_progress"},
+    ]});
+    read(childs.call("timeline_tasks", plan).await);
     let answer = json!({"id":id,"question":question,"option":"allow"});
     let (reply, failed) = tools.call("answer_child", answer.clone()).await;
     assert!(!failed, "{reply}");
     machine
-        .hears(&parent, &["[child]", "ended its turn", "Answered: allow"])
+        .hears(
+            &parent,
+            &[
+                "[child]",
+                "ended its turn",
+                "Ship the parser: 0 of 1 steps done (0%); under way: Run them",
+                "Answered: allow",
+            ],
+        )
         .await;
     let (_, failed) = tools.call("answer_child", answer).await;
     assert!(failed, "a question is answered once");

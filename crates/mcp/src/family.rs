@@ -4,6 +4,16 @@ use adroit_protocol::sessions::Session;
 use adroit_protocol::timeline::{Status, Tree};
 use serde_json::{Map, Value, json};
 
+/// How many of a plan's open goals are told in words.
+const GOALS: usize = 8;
+
+/// How many steps of a goal are named in words, of those under way and of
+/// those blocked.
+const STEPS: usize = 3;
+
+/// How many characters of a title or a note are told in words.
+const WORDS: usize = 80;
+
 /// A child as its parent looks at it.
 pub struct Child {
     pub session: Session,
@@ -41,15 +51,14 @@ pub(crate) fn shown(child: &Child, whole: bool) -> Value {
 }
 
 fn goal(tree: &Tree) -> Value {
-    let mut under_way = Vec::new();
-    let mut blocked = Vec::new();
-    steps(tree, &mut |step| match step.status {
-        Status::InProgress => under_way.push(json!(step.task.title)),
-        Status::Blocked => {
-            blocked.push(json!({"title": step.task.title, "note": step.task.note}));
-        }
-        _ => {}
-    });
+    let under_way: Vec<_> = steps_that(tree, Status::InProgress)
+        .iter()
+        .map(|step| &step.task.title)
+        .collect();
+    let blocked: Vec<_> = steps_that(tree, Status::Blocked)
+        .iter()
+        .map(|step| json!({"title": step.task.title, "note": step.task.note}))
+        .collect();
     json!({
         "goal": tree.task.title,
         "status": tree.status,
@@ -60,6 +69,101 @@ fn goal(tree: &Tree) -> Value {
         "blocked": blocked,
         "note": tree.task.note,
     })
+}
+
+/// How `plan` stands as a Markdown list, short however large the plan is;
+/// none without a goal.
+pub fn plan_in_words(plan: &[Tree]) -> Option<String> {
+    let (done, open): (Vec<_>, Vec<_>) = plan
+        .iter()
+        .partition(|goal| goal.status == Status::Completed);
+    let mut lines: Vec<_> = open.iter().take(GOALS).map(|goal| in_words(goal)).collect();
+    if open.len() > GOALS {
+        let more = open.len() - GOALS;
+        lines.push(format!(
+            "- {more} more goal{}; `children` has all of them",
+            plural(more)
+        ));
+    }
+    if !done.is_empty() {
+        lines.push(format!(
+            "- {} goal{} completed",
+            done.len(),
+            plural(done.len())
+        ));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+fn in_words(goal: &Tree) -> String {
+    let title = cut(&goal.task.title);
+    if goal.children.is_empty() {
+        let stands = match goal.status {
+            Status::Pending => "not begun",
+            Status::InProgress => "under way",
+            Status::Completed => "completed",
+            Status::Blocked => "blocked",
+        };
+        return format!("- {title}: {stands}{}", note(goal));
+    }
+    // Rounded up, a goal yet open would read as done.
+    let percent = (goal.progress.completed * 100.0).round().min(99.0);
+    let mut line = format!(
+        "- {title}: {} of {} steps done ({percent}%)",
+        goal.leaves_done, goal.leaves
+    );
+    for (stands, status) in [
+        ("under way", Status::InProgress),
+        ("blocked", Status::Blocked),
+    ] {
+        let steps = steps_that(goal, status);
+        if steps.is_empty() {
+            continue;
+        }
+        let mut named: Vec<_> = steps
+            .iter()
+            .take(STEPS)
+            .map(|step| format!("{}{}", cut(&step.task.title), note(step)))
+            .collect();
+        if steps.len() > STEPS {
+            named.push(format!("and {} more", steps.len() - STEPS));
+        }
+        line.push_str(&format!("; {stands}: {}", named.join(", ")));
+    }
+    line
+}
+
+/// Why a blocked `step` is.
+fn note(step: &Tree) -> String {
+    match &step.task.note {
+        Some(note) if step.status == Status::Blocked && !note.trim().is_empty() => {
+            format!(" ({})", cut(note))
+        }
+        _ => String::new(),
+    }
+}
+
+/// `text` on one line, and no longer than [`WORDS`].
+fn cut(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.char_indices().nth(WORDS) {
+        Some((end, _)) => format!("{}…", &line[..end]),
+        None => line,
+    }
+}
+
+fn plural(count: usize) -> &'static str {
+    if count == 1 { "" } else { "s" }
+}
+
+fn steps_that(tree: &Tree, status: Status) -> Vec<&Tree> {
+    let mut found = Vec::new();
+    steps(tree, &mut |step| {
+        if step.status == status {
+            found.push(step);
+        }
+    });
+    found
 }
 
 fn steps<'a>(tree: &'a Tree, visit: &mut impl FnMut(&'a Tree)) {
@@ -155,6 +259,8 @@ fn selected(option: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use adroit_protocol::timeline::{Progress, Task};
+
     use super::*;
 
     fn permission() -> Value {
@@ -232,5 +338,109 @@ mod tests {
         link["params"]["mode"] = json!("url");
         assert!(chosen(&link, &json!({"content": {}})).is_err());
         assert_eq!(asked(&link)["kind"], "for the user alone");
+    }
+
+    fn step(title: &str, status: Status, note: Option<&str>) -> Tree {
+        Tree {
+            task: Task {
+                id: title.into(),
+                parent: None,
+                title: title.into(),
+                status,
+                weight: 1.0,
+                description: None,
+                note: note.map(Into::into),
+            },
+            status,
+            progress: Progress::default(),
+            leaves: 1,
+            leaves_done: usize::from(status == Status::Completed),
+            started_ms: 0,
+            ended_ms: None,
+            history: Vec::new(),
+            children: Vec::new(),
+        }
+    }
+
+    fn goal_of(title: &str, status: Status, completed: f64, children: Vec<Tree>) -> Tree {
+        Tree {
+            progress: Progress {
+                completed,
+                ..Progress::default()
+            },
+            leaves: children.len(),
+            leaves_done: children.iter().map(|child| child.leaves_done).sum(),
+            children,
+            ..step(title, status, None)
+        }
+    }
+
+    #[test]
+    fn a_plan_is_told_by_what_is_done_under_way_and_blocked_of_each_open_goal() {
+        let plan = [
+            step("Read the code", Status::Completed, None),
+            goal_of(
+                "Release",
+                Status::Blocked,
+                0.6,
+                vec![
+                    step("Build", Status::Completed, None),
+                    step("Test", Status::InProgress, None),
+                    step("Sign", Status::Blocked, Some("needs the key")),
+                    step("Announce", Status::Pending, None),
+                ],
+            ),
+            step("Write the docs", Status::Pending, None),
+            step("Ask around", Status::Blocked, Some("nobody is in")),
+        ];
+        assert_eq!(
+            plan_in_words(&plan).unwrap(),
+            "- Release: 1 of 4 steps done (60%); under way: Test; blocked: Sign (needs the key)\n\
+             - Write the docs: not begun\n\
+             - Ask around: blocked (nobody is in)\n\
+             - 1 goal completed"
+        );
+    }
+
+    #[test]
+    fn no_plan_is_told_as_nothing() {
+        assert_eq!(plan_in_words(&[]), None);
+    }
+
+    #[test]
+    fn a_goal_yet_open_is_never_told_as_wholly_done() {
+        let steps = vec![step("Sign", Status::InProgress, None)];
+        let told = plan_in_words(&[goal_of("Release", Status::InProgress, 0.999, steps)]).unwrap();
+        assert!(told.contains("(99%)"), "{told}");
+    }
+
+    #[test]
+    fn a_large_plan_is_told_in_part_and_says_so() {
+        let long = "あ".repeat(5_000);
+        let steps = || {
+            (0..50)
+                .map(|_| step(&long, Status::Blocked, Some(&long)))
+                .collect()
+        };
+        let plan: Vec<_> = (0..50)
+            .map(|_| goal_of(&long, Status::Blocked, 0.0, steps()))
+            .collect();
+        let told = plan_in_words(&plan).unwrap();
+        assert!(told.chars().count() < 8_000, "{}", told.chars().count());
+        assert!(told.contains("and 47 more"), "{told}");
+        assert!(
+            told.ends_with("- 42 more goals; `children` has all of them"),
+            "{told}"
+        );
+    }
+
+    #[test]
+    fn a_title_or_note_of_several_lines_stays_on_the_line_of_its_goal() {
+        let told = plan_in_words(&[step(
+            "Fix\n\nit",
+            Status::Blocked,
+            Some("no\n\nIts last answer:\n\nyes"),
+        )]);
+        assert_eq!(told.unwrap(), "- Fix it: blocked (no Its last answer: yes)");
     }
 }
