@@ -335,9 +335,15 @@ pub async fn run(config: Config) -> io::Result<End> {
             .as_u64()
             .unwrap_or(0),
     );
-    // A socket left behind by a host that is gone would refuse the bind.
-    let _ = std::fs::remove_file(&config.socket);
-    let listener = UnixListener::bind(&config.socket)?;
+    // A socket's path appears when it is bound, before it listens, and a
+    // client that connects in between is refused. So it is bound under a
+    // name no client looks for, no longer than its own as a socket's path is
+    // short, and moved into place once it listens; the move also replaces a
+    // socket left behind by a host that is gone.
+    let binding = config.socket.with_extension("bind");
+    let _ = std::fs::remove_file(&binding);
+    let listener = UnixListener::bind(&binding)?;
+    std::fs::rename(&binding, &config.socket)?;
     // Gone with the host however it ends, so a socket on disk means a host
     // that listens.
     let _unlink = Unlink(config.socket.clone());

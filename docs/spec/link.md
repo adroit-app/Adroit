@@ -55,7 +55,8 @@ admits a client of its own user, which it learns from its socket's peer
 credentials, with no pairing, and does not record its key. A client on the
 same machine finds the server's fingerprint in `server.json`, in a state folder
 that only the server's user can read: `{"fingerprint":"<64 hex digits>"}`, and
-links through the socket `link.sock` beside it.
+links through the socket `link.sock` beside it, which is never there before a
+server listens on it.
 
 ## Being found
 
