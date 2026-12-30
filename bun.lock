@@ -20,7 +20,7 @@
     "packages/chat": {
       "name": "@adroit/chat",
       "dependencies": {
-        "@adroit-app/chat-core": "0.31.0",
+        "@adroit-app/chat-core": "0.32.0",
       },
     },
     "packages/link": {
@@ -32,8 +32,8 @@
     "packages/web": {
       "name": "@adroit/web",
       "dependencies": {
-        "@adroit-app/chat-core": "0.31.0",
-        "@adroit-app/chat-ui": "0.31.0",
+        "@adroit-app/chat-core": "0.32.0",
+        "@adroit-app/chat-ui": "0.32.0",
         "@adroit/chat": "workspace:*",
         "@adroit/link": "workspace:*",
         "@adroit/term": "workspace:*",
@@ -46,9 +46,9 @@
     },
   },
   "packages": {
-    "@adroit-app/chat-core": ["@adroit-app/chat-core@0.31.0", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.15.0" } }, "sha512-MsM8ZupF+nqZSqxj9RsaWj0JwCxR1SXZJDgFFeY+X+9Y3C43JjkPOH/VvVyxv5MB5RlwC+Ghss5PyvmTDy+H5g=="],
+    "@adroit-app/chat-core": ["@adroit-app/chat-core@0.32.0", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.15.0" } }, "sha512-mlXPLcDBX1DiIJ2+zZsZs7XJJD5EkyC1CHHaNsF4+SHsE8CL+GmVbfKkcqwNK2ZmpgNn+w9mNUgqYE7cAhIyXw=="],
 
-    "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.31.0", "", { "dependencies": { "@adroit-app/chat-core": "0.31.0", "@agentclientprotocol/sdk": "^2.15.0", "@arto-app/markdown": "^0.51.2", "@tabler/icons": "^3.58.0", "lit": "^3.3.3" } }, "sha512-hfgbLDKVsh5fucNgK06Nag7QcWEA1eT8JDuRof85k953nXCAQM8cQR1r0qLiOzxcZ4Ulc7D796/8an/ca0pTfQ=="],
+    "@adroit-app/chat-ui": ["@adroit-app/chat-ui@0.32.0", "", { "dependencies": { "@adroit-app/chat-core": "0.32.0", "@agentclientprotocol/sdk": "^2.15.0", "@arto-app/markdown": "^0.51.2", "@tabler/icons": "^3.58.0", "lit": "^3.3.3" } }, "sha512-dFjAKEqpCQR8wUfPmhRyIzCrl1nmwrMSPSZPAgSFfteWQQzqdlG3HvAJfKSbdT9QYVlEIV4Fsns0cF3LjyiDgA=="],
 
     "@adroit/chat": ["@adroit/chat@workspace:packages/chat"],
 
