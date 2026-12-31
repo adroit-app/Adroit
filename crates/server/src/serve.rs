@@ -32,7 +32,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::environments::{Around, Environments, Held, Opening, Store, Told, Variables};
 use crate::terminals::Terminals;
-use adroit_files::{Files, Part, Tickets};
+use adroit_files::{Files, Part, ReadRefused, Tickets};
 use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
 use adroit_protocol::editing::{EditingReply, EditingRequest};
 use adroit_protocol::environments::{DEFAULT, Environment, EnvironmentsRequest, opened_in};
@@ -1061,7 +1061,7 @@ async fn answer_blob(mut stream: Stream, blobs: &Blobs, tickets: &Arc<Tickets>) 
                     uri: adroit_sessions::blobs::file_uri(&stored.path),
                     name: stored.name,
                 },
-                Err(reason) => BlobReply::Refused { reason },
+                Err(reason) => BlobReply::Refused { reason, kind: None },
             };
             send(&stream, &reply).await;
             stream.finish();
@@ -1070,7 +1070,7 @@ async fn answer_blob(mut stream: Stream, blobs: &Blobs, tickets: &Arc<Tickets>) 
             let (mime_type, size, file) = match blobs.get(&session, &name) {
                 Ok(found) => found,
                 Err(reason) => {
-                    send(&stream, &BlobReply::Refused { reason }).await;
+                    send(&stream, &BlobReply::Refused { reason, kind: None }).await;
                     stream.finish();
                     return;
                 }
@@ -1089,14 +1089,14 @@ async fn answer_blob(mut stream: Stream, blobs: &Blobs, tickets: &Arc<Tickets>) 
             let tickets = tickets.clone();
             let part = tokio::task::spawn_blocking(move || match path {
                 Some(path) => tickets.read_in(ticket, path, start, end),
-                None => tickets.read(ticket, start, end),
+                None => tickets.read(ticket, start, end).map_err(ReadRefused::from),
             })
             .await
-            .unwrap_or_else(|error| Err(error.to_string()));
+            .unwrap_or_else(|error| Err(error.to_string().into()));
             let part = match part {
                 Ok(part) => part,
-                Err(reason) => {
-                    send(&stream, &BlobReply::Refused { reason }).await;
+                Err(ReadRefused { reason, kind }) => {
+                    send(&stream, &BlobReply::Refused { reason, kind }).await;
                     stream.finish();
                     return;
                 }

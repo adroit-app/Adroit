@@ -7,6 +7,8 @@ import {
   drawnText,
   MEDIA_SHOWN,
   openFile,
+  ReadRefused,
+  readPart,
   shownAs,
 } from "./opened.ts";
 
@@ -208,6 +210,31 @@ describe("shownAs", () => {
     expect(shownAs("video/mp4", MEDIA_SHOWN + 1)).toBe("none");
     expect(shownAs("text/plain", MEDIA_SHOWN + 1)).toBe("text");
     expect(shownAs("text/markdown", MEDIA_SHOWN + 1)).toBe("markdown");
+  });
+});
+
+describe("readPart", () => {
+  it("fails a refused read with the machine's reason and the kind of refusal, when it said one", async () => {
+    const asked = { ticket: "t1", path: "/w/a.png", start: 0, end: 5 };
+    const missing = new FakeStream({
+      op: "refused",
+      reason: "/w/a.png could not be read",
+      kind: "missing",
+    });
+    const refused = await readPart(missing, asked).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(ReadRefused);
+    expect(refused).toMatchObject({ message: "/w/a.png could not be read", kind: "missing" });
+
+    const closed = new FakeStream({ op: "refused", reason: "nothing is open under this ticket" });
+    await expect(readPart(closed, asked)).rejects.toMatchObject({
+      message: "nothing is open under this ticket",
+      kind: null,
+    });
+
+    const ended = new FakeStream(END);
+    const silent = await readPart(ended, asked).catch((error: unknown) => error);
+    expect(silent).not.toBeInstanceOf(ReadRefused);
+    expect(silent).toMatchObject({ message: "the blob stream ended with no answer" });
   });
 });
 

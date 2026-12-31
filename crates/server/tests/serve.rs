@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use adroit_chat::Agent;
 use adroit_link::{Connection, Error, Identity, byte_stream, connect, local};
-use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest};
+use adroit_protocol::blob::{BLOB_PIECE, BlobReply, BlobRequest, Refusal};
 use adroit_protocol::file::{Entry, FileReply, FileRequest};
 use adroit_protocol::host::{HostReply, HostRequest};
 use adroit_protocol::server::{ServerReply, ServerRequest};
@@ -796,7 +796,28 @@ async fn a_folder_opened_on_the_file_stream_reads_only_the_files_within_it_until
     assert_eq!(bytes, b"light");
     let secret = Some(work.join("../secret").display().to_string());
     let (reply, _) = read_through(&connection, &ticket, secret, 0, None).await;
-    assert!(matches!(reply, BlobReply::Refused { .. }), "{reply:?}");
+    assert!(
+        matches!(
+            reply,
+            BlobReply::Refused {
+                kind: Some(Refusal::Outside),
+                ..
+            }
+        ),
+        "{reply:?}"
+    );
+    let missing = Some(work.join("assets/dark.png").display().to_string());
+    let (reply, _) = read_through(&connection, &ticket, missing, 0, None).await;
+    assert!(
+        matches!(
+            reply,
+            BlobReply::Refused {
+                kind: Some(Refusal::Missing),
+                ..
+            }
+        ),
+        "{reply:?}"
+    );
 
     open.finish();
     assert_eq!(recv(&mut open).await.unwrap(), None);

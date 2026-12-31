@@ -7,16 +7,33 @@
 
 import type { FileStat, Files } from "@arto-app/markdown/wasm";
 
-import { type ByteChannel, readPart } from "./opened.ts";
+import { type ByteChannel, ReadRefused, readPart } from "./opened.ts";
 
 /** The most bytes of one image drawn within a document. */
 export const IMAGE_SHOWN = 16 << 20;
 
 const IMAGE = /\.(?:png|jpe?g|gif|webp|svg|avif|ico|bmp)$/i;
 
+/**
+ * Why an image was not read, for the document to say in the image's place:
+ * the machine has no file at its path, the path lies outside the folders
+ * read, it is still being read, the file holds more bytes than are drawn,
+ * or the machine refused it in words of its own.
+ */
+export type ImageUnread =
+  | { why: "missing" | "outside" | "reading" }
+  | { why: "large"; size: number; max: number }
+  | { why: "failed"; reason: string };
+
+/** The files a document is drawn with, which also say why one was not read. */
+export interface HostFiles extends Files {
+  /** Why the image at `path`, as `stat` was asked for it, was not read; null once it was, or when it was never asked for. */
+  unread(path: string): ImageUnread | null;
+}
+
 export interface FolderImages {
   /** The images read so far; each that arrives brings a new one to `arrived`. */
-  readonly files: Files;
+  readonly files: HostFiles;
   /** Gives up the folder's ticket and the reads under way. */
   close(): void;
 }
@@ -34,10 +51,11 @@ type FolderReply =
 export function folderImages(
   open: (name: string) => ByteChannel,
   folder: string,
-  arrived: (files: Files) => void,
+  arrived: (files: HostFiles) => void,
   max = IMAGE_SHOWN,
 ): FolderImages {
-  const read = new Map<string, Uint8Array | null>();
+  /** Each image asked for: its bytes, why it was not read, or null while it is read. */
+  const read = new Map<string, Uint8Array | ImageUnread | null>();
   const streams = new Set<ByteChannel>();
   let closed = false;
   let ticket: Promise<string> | undefined;
@@ -68,36 +86,50 @@ export function folderImages(
     });
   };
   const fetch = async (path: string) => {
-    let bytes: Uint8Array | undefined;
+    let got: Uint8Array | ImageUnread;
     try {
       const asked = { ticket: await opened(), path, start: 0, end: max + 1 };
       if (closed) return;
       const stream = opening("blob");
       try {
-        ({ bytes } = await readPart(stream, asked, (total) => total <= max));
+        const { total, bytes } = await readPart(stream, asked, (total) => total <= max);
+        got = bytes ?? { why: "large", size: total, max };
       } finally {
         stream.close();
         streams.delete(stream);
       }
     } catch (error) {
       console.debug("An image of the Markdown could not be read", path, error);
+      got =
+        error instanceof ReadRefused && error.kind !== null
+          ? { why: error.kind }
+          : { why: "failed", reason: error instanceof Error ? error.message : String(error) };
     }
-    read.set(path, bytes ?? null);
+    read.set(path, got);
     tell();
   };
-  const snapshot = (): Files => ({
+  const bytesOf = (path: string) => {
+    const got = read.get(path);
+    return got instanceof Uint8Array ? got : null;
+  };
+  const snapshot = (): HostFiles => ({
     stat(path): FileStat | null {
       if (!IMAGE.test(path)) return null;
-      const bytes = read.get(path);
-      if (bytes === undefined && !closed) {
+      if (!read.has(path) && !closed) {
         read.set(path, null);
         void fetch(path);
       }
+      const bytes = bytesOf(path);
       return bytes ? { path, len: bytes.length } : null;
     },
     read(path, limit) {
-      const bytes = read.get(path);
+      const bytes = bytesOf(path);
       return bytes && bytes.length <= limit ? bytes : null;
+    },
+    unread(path) {
+      const got = read.get(path);
+      if (got === null) return { why: "reading" };
+      return got instanceof Uint8Array || got === undefined ? null : got;
     },
   });
 

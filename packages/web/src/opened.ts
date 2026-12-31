@@ -18,7 +18,24 @@ type FileReply =
 
 type BlobReply =
   | { op: "part"; mime_type: string; start: number; size: number; total: number }
-  | { op: "refused"; reason: string };
+  | { op: "refused"; reason: string; kind?: RefusalKind };
+
+/**
+ * What a client can act on in the machine's refusal to read a file within a
+ * folder: nothing lies at the path, or it leads out of the folders read.
+ */
+export type RefusalKind = "missing" | "outside";
+
+/** A read the machine refused, in its words, and of what kind when it said. */
+export class ReadRefused extends Error {
+  readonly kind: RefusalKind | null;
+
+  constructor(reason: string, kind: RefusalKind | null = null) {
+    super(reason);
+    this.name = "ReadRefused";
+    this.kind = kind;
+  }
+}
 
 export interface OpenFile {
   readonly name: string;
@@ -103,7 +120,8 @@ export async function readPart(
   await stream.sendJson({ op: "read", ...asked });
   stream.finish();
   const part = await stream.recvJson<BlobReply>();
-  if (part?.op !== "part") throw new Error(part?.reason ?? "the blob stream ended with no answer");
+  if (part === undefined) throw new Error("the blob stream ended with no answer");
+  if (part.op !== "part") throw new ReadRefused(part.reason, part.kind ?? null);
   if (part.start !== asked.start || part.size > asked.end - asked.start)
     throw new Error("the machine sent another part of the file than asked");
   if (!wanted(part.total)) return { total: part.total, bytes: undefined };

@@ -217,4 +217,6 @@ and a document those within its session's folder when it lies there, else
 within its own folder; either also shows those within the machine's temporary
 folders, where agents keep what they make to show. Any other image, reached
 through a link or otherwise, stays left out. The choice is kept in that browser
-and applies to what is shown at once.
+and applies to what is shown at once. An image left out while local images are
+allowed says why in its place: the machine has no file at its path, the path
+lies outside those folders, or the file is larger than is shown.
