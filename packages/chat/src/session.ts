@@ -18,6 +18,7 @@ import type {
   PromptDelivery,
   PromptResponse,
   RequestPermissionRequest,
+  SessionConfigOption,
   UpdateSessionNotification,
 } from "@adroit-app/chat-core";
 
@@ -477,6 +478,19 @@ class Session {
         ? {
             setTitle: async (title: string) => {
               await this.#request("session/set_title", { sessionId: this.#sessionId, title });
+            },
+          }
+        : {}),
+      ...(!this.#readOnly
+        ? {
+            setConfigOption: async (configId: string, value: string | boolean) => {
+              const answer = await this.#request("session/set_config_option", {
+                sessionId: this.#sessionId,
+                configId,
+                type: typeof value === "boolean" ? "boolean" : "id",
+                value,
+              });
+              return (answer as { configOptions: SessionConfigOption[] }).configOptions;
             },
           }
         : {}),

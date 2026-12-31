@@ -103,6 +103,16 @@ and results do not enter the ACP log. An explicit stop ends this queue too.
 The queue admits at most 256 waiting prompts and 32 MiB of their serialized
 ACP JSON. A refused enqueue leaves existing queued prompts unchanged.
 
+## Changing a session's settings
+
+A client changes a setting the agent offers, such as its mode, model or
+effort, with ACP's `session/set_config_option`, whether a turn runs or not.
+The client that asked is answered, and what the settings then are enters the
+conversation log as a `config_option_update`, so every window shows them,
+also one opened later. A change the agent refuses is told to the client that
+asked alone. Changing a setting keeps no idle session from sleeping once it
+is answered.
+
 ## Reading what fills the context
 
 A client can ask what fills the context window with acp-adapter's
