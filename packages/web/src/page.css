@@ -489,6 +489,31 @@ button.list-row:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A session listed with its place under its name takes two lines. */
+.list-row.placed {
+  height: auto;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  align-items: flex-start;
+}
+.list-row-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.list-row-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.list-row-line > .list-row-place {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .list-row.head {
   font-weight: 500;
 }
@@ -543,6 +568,9 @@ button.list-row:hover {
 }
 .state-glyph.fail.unread {
   color: var(--fail);
+}
+.list-row.placed > .state-glyph {
+  margin-top: 3px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .contributed-mark.icon-loader svg {
@@ -3879,9 +3907,18 @@ body.pointer-dragging {
   flex: none;
   color: var(--text-3);
 }
+.sidebar-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
 .part-toggles {
   display: inline-flex;
   flex: none;
+}
+.sidebar-bar .part-toggles[hidden] {
+  display: none;
 }
 .icon-button.part-toggle {
   width: 22px;
@@ -3890,6 +3927,14 @@ body.pointer-dragging {
 .icon-button.part-toggle[aria-pressed="false"] {
   color: var(--text-3);
   opacity: 0.45;
+}
+.icon-button.view-toggle {
+  width: 22px;
+}
+.icon-button.view-toggle[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 .context-item.danger,
 .context-item.danger > .context-icon {

@@ -11,6 +11,7 @@ import { type IconName, icon } from "./icons.ts";
 import { keysOf } from "./keys.ts";
 import type { Sidebar } from "./sidebar.ts";
 import { type Closable, PARTS, type Part } from "./tree-rows.ts";
+import { keepView, keptView, type TreeView } from "./tree-view.ts";
 
 const PART_ICONS: Readonly<Record<Part, IconName>> = {
   files: "files",
@@ -32,7 +33,7 @@ export interface EveryEnvironment {
   closeAll?(closes: ReadonlyMap<Sidebar, Closable>): void;
   /** Deletes, after asking, the closed sessions named of each environment. */
   deleteArchived?(archived: ReadonlyMap<Sidebar, readonly string[]>): void;
-  /** Where the parts hidden are kept; without it they last as long as the page. */
+  /** Where the parts hidden and the view chosen are kept; without it they last as long as the page. */
   storage?: DeviceStorage;
 }
 
@@ -78,6 +79,27 @@ export function sidebarFrame(does: EveryEnvironment): SidebarFrame {
     tell();
     return toggle;
   });
+  const parts = element("span", { className: "part-toggles" }, ...toggles);
+  let view: TreeView = storage ? keptView(storage) : "tree";
+  const views = element(
+    "button",
+    { type: "button", className: "icon-button view-toggle" },
+    icon("list", 14),
+  );
+  const tellView = () => {
+    const listing = view === "list";
+    views.ariaPressed = String(listing);
+    views.title = views.ariaLabel = listing ? "Show as a tree" : "Show as a list";
+    // The list has no parts to leave out.
+    parts.hidden = listing;
+  };
+  views.addEventListener("click", () => {
+    view = view === "list" ? "tree" : "list";
+    if (storage) keepView(storage, view);
+    tellView();
+    for (const one of listed) one.view(view);
+  });
+  tellView();
   const more = element(
     "button",
     {
@@ -170,7 +192,7 @@ export function sidebarFrame(does: EveryEnvironment): SidebarFrame {
         "div",
         { className: "sidebar-bar" },
         field,
-        element("span", { className: "part-toggles" }, ...toggles),
+        element("span", { className: "sidebar-tools" }, views, parts),
         more,
       ),
       trees,
@@ -199,6 +221,7 @@ export function sidebarFrame(does: EveryEnvironment): SidebarFrame {
       for (const one of joined) {
         one.filter(input.value);
         one.hide(hidden);
+        one.view(view);
       }
     },
   };

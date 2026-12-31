@@ -1112,6 +1112,16 @@ export const NarrowTree: StoryObj = {
   },
 };
 
+/** On a phone, the sessions as a list over the content: the bar keeps to one line. */
+export const NarrowTreeAsAList: StoryObj = {
+  render: (_, context) => {
+    const frame = session("files", context, undefined, true);
+    frame.querySelector<HTMLButtonElement>(".pane-toggle")?.click();
+    frame.querySelector<HTMLButtonElement>('[aria-label="Show as a list"]')?.click();
+    return frame;
+  },
+};
+
 /** The machine answering for its extensions' settings. */
 const ASK_SETTINGS: AskSettings = async (request) =>
   request.op === "machine"
