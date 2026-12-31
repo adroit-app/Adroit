@@ -960,12 +960,14 @@ async fn answer_session_action(
                 missed,
             })
         }
-        SessionsRequest::Launch(launch) => match crate::launch::start(sessions, &launch).await {
-            Ok(session) => crate::launch::settle(sessions, &session, &launch)
-                .await
-                .map(|()| SessionsReply::Started { session }),
-            Err(reason) => Err(reason),
-        },
+        SessionsRequest::Launch(launch) => {
+            match crate::launch::start(sessions, &launch, false).await {
+                Ok(session) => crate::launch::settle(sessions, &session, &launch)
+                    .await
+                    .map(|()| SessionsReply::Started { session }),
+                Err(reason) => Err(reason),
+            }
+        }
         SessionsRequest::NativeStatus { id } => sessions
             .native_terminal(&id)
             .map(|terminal| SessionsReply::Native { id, terminal }),

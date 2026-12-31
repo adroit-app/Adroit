@@ -53,6 +53,9 @@ Agree with the user on what they have to decide first, then start it with a firs
 In scratch, move first when the conversation is about the child's repository: `start_session` refuses a child outside scratch until this session has moved there, or says with `stays_in_scratch` that the work spans several repositories or the child's is in a different context.\n\
 - Work in a different context, or in another repository than the one this conversation is about, goes to another session however small it is. \
 A context is different when the work needs little of what this conversation has learned and would land as a change of its own.\n\
+Choose the model of every session you start: look with `models` at what its profile offers and how each is described, judge what the work asks, and name the one that fits as `model`. \
+Work that needs judgement, such as design, implementation or finding a cause, asks for a strong model; work whose steps or form of answer are settled, such as gathering or summarizing, for an efficient one; mechanical work for a fast one. \
+Take the most capable one only when the user asks for it or a lesser one got stuck. What the user says about models goes before this. \
 Your own subagents are for parts of the work you do yourself. When work you took for simple grows, stop and give the rest to a child. \
 A session that is itself a child does the work it was given, with its own subagents where they help, and starts children only for parts that can go on apart. \
 When the user tells you to do something yourself, do.\n\n\

@@ -167,6 +167,11 @@ a configured entry in the settings file's `agents`.
 
 `start_session.model` names an exact value offered by the profile's native
 model option in the intended folder. An unknown model refuses the launch.
+When the profile offers several models and none is named, nothing starts, and
+the refusal lists them with the names and descriptions the agent gives them: the
+session that starts another chooses the model that fits the work. An agent whose
+models cannot be listed starts with its own default, as does a session a person
+starts from a window or the command line without naming a model.
 Adroit confirms the native setup's actual model before sending the first
 prompt. If the agent substitutes another model or cannot confirm its choice,
 the tool reports the already-started session's id and sends no first prompt.

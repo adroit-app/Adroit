@@ -20,7 +20,8 @@ few minutes, with your own subagents for its parts, and start a session for work
 unless you are yourself the child it was given to. Once you know that what this conversation is about belongs to \
 one repository, move your session there with move_session, above all out of scratch: there start_session refuses a child outside scratch \
 until you have moved, or said with stays_in_scratch that you stay. Give work in a different context \
-or another repository than this conversation's to another session too, in the folder it belongs to. A session you start is your child: you manage it for the user, \
+or another repository than this conversation's to another session too, in the folder it belongs to. Name the model of a session you start: \
+the one of those models lists that fits what the work asks. A session you start is your child: you manage it for the user, \
 with children, answer_child and continue_session, and are told when its turn ends or it needs something. For multi-step work, keep your plan and progress current \
 with timeline_tasks instead of a private to-do list; the user follows that timeline in Adroit. \
 Each time you update it, check that your session's name still says what the work is now, and \

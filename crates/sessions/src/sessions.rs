@@ -114,6 +114,7 @@ struct Initial<'a> {
     values: &'a [serde_json::Value],
     cwd: Option<&'a str>,
     model: Option<&'a str>,
+    model_needed: bool,
     meta: Option<&'a serde_json::Value>,
 }
 
@@ -121,6 +122,8 @@ struct Initial<'a> {
 #[derive(Default)]
 pub struct Startup<'a> {
     pub model: Option<&'a str>,
+    /// Refuse to start without a model where the agent offers several.
+    pub model_needed: bool,
     pub meta: Option<&'a serde_json::Value>,
 }
 
@@ -327,6 +330,7 @@ impl Sessions {
                 let initial = Initial {
                     profile_revision: profile_revision.as_deref(),
                     model: None,
+                    model_needed: false,
                     values: &config_options,
                     cwd: options_cwd.as_deref(),
                     meta: None,
@@ -625,6 +629,7 @@ impl Sessions {
             from,
             Startup {
                 model: Some(model),
+                model_needed: false,
                 meta: None,
             },
         )
@@ -645,6 +650,7 @@ impl Sessions {
             values: &[],
             cwd: None,
             model: startup.model,
+            model_needed: startup.model_needed,
             meta: startup.meta,
         };
         match worktree {
@@ -676,6 +682,7 @@ impl Sessions {
             None,
             Initial {
                 model: None,
+                model_needed: false,
                 profile_revision: None,
                 values: options,
                 cwd: None,
@@ -778,6 +785,16 @@ impl Sessions {
             selected = vec![crate::startup::model(&snapshot, model)?];
             selected.as_slice()
         } else {
+            // Choices that cannot be read refuse nothing: naming a model would
+            // fail on them too, and the start itself says what is wrong.
+            if options.model_needed
+                && let Ok(Some(snapshot)) = current
+                    .options_with_meta(agent, cwd, resume, options.meta)
+                    .await
+                && let Some(refused) = crate::startup::unchosen(agent, &snapshot)
+            {
+                return Err(refused.into());
+            }
             options.values
         };
         let _claimed = match resume {
@@ -993,6 +1010,7 @@ impl Sessions {
             resume,
             Initial {
                 model: None,
+                model_needed: false,
                 profile_revision: None,
                 values: options,
                 cwd: None,

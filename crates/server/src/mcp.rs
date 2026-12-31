@@ -515,7 +515,7 @@ impl Adroit for Machine {
             name: name.map(str::to_string),
         };
         let opener = self.shared.sessions.party(&self.own)?;
-        let session = crate::launch::start(&self.shared.sessions, &launch).await?;
+        let session = crate::launch::start(&self.shared.sessions, &launch, true).await?;
         let code = self.shared.sessions.conversation_code(&session.id)?;
         let store = self.shared.correspondence.clone();
         tokio::task::spawn_blocking(move || {

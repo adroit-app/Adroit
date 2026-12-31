@@ -5,7 +5,7 @@ use super::family::{Machine, read};
 use super::*;
 
 impl Machine {
-    fn folder(&self, name: &str) -> PathBuf {
+    pub(super) fn folder(&self, name: &str) -> PathBuf {
         let path = self.dir.path().canonicalize().unwrap().join(name);
         std::fs::create_dir(&path).unwrap();
         path

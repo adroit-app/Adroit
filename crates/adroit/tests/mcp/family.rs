@@ -12,15 +12,22 @@ pub(super) struct Machine {
 
 impl Machine {
     pub(super) async fn run() -> Self {
+        Self::run_with(|_| vec!["tests/family-agent.pl".into()]).await
+    }
+
+    /// A machine whose agent is the Perl script and arguments `agent` names,
+    /// given the machine's folder.
+    pub(super) async fn run_with(agent: impl FnOnce(&Path) -> Vec<String>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let state = common::seeded(dir.path());
-        let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/family-agent.pl");
+        let mut agent = agent(dir.path());
+        agent[0] = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), agent[0]);
+        agent.insert(0, "perl".into());
         let settings = dir.path().join("settings.toml");
         std::fs::write(
             &settings,
             format!(
-                "keep_awake = false\n[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = [\"perl\", {:?}]\n",
-                agent.display().to_string()
+                "keep_awake = false\n[[agents]]\nid = \"fake\"\nkind = \"acp\"\ncommand = {agent:?}\n"
             ),
         )
         .unwrap();
