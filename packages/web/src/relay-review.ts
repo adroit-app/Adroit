@@ -6,6 +6,9 @@ import type { Proposal, RelayAnswer, RelayRequest } from "./relays.ts";
 
 export type ReviewRelay = (request: RelayRequest) => Promise<RelayAnswer>;
 
+/** How long the outcome of a review stays in view when nothing in it needs the user. */
+const OUTCOME_SHOWN_MS = 5000;
+
 export function relayIdentity(party: Party): HTMLElement {
   return element(
     "div",
@@ -37,9 +40,20 @@ export function relayReview(ask: ReviewRelay) {
     outcomeText,
     dismiss,
   );
-  dismiss.addEventListener("click", () => {
+  let outcomeTimer: ReturnType<typeof setTimeout> | undefined;
+  const hideOutcome = () => {
+    clearTimeout(outcomeTimer);
+    outcomeTimer = undefined;
     outcome.hidden = true;
-  });
+  };
+  // An outcome that names who was not reached waits for the user; the rest goes by itself.
+  const showOutcome = (text: string, waits: boolean) => {
+    clearTimeout(outcomeTimer);
+    outcomeText.textContent = text;
+    outcome.hidden = false;
+    outcomeTimer = waits ? undefined : setTimeout(hideOutcome, OUTCOME_SHOWN_MS);
+  };
+  dismiss.addEventListener("click", hideOutcome);
   const title = element("h2", { className: "relay-review-title" }, "Words to pass on");
   const proposer = element("div", { className: "relay-proposer" });
   const words = element("pre", { className: "relay-body" });
@@ -152,6 +166,7 @@ export function relayReview(ask: ReviewRelay) {
   const review = async (id?: string) => {
     if (!active || busy) return;
     const turn = ++epoch;
+    hideOutcome();
     current = undefined;
     selected.clear();
     words.textContent = "Loading proposed words…";
@@ -204,11 +219,11 @@ export function relayReview(ask: ReviewRelay) {
       const decision = reply.proposal.decision;
       if (decision.state === "approved") {
         const n = decision.sent.length;
-        outcomeText.textContent = `Queued your words for ${n} ${n === 1 ? "conversation" : "conversations"}.`;
+        let text = `Queued your words for ${n} ${n === 1 ? "conversation" : "conversations"}.`;
         if (decision.missed.length)
-          outcomeText.textContent += ` Could not queue for: ${decision.missed.map((party) => `${party.name ?? "Session"} (${party.code})`).join(", ")}.`;
-      } else outcomeText.textContent = "Declined the proposed words.";
-      outcome.hidden = false;
+          text += ` Could not queue for: ${decision.missed.map((party) => `${party.name ?? "Session"} (${party.code})`).join(", ")}.`;
+        showOutcome(text, decision.missed.length > 0);
+      } else showOutcome("Declined the proposed words.", false);
       dialog.close();
       clearTimeout(timer);
       void poll();
@@ -250,6 +265,7 @@ export function relayReview(ask: ReviewRelay) {
       active = false;
       epoch++;
       clearTimeout(timer);
+      clearTimeout(outcomeTimer);
       dialog.close();
       wrapper.remove();
     },
