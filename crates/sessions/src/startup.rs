@@ -56,8 +56,46 @@ pub(crate) fn metadata_bytes(meta: &Value) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// An initial value for the one native model control, preserving its identity.
-pub fn model(snapshot: &Value, wanted: &str) -> Result<Value, String> {
+/// A model a profile offers, as its agent names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Choice<'a> {
+    value: &'a str,
+    name: Option<&'a str>,
+    description: Option<&'a str>,
+}
+
+/// The models `snapshot` offers to choose from; none without the one native
+/// model control that [`model`] could choose with.
+fn choices(snapshot: &Value) -> Vec<Choice<'_>> {
+    control(snapshot)
+        .map(|(_, choices)| choices)
+        .unwrap_or_default()
+}
+
+/// Why a start that names no model is refused, with the models `snapshot`
+/// offers; none when it leaves nothing to choose.
+pub(crate) fn unchosen(profile: &str, snapshot: &Value) -> Option<String> {
+    let choices = choices(snapshot);
+    if choices.len() < 2 {
+        return None;
+    }
+    let offered: String = choices
+        .iter()
+        .map(|choice| {
+            let about: Vec<&str> = [choice.name, choice.description]
+                .into_iter()
+                .flatten()
+                .collect();
+            format!("\n- `{}`: {}", choice.value, about.join(". "))
+        })
+        .collect();
+    Some(format!(
+        "nothing was started, because no `model` was named. Judge what the work asks and start it again with the `model` that fits it, of those the profile {profile} offers:{offered}"
+    ))
+}
+
+/// The one native model control's id and the models it offers.
+fn control(snapshot: &Value) -> Result<(&str, Vec<Choice<'_>>), String> {
     let controls = snapshot["configOptions"]
         .as_array()
         .ok_or("the profile does not list native models")?;
@@ -77,7 +115,7 @@ pub fn model(snapshot: &Value, wanted: &str) -> Result<Value, String> {
     let rows = control["options"]
         .as_array()
         .ok_or("the native model control has no choices")?;
-    let offered: Vec<&str> = rows
+    let choices = rows
         .iter()
         .flat_map(|row| {
             row.get("options")
@@ -85,9 +123,22 @@ pub fn model(snapshot: &Value, wanted: &str) -> Result<Value, String> {
                 .map(Vec::as_slice)
                 .unwrap_or(std::slice::from_ref(row))
         })
-        .filter_map(|choice| choice["value"].as_str())
+        .filter_map(|choice| {
+            Some(Choice {
+                value: choice["value"].as_str()?,
+                name: choice["name"].as_str(),
+                description: choice["description"].as_str(),
+            })
+        })
         .collect();
-    if !offered.contains(&wanted) {
+    Ok((id, choices))
+}
+
+/// An initial value for the one native model control, preserving its identity.
+pub fn model(snapshot: &Value, wanted: &str) -> Result<Value, String> {
+    let (id, choices) = control(snapshot)?;
+    if !choices.iter().any(|choice| choice.value == wanted) {
+        let offered: Vec<&str> = choices.iter().map(|choice| choice.value).collect();
         return Err(format!(
             "the model is not offered by this profile; available models: {}",
             offered.join(", ")
@@ -138,6 +189,48 @@ mod tests {
         assert_eq!(snapshot, before);
         assert!(model(&snapshot, "small").is_err());
         assert!(model(&Value::Null, "large").is_err());
+    }
+
+    #[test]
+    fn the_models_to_choose_from_are_listed_with_their_native_names_and_descriptions() {
+        let mut snapshot = snapshot();
+        snapshot["configOptions"][1]["options"][0]["description"] = "For hard work".into();
+        assert_eq!(
+            choices(&snapshot),
+            [
+                Choice {
+                    value: "large",
+                    name: Some("Large"),
+                    description: Some("For hard work"),
+                },
+                Choice {
+                    value: "provider/small",
+                    name: Some("Small"),
+                    description: None,
+                },
+            ]
+        );
+        let told = unchosen("work", &snapshot).unwrap();
+        for part in [
+            "work",
+            "`provider/small`: Small",
+            "`large`: Large. For hard work",
+        ] {
+            assert!(told.contains(part), "{part}: {told}");
+        }
+        snapshot["configOptions"][1]["options"]
+            .as_array_mut()
+            .unwrap()
+            .truncate(1);
+        assert_eq!(unchosen("work", &snapshot), None);
+        assert_eq!(choices(&Value::Null), []);
+        assert_eq!(choices(&json!({"configOptions":[]})), []);
+        let duplicate = snapshot["configOptions"][1].clone();
+        snapshot["configOptions"]
+            .as_array_mut()
+            .unwrap()
+            .push(duplicate);
+        assert_eq!(choices(&snapshot), []);
     }
 
     #[test]

@@ -10,7 +10,14 @@ use adroit_sessions::sessions::{Sessions, Startup, agent_name};
 /// Starts the session `launch` chooses. Naming it and confirming its model
 /// follow with [`settle`], once whoever started it has recorded what it
 /// keeps of the start.
-pub(crate) async fn start(sessions: &Sessions, launch: &Launch) -> Result<Session, String> {
+///
+/// With `model_needed`, a launch that names no model where its profile offers
+/// several is refused with those it offers.
+pub(crate) async fn start(
+    sessions: &Sessions,
+    launch: &Launch,
+    model_needed: bool,
+) -> Result<Session, String> {
     let Launch {
         cwd,
         profile,
@@ -43,7 +50,7 @@ pub(crate) async fn start(sessions: &Sessions, launch: &Launch) -> Result<Sessio
     let meta = permissions
         .as_ref()
         .map(|permissions| serde_json::json!({"acpAdapter":{"permissions":permissions}}));
-    if model.is_some() || meta.is_some() {
+    if model.is_some() || model_needed || meta.is_some() {
         return configured
             .start_selected(
                 cwd,
@@ -52,6 +59,7 @@ pub(crate) async fn start(sessions: &Sessions, launch: &Launch) -> Result<Sessio
                 from.as_ref(),
                 Startup {
                     model: model.as_deref(),
+                    model_needed,
                     meta: meta.as_ref(),
                 },
             )

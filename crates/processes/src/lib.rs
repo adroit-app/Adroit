@@ -307,13 +307,39 @@ fn working_in_among(
         .filter(|(pid, process)| looked_at(pid.as_u32()) && hides(process))
         .map(|(pid, _)| *pid)
         .collect();
-    // One that was ending as it was read is gone by the second look.
+    // One that was ending as it was read is gone by the second look, or is
+    // seen to be ending still.
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&hidden), true, told);
-    let hides = |pid| system.process(pid).is_some_and(hides);
+    let hides = |pid: Pid| system.process(pid).is_some_and(hides) && !ending(pid.as_u32());
     if hidden.into_iter().any(hides) {
         return Err(unread());
     }
     Ok(None)
+}
+
+/// Whether the process `pid` is ending or gone. One that is ending has given up
+/// its folder some time before Linux shows it as a zombie.
+#[cfg(target_os = "linux")]
+fn ending(pid: u32) -> bool {
+    match std::fs::read(format!("/proc/{pid}/stat")) {
+        Ok(stat) => exiting(&String::from_utf8_lossy(&stat)),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound || gone(&error),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn ending(_pid: u32) -> bool {
+    false
+}
+
+/// Whether Linux's line `stat` of a process marks it as exiting.
+#[cfg(target_os = "linux")]
+fn exiting(stat: &str) -> bool {
+    // The name before the last parenthesis may hold spaces and parentheses.
+    stat.rsplit_once(')')
+        .and_then(|(_, rest)| rest.split_whitespace().nth(6))
+        .and_then(|flags| flags.parse::<i64>().ok())
+        .is_some_and(|flags| flags & i64::from(libc::PF_EXITING) != 0)
 }
 
 /// Whether `text` names `folder` or something in it, rather than another
@@ -496,6 +522,22 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(told.is_err(), "{told:?}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_that_is_ending_is_known_before_it_is_a_zombie() {
+        assert!(exiting("71 (a) b (c) R 1 71 71 0 -1 4194308 90 0 0 0"));
+        assert!(!exiting("71 (a) b (c) R 1 71 71 0 -1 4194304 90 0 0 0"));
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let running = ending(child.id());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!running);
+        assert!(ending(child.id()));
     }
 
     #[test]

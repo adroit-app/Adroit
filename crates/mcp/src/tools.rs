@@ -189,7 +189,7 @@ pub fn tools() -> Value {
                     "cwd": {"type": "string", "description": "The folder it works in, the one the work belongs to; this session's when left out."},
                     "agent": {"type": "string", "description": "A configured profile id or adapter provider. Omitted selectors use the machine default, never the caller's account."},
                     "profile": {"type":"string", "description":"The configured profile id from models. Must match agent when both are named."},
-                    "model": {"type":"string", "description":"An exact model value from that profile's native options in models. Confirmed before sending the first prompt."},
+                    "model": {"type":"string", "description":"The model that fits the work, which you judge from what the work asks and how models describes those the profile offers: an exact value from its native options. A strong one for work that needs judgement, an efficient one for work whose steps are settled, a fast one for mechanical work; the most capable one only when the user asks for it or a lesser one got stuck. What the user says about models goes first. Needed when the profile offers several: without it nothing starts, and the refusal lists them. Confirmed before sending the first prompt."},
                     "permissions": {"type":["string","object"],"description":"An acp-adapter native launch permission profile: default, read_only, or a provider-specific custom object. The adapter validates the value; unsupported profiles fail before the first prompt. See acp-adapter's native launch permissions specification."},
                     "worktree": {"type": "string", "description": "A name for a new worktree of the folder's repository to work in, instead of the folder itself."},
                     "name": {"type": "string", "description": "A short initial name for the new session."},
@@ -397,8 +397,8 @@ pub async fn call(
         }
         "start_session" => {
             let prompt = text(arguments, "prompt")?;
-            let independent = flag(arguments, "independent")?;
-            let stays_in_scratch = flag(arguments, "stays_in_scratch")?;
+            let independent = flag(arguments, "independent")?.unwrap_or(false);
+            let stays_in_scratch = flag(arguments, "stays_in_scratch")?.unwrap_or(false);
             let agent = optional(arguments, "agent")?;
             let profile = optional(arguments, "profile")?;
             let cwd = match optional(arguments, "cwd")? {
@@ -563,11 +563,7 @@ pub async fn call(
             Ok(json!({"name":name}).to_string())
         }
         "wait_for_user" => {
-            let waiting = match &arguments["waiting"] {
-                Value::Null => true,
-                Value::Bool(waiting) => *waiting,
-                _ => return Err("`waiting` is true or false".into()),
-            };
+            let waiting = flag(arguments, "waiting")?.unwrap_or(true);
             adroit.await_user(caller, waiting).await?;
             Ok(json!({"waiting_after_this_turn":waiting}).to_string())
         }
@@ -670,11 +666,14 @@ pub(crate) fn optional<'a>(arguments: &'a Value, key: &str) -> Result<Option<&'a
     }
 }
 
-/// A boolean argument, false when left out.
-fn flag(arguments: &Value, key: &str) -> Result<bool, String> {
+/// A boolean argument, if given. A client that does not know the argument from
+/// the tool's schema sends its value as text.
+pub(crate) fn flag(arguments: &Value, key: &str) -> Result<Option<bool>, String> {
     match arguments.get(key) {
-        None | Some(Value::Null) => Ok(false),
-        Some(Value::Bool(value)) => Ok(*value),
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(value)) => Ok(Some(*value)),
+        Some(Value::String(value)) if value == "true" => Ok(Some(true)),
+        Some(Value::String(value)) if value == "false" => Ok(Some(false)),
         Some(_) => Err(format!("`{key}` is true or false")),
     }
 }
@@ -1176,6 +1175,42 @@ pub(crate) mod tests {
         .await
         .unwrap_err();
         assert_eq!(refused, "`stays_in_scratch` is true or false");
+    }
+
+    #[tokio::test]
+    async fn a_true_or_false_sent_as_text_is_taken_as_the_boolean_it_names() {
+        let fake = Fake::default();
+        for stays in ["true", "false"] {
+            run(
+                &fake,
+                "start_session",
+                json!({"cwd":"/src/target","prompt":"Work","stays_in_scratch":stays}),
+            )
+            .await
+            .unwrap();
+            run(&fake, "wait_for_user", json!({"waiting":stays}))
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            fake.asked
+                .borrow()
+                .iter()
+                .filter(|asked| !asked.starts_with("request "))
+                .collect::<Vec<_>>(),
+            [
+                "start /src/target default None stays_in_scratch",
+                "await user me true",
+                "start /src/target default None",
+                "await user me false",
+            ]
+        );
+        for wrong in [json!("yes"), json!(""), json!(1)] {
+            let refused = run(&fake, "wait_for_user", json!({"waiting":wrong}))
+                .await
+                .unwrap_err();
+            assert_eq!(refused, "`waiting` is true or false");
+        }
     }
 
     #[tokio::test]

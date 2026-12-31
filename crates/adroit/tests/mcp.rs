@@ -4,6 +4,8 @@
 mod common;
 #[path = "mcp/family.rs"]
 mod family;
+#[path = "mcp/models.rs"]
+mod models;
 #[path = "mcp/moving.rs"]
 mod moving;
 #[path = "mcp/terminal_tools.rs"]
