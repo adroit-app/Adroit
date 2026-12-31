@@ -137,6 +137,10 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         frame.toggle("sidebar", true);
         frame.sidebar.querySelector<HTMLInputElement>(".filter-field-input")?.focus();
         return;
+      case "tree.view":
+        frame.toggle("sidebar", true);
+        frame.sidebar.querySelector<HTMLButtonElement>(".view-toggle")?.click();
+        return;
       case "program.stop":
         return parts.stop?.(selectedRow(frame), area);
       case "session.move":

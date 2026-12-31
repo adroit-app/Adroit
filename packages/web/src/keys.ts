@@ -31,6 +31,7 @@ export type Action =
   | "server.restart"
   | "terminal_host.restart"
   | "tree.filter"
+  | "tree.view"
   | "picker.open"
   | "tab.next"
   | "tab.prev"
@@ -189,6 +190,7 @@ const AREAS: Readonly<Record<Area, Bindings>> = {
     h: "cursor.fold",
     ArrowLeft: "cursor.fold",
     "/": "tree.filter",
+    t: "tree.view",
     R: "session.rename",
   },
   content: {
@@ -595,6 +597,7 @@ const DOES: Readonly<Record<Action, string>> = {
   "terminal_host.restart":
     "Restart the terminal host of the machine selected in the tree, or else of the window, after asking, ending its terminals",
   "tree.filter": "Narrow the tree to what holds the words typed",
+  "tree.view": "Show the sessions as a list, or the tree again",
   "picker.open": "Go to a session, terminal, file, directory or action by name",
   "tab.next": "Show the next tab",
   "tab.prev": "Show the previous tab",

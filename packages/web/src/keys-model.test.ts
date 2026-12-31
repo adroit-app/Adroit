@@ -51,6 +51,7 @@ describe("sections", () => {
       listed.find((section) => section.title === title)?.actions.map((one) => one.action);
     expect(under("Sessions")).toContain("program.stop");
     expect(under("Tree")).toContain("tree.filter");
+    expect(under("Tree")).toContain("tree.view");
     expect(under("Panes")).toContain("pane.left");
     expect(under("Details")?.every((name) => name.startsWith("details."))).toBe(true);
   });

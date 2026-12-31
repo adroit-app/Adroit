@@ -549,6 +549,11 @@ describe("filtering", () => {
     expect(new Keys().press("/", "tree")).toEqual({ run: "tree.filter" });
     for (const area of AREA_NAMES) expect(new Keys().press("Mod+f", area)).toEqual({});
   });
+  it("shows the sessions as a list, or the tree again, with a key of the tree alone", () => {
+    expect(new Keys().press("t", "tree")).toEqual({ run: "tree.view" });
+    for (const area of AREA_NAMES)
+      if (area !== "tree") expect(new Keys().press("t", area)).toEqual({});
+  });
 });
 
 describe("pressable", () => {

@@ -548,6 +548,43 @@ export const AsAListOfSeveral: StoryObj = {
   },
 };
 
+/**
+ * The keys switch between the tree and the list, and stay on the session
+ * they were on: a child folded away in the tree goes to its parent, and a
+ * row the list lacks to the session shown. The menu offers the switch too.
+ */
+export const SwitchingKeepsTheCursor: StoryObj = {
+  render: () => page(280, ["workstation"]).frame.element,
+  play: async ({ canvasElement }) => {
+    const pressT = (key: string) => {
+      const row = canvasElement.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+      if (!row) throw new Error(`no row ${key}`);
+      row.focus();
+      row.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "t", bubbles: true, cancelable: true }),
+      );
+    };
+    const on = () =>
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement.dataset.key
+        : undefined;
+    const listing = () => canvasElement.querySelector<HTMLElement>(".part-toggles")?.hidden;
+    pressT("session:k7f3");
+    expect(listing()).toBe(true);
+    expect(on()).toBe("session:k7f3");
+    pressT("session:n3vb");
+    expect(listing()).toBe(false);
+    expect(on()).toBe("session:k7f3");
+    pressT(`workspace:${APP}`);
+    expect(listing()).toBe(true);
+    expect(on()).toBe("session:k7f3");
+    canvasElement.querySelector<HTMLElement>('[aria-label="More for every environment"]')?.click();
+    const offered = within(document.body).getByRole("menuitem", { name: /Show as a tree/ });
+    expect(offered.textContent).toContain("t");
+    await userEvent.keyboard("{Escape}");
+  },
+};
+
 /** The menu over every environment. */
 export const EveryEnvironmentMenu: StoryObj = {
   render: () => page(420, ["Default", "Work"]).frame.element,

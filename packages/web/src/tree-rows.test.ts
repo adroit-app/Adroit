@@ -4,6 +4,7 @@ import {
   headingNote,
   listRows,
   machineName,
+  managerOf,
   needing,
   sessionCrumbs,
   sessionName,
@@ -795,6 +796,17 @@ describe("the sessions one manages", () => {
       session({ id: "b", code: "bbbb", started: 1, ...managedBy("aaaa") }),
     ]);
     expect(outline(rows).filter((line) => line.includes("session "))).toHaveLength(2);
+  });
+
+  it("name the one managing each as the rows stand, and none once it is closed", () => {
+    const [parent, child, grandchild] = family;
+    if (!parent || !child || !grandchild) throw new Error("no family");
+    expect(managerOf(family, "b")?.id).toBe("a");
+    expect(managerOf(family, "a")?.id).toBe("p");
+    expect(managerOf(family, "p")).toBeUndefined();
+    expect(managerOf(family, "x")).toBeUndefined();
+    const closed: Session = { ...parent, running: false, state: "stopped" };
+    expect(managerOf([closed, child, grandchild], "a")).toBeUndefined();
   });
 });
 
