@@ -11,7 +11,7 @@
     "@adroit/chat": "workspace:*",
     "@adroit/link": "workspace:*",
     "@adroit/term": "workspace:*",
-    "@tabler/icons": "3.61.0",
+    "@tabler/icons": "3.63.0",
     "@tauri-apps/api": "2.13.0"
   }
 }
