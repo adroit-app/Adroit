@@ -248,10 +248,14 @@ impl Sessions {
         self.resolve(id)
             .ok()
             .and_then(|id| self.record(&id))
-            .is_some_and(|record| {
-                self.groups()
-                    .is_some_and(|groups| groups.place(Path::new(&record.cwd)).is_some())
-            })
+            .is_some_and(|record| self.folder_in_scratch(Path::new(&record.cwd)))
+    }
+
+    /// Whether the folder `cwd` is one nobody chose as a place for work: in
+    /// scratch, or a temporary folder outside any repository.
+    pub fn folder_in_scratch(&self, cwd: impl AsRef<Path>) -> bool {
+        self.groups()
+            .is_some_and(|groups| groups.place(cwd.as_ref()).is_some())
     }
 
     /// Whether the session `id` is closed, or released to another client.

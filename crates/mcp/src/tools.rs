@@ -32,6 +32,9 @@ pub struct StartSession<'a> {
     pub base: Option<&'a str>,
     /// Answers to the user alone, rather than to the session starting it.
     pub independent: bool,
+    /// The caller, in scratch, means to stay there while the child works in
+    /// a repository.
+    pub stays_in_scratch: bool,
 }
 
 /// Where the calling session is to go on.
@@ -191,6 +194,7 @@ pub fn tools() -> Value {
                     "worktree": {"type": "string", "description": "A name for a new worktree of the folder's repository to work in, instead of the folder itself."},
                     "name": {"type": "string", "description": "A short initial name for the new session."},
                     "independent": {"type": "boolean", "description": "True for work the user wants to follow apart from this conversation: it is not your child, does not answer to you and is not reported to you. False when left out."},
+                    "stays_in_scratch": {"type": "boolean", "description": "Only for a session in scratch whose conversation spans several repositories, or whose child's work is in a different context than this conversation: true starts the child in its folder while this session stays in scratch. Without it, a session in scratch is told to move with move_session first."},
                     "base": {"type": "string", "description": "The revision for the new worktree, in its version-control provider's syntax. Requires worktree."},
                 },
                 "required": ["prompt"],
@@ -393,11 +397,8 @@ pub async fn call(
         }
         "start_session" => {
             let prompt = text(arguments, "prompt")?;
-            let independent = match arguments.get("independent") {
-                None | Some(Value::Null) => false,
-                Some(Value::Bool(independent)) => *independent,
-                Some(_) => return Err("`independent` is true or false".into()),
-            };
+            let independent = flag(arguments, "independent")?;
+            let stays_in_scratch = flag(arguments, "stays_in_scratch")?;
             let agent = optional(arguments, "agent")?;
             let profile = optional(arguments, "profile")?;
             let cwd = match optional(arguments, "cwd")? {
@@ -424,6 +425,7 @@ pub async fn call(
                     name: optional(arguments, "name")?,
                     base: optional(arguments, "base")?,
                     independent,
+                    stays_in_scratch,
                 })
                 .await?;
             let id = &started.session;
@@ -668,6 +670,15 @@ pub(crate) fn optional<'a>(arguments: &'a Value, key: &str) -> Result<Option<&'a
     }
 }
 
+/// A boolean argument, false when left out.
+fn flag(arguments: &Value, key: &str) -> Result<bool, String> {
+    match arguments.get(key) {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(format!("`{key}` is true or false")),
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::cell::RefCell;
@@ -723,11 +734,15 @@ pub(crate) mod tests {
                 name,
                 base,
                 independent,
+                stays_in_scratch,
             } = choices;
             let agent = agent.unwrap_or("default");
             let mut description = format!("start {cwd} {agent} {worktree:?}");
             if independent {
                 description.push_str(" independent");
+            }
+            if stays_in_scratch {
+                description.push_str(" stays_in_scratch");
             }
             if profile.is_some() {
                 description.push_str(&format!(" profile={profile:?}"));
@@ -1115,6 +1130,52 @@ pub(crate) mod tests {
             fake.asked.borrow()[0],
             "start /src/target default None independent"
         );
+    }
+
+    #[tokio::test]
+    async fn a_session_in_scratch_says_whether_it_stays_there_when_it_starts_a_child() {
+        let fake = Fake::default();
+        run(
+            &fake,
+            "start_session",
+            json!({"cwd":"/src/target","prompt":"Work","stays_in_scratch":true}),
+        )
+        .await
+        .unwrap();
+        run(
+            &fake,
+            "start_session",
+            json!({"cwd":"/src/target","prompt":"Work","stays_in_scratch":false}),
+        )
+        .await
+        .unwrap();
+        run(
+            &fake,
+            "start_session",
+            json!({"cwd":"/src/target","prompt":"Work","stays_in_scratch":null}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            fake.asked
+                .borrow()
+                .iter()
+                .filter(|asked| asked.starts_with("start "))
+                .collect::<Vec<_>>(),
+            [
+                "start /src/target default None stays_in_scratch",
+                "start /src/target default None",
+                "start /src/target default None",
+            ]
+        );
+        let refused = run(
+            &fake,
+            "start_session",
+            json!({"cwd":"/src/target","prompt":"Work","stays_in_scratch":"yes"}),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(refused, "`stays_in_scratch` is true or false");
     }
 
     #[tokio::test]

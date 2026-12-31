@@ -21,13 +21,13 @@ They also ask it to stay free for the user to talk to: simple work stays in
 the conversation, with the agent's own subagents for its parts, while work that
 is complex or takes long goes to a child, also when it continues the
 conversation. A session whose conversation turns out to be about one repository,
-above all one in scratch, is asked to move there, and to stay and start children
-when the work spans several. Work in a different context, or in another
-repository than the conversation is about, goes to a
-session already on it or to a new one where the work belongs. The user is told
-where the work continues. A child does the work it was given itself. They tell
-a session how to manage the [children](families.md) it starts, and a child to
-answer to its parent.
+above all one in scratch, is asked to move there before it starts children in
+it, and to stay and start children when the work spans several. Work in a
+different context, or in another repository than the conversation is about,
+goes to a session already on it or to a new one where the work belongs. The
+user is told where the work continues. A child does the work it was given
+itself. They tell a session how to manage the [children](families.md) it
+starts, and a child to answer to its parent.
 They remain separate from the user's messages. Agents without that channel
 continue to receive the MCP server's instructions.
 
@@ -135,6 +135,12 @@ new worktree. The revision uses the owning version-control provider's syntax.
 A base without a new worktree, or an invalid name, refuses the start before
 creating a launch. The initial name is agent-provided and preserves any name
 the user gives the session.
+
+A session in [scratch](scratch.md) is refused a child in a folder outside
+scratch, or in a new worktree of one, until it has moved there or says with
+`stays_in_scratch` that it stays, as when the work spans several repositories.
+Nothing starts on a refusal. A child in scratch, and any child of a session
+that is not in scratch, start as before.
 
 A started session is listed in Adroit without opening a tab or moving a
 window; the user opens it from the list.
