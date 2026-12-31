@@ -493,9 +493,16 @@ impl Adroit for Machine {
             name,
             base,
             independent,
+            stays_in_scratch,
         } = choices;
         if !self.preferences()?.enabled {
             return Err("starting sessions through MCP is disabled in delegation settings".into());
+        }
+        let sessions = &self.shared.sessions;
+        if !stays_in_scratch && sessions.in_scratch(&self.own) && !sessions.folder_in_scratch(cwd) {
+            return Err(format!(
+                "this session works in scratch, and {cwd} is outside it. If this conversation is about the work there, call `move_session` with that folder first, end the turn, and start the child after the move. If the conversation spans several repositories, or the child's work is in a different context than this conversation, call `start_session` again with `stays_in_scratch` true."
+            ));
         }
         let launch = adroit_protocol::sessions::Launch {
             cwd: cwd.into(),

@@ -226,6 +226,76 @@ async fn a_move_that_cannot_be_made_is_refused_in_the_tools_answer() {
 }
 
 #[tokio::test]
+async fn an_agent_in_scratch_is_told_to_move_before_it_starts_a_child_in_a_repository() {
+    let machine = Machine::run().await;
+    let scratch = machine.folder("somewhere");
+    let project = machine.folder("project");
+    jj(&project, &["git", "init", "--colocate"]);
+    let id = machine.start_in(&scratch).await;
+    let mut tools = machine.tools(&id);
+
+    for arguments in [
+        json!({"cwd":project, "prompt":"begin"}),
+        json!({"cwd":project, "prompt":"begin", "worktree":"fix"}),
+        json!({"cwd":project, "prompt":"begin", "independent":true}),
+    ] {
+        let (reply, failed) = tools.call("start_session", arguments.clone()).await;
+        assert!(failed, "{arguments}: {reply}");
+        assert!(reply.contains("move_session"), "{arguments}: {reply}");
+        assert!(reply.contains("stays_in_scratch"), "{arguments}: {reply}");
+    }
+    let listed = machine
+        .ask(
+            "sessions",
+            serde_json::to_value(adroit_protocol::sessions::SessionsRequest::List).unwrap(),
+        )
+        .await;
+    assert_eq!(listed["sessions"].as_array().unwrap().len(), 1, "{listed}");
+
+    let child = read(
+        tools
+            .call(
+                "start_session",
+                json!({"cwd":project, "prompt":"begin", "stays_in_scratch":true}),
+            )
+            .await,
+    );
+    assert_eq!(child["cwd"], project.to_str().unwrap());
+    assert_eq!(child["child"], true);
+}
+
+#[tokio::test]
+async fn an_agent_in_scratch_starts_a_child_in_scratch_as_one_in_a_repository_starts_any() {
+    let machine = Machine::run().await;
+    let scratch = machine.folder("somewhere");
+    let project = machine.folder("project");
+    jj(&project, &["git", "init", "--colocate"]);
+    let elsewhere = machine.folder("elsewhere");
+    jj(&elsewhere, &["git", "init", "--colocate"]);
+
+    let test = machine.folder("somewhere/test");
+    let in_scratch = machine.start_in(&scratch).await;
+    let mut tools = machine.tools(&in_scratch);
+    let child = read(tools.call("start_session", json!({"prompt":"begin"})).await);
+    assert_eq!(child["cwd"], scratch.to_str().unwrap());
+    let child = read(
+        tools
+            .call("start_session", json!({"cwd":test, "prompt":"begin"}))
+            .await,
+    );
+    assert_eq!(child["cwd"], test.to_str().unwrap());
+
+    let in_project = machine.start_in(&project).await;
+    let mut tools = machine.tools(&in_project);
+    let child = read(
+        tools
+            .call("start_session", json!({"cwd":elsewhere, "prompt":"begin"}))
+            .await,
+    );
+    assert_eq!(child["cwd"], elsewhere.to_str().unwrap());
+}
+
+#[tokio::test]
 async fn a_worktree_made_for_a_failed_move_goes_unless_something_was_done_in_it() {
     for (name, stays) in [("refused", false), ("refused-with-notes", true)] {
         let machine = Machine::run().await;

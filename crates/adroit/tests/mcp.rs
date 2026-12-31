@@ -184,7 +184,7 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
     std::fs::write(
         state.join("sessions/calling.json"),
         json!({
-            "id": "calling", "agent": "fake", "cwd": dir.path(),
+            "id": "calling", "agent": "fake", "cwd": project,
             "started": u64::MAX, "pid": std::process::id(), "mcp_secret": secret,
         })
         .to_string(),
@@ -334,7 +334,7 @@ async fn an_agent_starts_a_session_reads_it_lists_it_and_stops_it() {
         "later working copy\n"
     );
     let opened_by =
-        json!({"code": listed[1]["code"], "session": "calling", "name": null, "cwd": dir.path()});
+        json!({"code": listed[1]["code"], "session": "calling", "name": null, "cwd": project});
     assert_eq!(
         serde_json::from_str::<Value>(&started).unwrap(),
         json!({"id":id,"code":code,"name":"Investigate retry 日本語","cwd":cwd,"child":false,"taken_up":true})
@@ -451,9 +451,9 @@ async fn explicit_models_are_native_choices_and_fallbacks_receive_no_first_promp
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    std::fs::write(state.join("sessions/calling.json"),json!({"id":"calling","agent":"choose","cwd":dir.path(),"started":u64::MAX,"pid":std::process::id(),"mcp_secret":secret}).to_string()).unwrap();
-    let mut mcp = Mcp::run(&state, &secret);
     let project = dir.path().join("project");
+    std::fs::write(state.join("sessions/calling.json"),json!({"id":"calling","agent":"choose","cwd":project,"started":u64::MAX,"pid":std::process::id(),"mcp_secret":secret}).to_string()).unwrap();
+    let mut mcp = Mcp::run(&state, &secret);
     jj(dir.path(), &["git", "init", "--colocate", "project"]);
     std::fs::write(project.join("model-context"), "offered by base\n").unwrap();
     jj(&project, &["describe", "-m", "model context base"]);
