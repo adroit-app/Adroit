@@ -107,6 +107,8 @@ export type TreeRow =
       nested?: true;
       /** The worktree it is in, where a workspace lists it. */
       within?: string;
+      /** Where it is, where the list says that under its name. */
+      where?: Where;
     }
   | {
       kind: "file";
@@ -161,15 +163,34 @@ export type TreeRow =
       from?: { name: string; path: string };
       /** The worktree it is in, where a workspace lists it. */
       within?: string;
-      /** Where it works, where the list says that under its name: its workspace's name, its worktree's where that differs, and its folder. */
-      where?: { workspace: string; worktree?: string; path: string };
+      /** Where it works, where the list says that under its name. */
+      where?: Where;
       /** What the session that manages it is called, or its code where it is not known here. */
       parent?: string;
       /** Listed under the session that manages it. */
       nested?: true;
+      /** The last of the sessions listed under its parent. */
+      last?: true;
+      /** What the list puts right under it, and whether that is shown. */
+      under?: Under;
       /** Where a new session beside this one starts; a scratch one's starts in scratch. */
       startIn?: string;
     };
+
+/** A place as the list names it: its workspace's name, its worktree's where that differs, and its folder. */
+export interface Where {
+  workspace: string;
+  worktree?: string;
+  path: string;
+}
+
+/** What hangs under a session in the list: the sessions it manages and the terminals and editors opened from it, by count. */
+export interface Under {
+  sessions: number;
+  terminals: number;
+  editors: number;
+  open: boolean;
+}
 
 /** What each workspace lists under it, which the user may hide. */
 export const PARTS = ["files", "sessions", "terminals", "editors", "worktrees"] as const;
@@ -323,23 +344,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
   // With the sessions hidden, the terminals opened from them are listed by their folder.
   const codes = new Set(shows("sessions") ? placed.map((session) => session.code) : []);
   const found = new Set(placed.filter((session) => finds(session, words)));
-  const foundCodes = new Set([...found].map((session) => session.code));
-  const held = new Map<string, Terminal[]>();
-  const loose: Terminal[] = [];
-  for (const terminal of options.terminals ?? []) {
-    if (terminal.scratch?.temporary && !terminal.running) continue;
-    const owner =
-      terminal.session !== undefined && codes.has(terminal.session) ? terminal.session : undefined;
-    if (!findsTerminal(terminal, words) && !(owner !== undefined && foundCodes.has(owner)))
-      continue;
-    if (owner === undefined)
-      loose.push(
-        terminal.scratch
-          ? { ...terminal, workspace: terminal.scratch.root, worktree: terminal.scratch.directory }
-          : terminal,
-      );
-    else held.set(owner, [...(held.get(owner) ?? []), terminal]);
-  }
+  const { held, loose } = holdTerminals(options.terminals ?? [], words, codes, found);
   const kept = placed.filter(
     (session) => found.has(session) || (session.code !== undefined && held.has(session.code)),
   );
@@ -354,48 +359,8 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
     waiting: kept.filter((session) => sessionState(session) === "wait").length,
   });
   if (!environment) return rows;
-  /** The terminals of `listed`, then the editors, each under a heading of its own. */
-  const programGroups = (
-    depth: number,
-    prefix: string,
-    place: string,
-    listed: readonly Terminal[],
-    cwd: string | null,
-    also: (terminal: Terminal) => { session?: string; within?: string },
-    session?: string,
-  ) => {
-    for (const part of ["terminals", "editors"] as const) {
-      const programs = listed.filter((one) => (one.editor !== undefined) === (part === "editors"));
-      if (programs.length === 0 || !shows(part)) continue;
-      const key = `${prefix}${part}:${place}`;
-      const opened = open(key, true);
-      rows.push({
-        kind: "group",
-        depth,
-        key,
-        name: part === "editors" ? "Editors" : "Terminals",
-        count: programs.length,
-        running: runningIn({ sessions: [], terminals: programs }),
-        open: opened,
-        startTerminal: cwd,
-        ...(session === undefined ? {} : { session }),
-      });
-      if (!opened) continue;
-      for (const terminal of programs)
-        rows.push({
-          kind: "terminal",
-          depth: depth + 1,
-          key: `${prefix}terminal:${terminal.id}`,
-          id: terminal.id,
-          name: terminalName(terminal),
-          cwd: terminal.cwd,
-          running: terminal.running,
-          ...(terminal.address === undefined ? {} : { address: terminal.address }),
-          ...(terminal.editor === undefined ? {} : { editor: terminal.editor }),
-          ...(session === undefined ? also(terminal) : { session, nested: true }),
-        });
-    }
-  };
+  const drawing = { rows, open, shows };
+  const programGroups = (...rest: ProgramPlace) => programRows(drawing, ...rest);
   const { latest, managing, managed } = families(kept);
   /** What runs in a place of the tree: its sessions, its terminals and its editors. */
   const workRows = (
@@ -705,6 +670,98 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
   return rows;
 }
 
+/**
+ * The terminals to list: those the filter finds, and those opened from a
+ * session it finds. Each opened from a conversation of `codes` is held under
+ * that code; the rest are loose, a scratch one placed in its scratch folder.
+ * A temporary scratch terminal that ended is left out, as its session is.
+ */
+function holdTerminals(
+  terminals: readonly Terminal[],
+  words: string,
+  codes: ReadonlySet<string | undefined>,
+  found: ReadonlySet<Session>,
+): { held: Map<string, Terminal[]>; loose: Terminal[] } {
+  const foundCodes = new Set([...found].map((session) => session.code));
+  const held = new Map<string, Terminal[]>();
+  const loose: Terminal[] = [];
+  for (const terminal of terminals) {
+    if (terminal.scratch?.temporary && !terminal.running) continue;
+    const owner =
+      terminal.session !== undefined && codes.has(terminal.session) ? terminal.session : undefined;
+    if (!findsTerminal(terminal, words) && !(owner !== undefined && foundCodes.has(owner)))
+      continue;
+    if (owner === undefined)
+      loose.push(
+        terminal.scratch
+          ? { ...terminal, workspace: terminal.scratch.root, worktree: terminal.scratch.directory }
+          : terminal,
+      );
+    else held.set(owner, [...(held.get(owner) ?? []), terminal]);
+  }
+  return { held, loose };
+}
+
+/** The rows being made, and how they open and which parts they show. */
+interface Drawing {
+  rows: TreeRow[];
+  open: (key: string, first: boolean) => boolean;
+  shows: (part: Part) => boolean;
+}
+
+/**
+ * Where program rows go: their depth, the prefix and place of their keys, the
+ * terminals listed, the folder their buttons start a terminal in, what each
+ * row says besides, and the code of the conversation they were opened from.
+ */
+type ProgramPlace = [
+  depth: number,
+  prefix: string,
+  place: string,
+  listed: readonly Terminal[],
+  cwd: string | null,
+  also: (terminal: Terminal) => { session?: string; within?: string; where?: Where },
+  session?: string,
+];
+
+/** The terminals of `listed`, then the editors, each under a heading of its own. */
+function programRows(
+  { rows, open, shows }: Drawing,
+  ...[depth, prefix, place, listed, cwd, also, session]: ProgramPlace
+): void {
+  for (const part of ["terminals", "editors"] as const) {
+    const programs = listed.filter((one) => (one.editor !== undefined) === (part === "editors"));
+    if (programs.length === 0 || !shows(part)) continue;
+    const key = `${prefix}${part}:${place}`;
+    const opened = open(key, true);
+    rows.push({
+      kind: "group",
+      depth,
+      key,
+      name: part === "editors" ? "Editors" : "Terminals",
+      count: programs.length,
+      running: runningIn({ sessions: [], terminals: programs }),
+      open: opened,
+      startTerminal: cwd,
+      ...(session === undefined ? {} : { session }),
+    });
+    if (!opened) continue;
+    for (const terminal of programs)
+      rows.push({
+        kind: "terminal",
+        depth: depth + 1,
+        key: `${prefix}terminal:${terminal.id}`,
+        id: terminal.id,
+        name: terminalName(terminal),
+        cwd: terminal.cwd,
+        running: terminal.running,
+        ...(terminal.address === undefined ? {} : { address: terminal.address }),
+        ...(terminal.editor === undefined ? {} : { editor: terminal.editor }),
+        ...(session === undefined ? also(terminal) : { session, nested: true }),
+      });
+  }
+}
+
 /** The sessions of `kept` sorted by their start, the newest first. */
 function newest(kept: readonly Session[]): Session[] {
   return [...kept].sort((a, b) => b.started - a.started);
@@ -751,15 +808,25 @@ export function managerOf(sessions: readonly Session[], session: string): Sessio
 /**
  * The sessions of the environment as a flat list under its heading: those
  * whose agent runs, then those asleep or interrupted, the newest first in
- * each, with a child under its parent. Terminals and files are left to the
- * tree; the archive follows as the tree has it.
+ * each, with a child under its parent, and the terminals and editors opened
+ * from each under it, as the tree has them. The terminals and editors no
+ * listed session opened follow the sessions, each saying where it is. Files
+ * are left to the tree; the archive follows as the tree has it.
  */
 export function listRows(sessions: readonly Session[], options: TreeOptions): TreeRow[] {
   const words = options.filter.trim().toLowerCase();
   const turned = options.turned ?? new Map<string, boolean>();
   const open = (key: string, first: boolean) =>
     words === "" ? (turned.get(key) ?? first) : (options.narrowed?.get(key) ?? true);
-  const kept = listed(sessions).filter((session) => !isClosed(session) && finds(session, words));
+  const shows = (part: Part) => options.hidden?.has(part) !== true;
+  const placed = listed(sessions).filter((session) => !isClosed(session));
+  const found = new Set(placed.filter((session) => finds(session, words)));
+  // With the sessions hidden, the terminals opened from them are listed by their folder.
+  const codes = new Set(shows("sessions") ? placed.map((session) => session.code) : []);
+  const { held, loose } = holdTerminals(options.terminals ?? [], words, codes, found);
+  const kept = placed.filter(
+    (session) => found.has(session) || (session.code !== undefined && held.has(session.code)),
+  );
   const rows: TreeRow[] = [];
   const environment = open("environment", true);
   rows.push({
@@ -771,29 +838,50 @@ export function listRows(sessions: readonly Session[], options: TreeOptions): Tr
     waiting: kept.filter((session) => sessionState(session) === "wait").length,
   });
   if (!environment) return rows;
+  const drawing = { rows, open, shows };
   const { latest, managing, managed } = families(kept);
-  const top = kept.filter((one) => managing(one) === undefined);
-  const where = (session: Session): NonNullable<Extract<TreeRow, { kind: "session" }>["where"]> => {
-    const { scratch } = session;
-    if (scratch)
+  const top = shows("sessions") ? kept.filter((one) => managing(one) === undefined) : [];
+  const where = (one: Session | Terminal): Where | undefined => {
+    const { scratch } = one;
+    const path = one.cwd ?? one.worktree;
+    if (scratch && path)
       return {
         workspace: "Scratch",
         ...(scratch.directory === scratch.root ? {} : { worktree: baseName(scratch.directory) }),
-        path: session.cwd,
+        path,
       };
-    const known = options.worktrees?.get(session.workspace) ?? [];
+    if (!one.workspace || !one.worktree || !path) return undefined;
+    const known = options.worktrees?.get(one.workspace) ?? [];
     const worktree =
-      session.worktree === session.workspace
+      one.worktree === one.workspace
         ? undefined
-        : (known.find(({ path }) => path === session.worktree)?.name ??
-          worktreeName(session.workspace, session.worktree));
+        : (known.find(({ path }) => path === one.worktree)?.name ??
+          worktreeName(one.workspace, one.worktree));
     return {
-      workspace: baseName(session.workspace),
+      workspace: baseName(one.workspace),
       ...(worktree === undefined ? {} : { worktree }),
-      path: session.cwd,
+      path,
     };
   };
-  const sessionRows = (session: Session, depth: number, nested = false) => {
+  const sessionRows = (session: Session, depth: number, nested?: { last: boolean }) => {
+    const children = managed.get(session) ?? [];
+    // A conversation's terminals are listed under the latest of its sessions alone.
+    const programs =
+      session.code !== undefined && latest.get(session.code)?.id === session.id
+        ? (held.get(session.code) ?? [])
+        : [];
+    const count = (part: Part) =>
+      shows(part)
+        ? programs.filter((one) => (one.editor !== undefined) === (part === "editors")).length
+        : 0;
+    const under = {
+      sessions: children.length,
+      terminals: count("terminals"),
+      editors: count("editors"),
+    };
+    const hangs = under.sessions + under.terminals + under.editors > 0;
+    const opened = session.code === undefined || open(`under:${session.code}`, true);
+    const at = where(session);
     rows.push({
       kind: "session",
       depth,
@@ -806,17 +894,37 @@ export function listRows(sessions: readonly Session[], options: TreeOptions): Tr
       unread: session.unread === true,
       stage: stageOf(session),
       at: session.started,
-      where: where(session),
+      ...(at === undefined ? {} : { where: at }),
       ...(session.parent === undefined
         ? {}
         : { parent: calledBy(session.parent.code, latest.get(session.parent.code)) }),
-      ...(nested ? { nested } : {}),
+      ...(nested ? { nested: true } : {}),
+      ...(nested?.last ? { last: true } : {}),
+      ...(hangs ? { under: { ...under, open: opened } } : {}),
       ...(session.scratch ? {} : { startIn: session.worktree }),
     });
-    for (const child of managed.get(session) ?? []) sessionRows(child, depth + 1, true);
+    if (!opened) return;
+    for (const [at, child] of children.entries())
+      sessionRows(child, depth + 1, { last: at === children.length - 1 });
+    if (session.code !== undefined)
+      programRows(
+        drawing,
+        depth + 1,
+        "session-",
+        session.code,
+        programs,
+        session.cwd,
+        () => ({}),
+        session.code,
+      );
   };
   for (const tier of [top.filter((one) => one.running), top.filter((one) => !one.running)])
     for (const session of newest(tier)) sessionRows(session, 1);
+  programRows(drawing, 1, "", "list", loose, null, (terminal) => {
+    const at = where(terminal);
+    return at === undefined ? {} : { where: at };
+  });
+  if (!shows("sessions")) return rows;
   rows.push(
     ...archiveRows(
       archived(sessions).filter((session) => finds(session, words)),

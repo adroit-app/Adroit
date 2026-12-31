@@ -29,6 +29,8 @@ import {
   type TreeOptions,
   type TreeRow,
   treeRows,
+  type Under,
+  type Where,
   when,
 } from "./tree-rows.ts";
 import type { TreeView } from "./tree-view.ts";
@@ -125,11 +127,23 @@ export function newSessionHref(cwd?: string): string {
   return cwd === undefined ? "#/new" : `#/new/${encodeURIComponent(cwd)}`;
 }
 
+/** Where the sessions the list folds are kept between pages of the environment. */
+export interface KeptFolds {
+  kept(): ReadonlySet<string>;
+  keep(folded: ReadonlySet<string>): void;
+}
+
+/** The key under which what hangs under a session is turned open or folded in the list. */
+function underKey(code: string): string {
+  return `under:${code}`;
+}
+
 export function sidebar(
   now: () => number = Date.now,
   heading: Heading = { name: THIS_COMPUTER, seen: "here" },
   draft?: () => void,
   place: SidebarMachine = { at: (hash) => hash },
+  folds?: KeptFolds,
 ): Sidebar {
   const at = place.at;
   let headed = heading;
@@ -187,8 +201,21 @@ export function sidebar(
     // A window left during the press may never hear of its release.
     addEventListener("blur", over, { signal: press.signal });
   };
-  const turned = new Map<string, boolean>();
+  const turned = new Map<string, boolean>(
+    [...(folds?.kept() ?? [])].map((code) => [underKey(code), false]),
+  );
   const narrowed = new Map<string, boolean>();
+  const keepFolds = () => {
+    if (!folds) return;
+    const under = underKey("");
+    folds.keep(
+      new Set(
+        [...turned].flatMap(([key, open]) =>
+          !open && key.startsWith(under) ? [key.slice(under.length)] : [],
+        ),
+      ),
+    );
+  };
   let unfolded = false;
   let sessions: readonly Session[] = [];
   let shown: string | undefined;
@@ -304,6 +331,7 @@ export function sidebar(
   };
   const turn = (key: string, opened: boolean) => {
     (filtering() ? narrowed : turned).set(key, opened);
+    if (!filtering()) keepFolds();
     paint();
   };
   return {
@@ -356,9 +384,18 @@ export function sidebar(
       if (opened) for (const [key, open] of kept) if (!open) kept.delete(key);
       if (!opened)
         for (const row of list({}))
-          if (row.kind === "workspace" || (row.kind === "archive" && !row.period))
+          if (
+            row.kind === "workspace" ||
+            (row.kind === "archive" && !row.period) ||
+            (row.kind === "group" && row.depth === 1)
+          )
             kept.set(row.key, false);
-      if (!filtering()) unfolded = opened;
+          else if (row.kind === "session" && row.under && row.code !== undefined)
+            kept.set(underKey(row.code), false);
+      if (!filtering()) {
+        unfolded = opened;
+        keepFolds();
+      }
       paint();
     },
     unfold(workspace) {
@@ -436,23 +473,32 @@ function drawRow(
   turn: (key: string, opened: boolean) => void,
 ): HTMLElement {
   if (row.kind === "terminal") {
+    const code =
+      row.session !== undefined && !row.nested
+        ? [element("span", { className: "session-code" }, row.session)]
+        : [];
+    const name = element("span", { className: "list-row-name" }, row.name);
+    const ended = !row.running ? [element("span", { className: "list-row-meta" }, "Ended")] : [];
+    const badge =
+      row.editor !== undefined ? [element("span", { className: "agent-badge" }, row.editor)] : [];
     const link = element(
       "a",
       {
-        className: `list-row terminal${shown ? " shown" : ""}`,
+        className: `list-row terminal${shown ? " shown" : ""}${row.where ? " placed" : ""}`,
         href: row.address ?? at(`#/terminal/${encodeURIComponent(row.id)}`),
         title: [row.editor, row.cwd ?? row.id].filter(Boolean).join(" in "),
       },
       icon(row.editor !== undefined ? "code" : "terminal", 13),
-      ...(row.session !== undefined && !row.nested
-        ? [element("span", { className: "session-code" }, row.session)]
-        : []),
-      element("span", { className: "list-row-name" }, row.name),
-      ...inWorktree(row.within),
-      ...(!row.running ? [element("span", { className: "list-row-meta" }, "Ended")] : []),
-      ...(row.editor !== undefined
-        ? [element("span", { className: "agent-badge" }, row.editor)]
-        : []),
+      ...(row.where
+        ? [
+            element(
+              "span",
+              { className: "list-row-lines" },
+              element("span", { className: "list-row-line" }, ...code, name, ...ended),
+              element("span", { className: "list-row-line" }, placeOf(row.where), ...badge),
+            ),
+          ]
+        : [...code, name, ...inWorktree(row.within), ...ended, ...badge]),
     );
     indent(link, row.depth);
     link.dataset.key = row.key;
@@ -479,10 +525,15 @@ function drawRow(
     const name = element("span", { className: "list-row-name" }, row.name);
     const time = element("span", { className: "list-row-meta" }, when(row.at, now));
     const badge = element("span", { className: "agent-badge" }, row.agent);
+    const { under, code: conversation } = row;
+    const toggle =
+      under && conversation !== undefined
+        ? [underToggle(under, () => turn(underKey(conversation), !under.open))]
+        : [];
     const link = element(
       "a",
       {
-        className: `list-row session${shown ? " shown" : ""}${row.where ? " placed" : ""}`,
+        className: `list-row session${shown ? " shown" : ""}${row.where ? " placed" : ""}${row.nested ? " nested" : ""}${row.last ? " last" : ""}`,
         href: at(`#/session/${encodeURIComponent(row.id)}`),
         title: row.from === undefined && !row.nested ? row.id : `${row.id}, ${row.agent}`,
       },
@@ -493,18 +544,7 @@ function drawRow(
               "span",
               { className: "list-row-lines" },
               element("span", { className: "list-row-line" }, ...code, name, time),
-              element(
-                "span",
-                { className: "list-row-line" },
-                element(
-                  "span",
-                  { className: "list-row-meta list-row-place", title: `In ${row.where.path}` },
-                  row.where.worktree === undefined
-                    ? row.where.workspace
-                    : `${row.where.workspace} › ${row.where.worktree}`,
-                ),
-                badge,
-              ),
+              element("span", { className: "list-row-line" }, placeOf(row.where), ...toggle, badge),
             ),
           ]
         : [
@@ -530,6 +570,7 @@ function drawRow(
     link.dataset.key = row.key;
     link.dataset.session = row.id;
     link.dataset.kind = "session";
+    if (under) link.ariaExpanded = String(under.open);
     if (row.code !== undefined) link.dataset.conversation = row.code;
     link.dataset.stage = row.stage;
     if (row.stage === "closed")
@@ -817,6 +858,15 @@ const COUNTED = [
   ["editors", "code", "editor", "editors"],
 ] as const;
 
+/** Where a row of the list works, under its name: its workspace, and its worktree where that differs. */
+function placeOf(where: Where): HTMLElement {
+  return element(
+    "span",
+    { className: "list-row-meta list-row-place", title: `In ${where.path}` },
+    where.worktree === undefined ? where.workspace : `${where.workspace} › ${where.worktree}`,
+  );
+}
+
 /** The mark of a row that is in a worktree, which its title names. */
 function inWorktree(name: string | undefined): HTMLElement[] {
   if (name === undefined) return [];
@@ -858,7 +908,46 @@ function counts(drawn: readonly HTMLElement[]): HTMLElement[] {
 
 function indent(row: HTMLElement, depth: number): void {
   row.style.paddingLeft = `${8 + depth * STEP}px`;
+  row.style.setProperty("--depth", String(depth));
   row.dataset.depth = String(depth);
+}
+
+/** The button on a session's row in the list that hides what hangs under it or shows it again, saying how many of each. */
+function underToggle(under: Under, turn: () => void): HTMLElement {
+  const { open } = under;
+  const kinds = COUNTED.filter(([kind]) => under[kind] > 0);
+  const named = kinds.map(([kind, , one, many]) => {
+    const count = under[kind];
+    const called =
+      kind === "sessions" ? (count === 1 ? "child" : "children") : count === 1 ? one : many;
+    return `${count} ${called}`;
+  });
+  const what = `its ${new Intl.ListFormat("en").format(named)}`;
+  const button = element(
+    "button",
+    {
+      type: "button",
+      className: "fold-toggle",
+      title: open ? `Hide ${what}` : `Show ${what}`,
+      ariaLabel: open ? `Hide ${what}` : `Show ${what}`,
+    },
+    icon(open ? "chevron-down" : "chevron-right", 12),
+    ...kinds.map(([kind, mark]) =>
+      element(
+        "span",
+        { className: "fold-toggle-kind" },
+        icon(mark, 10),
+        element("span", { className: "fold-toggle-count" }, String(under[kind])),
+      ),
+    ),
+  );
+  button.addEventListener("click", (event) => {
+    // The row around it is a link to the session, which this does not open.
+    event.preventDefault();
+    event.stopPropagation();
+    turn();
+  });
+  return button;
 }
 
 function indented(row: HTMLElement, depth: number): HTMLElement {

@@ -2,8 +2,10 @@ import { init } from "@adroit/link";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { closeAsked, closeInsteadAsked } from "../src/close-all.ts";
+import type { DeviceStorage } from "../src/device.ts";
 import { element } from "../src/dom.ts";
 import { deleteArchivedAsked, deleteSessionAsked } from "../src/forget.ts";
+import { keepFolds, keptFolds } from "../src/list-folds.ts";
 import { addPrompts, askDialog, environmentDialog, machineDialog } from "../src/machine-add.ts";
 import { bindKeys, type Row } from "../src/page-keys.ts";
 import { revealLabel } from "../src/row-menu.ts";
@@ -136,28 +138,42 @@ const PLACES: Places = {
   ]),
 };
 
-function tree(name: string, log: (text: string) => void, others: readonly string[] = []) {
+function tree(
+  name: string,
+  log: (text: string) => void,
+  others: readonly string[] = [],
+  storage?: DeviceStorage,
+) {
   rememberAgentLabels({ op: "agents", agents: ["claude"], labels: { claude: "Claude Code" } });
-  return sidebar(() => NOW, { name }, undefined, {
-    at: (hash) => hash,
-    open: (hash) => log(`Show ${hash}`),
-    hideFolder: (path) => log(`Remove ${path}`),
-    elsewhere: () => others.map((one) => ({ key: one, name: one })),
-    moveFolder: (path, to) => log(`Move ${path} to ${to}`),
-    closeAll: (folder, closes) =>
-      askDialog(closeAsked(folder, closes), () => log(`Closed ${JSON.stringify(closes)}`)),
-    deleteArchived: (which, ids) =>
-      askDialog(deleteArchivedAsked(which, ids.length), () => log(`Deleted ${ids.join(", ")}`)),
-    deleteWorktree: (path, called, closes) =>
-      askDialog(deleteWorktreeAsked(called, closes), () => log(`Delete ${path}`)),
-    addWorkspace: () => log(`Add a workspace to ${name}`),
-    openFile: (path, where) => log(`Edit ${path} ${where === "tab" ? "in a new tab" : "here"}`),
-  });
+  return sidebar(
+    () => NOW,
+    { name },
+    undefined,
+    {
+      at: (hash) => hash,
+      open: (hash) => log(`Show ${hash}`),
+      hideFolder: (path) => log(`Remove ${path}`),
+      elsewhere: () => others.map((one) => ({ key: one, name: one })),
+      moveFolder: (path, to) => log(`Move ${path} to ${to}`),
+      closeAll: (folder, closes) =>
+        askDialog(closeAsked(folder, closes), () => log(`Closed ${JSON.stringify(closes)}`)),
+      deleteArchived: (which, ids) =>
+        askDialog(deleteArchivedAsked(which, ids.length), () => log(`Deleted ${ids.join(", ")}`)),
+      deleteWorktree: (path, called, closes) =>
+        askDialog(deleteWorktreeAsked(called, closes), () => log(`Delete ${path}`)),
+      addWorkspace: () => log(`Add a workspace to ${name}`),
+      openFile: (path, where) => log(`Edit ${path} ${where === "tab" ? "in a new tab" : "here"}`),
+    },
+    storage && {
+      kept: () => keptFolds(storage, name),
+      keep: (folded) => keepFolds(storage, name, folded),
+    },
+  );
 }
 
 let bound: AbortController | undefined;
 
-function page(width: number, names: readonly string[], storage?: Storage) {
+function page(width: number, names: readonly string[], storage?: DeviceStorage) {
   const frame = shell();
   frame.sidebar.style.setProperty("--panel-width", `${width}px`);
   const told = element("output", { className: "center-content" });
@@ -165,7 +181,7 @@ function page(width: number, names: readonly string[], storage?: Storage) {
     told.textContent = text;
   };
   const others = (name: string) => names.filter((one) => one !== name);
-  const environments = new Map(names.map((name) => [tree(name, log, others(name)), name]));
+  const environments = new Map(names.map((name) => [tree(name, log, others(name), storage), name]));
   const made = [...environments.keys()];
   const all = sidebarFrame({
     ...(storage ? { storage } : {}),
@@ -514,10 +530,49 @@ export const AsAList: StoryObj = {
       "session:r5tn",
       "session:h4xz",
     ]);
-    expect(canvasElement.querySelector<HTMLElement>(".part-toggles")?.hidden).toBe(true);
+    expect(keysOf(canvasElement, '[data-kind="terminal"], [data-kind="group"]')).toEqual([
+      "session-editors:k7f3",
+      "session-terminal:t1",
+      "terminals:list",
+      "terminal:t2",
+      "terminal:t3",
+      "terminal:t4",
+      "editors:list",
+      "terminal:e1",
+      "terminal:e3",
+      "terminal:e2",
+    ]);
+    const place = (key: string) =>
+      canvasElement.querySelector(`[data-key="${CSS.escape(key)}"] .list-row-place`)?.textContent;
+    expect(place("terminal:t2")).toBe("bookshop › keep-the-cart");
+    expect(place("terminal:t3")).toBe("weather-map");
+    expect(place("session-terminal:t1")).toBeUndefined();
+    const toggles = () =>
+      [...canvasElement.querySelectorAll<HTMLElement>(".part-toggle")]
+        .filter((one) => !one.hidden)
+        .map((one) => one.ariaLabel);
+    expect(toggles()).toEqual(["Hide sessions", "Hide terminals", "Hide editors"]);
     expect(canvasElement.querySelector('[aria-label="Show as a tree"]')).not.toBeNull();
+    // With the sessions hidden, the list holds the terminals and editors by their folders, as the tree does.
+    canvasElement.querySelector<HTMLElement>('[aria-label="Hide sessions"]')?.click();
+    expect(listedSessions(canvasElement)).toEqual([]);
+    expect(keysOf(canvasElement, '[data-kind="group"], [data-kind="archive"]')).toEqual([
+      "terminals:list",
+      "editors:list",
+    ]);
+    expect(keysOf(canvasElement, '[data-kind="terminal"]')).toContain("terminal:t1");
+    expect(place("terminal:t1")).toBe("bookshop");
+    expect(toggles()).toEqual(["Show sessions", "Hide terminals", "Hide editors"]);
+    canvasElement.querySelector<HTMLElement>('[aria-label="Show sessions"]')?.click();
+    expect(listedSessions(canvasElement)).toContain("session:k7f3");
   },
 };
+
+/** The keys of the rows `selector` picks out of the trees, in their order. */
+const keysOf = (canvas: HTMLElement, selector: string) =>
+  [...canvas.querySelectorAll<HTMLElement>(`.sidebar-trees :is(${selector})`)].map(
+    (row) => row.dataset.key,
+  );
 
 /** The list keeps only what the filter finds, the archive opened, as the tree does. */
 export const AsAListFiltered: StoryObj = {
@@ -568,7 +623,8 @@ export const SwitchingKeepsTheCursor: StoryObj = {
       document.activeElement instanceof HTMLElement
         ? document.activeElement.dataset.key
         : undefined;
-    const listing = () => canvasElement.querySelector<HTMLElement>(".part-toggles")?.hidden;
+    const listing = () =>
+      canvasElement.querySelector<HTMLElement>(".view-toggle")?.ariaPressed === "true";
     pressT("session:k7f3");
     expect(listing()).toBe(true);
     expect(on()).toBe("session:k7f3");
@@ -584,6 +640,86 @@ export const SwitchingKeepsTheCursor: StoryObj = {
     await userEvent.keyboard("{Escape}");
   },
 };
+
+/**
+ * A child in the list hangs off its parent, whose row folds its children
+ * away with `h` and shows them again with `l`, or by its button, which says
+ * how many there are. Another page with the same storage keeps them folded.
+ */
+export const FoldingChildrenInTheList: StoryObj = {
+  render: () => {
+    FOLDS.clear();
+    return page(280, ["workstation"], memory(FOLDS)).frame.element;
+  },
+  play: async ({ canvasElement }) => {
+    const press = (key: string, on: string) => {
+      const row = canvasElement.querySelector<HTMLElement>(`[data-key="${CSS.escape(on)}"]`);
+      if (!row) throw new Error(`no row ${on}`);
+      row.focus();
+      row.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    };
+    const parent = () => canvasElement.querySelector<HTMLElement>('[data-key="session:k7f3"]');
+    const toggle = () => parent()?.querySelector<HTMLElement>(".fold-toggle");
+    const focused = () =>
+      document.activeElement instanceof HTMLElement ? document.activeElement.dataset.key : "";
+    const counts = () =>
+      [...(toggle()?.querySelectorAll(".fold-toggle-count") ?? [])].map((one) => one.textContent);
+    const editor = () => canvasElement.querySelector('[data-key="session-terminal:t1"]');
+    canvasElement.querySelector<HTMLElement>('[aria-label="Show as a list"]')?.click();
+    expect(listedSessions(canvasElement)).toContain("session:n3vb");
+    expect(canvasElement.querySelector('[data-key="session:n3vb"]')?.classList).toContain("nested");
+    expect(editor()).not.toBeNull();
+    expect(parent()?.ariaExpanded).toBe("true");
+    expect(toggle()?.getAttribute("aria-label")).toBe("Hide its 1 child and 1 editor");
+    expect(counts()).toEqual(["1", "1"]);
+    press("h", "session:k7f3");
+    expect(listedSessions(canvasElement)).not.toContain("session:n3vb");
+    expect(editor()).toBeNull();
+    expect(parent()?.ariaExpanded).toBe("false");
+    expect(toggle()?.getAttribute("aria-label")).toBe("Show its 1 child and 1 editor");
+    expect(counts()).toEqual(["1", "1"]);
+    expect(focused()).toBe("session:k7f3");
+    press("l", "session:k7f3");
+    expect(listedSessions(canvasElement)).toContain("session:n3vb");
+    expect(editor()).not.toBeNull();
+    expect(focused()).toBe("session:k7f3");
+    // The keys reach the row from its button too: l opens the session rather than folding it.
+    toggle()?.focus();
+    toggle()?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "l", bubbles: true, cancelable: true }),
+    );
+    expect(listedSessions(canvasElement)).toContain("session:n3vb");
+    expect(canvasElement.querySelector(".center-content")?.textContent).toBe("Show #/session/k7f3");
+    // Any other button of a row is its own: Enter on the environment's More opens its menu.
+    const more = canvasElement.querySelector<HTMLElement>(
+      '[data-key="environment"] [title="More"]',
+    );
+    more?.focus();
+    more?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    expect(within(document.body).queryAllByRole("menuitem", { name: /Fold/ })).not.toHaveLength(0);
+    await userEvent.keyboard("{Escape}");
+    expect(canvasElement.querySelector('[data-key="environment"]')?.ariaExpanded).toBe("true");
+    toggle()?.click();
+    expect(listedSessions(canvasElement)).not.toContain("session:n3vb");
+    expect(canvasElement.querySelector(".center-content")?.textContent).toBe("Show #/session/k7f3");
+    press("h", "session:k7f3");
+    expect(focused()).toBe("environment");
+    const again = page(280, ["workstation"], memory(FOLDS)).frame.element;
+    expect(listedSessions(again)).toContain("session:k7f3");
+    expect(listedSessions(again)).not.toContain("session:n3vb");
+  },
+};
+
+/** What the page keeps between its openings in a story, in place of the browser's storage. */
+const FOLDS = new Map<string, string>();
+function memory(kept: Map<string, string>): DeviceStorage {
+  return {
+    getItem: (key) => kept.get(key) ?? null,
+    setItem: (key, value) => void kept.set(key, value),
+  };
+}
 
 /** The menu over every environment. */
 export const EveryEnvironmentMenu: StoryObj = {

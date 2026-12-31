@@ -21,6 +21,9 @@ const PART_ICONS: Readonly<Record<Part, IconName>> = {
   worktrees: "git-branch",
 };
 
+/** The parts the list shows too, whose toggles stay while it is shown. */
+const LISTED: readonly Part[] = ["sessions", "terminals", "editors"];
+
 /** What the menu over every environment does. */
 export interface EveryEnvironment {
   /** Finds a session or a folder to work in. */
@@ -77,9 +80,13 @@ export function sidebarFrame(does: EveryEnvironment): SidebarFrame {
       for (const one of listed) one.hide(hidden);
     });
     tell();
-    return toggle;
+    return { part, toggle };
   });
-  const parts = element("span", { className: "part-toggles" }, ...toggles);
+  const parts = element(
+    "span",
+    { className: "part-toggles" },
+    ...toggles.map(({ toggle }) => toggle),
+  );
   let view: TreeView = storage ? keptView(storage) : "tree";
   const views = element(
     "button",
@@ -90,8 +97,7 @@ export function sidebarFrame(does: EveryEnvironment): SidebarFrame {
     const listing = view === "list";
     views.ariaPressed = String(listing);
     views.title = views.ariaLabel = listing ? "Show as a tree" : "Show as a list";
-    // The list has no parts to leave out.
-    parts.hidden = listing;
+    for (const { part, toggle } of toggles) toggle.hidden = listing && !LISTED.includes(part);
   };
   views.addEventListener("click", () => {
     view = view === "list" ? "tree" : "list";

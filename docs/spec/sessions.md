@@ -124,13 +124,23 @@ the terminals and editors opened from it, which are listed among the workspace's
 the tree, which the window remembers. A workspace, a worktree and each list
 tell how many of each kind run in them.
 
-The tree can instead list the sessions of each environment flat: those whose
-agent runs first, then those asleep or interrupted, the newest first in each,
-with the folder each works in under its name and a child under its parent.
-Terminals, editors and files stay in the tree. The window remembers which of
-the two it shows. A key switches between them too, and the keys stay on the
-session they were on, or go to the nearest it has there: the parent it is
-folded under, the session shown, or the environment.
+The tree can instead be shown as a list. The two differ only in how they
+present the environment's work, not in what they tell of it: the list says
+of each session all the tree says, and lists the terminals and editors
+opened from it under it as the tree does. It puts the sessions flat under
+the environment's heading, those whose agent runs first, then those asleep
+or interrupted, the newest first in each, with the folder each works in
+under its name and a child under its parent, marked as one; the terminals
+and editors no listed session opened follow the sessions, each saying where
+it is. The files, which the tree lists by folder, it leaves out. A row of
+the list offers what the same row of the tree offers, in its menu, its
+buttons and its keys, and the parts the list shows can be left out of it as
+they can of the tree. What hangs
+under a session can be folded away, as the tree folds a row, and its row
+then says how many of each it hides; the window remembers which sessions
+are folded. The window remembers which of the two it shows. A key switches between them too,
+and the keys stay on the session they were on, or go to the nearest it has
+there: the parent it is folded under, the session shown, or the environment.
 
 The sessions, terminals or editors that run in a workspace, a worktree or the
 whole tree can be closed together, after the user confirms, those asleep,
