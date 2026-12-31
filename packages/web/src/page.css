@@ -569,8 +569,64 @@ button.list-row:hover {
 .state-glyph.fail.unread {
   color: var(--fail);
 }
-.list-row.placed > .state-glyph {
+.list-row.placed > .state-glyph,
+.list-row.terminal.placed > :first-child {
   margin-top: 3px;
+}
+/* A child in the list hangs off its parent's column by a line and a tick, as a tree draws one. */
+.list-row.placed {
+  position: relative;
+}
+.list-row.placed.nested::before,
+.list-row.placed.nested::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--depth) * 14px);
+  border: 0 solid var(--line-strong, var(--line));
+  pointer-events: none;
+}
+.list-row.placed.nested::before {
+  top: 0;
+  bottom: 0;
+  border-left-width: 1px;
+}
+.list-row.placed.nested.last::before {
+  bottom: auto;
+  height: 14px;
+}
+.list-row.placed.nested::after {
+  top: 13px;
+  width: 6px;
+  border-top-width: 1px;
+}
+/* The button on a session's row that hides what hangs under it or shows it, with how many of each there are. */
+.fold-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+  padding: 0 4px 0 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-3);
+  font: 400 10.5px / 16px var(--sans);
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+.fold-toggle:hover {
+  background: var(--select);
+  color: var(--text-2);
+}
+.fold-toggle-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.list-row.session[aria-expanded="false"] .fold-toggle {
+  color: var(--text-2);
+  background: var(--select);
 }
 @media (prefers-reduced-motion: no-preference) {
   .contributed-mark.icon-loader svg {

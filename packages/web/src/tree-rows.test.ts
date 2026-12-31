@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { rememberAgentLabels, type Session } from "./sessions.ts";
+import type { Terminal } from "./terminals.ts";
 import {
   headingNote,
   listRows,
@@ -1222,5 +1223,241 @@ describe("the sessions as a list", () => {
   it("gives each row the key the tree gives it, so the keys stay on a session across the switch", () => {
     const rows = list([awake("a", 1)]);
     expect(rows.map((row) => row.key)).toEqual(["environment", "session:a"]);
+  });
+
+  describe("a parent's children", () => {
+    const family = [
+      awake("p", 1),
+      awake("a", 3, { parent: { code: "p", present: true } }),
+      awake("b", 2, { parent: { code: "p", present: true } }),
+      awake("c", 4, { parent: { code: "a", present: true } }),
+      awake("alone", 5),
+    ];
+    const rowOf = (rows: readonly TreeRow[], id: string) => {
+      const row = rows.find((one) => one.kind === "session" && one.id === id);
+      if (row?.kind !== "session") throw new Error(`no session ${id}`);
+      return row;
+    };
+
+    it("stand open under it, the parent saying how many it has and the last marked", () => {
+      const rows = list(family);
+      expect(ids(rows)).toEqual(["alone", "p", "a", "c", "b"]);
+      expect(rowOf(rows, "p").under).toEqual({ sessions: 2, terminals: 0, editors: 0, open: true });
+      expect(rowOf(rows, "a").under).toEqual({ sessions: 1, terminals: 0, editors: 0, open: true });
+      expect(rowOf(rows, "b").under).toBeUndefined();
+      expect(rowOf(rows, "alone").under).toBeUndefined();
+      expect([rowOf(rows, "a").last, rowOf(rows, "b").last, rowOf(rows, "c").last]).toEqual([
+        undefined,
+        true,
+        true,
+      ]);
+      expect(rowOf(rows, "alone").last).toBeUndefined();
+    });
+
+    it("are hidden once the parent is folded, which still says how many it hides", () => {
+      const rows = list(family, { turned: folded("under:p") });
+      expect(ids(rows)).toEqual(["alone", "p"]);
+      expect(rowOf(rows, "p").under).toEqual({
+        sessions: 2,
+        terminals: 0,
+        editors: 0,
+        open: false,
+      });
+    });
+
+    it("show whatever is folded while the filter finds them, until folded under it", () => {
+      const found = list(family, { turned: folded("under:p"), filter: "claude" });
+      expect(ids(found)).toEqual(["alone", "p", "a", "c", "b"]);
+      const narrowed = list(family, {
+        turned: folded("under:p"),
+        narrowed: folded("under:p"),
+        filter: "claude",
+      });
+      expect(ids(narrowed)).toEqual(["alone", "p"]);
+    });
+  });
+
+  describe("the terminals and editors", () => {
+    const terminal = (id: string, more: Partial<Terminal> = {}): Terminal => ({
+      id,
+      cwd: "/src/app",
+      workspace: "/src/app",
+      worktree: "/src/app",
+      title: null,
+      running: true,
+      cols: 80,
+      rows: 24,
+      ...more,
+    });
+    const rowOf = (rows: readonly TreeRow[], id: string) => {
+      const row = rows.find((one) => one.kind === "session" && one.id === id);
+      if (row?.kind !== "session") throw new Error(`no session ${id}`);
+      return row;
+    };
+    const terminalRow = (rows: readonly TreeRow[], id: string) => {
+      const row = rows.find((one) => one.kind === "terminal" && one.id === id);
+      if (row?.kind !== "terminal") throw new Error(`no terminal ${id}`);
+      return row;
+    };
+    const family = [awake("p", 1), awake("a", 2, { parent: { code: "p", present: true } })];
+    const opened = [
+      terminal("t", { session: "p", title: "npm run dev" }),
+      terminal("e", { session: "p", editor: "Helix" }),
+    ];
+
+    it("hang under the session each was opened from, after its children, as the tree lists them", () => {
+      const rows = list(family, { terminals: opened });
+      expect(outline(rows)).toEqual([
+        "environment mac -",
+        "  session p",
+        "    session a",
+        "    group Terminals (1) -",
+        "      terminal npm run dev",
+        "    group Editors (1) -",
+        "      terminal Terminal",
+      ]);
+      expect(rows.map((row) => row.key)).toEqual([
+        "environment",
+        "session:p",
+        "session:a",
+        "session-terminals:p",
+        "session-terminal:t",
+        "session-editors:p",
+        "session-terminal:e",
+      ]);
+      expect(rowOf(rows, "p").under).toEqual({ sessions: 1, terminals: 1, editors: 1, open: true });
+      expect(terminalRow(rows, "t")).toMatchObject({ session: "p", nested: true });
+      expect(terminalRow(rows, "t").where).toBeUndefined();
+    });
+
+    it("hang under the latest session of a conversation alone, as the tree lists them", () => {
+      const rows = list([awake("old", 1, { code: "same" }), awake("new", 2, { code: "same" })], {
+        terminals: [terminal("t", { session: "same" })],
+      });
+      expect(outline(rows)).toEqual([
+        "environment mac -",
+        "  session new",
+        "    group Terminals (1) -",
+        "      terminal Terminal",
+        "  session old",
+      ]);
+      expect(rowOf(rows, "old").under).toBeUndefined();
+    });
+
+    it("are all loose once the sessions are hidden, which hides the archive too, as in the tree", () => {
+      const rows = list(
+        [...family, session({ id: "closed", code: "closed", state: "stopped", closed: 5 })],
+        { terminals: opened, hidden: new Set(["sessions"]) },
+      );
+      expect(outline(rows)).toEqual([
+        "environment mac -",
+        "  group Terminals (1) -",
+        "    terminal npm run dev",
+        "  group Editors (1) -",
+        "    terminal Terminal",
+      ]);
+      expect(terminalRow(rows, "t")).toMatchObject({
+        key: "terminal:t",
+        where: { workspace: "app", path: "/src/app" },
+      });
+      expect(terminalRow(rows, "t").session).toBeUndefined();
+    });
+
+    it("are folded away with the children under a folded session, which still counts them", () => {
+      const rows = list(family, { terminals: opened, turned: folded("under:p") });
+      expect(outline(rows)).toEqual(["environment mac -", "  session p"]);
+      expect(rowOf(rows, "p").under).toEqual({
+        sessions: 1,
+        terminals: 1,
+        editors: 1,
+        open: false,
+      });
+    });
+
+    it("are left out where their part is hidden, and the session counts them no more", () => {
+      const rows = list(family, { terminals: opened, hidden: new Set(["terminals"]) });
+      expect(outline(rows)).toEqual([
+        "environment mac -",
+        "  session p",
+        "    session a",
+        "    group Editors (1) -",
+        "      terminal Terminal",
+      ]);
+      expect(rowOf(rows, "p").under).toEqual({ sessions: 1, terminals: 0, editors: 1, open: true });
+    });
+
+    it("keep a session the filter finds a terminal of, as the tree does", () => {
+      const rows = list([...family, awake("alone", 3)], { terminals: opened, filter: "npm" });
+      expect(outline(rows)).toEqual([
+        "environment mac -",
+        "  session p",
+        "    group Terminals (1) -",
+        "      terminal npm run dev",
+      ]);
+    });
+
+    it("follow the sessions where no listed session opened them, each saying where it is", () => {
+      const scratch = { root: "/data/scratch", directory: "/data/scratch/one", temporary: false };
+      const rows = list(family, {
+        worktrees: new Map([["/src/app", [{ path: FIX, name: "fix" }]]]),
+        terminals: [
+          terminal("shell"),
+          terminal("gone", { session: "closed", cwd: FIX, worktree: FIX, running: false }),
+          terminal("code", { editor: "Helix", cwd: FIX, worktree: FIX }),
+          terminal("note", {
+            editor: "Helix",
+            cwd: scratch.directory,
+            workspace: scratch.root,
+            worktree: scratch.directory,
+            scratch,
+          }),
+          terminal("lost", { cwd: null, workspace: null, worktree: null }),
+        ],
+      });
+      expect(outline(rows)).toEqual([
+        "environment mac -",
+        "  session p",
+        "    session a",
+        "  group Terminals (3) -",
+        "    terminal Terminal",
+        "    terminal Terminal",
+        "    terminal Terminal",
+        "  group Editors (2) -",
+        "    terminal Terminal",
+        "    terminal Terminal",
+      ]);
+      expect(rows.filter((row) => row.kind === "group")).toMatchObject([
+        { key: "terminals:list", startTerminal: null },
+        { key: "editors:list", startTerminal: null },
+      ]);
+      expect(terminalRow(rows, "shell")).toMatchObject({
+        key: "terminal:shell",
+        where: { workspace: "app", path: "/src/app" },
+      });
+      expect(terminalRow(rows, "shell").session).toBeUndefined();
+      expect(terminalRow(rows, "gone")).toMatchObject({
+        running: false,
+        where: { workspace: "app", worktree: "fix", path: FIX },
+      });
+      expect(terminalRow(rows, "code").where).toEqual({
+        workspace: "app",
+        worktree: "fix",
+        path: FIX,
+      });
+      expect(terminalRow(rows, "note").where).toEqual({
+        workspace: "Scratch",
+        worktree: "one",
+        path: scratch.directory,
+      });
+      expect(terminalRow(rows, "lost").where).toBeUndefined();
+    });
+
+    it("leave out a temporary scratch terminal that ended, as the tree does", () => {
+      const scratch = { root: "/data/scratch", directory: "/data/scratch/tmp", temporary: true };
+      const rows = list(family, {
+        terminals: [terminal("over", { running: false, scratch }), terminal("on", { scratch })],
+      });
+      expect(rows.flatMap((row) => (row.kind === "terminal" ? [row.id] : []))).toEqual(["on"]);
+    });
   });
 });

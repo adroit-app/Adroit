@@ -192,7 +192,7 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
       case "session.rename": {
         const active = deepActive();
         return parts.rename?.(
-          active?.dataset.session,
+          active?.closest<HTMLElement>("[data-session]")?.dataset.session,
           active?.closest<HTMLElement>("[data-machine]")?.dataset.machine,
         );
       }
@@ -204,10 +204,15 @@ export function bindKeys(frame: Shell, parts: KeyParts): (action: Action) => voi
         return moveRow(frame, -Infinity);
       case "cursor.last":
         return moveRow(frame, Infinity);
-      case "cursor.open":
-        return deepActive()?.click();
+      case "cursor.open": {
+        const row = keyedRow();
+        // A session's row in the list folds its children itself; opening it shows them first.
+        if (row?.ariaExpanded === "false") (foldToggle(row) ?? row).click();
+        else row?.click();
+        return;
+      }
       case "cursor.open_tab": {
-        const row = deepActive();
+        const row = keyedRow();
         if (row) shiftClick(row);
         return;
       }
@@ -624,7 +629,7 @@ function fold(frame: Shell): void {
   const active = deepActive()?.closest<HTMLElement>("[data-key]");
   if (!active) return;
   if (active.ariaExpanded === "true") {
-    active.click();
+    (foldToggle(active) ?? active).click();
     return;
   }
   const all = rows(frame);
@@ -634,6 +639,23 @@ function fold(frame: Shell): void {
     .reverse()
     .find((row) => Number(row.dataset.depth) < depth);
   above?.focus();
+}
+
+/**
+ * What the keys open: what has the focus, such as a row, a file of the details
+ * or a row's menu button, but for a row's fold button, which stands for its
+ * row, as the row folds and opens through it.
+ */
+function keyedRow(): HTMLElement | undefined {
+  const active = deepActive();
+  return active?.classList.contains("fold-toggle")
+    ? (active.closest<HTMLElement>("[data-key]") ?? active)
+    : active;
+}
+
+/** The button that folds `row`'s children, where the row opens something else itself. */
+function foldToggle(row: HTMLElement): HTMLElement | null {
+  return row.querySelector<HTMLElement>(".fold-toggle");
 }
 
 function write(frame: Shell): void {

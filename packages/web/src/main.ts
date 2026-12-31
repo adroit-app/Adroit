@@ -100,6 +100,7 @@ import { ACTIONS, type Action, type Area, does, keysOf } from "./keys.ts";
 import { KnownOptions } from "./known-options.ts";
 import { moveSession, openedFrom, panes, type Resource, resourceKey } from "./layout.ts";
 import { keepLinked } from "./linked.ts";
+import { keepFolds, keptFolds } from "./list-folds.ts";
 import {
   addPrompts,
   askDialog,
@@ -2061,67 +2062,76 @@ async function main(): Promise<void> {
       (title, drawn, start) => showOn(place)(title, drawn, start),
       () => restartOn(machine, "server"),
     );
-    const tree = sidebar(Date.now, { name: listed.name }, () => scratchDraft(place), {
-      at: (hash) => at(key, home, hash),
-      open: go,
-      hideFolder(path) {
-        const link = place.link;
-        if (!link) {
-          status.failed("The folder was not removed", `${place.name} is not linked`);
-          return;
-        }
-        void link.ask<SessionsReply>("sessions", { op: "hide_folder", path }).then(
-          (reply) => {
-            if (reply.op === "refused") status.failed("The folder was not removed", reply.reason);
-          },
-          (error: unknown) => status.failed("The folder was not removed", error),
-        );
+    const tree = sidebar(
+      Date.now,
+      { name: listed.name },
+      () => scratchDraft(place),
+      {
+        at: (hash) => at(key, home, hash),
+        open: go,
+        hideFolder(path) {
+          const link = place.link;
+          if (!link) {
+            status.failed("The folder was not removed", `${place.name} is not linked`);
+            return;
+          }
+          void link.ask<SessionsReply>("sessions", { op: "hide_folder", path }).then(
+            (reply) => {
+              if (reply.op === "refused") status.failed("The folder was not removed", reply.reason);
+            },
+            (error: unknown) => status.failed("The folder was not removed", error),
+          );
+        },
+        elsewhere() {
+          const others = machine.places.filter((one) => one !== place && !one.problem);
+          const names = distinctNames(others.map((one) => ({ id: one.id, name: one.heading })));
+          return others.map((one, at) => ({ key: one.key, name: names[at] ?? one.heading }));
+        },
+        moveFolder(path, to) {
+          const other = machine.places.find((one) => one.key === to);
+          void (
+            other
+              ? moveWorkspace(place, path, other)
+              : Promise.reject(new Error("the environment is no longer listed"))
+          ).catch((error: unknown) => status.failed(`${baseName(path)} was not moved`, error));
+        },
+        addWorkspace: () =>
+          void addWorkspaceTo(place).catch((error: unknown) =>
+            status.failed("The workspace was not added", error),
+          ),
+        closeAll: (name, closes) =>
+          askDialog(closeAsked(name, closes), () => void closeAllOn([[place, closes]])),
+        deleteArchived: (which, ids) => deleteArchivedOn(which, [[place, ids]]),
+        deleteWorktree: (path, name, closes) =>
+          askDialog(
+            deleteWorktreeAsked(name, closes),
+            () =>
+              void deleteWorktreeOn(place, path, name, closes).catch((error: unknown) =>
+                status.failed(`${name} was not deleted`, error),
+              ),
+          ),
+        openFile: (path, where, editor) =>
+          void openPath(place, path, where, { editor }).catch((error: unknown) =>
+            status.failed(`${baseName(path)} was not opened`, error),
+          ),
+        editors() {
+          const unasked = chosenEditor(editors, keptEditor(localStorage));
+          return [OWN, ...editors].filter((one) => one.id !== unasked.id);
+        },
+        looks(sight) {
+          place.sight = sight;
+          place.work?.look(sight);
+        },
+        // The machine is renamed and removed where its default environment is headed.
+        ...(machine.home || id !== DEFAULT
+          ? {}
+          : { rename: () => renameOn(machine), remove: () => removeOn(machine) }),
       },
-      elsewhere() {
-        const others = machine.places.filter((one) => one !== place && !one.problem);
-        const names = distinctNames(others.map((one) => ({ id: one.id, name: one.heading })));
-        return others.map((one, at) => ({ key: one.key, name: names[at] ?? one.heading }));
+      {
+        kept: () => keptFolds(localStorage, key),
+        keep: (folded) => keepFolds(localStorage, key, folded),
       },
-      moveFolder(path, to) {
-        const other = machine.places.find((one) => one.key === to);
-        void (
-          other
-            ? moveWorkspace(place, path, other)
-            : Promise.reject(new Error("the environment is no longer listed"))
-        ).catch((error: unknown) => status.failed(`${baseName(path)} was not moved`, error));
-      },
-      addWorkspace: () =>
-        void addWorkspaceTo(place).catch((error: unknown) =>
-          status.failed("The workspace was not added", error),
-        ),
-      closeAll: (name, closes) =>
-        askDialog(closeAsked(name, closes), () => void closeAllOn([[place, closes]])),
-      deleteArchived: (which, ids) => deleteArchivedOn(which, [[place, ids]]),
-      deleteWorktree: (path, name, closes) =>
-        askDialog(
-          deleteWorktreeAsked(name, closes),
-          () =>
-            void deleteWorktreeOn(place, path, name, closes).catch((error: unknown) =>
-              status.failed(`${name} was not deleted`, error),
-            ),
-        ),
-      openFile: (path, where, editor) =>
-        void openPath(place, path, where, { editor }).catch((error: unknown) =>
-          status.failed(`${baseName(path)} was not opened`, error),
-        ),
-      editors() {
-        const unasked = chosenEditor(editors, keptEditor(localStorage));
-        return [OWN, ...editors].filter((one) => one.id !== unasked.id);
-      },
-      looks(sight) {
-        place.sight = sight;
-        place.work?.look(sight);
-      },
-      // The machine is renamed and removed where its default environment is headed.
-      ...(machine.home || id !== DEFAULT
-        ? {}
-        : { rename: () => renameOn(machine), remove: () => removeOn(machine) }),
-    });
+    );
     const place: Place = {
       key,
       id,
