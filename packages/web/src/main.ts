@@ -127,7 +127,7 @@ import {
   routed,
 } from "./machines.ts";
 import { heldEnvironments, type MachinesHere, type NearbyMachine } from "./machines-here.ts";
-import { keptMarkdownImages, markdownPolicy } from "./markdown-images.ts";
+import { followKeptMarkdownImages, keptMarkdownImages, markdownPolicy } from "./markdown-images.ts";
 import { followMenu } from "./menu.ts";
 import { nativeSession } from "./native-session.ts";
 import { NEOVIM_EVENT, neovimLink } from "./neovim-link.ts";
@@ -549,6 +549,7 @@ async function main(): Promise<void> {
   useKeys();
   let keysChanged: (() => void) | undefined;
   followKept(() => keysChanged?.());
+  followKeptMarkdownImages();
   const frame = shell(localStorage, narrow);
   const choosingAView = choosingByTouch(frame.sidebar, narrow);
   if (desktop && settingsWindow) beSettingsWindow(desktop, frame.element);

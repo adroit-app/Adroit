@@ -1,7 +1,7 @@
 // Which images Markdown is drawn with: those on the machine's disk and those
 // on the web, each left out until the user allows it, as kept in the browser.
 
-import type { MarkdownPolicy } from "@adroit-app/chat-ui";
+import type { AdroitChat, MarkdownPolicy } from "@adroit-app/chat-ui";
 
 export interface MarkdownImages {
   /** Images within the folder the Markdown is drawn from. */
@@ -37,17 +37,47 @@ export function markdownPolicy(
   };
 }
 
-/** The images this browser allows. */
-export function keptMarkdownImages(): MarkdownImages {
-  return markdownImages(localStorage.getItem(KEY));
+/** The images this browser allows, as `storage` keeps them. */
+export function keptMarkdownImages(
+  storage: Pick<Storage, "getItem"> = localStorage,
+): MarkdownImages {
+  return markdownImages(storage.getItem(KEY));
 }
 
-/** Keeps `images` and draws every conversation and document shown with them. */
+/** Where a window shows Markdown: its conversations and its documents. */
+export interface MarkdownShown {
+  querySelectorAll(selector: "adroit-chat"): Iterable<Pick<AdroitChat, "markdown">>;
+  querySelectorAll(selector: "adroit-markdown"): Iterable<object>;
+}
+
+/** Draws every conversation and document `shown` with `images`. */
+export function drawMarkdownImages(images: MarkdownImages, shown: MarkdownShown = document): void {
+  const policy = markdownPolicy(images);
+  for (const chat of shown.querySelectorAll("adroit-chat")) chat.markdown = policy;
+  // Those the Chat draws are its own, in its shadow root: only the page's own are found.
+  for (const view of shown.querySelectorAll("adroit-markdown"))
+    Object.assign(view, { policy: { ...Reflect.get(view, "policy"), ...policy } });
+}
+
+/** Keeps `images` for this browser and draws what this window shows with them. */
 export function keepMarkdownImages(images: MarkdownImages): void {
   localStorage.setItem(KEY, JSON.stringify(images));
-  const policy = markdownPolicy(images);
-  for (const chat of document.querySelectorAll("adroit-chat")) chat.markdown = policy;
-  // Those the Chat draws are its own, in its shadow root: only the page's own are found.
-  for (const view of document.querySelectorAll("adroit-markdown"))
-    Object.assign(view, { policy: { ...Reflect.get(view, "policy"), ...policy } });
+  drawMarkdownImages(images);
+}
+
+/**
+ * Draws what this window shows with the images chosen in another window of
+ * this browser, where the settings may be: on the desktop they are a window
+ * of their own. `changed` tells the key of each change to the browser's
+ * storage made elsewhere, none when it was cleared.
+ */
+export function followKeptMarkdownImages(
+  shown: MarkdownShown = document,
+  storage: Pick<Storage, "getItem"> = localStorage,
+  changed: (told: (key: string | null) => void) => void = (told) =>
+    addEventListener("storage", (event) => told(event.key)),
+): void {
+  changed((key) => {
+    if (key === null || key === KEY) drawMarkdownImages(keptMarkdownImages(storage), shown);
+  });
 }
