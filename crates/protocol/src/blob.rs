@@ -51,8 +51,23 @@ pub enum BlobReply {
         size: u64,
         total: u64,
     },
-    /// The request was not carried out, and why, in words for the user.
-    Refused { reason: String },
+    /// The request was not carried out, and why, in words for the user;
+    /// with its kind when a client can act on it.
+    Refused {
+        reason: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<Refusal>,
+    },
+}
+
+/// What a client can act on in a refusal to read a file within a folder:
+/// nothing lies at the path, or it leads out of the folders the ticket
+/// reads. Any other refusal has only its words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    Missing,
+    Outside,
 }
 
 /// The most bytes one image may hold.
@@ -170,8 +185,27 @@ mod tests {
         round_trip_reply(
             BlobReply::Refused {
                 reason: "no such session".into(),
+                kind: None,
             },
             json!({"op": "refused", "reason": "no such session"}),
+        );
+    }
+
+    #[test]
+    fn a_refused_read_within_a_folder_says_what_kind_it_is_when_the_client_can_act_on_it() {
+        round_trip_reply(
+            BlobReply::Refused {
+                reason: "/w/a.png could not be read: No such file or directory".into(),
+                kind: Some(Refusal::Missing),
+            },
+            json!({"op": "refused", "reason": "/w/a.png could not be read: No such file or directory", "kind": "missing"}),
+        );
+        round_trip_reply(
+            BlobReply::Refused {
+                reason: "/etc/a.png is not within the folder opened".into(),
+                kind: Some(Refusal::Outside),
+            },
+            json!({"op": "refused", "reason": "/etc/a.png is not within the folder opened", "kind": "outside"}),
         );
     }
 }

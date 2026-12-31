@@ -8,7 +8,22 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use adroit_protocol::blob::Refusal;
 use tokio::sync::watch;
+
+/// A read within a folder that was refused: why, in words for the user, and
+/// of what kind when a client can act on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadRefused {
+    pub reason: String,
+    pub kind: Option<Refusal>,
+}
+
+impl From<String> for ReadRefused {
+    fn from(reason: String) -> Self {
+        Self { reason, kind: None }
+    }
+}
 
 /// The files and folders open to be shown, by ticket.
 #[derive(Default)]
@@ -180,23 +195,25 @@ impl Tickets {
         path: impl AsRef<Path>,
         start: u64,
         end: Option<u64>,
-    ) -> Result<Part, String> {
+    ) -> Result<Part, ReadRefused> {
         let ticket = ticket.into();
         let (held, closed) = self.held(&ticket)?;
         let Held::Folder { roots } = held else {
-            return Err("a file's ticket reads only its own file".into());
+            return Err("a file's ticket reads only its own file".to_string().into());
         };
         let path = absolute(path.as_ref())?;
-        let real = std::fs::canonicalize(&path)
-            .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
+        let real = std::fs::canonicalize(&path).map_err(|e| ReadRefused {
+            reason: format!("{} could not be read: {e}", path.display()),
+            kind: (e.kind() == std::io::ErrorKind::NotFound).then_some(Refusal::Missing),
+        })?;
         if !roots.iter().any(|root| real.starts_with(root)) {
-            return Err(format!(
-                "{} is not within the folder opened",
-                path.display()
-            ));
+            return Err(ReadRefused {
+                reason: format!("{} is not within the folder opened", path.display()),
+                kind: Some(Refusal::Outside),
+            });
         }
         let (file, _) = regular(&real)?;
-        self.part(ticket, Arc::new(file), mime_type(&real), closed, start, end)
+        Ok(self.part(ticket, Arc::new(file), mime_type(&real), closed, start, end)?)
     }
 
     /// Keeps `held` under a new ticket.
@@ -546,6 +563,34 @@ mod tests {
             let linked = dir.path().join("work/link");
             assert!(tickets.read_in(&opened.ticket, &linked, 0, None).is_err());
         }
+    }
+
+    #[test]
+    fn a_folder_ticket_tells_a_file_that_is_missing_from_one_that_lies_outside() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("work")).unwrap();
+        std::fs::write(dir.path().join("secret.png"), b"secret").unwrap();
+        let tickets = tickets();
+        let opened = tickets.open_folder(dir.path().join("work")).unwrap();
+
+        let refused = |path: &Path, ticket: &str| {
+            tickets
+                .read_in(ticket, path, 0, None)
+                .err()
+                .expect("the read was refused")
+        };
+        let missing = dir.path().join("work/missing.png");
+        let refusal = refused(&missing, &opened.ticket);
+        assert_eq!(refusal.kind, Some(Refusal::Missing));
+        assert!(refusal.reason.contains("missing.png"), "{}", refusal.reason);
+
+        let outside = dir.path().join("secret.png");
+        let refusal = refused(&outside, &opened.ticket);
+        assert_eq!(refusal.kind, Some(Refusal::Outside));
+        assert!(refusal.reason.contains("secret.png"), "{}", refusal.reason);
+
+        assert_eq!(refused(Path::new("secret.png"), &opened.ticket).kind, None);
+        assert_eq!(refused(&missing, "t0").kind, None);
     }
 
     #[test]

@@ -1,7 +1,5 @@
-import type { Files } from "@arto-app/markdown/wasm";
 import { describe, expect, it } from "vitest";
-
-import { folderImages } from "./folder-images.ts";
+import { folderImages, type ImageFiles } from "./folder-images.ts";
 import type { ByteChannel } from "./opened.ts";
 
 /** Where the machine ends the stream. */
@@ -77,8 +75,8 @@ const image = (text: string) => [
 ];
 
 /** The files told next, once an image arrived or failed to. */
-function told(): { arrived: (files: Files) => void; next: () => Promise<Files> } {
-  const waiting: Array<(files: Files) => void> = [];
+function told(): { arrived: (files: ImageFiles) => void; next: () => Promise<ImageFiles> } {
+  const waiting: Array<(files: ImageFiles) => void> = [];
   return {
     arrived: (files) => waiting.shift()?.(files),
     next: () => new Promise((resolve) => waiting.push(resolve)),
@@ -153,9 +151,10 @@ describe("folderImages", () => {
       expect.objectContaining({ path: "/w/link.png" }),
       expect.objectContaining({ path: "/w/dark.png" }),
     ]);
+    expect(files.unread("/w/link.png")).toEqual({ why: "failed", reason: "not within the folder" });
   });
 
-  it("leaves out an image larger than it shows", async () => {
+  it("leaves out an image larger than it shows, and says how large it is", async () => {
     const machine = new Machine();
     folder(machine);
     const blob = machine.answer(
@@ -170,6 +169,61 @@ describe("folderImages", () => {
 
     expect(blob.sent).toEqual([expect.objectContaining({ start: 0, end: 5 })]);
     expect(files.stat("/w/large.png")).toBeFalsy();
+    expect(files.unread("/w/large.png")).toEqual({ why: "large", size: 9, max: 4 });
+  });
+
+  it("tells an image the machine has no file for from one outside the folders it reads", async () => {
+    const machine = new Machine();
+    folder(machine);
+    machine.answer(
+      "blob",
+      new FakeStream({ op: "refused", reason: "/w/gone.png could not be read", kind: "missing" }),
+    );
+    machine.answer(
+      "blob",
+      new FakeStream({
+        op: "refused",
+        reason: "/etc/x.png is not within the folder opened",
+        kind: "outside",
+      }),
+    );
+    const { arrived, next } = told();
+    const images = folderImages(machine.open, "/w", arrived);
+
+    images.files.stat("/w/gone.png");
+    await next();
+    images.files.stat("/etc/x.png");
+    const files = await next();
+
+    expect(files.unread("/w/gone.png")).toEqual({ why: "missing" });
+    expect(files.unread("/etc/x.png")).toEqual({ why: "outside" });
+  });
+
+  it("says an image is being read until it was, and has nothing to say of one read or never asked for", async () => {
+    const machine = new Machine();
+    folder(machine);
+    machine.answer("blob", new FakeStream(...image("light")));
+    const { arrived, next } = told();
+    const images = folderImages(machine.open, "/w", arrived);
+
+    images.files.stat("/w/light.png");
+    expect(images.files.unread("/w/light.png")).toEqual({ why: "reading" });
+    const files = await next();
+
+    expect(files.unread("/w/light.png")).toBeNull();
+    expect(files.unread("/w/other.png")).toBeNull();
+  });
+
+  it("says of an image whose folder the machine would not open what the machine said", async () => {
+    const machine = new Machine();
+    machine.answer("file", new FakeStream({ op: "refused", reason: "/w is not a folder" }));
+    const { arrived, next } = told();
+    const images = folderImages(machine.open, "/w", arrived);
+
+    images.files.stat("/w/a.png");
+    const files = await next();
+
+    expect(files.unread("/w/a.png")).toEqual({ why: "failed", reason: "/w is not a folder" });
   });
 
   it("gives up the folder's ticket when closed", async () => {
