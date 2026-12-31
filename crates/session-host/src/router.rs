@@ -10,10 +10,15 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
+/// A client's request to change one of the session's settings.
+pub(crate) const SET_CONFIG: &str = "session/set_config_option";
+
 /// What a client asks about the session that is no part of its conversation.
 /// The address that ends an MCP server's sign-in, which a change carries, is
-/// also a secret the log must not keep.
-const UNLOGGED: [&str; 3] = [
+/// also a secret the log must not keep. A changed setting is logged by what
+/// the agent makes of it.
+const UNLOGGED: [&str; 4] = [
+    SET_CONFIG,
     "_acp-adapter/session/context",
     "_acp-adapter/session/mcp",
     "_acp-adapter/session/mcp/change",

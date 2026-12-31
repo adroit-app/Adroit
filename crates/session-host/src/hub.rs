@@ -13,7 +13,7 @@ use adroit_protocol::sessions::TurnEnding;
 use serde_json::{Value, json};
 
 use crate::log::Log;
-use crate::router::{ClientId, Route, Router};
+use crate::router::{ClientId, Route, Router, SET_CONFIG};
 
 /// acp-adapter's notice of what its queue holds; each one says all of it.
 const QUEUE_CHANGED: &str = "_acp-adapter/queue/changed";
@@ -85,6 +85,8 @@ pub struct Hub {
     queue_retry_at: u64,
     input_epoch: u64,
     user_inputs: HashMap<u64, u64>,
+    /// The agent's ids of the changes to a setting it has not answered yet.
+    configuring: BTreeSet<u64>,
     inbox: Option<adroit_delegation::Inbox>,
     requests: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
     stored_work: bool,
@@ -117,6 +119,7 @@ impl Hub {
             queue_retry_at: 0,
             input_epoch: 0,
             user_inputs: HashMap::new(),
+            configuring: BTreeSet::new(),
             inbox: None,
             requests: None,
             stored_work: false,
@@ -367,7 +370,12 @@ impl Hub {
             SessionRequest::Acp { acp } => match self.router.from_client(client, acp) {
                 // Not input: counted as such, looking at an idle session would
                 // keep it from sleeping until its next turn ended.
-                Route::ToAgent { acp, log: false } => Ok(vec![Out::Agent(acp)]),
+                Route::ToAgent { acp, log: false } => {
+                    if acp["method"] == SET_CONFIG {
+                        self.configuring.extend(acp["id"].as_u64());
+                    }
+                    Ok(vec![Out::Agent(acp)])
+                }
                 Route::ToAgent { mut acp, log: true } => {
                     self.input_epoch = self.input_epoch.wrapping_add(1);
                     // An agent at rest has nothing to cancel, and would report no
@@ -513,9 +521,28 @@ impl Hub {
                 .expect("a tracked input owns an inbox")
                 .confirm_user_input(sequence)?;
         }
+        // The agent tells a change that was asked for in its answer alone,
+        // which only the client that asked would see.
+        let mut out = if acp.get("method").is_none()
+            && acp["id"]
+                .as_u64()
+                .is_some_and(|id| self.configuring.remove(&id))
+            && acp["result"]["configOptions"].is_array()
+        {
+            let told = json!({"jsonrpc":"2.0","method":"session/update","params":{
+                "sessionId":self.session,
+                "update":{
+                    "sessionUpdate":"config_option_update",
+                    "configOptions":acp["result"]["configOptions"]
+                }
+            }});
+            self.log(at, told)?
+        } else {
+            Vec::new()
+        };
         let seq = self.log.last() + u64::from(acp.get("method").is_some());
         self.activity.received(&acp, seq);
-        let mut out = match self.router.from_agent(acp) {
+        let routed = match self.router.from_agent(acp) {
             Route::ToEveryone { acp } => self.log(at, acp),
             Route::ToClient { client: 0, acp } => {
                 self.enqueued = None;
@@ -559,6 +586,7 @@ impl Hub {
             Route::ToAgent { acp, .. } => Ok(vec![Out::Agent(acp)]),
             Route::Answer { .. } | Route::AlreadyClosed { .. } | Route::Dropped => Ok(Vec::new()),
         }?;
+        out.extend(routed);
         out.extend(self.dispatch_queued(at)?);
         Ok(out)
     }
@@ -2066,6 +2094,100 @@ mod tests {
             assert_eq!(hub.log.last(), logged);
             assert!(hub.checkpoint_candidate());
         }
+    }
+    fn option(value: &str) -> Value {
+        json!([{"configId":"model","type":"select","currentValue":value}])
+    }
+    fn set_option() -> Value {
+        json!({"jsonrpc":"2.0","id":7,"method":"session/set_config_option","params":{
+            "sessionId":"s1","configId":"model","type":"id","value":"sonnet"}})
+    }
+    fn options_told(value: &str) -> Value {
+        json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1",
+            "update":{"sessionUpdate":"config_option_update","configOptions":option(value)}}})
+    }
+    #[test]
+    fn a_changed_setting_is_logged_for_every_client_and_lets_an_idle_session_sleep() {
+        let (mut hub, _dir) = hub(u64::MAX);
+        let (asker, _) = subscribe(&mut hub, 1);
+        let (other, _) = subscribe(&mut hub, 1);
+        hub.from_agent(json!({"method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"state_update","state":"idle","background":[]}}}), 1).unwrap();
+
+        acp(&mut hub, asker, set_option());
+        assert!(!hub.checkpoint_candidate());
+        let out = hub
+            .from_agent(
+                json!({"jsonrpc":"2.0","id":1,"result":{"configOptions":option("sonnet")}}),
+                2,
+            )
+            .unwrap();
+
+        let told = SessionReply::Entry(Entry {
+            seq: 2,
+            at: 2,
+            acp: options_told("sonnet"),
+        });
+        assert_eq!(
+            out,
+            vec![
+                Out::Client(asker, told.clone()),
+                Out::Client(other, told),
+                Out::Client(
+                    asker,
+                    SessionReply::Acp {
+                        acp: json!({"jsonrpc":"2.0","id":7,"result":{"configOptions":option("sonnet")}})
+                    }
+                ),
+            ]
+        );
+        assert!(hub.checkpoint_candidate());
+    }
+    #[test]
+    fn a_setting_changed_by_a_client_that_left_is_still_logged() {
+        let (mut hub, _dir) = hub(u64::MAX);
+        let asker = hub.connect();
+        acp(&mut hub, asker, set_option());
+        hub.disconnect(asker);
+
+        hub.from_agent(
+            json!({"jsonrpc":"2.0","id":1,"result":{"configOptions":option("sonnet")}}),
+            2,
+        )
+        .unwrap();
+
+        let (client, out) = subscribe(&mut hub, 1);
+        assert!(out.contains(&Out::Client(
+            client,
+            SessionReply::Entry(Entry {
+                seq: hub.log.last(),
+                at: 2,
+                acp: options_told("sonnet"),
+            })
+        )));
+    }
+    #[test]
+    fn a_setting_the_agent_refuses_to_change_is_told_to_the_asker_alone() {
+        let (mut hub, _dir) = hub(u64::MAX);
+        let (asker, _) = subscribe(&mut hub, 1);
+        subscribe(&mut hub, 1);
+        acp(&mut hub, asker, set_option());
+        let logged = hub.log.last();
+        let error = json!({"code":-32602,"message":"no"});
+
+        let out = hub
+            .from_agent(json!({"jsonrpc":"2.0","id":1,"error":error}), 2)
+            .unwrap();
+
+        assert_eq!(
+            out,
+            vec![Out::Client(
+                asker,
+                SessionReply::Acp {
+                    acp: json!({"jsonrpc":"2.0","id":7,"error":error})
+                }
+            )]
+        );
+        assert_eq!(hub.log.last(), logged);
     }
     #[test]
     fn private_adapter_state_is_never_obtained_or_logged_through_client_requests() {

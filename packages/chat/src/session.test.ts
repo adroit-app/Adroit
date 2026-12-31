@@ -1108,6 +1108,95 @@ describe("what fills the context window", () => {
   });
 });
 
+describe("the session's settings", () => {
+  const model = (currentValue: string) => ({
+    type: "select",
+    configId: "model",
+    name: "Model",
+    currentValue,
+    options: [
+      { value: "opus", name: "Opus" },
+      { value: "sonnet", name: "Sonnet" },
+    ],
+  });
+  /** A chat over a session whose agent offers a model, and what it asked the agent to set. */
+  async function running(stream: FakeStream) {
+    const controller = new ChatController(await telling(stream, {}));
+    stream.reply(
+      entry(1, {
+        method: "session/update",
+        params: {
+          sessionId: "s1",
+          update: { sessionUpdate: "config_option_update", configOptions: [model("opus")] },
+        },
+      }),
+      { op: "caught_up", last: 1 },
+    );
+    await expect.poll(() => controller.state.configOptions).toEqual([model("opus")]);
+    return controller;
+  }
+  async function changeAsked(stream: FakeStream) {
+    const method = "session/set_config_option";
+    while (!stream.acp().some((m) => m.method === method)) await settle();
+    return stream.acp().find((m) => m.method === method);
+  }
+
+  it("are changed through the agent and shown as it answers them", async () => {
+    const stream = new FakeStream();
+    const controller = await running(stream);
+
+    controller.setConfigOption("model", "sonnet");
+
+    const asked = await changeAsked(stream);
+    expect(asked?.params).toEqual({
+      sessionId: "s1",
+      configId: "model",
+      type: "id",
+      value: "sonnet",
+    });
+    stream.reply({
+      op: "acp",
+      acp: { jsonrpc: "2.0", id: asked?.id, result: { configOptions: [model("sonnet")] } },
+    });
+    await expect.poll(() => controller.state.configOptions).toEqual([model("sonnet")]);
+  });
+
+  it("stay as they were when the agent refuses, saying why", async () => {
+    const stream = new FakeStream();
+    const controller = await running(stream);
+
+    controller.setConfigOption("model", "sonnet");
+
+    const asked = await changeAsked(stream);
+    stream.reply({
+      op: "acp",
+      acp: { jsonrpc: "2.0", id: asked?.id, error: { code: -32602, message: "not on this plan" } },
+    });
+    await expect
+      .poll(() => controller.state.configError?.error.summary)
+      .toContain("not on this plan");
+    expect(controller.state.configOptions).toEqual([model("opus")]);
+  });
+
+  it("send a switch as a boolean", async () => {
+    const stream = new FakeStream();
+    const chat = await telling(stream, {});
+
+    void chat.setConfigOption?.("thinking", false);
+
+    expect((await changeAsked(stream))?.params).toEqual({
+      sessionId: "s1",
+      configId: "thinking",
+      type: "boolean",
+      value: false,
+    });
+  });
+
+  it("are not offered to change in a stopped session, which has no agent to ask", async () => {
+    expect((await telling(new FakeStream(), {}, true)).setConfigOption).toBeUndefined();
+  });
+});
+
 describe("prompts sent during a turn", () => {
   const delivering = { now: "now", next: "next" };
   const adapter = (seq: number, method: string, params: unknown) => ({
