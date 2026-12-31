@@ -21,3 +21,17 @@ export function nearest(
   if (at < 0) return undefined;
   return keys.slice(at).find(stays) ?? keys.slice(0, at).findLast(stays);
 }
+
+/** `session` once the rows are drawn the other way, or the nearest parent `drawn` where it is folded away. */
+export function sameAcross(
+  session: string | undefined,
+  drawn: (session: string) => boolean,
+  parentOf: (session: string) => string | undefined,
+): string | undefined {
+  const passed = new Set<string>();
+  for (let one = session; one !== undefined && !passed.has(one); one = parentOf(one)) {
+    if (drawn(one)) return one;
+    passed.add(one);
+  }
+  return undefined;
+}

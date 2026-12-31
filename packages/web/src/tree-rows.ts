@@ -741,6 +741,13 @@ function families(kept: readonly Session[]) {
   return { latest, managing, managed };
 }
 
+/** The session that manages the one with the id `session` among those the rows stand by, which a closed one is not. */
+export function managerOf(sessions: readonly Session[], session: string): Session | undefined {
+  const kept = listed(sessions).filter((each) => !isClosed(each));
+  const one = kept.find((each) => each.id === session);
+  return one === undefined ? undefined : families(kept).managing(one);
+}
+
 /**
  * The sessions of the environment as a flat list under its heading: those
  * whose agent runs, then those asleep or interrupted, the newest first in

@@ -10,7 +10,7 @@ import { askRowMenu, offerActs } from "./row-menu-dom.ts";
 import type { Session, WorkedFolder } from "./sessions.ts";
 import { glyph, shownKey } from "./shell.ts";
 import type { Terminal } from "./terminals.ts";
-import { keepPlace, nearest, placeKept } from "./tree-place.ts";
+import { keepPlace, nearest, placeKept, sameAcross } from "./tree-place.ts";
 import {
   baseName,
   type Closable,
@@ -19,6 +19,7 @@ import {
   headingNote,
   type KnownWorktree,
   listRows,
+  managerOf,
   needing,
   type Part,
   type Running,
@@ -320,8 +321,35 @@ export function sidebar(
     },
     view(next) {
       if (next === view) return;
+      const active = document.activeElement;
+      const focused =
+        active instanceof HTMLElement && rows.contains(active)
+          ? active.closest<HTMLElement>("[data-key]")
+          : null;
+      const placed = placeKept();
+      const from = focused ?? (placed && rows.contains(placed) ? placed : undefined);
       view = next;
       paint();
+      // The keys stay on their row where both show it, as paint keeps them;
+      // elsewhere they go to the same session, the parent it is folded under,
+      // the session shown, or the environment.
+      if (!from || (from.dataset.key !== undefined && drawn.has(from.dataset.key))) return;
+      const at = (session: string) =>
+        rows.querySelector<HTMLElement>(
+          `[data-kind="session"][data-session="${CSS.escape(session)}"]`,
+        );
+      const session = sameAcross(
+        from.dataset.session,
+        (one) => at(one) !== null,
+        (one) => managerOf(sessions, one)?.id,
+      );
+      const to =
+        (session === undefined ? null : at(session)) ??
+        rows.querySelector<HTMLElement>('[aria-current="page"]') ??
+        rows.querySelector<HTMLElement>('[data-kind="environment"]');
+      if (!to) return;
+      keepPlace(to);
+      if (focused) to.focus();
     },
     fold(opened) {
       const kept = filtering() ? narrowed : turned;

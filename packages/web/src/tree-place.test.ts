@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nearest } from "./tree-place.ts";
+import { nearest, sameAcross } from "./tree-place.ts";
 
 describe("the row nearest to one that left", () => {
   const near = (key: string, ...stay: string[]) =>
@@ -17,5 +17,32 @@ describe("the row nearest to one that left", () => {
   it("is none for a row never listed, or once every row left", () => {
     expect(near("x", "a")).toBeUndefined();
     expect(near("b")).toBeUndefined();
+  });
+});
+
+describe("the session the keys stay on across the tree and the list", () => {
+  const parents = new Map([
+    ["child", "parent"],
+    ["grandchild", "child"],
+    ["loop-a", "loop-b"],
+    ["loop-b", "loop-a"],
+  ]);
+  const across = (session: string | undefined, ...drawn: string[]) =>
+    sameAcross(
+      session,
+      (one) => drawn.includes(one),
+      (one) => parents.get(one),
+    );
+
+  it("is the session itself while it is drawn", () => {
+    expect(across("child", "parent", "child")).toBe("child");
+  });
+  it("is the nearest parent drawn when the session is folded away under it", () => {
+    expect(across("grandchild", "parent")).toBe("parent");
+  });
+  it("is none without a session, or when none of its family is drawn", () => {
+    expect(across(undefined, "parent")).toBeUndefined();
+    expect(across("child")).toBeUndefined();
+    expect(across("loop-a", "other")).toBeUndefined();
   });
 });

@@ -8,7 +8,7 @@ import type { DeviceStorage } from "./device.ts";
 import { element } from "./dom.ts";
 import { keepHidden, keptHidden } from "./hidden-parts.ts";
 import { type IconName, icon } from "./icons.ts";
-import { keysOf } from "./keys.ts";
+import { keysIn, keysOf } from "./keys.ts";
 import type { Sidebar } from "./sidebar.ts";
 import { type Closable, PARTS, type Part } from "./tree-rows.ts";
 import { keepView, keptView, type TreeView } from "./tree-view.ts";
@@ -129,6 +129,7 @@ export function sidebarFrame(does: EveryEnvironment): SidebarFrame {
       listed.map((one) => [one, one.archived()] as const).filter(([, ids]) => ids.length > 0),
     );
     const found = keysOf("picker.open");
+    const viewed = keysIn("tree.view", "tree");
     const fold = (open: boolean) => {
       for (const one of listed) one.fold(open);
     };
@@ -176,6 +177,13 @@ export function sidebarFrame(does: EveryEnvironment): SidebarFrame {
             },
           ]
         : []),
+      {
+        label: view === "list" ? "Show as a tree" : "Show as a list",
+        icon: "list" as const,
+        apart: true,
+        run: () => views.click(),
+        ...(viewed === undefined ? {} : { keys: viewed }),
+      },
       { label: "Fold all", icon: "chevron-right", apart: true, run: () => fold(false) },
       { label: "Unfold all", icon: "chevron-down", run: () => fold(true) },
     ];

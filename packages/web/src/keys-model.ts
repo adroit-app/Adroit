@@ -132,7 +132,7 @@ export interface Section {
 // before any heading's prefix.
 const SECTIONS: readonly (readonly [string, readonly string[]])[] = [
   ["Sessions", ["session.", "terminal.", "program.", "editor.", "picker."]],
-  ["Tree", ["cursor.", "tree.filter"]],
+  ["Tree", ["cursor.", "tree.filter", "tree.view"]],
   ["Files", ["file.", "directory."]],
   ["Tabs", ["tab."]],
   [

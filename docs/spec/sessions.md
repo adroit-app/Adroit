@@ -128,7 +128,9 @@ The tree can instead list the sessions of each environment flat: those whose
 agent runs first, then those asleep or interrupted, the newest first in each,
 with the folder each works in under its name and a child under its parent.
 Terminals, editors and files stay in the tree. The window remembers which of
-the two it shows.
+the two it shows. A key switches between them too, and the keys stay on the
+session they were on, or go to the nearest it has there: the parent it is
+folded under, the session shown, or the environment.
 
 The sessions, terminals or editors that run in a workspace, a worktree or the
 whole tree can be closed together, after the user confirms, those asleep,
