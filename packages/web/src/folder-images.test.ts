@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-
-import { folderImages, type HostFiles } from "./folder-images.ts";
+import { folderImages, type ImageFiles } from "./folder-images.ts";
 import type { ByteChannel } from "./opened.ts";
 
 /** Where the machine ends the stream. */
@@ -76,8 +75,8 @@ const image = (text: string) => [
 ];
 
 /** The files told next, once an image arrived or failed to. */
-function told(): { arrived: (files: HostFiles) => void; next: () => Promise<HostFiles> } {
-  const waiting: Array<(files: HostFiles) => void> = [];
+function told(): { arrived: (files: ImageFiles) => void; next: () => Promise<ImageFiles> } {
+  const waiting: Array<(files: ImageFiles) => void> = [];
   return {
     arrived: (files) => waiting.shift()?.(files),
     next: () => new Promise((resolve) => waiting.push(resolve)),

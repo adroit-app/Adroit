@@ -5,7 +5,8 @@
 // renderer asks for files as it draws and cannot wait, so an image is read
 // the first time it is named and the document drawn again once it arrives.
 
-import type { FileStat, Files } from "@arto-app/markdown/wasm";
+import type { HostFiles, ImageUnread } from "@adroit-app/chat-ui";
+import type { FileStat } from "@arto-app/markdown/wasm";
 
 import { type ByteChannel, ReadRefused, readPart } from "./opened.ts";
 
@@ -14,26 +15,12 @@ export const IMAGE_SHOWN = 16 << 20;
 
 const IMAGE = /\.(?:png|jpe?g|gif|webp|svg|avif|ico|bmp)$/i;
 
-/**
- * Why an image was not read, for the document to say in the image's place:
- * the machine has no file at its path, the path lies outside the folders
- * read, it is still being read, the file holds more bytes than are drawn,
- * or the machine refused it in words of its own.
- */
-export type ImageUnread =
-  | { why: "missing" | "outside" | "reading" }
-  | { why: "large"; size: number; max: number }
-  | { why: "failed"; reason: string };
-
-/** The files a document is drawn with, which also say why one was not read. */
-export interface HostFiles extends Files {
-  /** Why the image at `path`, as `stat` was asked for it, was not read; null once it was, or when it was never asked for. */
-  unread(path: string): ImageUnread | null;
-}
+/** The files a folder gives a document, which always say why an image was not read. */
+export type ImageFiles = HostFiles & Required<Pick<HostFiles, "unread">>;
 
 export interface FolderImages {
   /** The images read so far; each that arrives brings a new one to `arrived`. */
-  readonly files: HostFiles;
+  readonly files: ImageFiles;
   /** Gives up the folder's ticket and the reads under way. */
   close(): void;
 }
@@ -51,7 +38,7 @@ type FolderReply =
 export function folderImages(
   open: (name: string) => ByteChannel,
   folder: string,
-  arrived: (files: HostFiles) => void,
+  arrived: (files: ImageFiles) => void,
   max = IMAGE_SHOWN,
 ): FolderImages {
   /** Each image asked for: its bytes, why it was not read, or null while it is read. */
@@ -112,7 +99,7 @@ export function folderImages(
     const got = read.get(path);
     return got instanceof Uint8Array ? got : null;
   };
-  const snapshot = (): HostFiles => ({
+  const snapshot = (): ImageFiles => ({
     stat(path): FileStat | null {
       if (!IMAGE.test(path)) return null;
       if (!read.has(path) && !closed) {
