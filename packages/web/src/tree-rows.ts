@@ -161,6 +161,8 @@ export type TreeRow =
       from?: { name: string; path: string };
       /** The worktree it is in, where a workspace lists it. */
       within?: string;
+      /** Where it works, where the list says that under its name: its workspace's name, its worktree's where that differs, and its folder. */
+      where?: { workspace: string; worktree?: string; path: string };
       /** What the session that manages it is called, or its code where it is not known here. */
       parent?: string;
       /** Listed under the session that manages it. */
@@ -394,28 +396,7 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         });
     }
   };
-  // A conversation continued in a new session keeps its code, and its terminals go on under the latest.
-  const latest = new Map<string, Session>();
-  for (const session of kept) {
-    if (session.code === undefined) continue;
-    const known = latest.get(session.code);
-    if (!known || session.started > known.started) latest.set(session.code, session);
-  }
-  /** The session that manages `one`, where the tree lists it; none where that leads back to `one`. */
-  const managing = (one: Session): Session | undefined => {
-    const parentOf = ({ parent }: Session) => parent && latest.get(parent.code);
-    const passed = new Set<Session>();
-    for (let at = parentOf(one); at !== undefined && !passed.has(at); at = parentOf(at)) {
-      if (at === one) return undefined;
-      passed.add(at);
-    }
-    return parentOf(one);
-  };
-  const managed = new Map<Session, Session[]>();
-  for (const session of [...kept].sort((a, b) => b.started - a.started)) {
-    const parent = managing(session);
-    if (parent) managed.set(parent, [...(managed.get(parent) ?? []), session]);
-  }
+  const { latest, managing, managed } = families(kept);
   /** What runs in a place of the tree: its sessions, its terminals and its editors. */
   const workRows = (
     depth: number,
@@ -721,6 +702,122 @@ export function treeRows(sessions: readonly Session[], options: TreeOptions): Tr
         (key, first) => (words === "" ? (turned.get(key) ?? first) : open(key, true)),
       ),
     );
+  return rows;
+}
+
+/** The sessions of `kept` sorted by their start, the newest first. */
+function newest(kept: readonly Session[]): Session[] {
+  return [...kept].sort((a, b) => b.started - a.started);
+}
+
+/**
+ * How the sessions `kept` manage one another: the latest session of each
+ * conversation, by its code, which a child's parent names; the one that
+ * manages each, where that does not lead back to itself; and those each
+ * manages, the newest first.
+ */
+function families(kept: readonly Session[]) {
+  // A conversation continued in a new session keeps its code, and its terminals go on under the latest.
+  const latest = new Map<string, Session>();
+  for (const session of kept) {
+    if (session.code === undefined) continue;
+    const known = latest.get(session.code);
+    if (!known || session.started > known.started) latest.set(session.code, session);
+  }
+  const managing = (one: Session): Session | undefined => {
+    const parentOf = ({ parent }: Session) => parent && latest.get(parent.code);
+    const passed = new Set<Session>();
+    for (let at = parentOf(one); at !== undefined && !passed.has(at); at = parentOf(at)) {
+      if (at === one) return undefined;
+      passed.add(at);
+    }
+    return parentOf(one);
+  };
+  const managed = new Map<Session, Session[]>();
+  for (const session of newest(kept)) {
+    const parent = managing(session);
+    if (parent) managed.set(parent, [...(managed.get(parent) ?? []), session]);
+  }
+  return { latest, managing, managed };
+}
+
+/**
+ * The sessions of the environment as a flat list under its heading: those
+ * whose agent runs, then those asleep or interrupted, the newest first in
+ * each, with a child under its parent. Terminals and files are left to the
+ * tree; the archive follows as the tree has it.
+ */
+export function listRows(sessions: readonly Session[], options: TreeOptions): TreeRow[] {
+  const words = options.filter.trim().toLowerCase();
+  const turned = options.turned ?? new Map<string, boolean>();
+  const open = (key: string, first: boolean) =>
+    words === "" ? (turned.get(key) ?? first) : (options.narrowed?.get(key) ?? true);
+  const kept = listed(sessions).filter((session) => !isClosed(session) && finds(session, words));
+  const rows: TreeRow[] = [];
+  const environment = open("environment", true);
+  rows.push({
+    kind: "environment",
+    depth: 0,
+    key: "environment",
+    name: options.machine,
+    open: environment,
+    waiting: kept.filter((session) => sessionState(session) === "wait").length,
+  });
+  if (!environment) return rows;
+  const { latest, managing, managed } = families(kept);
+  const top = kept.filter((one) => managing(one) === undefined);
+  const where = (session: Session): NonNullable<Extract<TreeRow, { kind: "session" }>["where"]> => {
+    const { scratch } = session;
+    if (scratch)
+      return {
+        workspace: "Scratch",
+        ...(scratch.directory === scratch.root ? {} : { worktree: baseName(scratch.directory) }),
+        path: session.cwd,
+      };
+    const known = options.worktrees?.get(session.workspace) ?? [];
+    const worktree =
+      session.worktree === session.workspace
+        ? undefined
+        : (known.find(({ path }) => path === session.worktree)?.name ??
+          worktreeName(session.workspace, session.worktree));
+    return {
+      workspace: baseName(session.workspace),
+      ...(worktree === undefined ? {} : { worktree }),
+      path: session.cwd,
+    };
+  };
+  const sessionRows = (session: Session, depth: number, nested = false) => {
+    rows.push({
+      kind: "session",
+      depth,
+      key: `session:${session.id}`,
+      id: session.id,
+      code: session.code,
+      name: session.title || withinWorktree(session) || "Session",
+      agent: agentLabel(session.agent),
+      state: sessionState(session),
+      unread: session.unread === true,
+      stage: stageOf(session),
+      at: session.started,
+      where: where(session),
+      ...(session.parent === undefined
+        ? {}
+        : { parent: calledBy(session.parent.code, latest.get(session.parent.code)) }),
+      ...(nested ? { nested } : {}),
+      ...(session.scratch ? {} : { startIn: session.worktree }),
+    });
+    for (const child of managed.get(session) ?? []) sessionRows(child, depth + 1, true);
+  };
+  for (const tier of [top.filter((one) => one.running), top.filter((one) => !one.running)])
+    for (const session of newest(tier)) sessionRows(session, 1);
+  rows.push(
+    ...archiveRows(
+      archived(sessions).filter((session) => finds(session, words)),
+      options.now,
+      // Opening everything opens what is worked on; the archive only grows.
+      (key, first) => (words === "" ? (turned.get(key) ?? first) : open(key, true)),
+    ),
+  );
   return rows;
 }
 

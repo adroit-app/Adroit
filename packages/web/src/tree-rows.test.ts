@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { rememberAgentLabels, type Session } from "./sessions.ts";
 import {
   headingNote,
+  listRows,
   machineName,
   needing,
   sessionCrumbs,
@@ -1051,5 +1052,163 @@ describe("where a row's new session starts", () => {
     };
     expect(startIn("fix")).toBe(FIX);
     expect(startIn("note")).toBeUndefined();
+  });
+});
+
+describe("the sessions as a list", () => {
+  const list = (sessions: Session[], more: Partial<Parameters<typeof listRows>[1]> = {}) =>
+    listRows(sessions, { machine: "mac", filter: "", now: NOW, ...more });
+  const ids = (rows: readonly TreeRow[]) =>
+    rows.flatMap((row) => (row.kind === "session" ? [row.id] : []));
+  const whereOf = (rows: readonly TreeRow[], id: string) => {
+    const row = rows.find((one) => one.kind === "session" && one.id === id);
+    return row?.kind === "session" ? row.where : "missing";
+  };
+  const awake = (id: string, started: number, more: Partial<Session> = {}) =>
+    session({ id, code: id, started, running: true, state: "idle", ...more });
+  const asleep = (id: string, started: number, more: Partial<Session> = {}) =>
+    session({ id, code: id, started, state: "sleeping", ...more });
+
+  it("puts the sessions whose agent runs before those asleep or interrupted, the newest first in each", () => {
+    const rows = list([
+      awake("old-awake", 1),
+      asleep("new-asleep", 4),
+      awake("new-awake", 3, { state: "working" }),
+      session({ id: "interrupted", started: 2, state: "suspended" }),
+      session({ id: "failed", started: 5, state: "failed" }),
+    ]);
+    expect(ids(rows)).toEqual(["new-awake", "old-awake", "failed", "new-asleep", "interrupted"]);
+  });
+
+  it("lists each session right under the environment, with no workspace between", () => {
+    const rows = list([
+      awake("a", 2),
+      awake("b", 1, { workspace: "/src/api", worktree: "/src/api", cwd: "/src/api" }),
+    ]);
+    expect(outline(rows)).toEqual(["environment mac -", "  session a", "  session b"]);
+  });
+
+  it("keeps a child under its parent, in the parent's tier, whatever workspace it works in", () => {
+    const rows = list([
+      awake("p", 1),
+      asleep("a", 4, {
+        workspace: "/src/api",
+        worktree: "/src/api",
+        cwd: "/src/api",
+        parent: { code: "p", present: true },
+      }),
+      awake("q", 2),
+      awake("b", 3, { parent: { code: "p", present: true } }),
+    ]);
+    expect(outline(rows)).toEqual([
+      "environment mac -",
+      "  session q",
+      "  session p",
+      "    session a",
+      "    session b",
+    ]);
+    const child = rows.find((row) => row.kind === "session" && row.id === "a");
+    expect(child?.kind === "session" ? [child.nested, child.parent] : []).toEqual([true, "p"]);
+  });
+
+  it("says the workspace, and the worktree when it differs, beside each session", () => {
+    const rows = list([awake("main", 2), awake("fix", 1, { worktree: FIX, cwd: `${FIX}/src` })], {
+      worktrees: new Map([["/src/app", [{ path: FIX, name: "fix-it" }]]]),
+    });
+    expect(whereOf(rows, "main")).toEqual({ workspace: "app", path: "/src/app" });
+    expect(whereOf(rows, "fix")).toEqual({
+      workspace: "app",
+      worktree: "fix-it",
+      path: `${FIX}/src`,
+    });
+  });
+
+  it("names a worktree as the tree does where version control does not name it", () => {
+    const rows = list([awake("fix", 1, { worktree: FIX, cwd: FIX })]);
+    expect(whereOf(rows, "fix")).toEqual({
+      workspace: "app",
+      worktree: ".claude/worktrees/fix",
+      path: FIX,
+    });
+  });
+
+  it("says Scratch for scratch work, and the folder in it", () => {
+    const root = "/data/scratch";
+    const inside = `${root}/notes`;
+    const rows = list([
+      awake("note", 2, {
+        cwd: root,
+        workspace: root,
+        worktree: root,
+        scratch: { root, directory: root, temporary: false },
+      }),
+      awake("deeper", 1, {
+        cwd: inside,
+        workspace: root,
+        worktree: inside,
+        scratch: { root, directory: inside, temporary: false },
+      }),
+    ]);
+    expect(whereOf(rows, "note")).toEqual({ workspace: "Scratch", path: root });
+    expect(whereOf(rows, "deeper")).toEqual({
+      workspace: "Scratch",
+      worktree: "notes",
+      path: inside,
+    });
+  });
+
+  it("shows a continued conversation once, at its latest session", () => {
+    const rows = list([
+      session({ id: "continued", code: "k5m6", started: 2, running: true }),
+      session({ id: "stopped", code: "k5m6", started: 1 }),
+    ]);
+    expect(ids(rows)).toEqual(["continued"]);
+  });
+
+  it("leaves out a temporary scratch session that ended", () => {
+    const root = "/data/scratch";
+    const rows = list([
+      session({
+        id: "gone",
+        cwd: root,
+        workspace: root,
+        worktree: root,
+        state: "sleeping",
+        scratch: { root, directory: root, temporary: true },
+      }),
+    ]);
+    expect(ids(rows)).toEqual([]);
+  });
+
+  it("keeps the archive below the sessions as the tree has it", () => {
+    const rows = list(
+      [awake("on", 2), session({ id: "closed", code: "cccc", state: "stopped", closed: NOW })],
+      { turned: new Map([["archive", true]]) },
+    );
+    expect(outline(rows)).toEqual([
+      "environment mac -",
+      "  session on",
+      "  archive Archived -",
+      "    archive Today -",
+      "      session closed",
+    ]);
+  });
+
+  it("keeps only what the filter finds", () => {
+    const rows = list([awake("a", 2, { agent: "codex" }), awake("b", 1)], { filter: "CODEX" });
+    expect(ids(rows)).toEqual(["a"]);
+  });
+
+  it("hides a folded environment's rows, and counts the sessions waiting in its heading", () => {
+    const rows = list([awake("asks", 2, { waiting: true }), awake("works", 1)], {
+      turned: folded("environment"),
+    });
+    expect(outline(rows)).toEqual(["environment mac +"]);
+    expect(rows[0]?.kind === "environment" ? rows[0].waiting : -1).toBe(1);
+  });
+
+  it("gives each row the key the tree gives it, so the keys stay on a session across the switch", () => {
+    const rows = list([awake("a", 1)]);
+    expect(rows.map((row) => row.key)).toEqual(["environment", "session:a"]);
   });
 });

@@ -61,6 +61,11 @@ function terminal(id: string, workspace: string, more: Partial<Terminal> = {}): 
 const TREE = `${APP}/.claude/worktrees/keep-the-cart`;
 const SESSIONS: Session[] = [
   session("k7f3", "Add a search box to the catalogue", APP, { state: "working" }),
+  session("n3vb", "Index the catalogue for the search", APP, {
+    state: "working",
+    started: NOW - HOUR / 2,
+    parent: { code: "k7f3", present: true },
+  }),
   session("m2pq", "Keep the cart after signing in", APP, { state: "working", worktree: TREE }),
   session("r5tn", "Convert units in ingredients", `${SRC}/recipe-box`, {
     state: "sleeping",
@@ -483,6 +488,63 @@ export const PartsHidden: StoryObj = {
   play: async ({ canvasElement }) => {
     for (const part of ["files", "worktrees"])
       canvasElement.querySelector<HTMLElement>(`[aria-label="Hide ${part}"]`)?.click();
+  },
+};
+
+/** The keys of the session rows listed, in their order. */
+const listedSessions = (canvas: HTMLElement) =>
+  [...canvas.querySelectorAll<HTMLElement>('.sidebar-trees [data-kind="session"]')].map(
+    (row) => row.dataset.key,
+  );
+
+/**
+ * The sessions as a list: those whose agent runs, then those asleep, the
+ * newest first in each, where each works under its name, a child under its
+ * parent, and the archive below. The parts have no toggles meanwhile.
+ */
+export const AsAList: StoryObj = {
+  render: () => page(280, ["workstation"]).frame.element,
+  play: async ({ canvasElement }) => {
+    canvasElement.querySelector<HTMLElement>('[aria-label="Show as a list"]')?.click();
+    expect(listedSessions(canvasElement)).toEqual([
+      "session:k7f3",
+      "session:n3vb",
+      "session:m2pq",
+      "session:c8wd",
+      "session:r5tn",
+      "session:h4xz",
+    ]);
+    expect(canvasElement.querySelector<HTMLElement>(".part-toggles")?.hidden).toBe(true);
+    expect(canvasElement.querySelector('[aria-label="Show as a tree"]')).not.toBeNull();
+  },
+};
+
+/** The list keeps only what the filter finds, the archive opened, as the tree does. */
+export const AsAListFiltered: StoryObj = {
+  render: () => page(280, ["workstation"]).frame.element,
+  play: async ({ canvasElement }) => {
+    canvasElement.querySelector<HTMLElement>('[aria-label="Show as a list"]')?.click();
+    const filter = canvasElement.querySelector<HTMLInputElement>(".filter-field-input");
+    if (!filter) throw new Error("no filter");
+    await userEvent.type(filter, "map");
+    expect(listedSessions(canvasElement)).toEqual([
+      "session:c8wd",
+      "session:h4xz",
+      "session:p6xc",
+      "session:t8qr",
+    ]);
+  },
+};
+
+/** Several environments as lists, each under its heading, and the tree again. */
+export const AsAListOfSeveral: StoryObj = {
+  render: () => page(420, ["Default", "Work"]).frame.element,
+  play: async ({ canvasElement }) => {
+    canvasElement.querySelector<HTMLElement>('[aria-label="Show as a list"]')?.click();
+    expect(canvasElement.querySelectorAll('[data-kind="workspace"]')).toHaveLength(0);
+    canvasElement.querySelector<HTMLElement>('[aria-label="Show as a tree"]')?.click();
+    expect(canvasElement.querySelectorAll('[data-kind="workspace"]').length).toBeGreaterThan(0);
+    canvasElement.querySelector<HTMLElement>('[aria-label="Show as a list"]')?.click();
   },
 };
 

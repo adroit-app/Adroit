@@ -18,6 +18,7 @@ import {
   type Headed,
   headingNote,
   type KnownWorktree,
+  listRows,
   needing,
   type Part,
   type Running,
@@ -29,6 +30,7 @@ import {
   treeRows,
   when,
 } from "./tree-rows.ts";
+import type { TreeView } from "./tree-view.ts";
 import type { Folders } from "./work.ts";
 
 export interface Sidebar {
@@ -39,6 +41,8 @@ export interface Sidebar {
   filter(words: string): void;
   /** Hides the parts `hidden` of every workspace, and shows the rest. */
   hide(hidden: ReadonlySet<Part>): void;
+  /** Shows the work as a tree, or the sessions as a list. */
+  view(view: TreeView): void;
   /** Opens everything but the folders in the files, or folds every workspace. */
   fold(open: boolean): void;
   /** Opens the workspace at the path `workspace`. */
@@ -193,9 +197,10 @@ export function sidebar(
   let places: Places = {};
   let words = "";
   let hidden: ReadonlySet<Part> = new Set();
+  let view: TreeView = "tree";
   const filtering = () => words.trim() !== "";
   const list = (as: Pick<TreeOptions, "turned" | "narrowed" | "unfolded">) =>
-    treeRows(sessions, {
+    (view === "list" ? listRows : treeRows)(sessions, {
       machine: headed.name,
       filter: words,
       now: now(),
@@ -313,6 +318,11 @@ export function sidebar(
       hidden = next;
       draw();
     },
+    view(next) {
+      if (next === view) return;
+      view = next;
+      paint();
+    },
     fold(opened) {
       const kept = filtering() ? narrowed : turned;
       if (opened) for (const [key, open] of kept) if (!open) kept.delete(key);
@@ -427,42 +437,66 @@ function drawRow(
     return link;
   }
   if (row.kind === "session") {
+    const code = row.code
+      ? [
+          row.parent === undefined
+            ? element("span", { className: "session-code" }, row.code)
+            : element(
+                "span",
+                { className: "session-code", title: `Managed by ${row.parent}` },
+                `↳${row.code}`,
+              ),
+        ]
+      : [];
+    const name = element("span", { className: "list-row-name" }, row.name);
+    const time = element("span", { className: "list-row-meta" }, when(row.at, now));
+    const badge = element("span", { className: "agent-badge" }, row.agent);
     const link = element(
       "a",
       {
-        className: `list-row session${shown ? " shown" : ""}`,
+        className: `list-row session${shown ? " shown" : ""}${row.where ? " placed" : ""}`,
         href: at(`#/session/${encodeURIComponent(row.id)}`),
         title: row.from === undefined && !row.nested ? row.id : `${row.id}, ${row.agent}`,
       },
       glyph(row.state, 13, row.unread),
-      ...(row.code
+      ...(row.where
         ? [
-            row.parent === undefined
-              ? element("span", { className: "session-code" }, row.code)
-              : element(
-                  "span",
-                  { className: "session-code", title: `Managed by ${row.parent}` },
-                  `↳${row.code}`,
-                ),
-          ]
-        : []),
-      element("span", { className: "list-row-name" }, row.name),
-      ...inWorktree(row.within),
-      ...(row.from === undefined
-        ? []
-        : [
             element(
               "span",
-              { className: "list-row-meta list-row-from", title: `In ${row.from.path}` },
-              row.from.name,
+              { className: "list-row-lines" },
+              element("span", { className: "list-row-line" }, ...code, name, time),
+              element(
+                "span",
+                { className: "list-row-line" },
+                element(
+                  "span",
+                  { className: "list-row-meta list-row-place", title: `In ${row.where.path}` },
+                  row.where.worktree === undefined
+                    ? row.where.workspace
+                    : `${row.where.workspace} › ${row.where.worktree}`,
+                ),
+                badge,
+              ),
             ),
+          ]
+        : [
+            ...code,
+            name,
+            ...inWorktree(row.within),
+            ...(row.from === undefined
+              ? []
+              : [
+                  element(
+                    "span",
+                    { className: "list-row-meta list-row-from", title: `In ${row.from.path}` },
+                    row.from.name,
+                  ),
+                ]),
+            time,
+            // The archive's rows say where each worked in its place, and one deep under
+            // another has no room for it beside its name.
+            ...(row.from === undefined && !row.nested ? [badge] : []),
           ]),
-      element("span", { className: "list-row-meta" }, when(row.at, now)),
-      // The archive's rows say where each worked in its place, and one deep under
-      // another has no room for it beside its name.
-      ...(row.from === undefined && !row.nested
-        ? [element("span", { className: "agent-badge" }, row.agent)]
-        : []),
     );
     indent(link, row.depth);
     link.dataset.key = row.key;

@@ -124,6 +124,12 @@ the terminals and editors opened from it, which are listed among the workspace's
 the tree, which the window remembers. A workspace, a worktree and each list
 tell how many of each kind run in them.
 
+The tree can instead list the sessions of each environment flat: those whose
+agent runs first, then those asleep or interrupted, the newest first in each,
+with the folder each works in under its name and a child under its parent.
+Terminals, editors and files stay in the tree. The window remembers which of
+the two it shows.
+
 The sessions, terminals or editors that run in a workspace, a worktree or the
 whole tree can be closed together, after the user confirms, those asleep,
 interrupted or failed included.
