@@ -212,11 +212,7 @@ fn once(request: &Value) -> impl Iterator<Item = &Value> {
 pub fn chosen(request: &Value, arguments: &Value) -> Result<Value, String> {
     let option = crate::tools::optional(arguments, "option")?;
     let content = arguments.get("content").filter(|value| !value.is_null());
-    let decline = match arguments.get("decline") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(decline)) => *decline,
-        Some(_) => return Err("`decline` is true or false".into()),
-    };
+    let decline = crate::tools::flag(arguments, "decline")?.unwrap_or(false);
     if usize::from(option.is_some()) + usize::from(content.is_some()) + usize::from(decline) != 1 {
         return Err("answer with one of `option`, `content` or `decline`".into());
     }
