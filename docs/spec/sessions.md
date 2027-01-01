@@ -157,7 +157,8 @@ or starts in it, and starts none there while it goes.
 The tree distinguishes starting a host, working on a turn, waiting for the
 user, idle, sleeping, failed and closed conversations. A conversation whose
 agent ended its turn but left work running in the background is shown apart
-from an idle one, where the agent reports such work. A host lost unexpectedly is
+from an idle one, where the agent reports such work, and so is one at rest whose
+[children](families.md#what-the-user-sees) work. A host lost unexpectedly is
 shown as interrupted and can be continued from the agent's record.
 An agent at rest shows how its last turn ended, whether or not that was read.
 It waits for the user when the agent said that it needs them, or when its answer

@@ -82,6 +82,7 @@ import {
   toldLast,
 } from "./environments.ts";
 import { watchEnvironments } from "./environments-watch.ts";
+import { markDelegating } from "./family.ts";
 import { type FileBar, fileBar } from "./file-bar.ts";
 import { carryFiles } from "./file-carry.ts";
 import { FileClipboard, type SystemFiles } from "./file-clipboard.ts";
@@ -2732,7 +2733,7 @@ async function main(): Promise<void> {
           others,
         ))
           followMove(move);
-        place.sessions = listed.map((session) => readings.apply(session));
+        place.sessions = markDelegating(listed.map((session) => readings.apply(session)));
         for (const look of place.sessionLinks) look();
         const shown: { machine: string; id: string }[] = [];
         contents.each((resource) => {

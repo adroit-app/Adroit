@@ -22,11 +22,12 @@ import type { Crumb } from "./shell.ts";
 import { type Terminal, terminalName } from "./terminals.ts";
 import { type Folders, treeRows as fileRows } from "./work.ts";
 
-/** How a session stands, as Adroit marks it: waiting on the user, working, idle with work left in the background, stopped, or moved on to be continued elsewhere. */
+/** How a session stands, as Adroit marks it: waiting on the user, working, at rest with work left in the background or with its children, stopped, or moved on to be continued elsewhere. */
 export type SessionState =
   | "wait"
   | "run"
   | "background"
+  | "delegating"
   | "idle"
   | "sleep"
   | "moved"
@@ -250,9 +251,10 @@ export function sessionState(session: Session): SessionState {
     case "idle":
       if (session.ending === "asked") return "wait";
       if (session.background) return "background";
+      if (session.delegating) return "delegating";
       return session.ending === "finished" ? "done" : "idle";
     case "sleeping":
-      return "sleep";
+      return session.delegating && session.ending !== "asked" ? "delegating" : "sleep";
     case "stopped":
       return "stopped";
     case "suspended":

@@ -22,6 +22,11 @@ const STANDS: Record<SessionState, [Partial<Session>, when: string, Motion]> = {
     "The turn ended, work it started goes on",
     "while it goes on",
   ],
+  delegating: [
+    { state: "idle", delegating: true },
+    "The turn ended or it sleeps, and a session under it works",
+    "while it goes on",
+  ],
   wait: [
     { state: "waiting", waiting: true },
     "The agent asked for a permission or an answer, or ended its turn with a question",
@@ -70,6 +75,7 @@ const ROWS = Object.entries(STANDS).map(([name, [told, when, motion]], at) => {
         told.state,
         ...(told.completed ? ["turn ended"] : []),
         ...(told.background ? ["background"] : []),
+        ...(told.delegating ? ["child working"] : []),
         ...(unread ? ["unread"] : []),
       ].join(" + "),
       cwd: workspace,

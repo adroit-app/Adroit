@@ -31,6 +31,8 @@ export interface Session {
   completed?: number;
   /** Work its agent started goes on in the background. */
   background?: boolean;
+  /** Work of the sessions under it goes on. The page finds it in the whole list; the machine does not tell it. */
+  delegating?: boolean;
   /** How its last turn ended while it is idle or sleeps: asking the user, or with nothing planned left to do. */
   ending?: "asked" | "finished";
   unread?: boolean;

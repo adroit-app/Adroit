@@ -548,7 +548,8 @@ button.list-row:hover {
   color: var(--wait);
 }
 .state-glyph.run,
-.state-glyph.background {
+.state-glyph.background,
+.state-glyph.delegating {
   color: var(--run);
 }
 .state-glyph.done,
@@ -648,6 +649,13 @@ button.list-row:hover {
   }
   .state-glyph.start path:nth-child(4) {
     animation-delay: -0.8s;
+  }
+  /* The children light up in turn, under a parent that rests. */
+  .state-glyph.delegating path:is(:nth-child(3), :nth-child(4)) {
+    animation: glyph-beat 1s ease-in-out infinite alternate;
+  }
+  .state-glyph.delegating path:nth-child(4) {
+    animation-delay: -1s;
   }
   /* What needs the user moves for a moment, then rests, as long as it does. */
   .state-glyph.wait svg {
@@ -2628,7 +2636,8 @@ dialog.image-preview adroit-image-viewer {
   color: var(--wait);
 }
 .state-badge.run,
-.state-badge.background {
+.state-badge.background,
+.state-badge.delegating {
   color: var(--run);
 }
 .state-badge.idle,
