@@ -127,10 +127,10 @@ export function newSessionHref(cwd?: string): string {
   return cwd === undefined ? "#/new" : `#/new/${encodeURIComponent(cwd)}`;
 }
 
-/** Where the sessions the list folds are kept between pages of the environment. */
-export interface KeptFolds {
+/** Where the sessions the list shows opened are kept between pages of the environment. */
+export interface KeptOpened {
   kept(): ReadonlySet<string>;
-  keep(folded: ReadonlySet<string>): void;
+  keep(opened: ReadonlySet<string>): void;
 }
 
 /** The key under which what hangs under a session is turned open or folded in the list. */
@@ -143,7 +143,7 @@ export function sidebar(
   heading: Heading = { name: THIS_COMPUTER, seen: "here" },
   draft?: () => void,
   place: SidebarMachine = { at: (hash) => hash },
-  folds?: KeptFolds,
+  opens?: KeptOpened,
 ): Sidebar {
   const at = place.at;
   let headed = heading;
@@ -202,16 +202,16 @@ export function sidebar(
     addEventListener("blur", over, { signal: press.signal });
   };
   const turned = new Map<string, boolean>(
-    [...(folds?.kept() ?? [])].map((code) => [underKey(code), false]),
+    [...(opens?.kept() ?? [])].map((code) => [underKey(code), true]),
   );
   const narrowed = new Map<string, boolean>();
-  const keepFolds = () => {
-    if (!folds) return;
+  const keepOpened = () => {
+    if (!opens) return;
     const under = underKey("");
-    folds.keep(
+    opens.keep(
       new Set(
         [...turned].flatMap(([key, open]) =>
-          !open && key.startsWith(under) ? [key.slice(under.length)] : [],
+          open && key.startsWith(under) ? [key.slice(under.length)] : [],
         ),
       ),
     );
@@ -227,8 +227,8 @@ export function sidebar(
   let hidden: ReadonlySet<Part> = new Set();
   let view: TreeView = "tree";
   const filtering = () => words.trim() !== "";
-  const list = (as: Pick<TreeOptions, "turned" | "narrowed" | "unfolded">) =>
-    (view === "list" ? listRows : treeRows)(sessions, {
+  const list = (as: Pick<TreeOptions, "turned" | "narrowed" | "unfolded">, drawnAs = view) =>
+    (drawnAs === "list" ? listRows : treeRows)(sessions, {
       machine: headed.name,
       filter: words,
       now: now(),
@@ -331,7 +331,7 @@ export function sidebar(
   };
   const turn = (key: string, opened: boolean) => {
     (filtering() ? narrowed : turned).set(key, opened);
-    if (!filtering()) keepFolds();
+    if (!filtering()) keepOpened();
     paint();
   };
   return {
@@ -382,7 +382,9 @@ export function sidebar(
     fold(opened) {
       const kept = filtering() ? narrowed : turned;
       if (opened) for (const [key, open] of kept) if (!open) kept.delete(key);
-      if (!opened)
+      if (!opened) {
+        // One opened under a folded parent is not among the rows, and would come back open with it.
+        for (const key of kept.keys()) if (key.startsWith(underKey(""))) kept.delete(key);
         for (const row of list({}))
           if (
             row.kind === "workspace" ||
@@ -392,9 +394,14 @@ export function sidebar(
             kept.set(row.key, false);
           else if (row.kind === "session" && row.under && row.code !== undefined)
             kept.set(underKey(row.code), false);
+      }
       if (!filtering()) {
         unfolded = opened;
-        keepFolds();
+        if (opened)
+          for (const row of list({ unfolded }, "list"))
+            if (row.kind === "session" && row.under && row.code !== undefined)
+              kept.set(underKey(row.code), true);
+        keepOpened();
       }
       paint();
     },

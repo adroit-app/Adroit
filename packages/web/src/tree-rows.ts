@@ -816,8 +816,9 @@ export function managerOf(sessions: readonly Session[], session: string): Sessio
 export function listRows(sessions: readonly Session[], options: TreeOptions): TreeRow[] {
   const words = options.filter.trim().toLowerCase();
   const turned = options.turned ?? new Map<string, boolean>();
+  const unfolded = options.unfolded === true;
   const open = (key: string, first: boolean) =>
-    words === "" ? (turned.get(key) ?? first) : (options.narrowed?.get(key) ?? true);
+    words === "" ? (turned.get(key) ?? (unfolded || first)) : (options.narrowed?.get(key) ?? true);
   const shows = (part: Part) => options.hidden?.has(part) !== true;
   const placed = listed(sessions).filter((session) => !isClosed(session));
   const found = new Set(placed.filter((session) => finds(session, words)));
@@ -880,7 +881,7 @@ export function listRows(sessions: readonly Session[], options: TreeOptions): Tr
       editors: count("editors"),
     };
     const hangs = under.sessions + under.terminals + under.editors > 0;
-    const opened = session.code === undefined || open(`under:${session.code}`, true);
+    const opened = session.code === undefined || open(`under:${session.code}`, false);
     const at = where(session);
     rows.push({
       kind: "session",

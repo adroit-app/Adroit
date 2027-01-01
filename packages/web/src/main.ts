@@ -100,7 +100,7 @@ import { ACTIONS, type Action, type Area, does, keysOf } from "./keys.ts";
 import { KnownOptions } from "./known-options.ts";
 import { moveSession, openedFrom, panes, type Resource, resourceKey } from "./layout.ts";
 import { keepLinked } from "./linked.ts";
-import { keepFolds, keptFolds } from "./list-folds.ts";
+import { keepOpened, keptOpened } from "./list-folds.ts";
 import {
   addPrompts,
   askDialog,
@@ -2128,8 +2128,8 @@ async function main(): Promise<void> {
           : { rename: () => renameOn(machine), remove: () => removeOn(machine) }),
       },
       {
-        kept: () => keptFolds(localStorage, key),
-        keep: (folded) => keepFolds(localStorage, key, folded),
+        kept: () => keptOpened(localStorage, key),
+        keep: (opened) => keepOpened(localStorage, key, opened),
       },
     );
     const place: Place = {
