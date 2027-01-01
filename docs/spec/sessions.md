@@ -136,9 +136,10 @@ it is. The files, which the tree lists by folder, it leaves out. A row of
 the list offers what the same row of the tree offers, in its menu, its
 buttons and its keys, and the parts the list shows can be left out of it as
 they can of the tree. What hangs
-under a session can be folded away, as the tree folds a row, and its row
-then says how many of each it hides; the window remembers which sessions
-are folded. The window remembers which of the two it shows. A key switches between them too,
+under a session, its children and the terminals and editors opened from it,
+rests folded until the user opens it, as in the tree, and the session's row
+says how many of each there are; the window remembers which sessions are
+opened. The window remembers which of the two it shows. A key switches between them too,
 and the keys stay on the session they were on, or go to the nearest it has
 there: the parent it is folded under, the session shown, or the environment.
 

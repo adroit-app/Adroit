@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { keepFolds, keptFolds } from "./list-folds.ts";
+import { keepOpened, keptOpened } from "./list-folds.ts";
 
 function storage(text?: string) {
   let kept = text ?? null;
@@ -11,24 +11,24 @@ function storage(text?: string) {
   };
 }
 
-it("hides the children of no parent before any was folded", () => {
-  expect(keptFolds(storage(), "work")).toEqual(new Set());
+it("has no session opened before the user opens one", () => {
+  expect(keptOpened(storage(), "work")).toEqual(new Set());
 });
 
-it("keeps the parents folded in each environment apart", () => {
+it("keeps the sessions opened in each environment apart", () => {
   const kept = storage();
-  keepFolds(kept, "work", new Set(["k7f3", "m2pq"]));
-  keepFolds(kept, "home", new Set(["k7f3"]));
-  expect(keptFolds(kept, "work")).toEqual(new Set(["k7f3", "m2pq"]));
-  expect(keptFolds(kept, "home")).toEqual(new Set(["k7f3"]));
-  keepFolds(kept, "work", new Set());
-  expect(keptFolds(kept, "work")).toEqual(new Set());
-  expect(keptFolds(kept, "home")).toEqual(new Set(["k7f3"]));
+  keepOpened(kept, "work", new Set(["k7f3", "m2pq"]));
+  keepOpened(kept, "home", new Set(["k7f3"]));
+  expect(keptOpened(kept, "work")).toEqual(new Set(["k7f3", "m2pq"]));
+  expect(keptOpened(kept, "home")).toEqual(new Set(["k7f3"]));
+  keepOpened(kept, "work", new Set());
+  expect(keptOpened(kept, "work")).toEqual(new Set());
+  expect(keptOpened(kept, "home")).toEqual(new Set(["k7f3"]));
 });
 
-it("hides nothing when what is kept is unreadable", () => {
-  expect(keptFolds(storage("{"), "work")).toEqual(new Set());
-  expect(keptFolds(storage('["k7f3"]'), "work")).toEqual(new Set());
-  expect(keptFolds(storage('{"work": "k7f3"}'), "work")).toEqual(new Set());
-  expect(keptFolds(storage('{"work": ["k7f3", 3]}'), "work")).toEqual(new Set(["k7f3"]));
+it("has no session opened where what is kept is unreadable", () => {
+  expect(keptOpened(storage("{"), "work")).toEqual(new Set());
+  expect(keptOpened(storage('["k7f3"]'), "work")).toEqual(new Set());
+  expect(keptOpened(storage('{"work": "k7f3"}'), "work")).toEqual(new Set());
+  expect(keptOpened(storage('{"work": ["k7f3", 3]}'), "work")).toEqual(new Set(["k7f3"]));
 });

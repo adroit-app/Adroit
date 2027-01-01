@@ -5,7 +5,7 @@ import { closeAsked, closeInsteadAsked } from "../src/close-all.ts";
 import type { DeviceStorage } from "../src/device.ts";
 import { element } from "../src/dom.ts";
 import { deleteArchivedAsked, deleteSessionAsked } from "../src/forget.ts";
-import { keepFolds, keptFolds } from "../src/list-folds.ts";
+import { keepOpened, keptOpened } from "../src/list-folds.ts";
 import { addPrompts, askDialog, environmentDialog, machineDialog } from "../src/machine-add.ts";
 import { bindKeys, type Row } from "../src/page-keys.ts";
 import { revealLabel } from "../src/row-menu.ts";
@@ -165,8 +165,8 @@ function tree(
       openFile: (path, where) => log(`Edit ${path} ${where === "tab" ? "in a new tab" : "here"}`),
     },
     storage && {
-      kept: () => keptFolds(storage, name),
-      keep: (folded) => keepFolds(storage, name, folded),
+      kept: () => keptOpened(storage, name),
+      keep: (opened) => keepOpened(storage, name, opened),
     },
   );
 }
@@ -515,8 +515,8 @@ const listedSessions = (canvas: HTMLElement) =>
 
 /**
  * The sessions as a list: those whose agent runs, then those asleep, the
- * newest first in each, where each works under its name, a child under its
- * parent, and the archive below. The parts have no toggles meanwhile.
+ * newest first in each, where each works under its name, a child folded under
+ * its parent until opened, and the archive below. The parts have no toggles meanwhile.
  */
 export const AsAList: StoryObj = {
   render: () => page(280, ["workstation"]).frame.element,
@@ -524,15 +524,12 @@ export const AsAList: StoryObj = {
     canvasElement.querySelector<HTMLElement>('[aria-label="Show as a list"]')?.click();
     expect(listedSessions(canvasElement)).toEqual([
       "session:k7f3",
-      "session:n3vb",
       "session:m2pq",
       "session:c8wd",
       "session:r5tn",
       "session:h4xz",
     ]);
     expect(keysOf(canvasElement, '[data-kind="terminal"], [data-kind="group"]')).toEqual([
-      "session-editors:k7f3",
-      "session-terminal:t1",
       "terminals:list",
       "terminal:t2",
       "terminal:t3",
@@ -546,6 +543,13 @@ export const AsAList: StoryObj = {
       canvasElement.querySelector(`[data-key="${CSS.escape(key)}"] .list-row-place`)?.textContent;
     expect(place("terminal:t2")).toBe("bookshop › keep-the-cart");
     expect(place("terminal:t3")).toBe("weather-map");
+    canvasElement.querySelector<HTMLElement>('[data-key="session:k7f3"] .fold-toggle')?.click();
+    expect(keysOf(canvasElement, "[data-key]").slice(1, 5)).toEqual([
+      "session:k7f3",
+      "session:n3vb",
+      "session-editors:k7f3",
+      "session-terminal:t1",
+    ]);
     expect(place("session-terminal:t1")).toBeUndefined();
     const toggles = () =>
       [...canvasElement.querySelectorAll<HTMLElement>(".part-toggle")]
@@ -628,6 +632,7 @@ export const SwitchingKeepsTheCursor: StoryObj = {
     pressT("session:k7f3");
     expect(listing()).toBe(true);
     expect(on()).toBe("session:k7f3");
+    canvasElement.querySelector<HTMLElement>('[data-key="session:k7f3"] .fold-toggle')?.click();
     pressT("session:n3vb");
     expect(listing()).toBe(false);
     expect(on()).toBe("session:k7f3");
@@ -642,9 +647,9 @@ export const SwitchingKeepsTheCursor: StoryObj = {
 };
 
 /**
- * A child in the list hangs off its parent, whose row folds its children
- * away with `h` and shows them again with `l`, or by its button, which says
- * how many there are. Another page with the same storage keeps them folded.
+ * A child in the list rests folded under its parent, whose row shows its
+ * children with `l` and folds them away with `h`, or by its button, which says
+ * how many there are. Another page with the same storage keeps them opened.
  */
 export const FoldingChildrenInTheList: StoryObj = {
   render: () => {
@@ -666,6 +671,10 @@ export const FoldingChildrenInTheList: StoryObj = {
       [...(toggle()?.querySelectorAll(".fold-toggle-count") ?? [])].map((one) => one.textContent);
     const editor = () => canvasElement.querySelector('[data-key="session-terminal:t1"]');
     canvasElement.querySelector<HTMLElement>('[aria-label="Show as a list"]')?.click();
+    expect(listedSessions(canvasElement)).not.toContain("session:n3vb");
+    expect(editor()).toBeNull();
+    expect(parent()?.ariaExpanded).toBe("false");
+    press("l", "session:k7f3");
     expect(listedSessions(canvasElement)).toContain("session:n3vb");
     expect(canvasElement.querySelector('[data-key="session:n3vb"]')?.classList).toContain("nested");
     expect(editor()).not.toBeNull();
@@ -706,9 +715,23 @@ export const FoldingChildrenInTheList: StoryObj = {
     expect(canvasElement.querySelector(".center-content")?.textContent).toBe("Show #/session/k7f3");
     press("h", "session:k7f3");
     expect(focused()).toBe("environment");
-    const again = page(280, ["workstation"], memory(FOLDS)).frame.element;
-    expect(listedSessions(again)).toContain("session:k7f3");
-    expect(listedSessions(again)).not.toContain("session:n3vb");
+    const again = () => listedSessions(page(280, ["workstation"], memory(FOLDS)).frame.element);
+    const every = async (does: string) => {
+      canvasElement
+        .querySelector<HTMLElement>('[aria-label="More for every environment"]')
+        ?.click();
+      await userEvent.click(within(document.body).getByRole("menuitem", { name: does }));
+    };
+    expect(again()).toContain("session:k7f3");
+    expect(again()).not.toContain("session:n3vb");
+    await every("Unfold all");
+    expect(listedSessions(canvasElement)).toContain("session:n3vb");
+    expect(again()).toContain("session:n3vb");
+    await every("Fold all");
+    expect(listedSessions(canvasElement)).not.toContain("session:n3vb");
+    expect(again()).not.toContain("session:n3vb");
+    toggle()?.click();
+    expect(again()).toContain("session:n3vb");
   },
 };
 

@@ -1073,6 +1073,8 @@ describe("the sessions as a list", () => {
     listRows(sessions, { machine: "mac", filter: "", now: NOW, ...more });
   const ids = (rows: readonly TreeRow[]) =>
     rows.flatMap((row) => (row.kind === "session" ? [row.id] : []));
+  const openedUnder = (...codes: string[]) =>
+    new Map(codes.map((code) => [`under:${code}`, true] as const));
   const whereOf = (rows: readonly TreeRow[], id: string) => {
     const row = rows.find((one) => one.kind === "session" && one.id === id);
     return row?.kind === "session" ? row.where : "missing";
@@ -1102,17 +1104,20 @@ describe("the sessions as a list", () => {
   });
 
   it("keeps a child under its parent, in the parent's tier, whatever workspace it works in", () => {
-    const rows = list([
-      awake("p", 1),
-      asleep("a", 4, {
-        workspace: "/src/api",
-        worktree: "/src/api",
-        cwd: "/src/api",
-        parent: { code: "p", present: true },
-      }),
-      awake("q", 2),
-      awake("b", 3, { parent: { code: "p", present: true } }),
-    ]);
+    const rows = list(
+      [
+        awake("p", 1),
+        asleep("a", 4, {
+          workspace: "/src/api",
+          worktree: "/src/api",
+          cwd: "/src/api",
+          parent: { code: "p", present: true },
+        }),
+        awake("q", 2),
+        awake("b", 3, { parent: { code: "p", present: true } }),
+      ],
+      { turned: openedUnder("p") },
+    );
     expect(outline(rows)).toEqual([
       "environment mac -",
       "  session q",
@@ -1239,8 +1244,35 @@ describe("the sessions as a list", () => {
       return row;
     };
 
-    it("stand open under it, the parent saying how many it has and the last marked", () => {
+    it("are folded until the parent is opened, which says how many it hides", () => {
       const rows = list(family);
+      expect(ids(rows)).toEqual(["alone", "p"]);
+      expect(rowOf(rows, "p").under).toEqual({
+        sessions: 2,
+        terminals: 0,
+        editors: 0,
+        open: false,
+      });
+    });
+
+    it("are themselves folded parents once theirs is opened", () => {
+      const rows = list(family, { turned: openedUnder("p") });
+      expect(ids(rows)).toEqual(["alone", "p", "a", "b"]);
+      expect(rowOf(rows, "a").under).toMatchObject({ sessions: 1, open: false });
+    });
+
+    it("stand under each parent once everything is opened, but one the user folded", () => {
+      expect(ids(list(family, { unfolded: true }))).toEqual(["alone", "p", "a", "c", "b"]);
+      expect(ids(list(family, { unfolded: true, turned: folded("under:a") }))).toEqual([
+        "alone",
+        "p",
+        "a",
+        "b",
+      ]);
+    });
+
+    it("stand under an opened parent, which says how many it has, the last marked", () => {
+      const rows = list(family, { turned: openedUnder("p", "a") });
       expect(ids(rows)).toEqual(["alone", "p", "a", "c", "b"]);
       expect(rowOf(rows, "p").under).toEqual({ sessions: 2, terminals: 0, editors: 0, open: true });
       expect(rowOf(rows, "a").under).toEqual({ sessions: 1, terminals: 0, editors: 0, open: true });
@@ -1254,22 +1286,10 @@ describe("the sessions as a list", () => {
       expect(rowOf(rows, "alone").last).toBeUndefined();
     });
 
-    it("are hidden once the parent is folded, which still says how many it hides", () => {
-      const rows = list(family, { turned: folded("under:p") });
-      expect(ids(rows)).toEqual(["alone", "p"]);
-      expect(rowOf(rows, "p").under).toEqual({
-        sessions: 2,
-        terminals: 0,
-        editors: 0,
-        open: false,
-      });
-    });
-
-    it("show whatever is folded while the filter finds them, until folded under it", () => {
-      const found = list(family, { turned: folded("under:p"), filter: "claude" });
+    it("show though their parent is folded while the filter finds them, until folded under it", () => {
+      const found = list(family, { filter: "claude" });
       expect(ids(found)).toEqual(["alone", "p", "a", "c", "b"]);
       const narrowed = list(family, {
-        turned: folded("under:p"),
         narrowed: folded("under:p"),
         filter: "claude",
       });
@@ -1306,7 +1326,7 @@ describe("the sessions as a list", () => {
     ];
 
     it("hang under the session each was opened from, after its children, as the tree lists them", () => {
-      const rows = list(family, { terminals: opened });
+      const rows = list(family, { terminals: opened, turned: openedUnder("p") });
       expect(outline(rows)).toEqual([
         "environment mac -",
         "  session p",
@@ -1333,6 +1353,7 @@ describe("the sessions as a list", () => {
     it("hang under the latest session of a conversation alone, as the tree lists them", () => {
       const rows = list([awake("old", 1, { code: "same" }), awake("new", 2, { code: "same" })], {
         terminals: [terminal("t", { session: "same" })],
+        turned: openedUnder("same"),
       });
       expect(outline(rows)).toEqual([
         "environment mac -",
@@ -1363,8 +1384,8 @@ describe("the sessions as a list", () => {
       expect(terminalRow(rows, "t").session).toBeUndefined();
     });
 
-    it("are folded away with the children under a folded session, which still counts them", () => {
-      const rows = list(family, { terminals: opened, turned: folded("under:p") });
+    it("are folded with the children under a session until it is opened, which still counts them", () => {
+      const rows = list(family, { terminals: opened });
       expect(outline(rows)).toEqual(["environment mac -", "  session p"]);
       expect(rowOf(rows, "p").under).toEqual({
         sessions: 1,
@@ -1375,7 +1396,11 @@ describe("the sessions as a list", () => {
     });
 
     it("are left out where their part is hidden, and the session counts them no more", () => {
-      const rows = list(family, { terminals: opened, hidden: new Set(["terminals"]) });
+      const rows = list(family, {
+        terminals: opened,
+        hidden: new Set(["terminals"]),
+        turned: openedUnder("p"),
+      });
       expect(outline(rows)).toEqual([
         "environment mac -",
         "  session p",
@@ -1417,7 +1442,6 @@ describe("the sessions as a list", () => {
       expect(outline(rows)).toEqual([
         "environment mac -",
         "  session p",
-        "    session a",
         "  group Terminals (3) -",
         "    terminal Terminal",
         "    terminal Terminal",
