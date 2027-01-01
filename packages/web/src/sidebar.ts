@@ -7,7 +7,7 @@ import { type IconName, icon } from "./icons.ts";
 import { keysOf } from "./keys.ts";
 import type { Held, RowAct } from "./row-menu.ts";
 import { askRowMenu, offerActs } from "./row-menu-dom.ts";
-import type { Session, WorkedFolder } from "./sessions.ts";
+import { isClosed, type Session, type WorkedFolder } from "./sessions.ts";
 import { glyph, shownKey } from "./shell.ts";
 import type { Terminal } from "./terminals.ts";
 import { keepPlace, nearest, placeKept, sameAcross } from "./tree-place.ts";
@@ -227,8 +227,8 @@ export function sidebar(
   let hidden: ReadonlySet<Part> = new Set();
   let view: TreeView = "tree";
   const filtering = () => words.trim() !== "";
-  const list = (as: Pick<TreeOptions, "turned" | "narrowed" | "unfolded">, drawnAs = view) =>
-    (drawnAs === "list" ? listRows : treeRows)(sessions, {
+  const list = (as: Pick<TreeOptions, "turned" | "narrowed" | "unfolded">) =>
+    (view === "list" ? listRows : treeRows)(sessions, {
       machine: headed.name,
       filter: words,
       now: now(),
@@ -397,10 +397,10 @@ export function sidebar(
       }
       if (!filtering()) {
         unfolded = opened;
+        // Not from the rows: one with nothing under it yet, or with its part hidden, is opened too.
         if (opened)
-          for (const row of list({ unfolded }, "list"))
-            if (row.kind === "session" && row.under && row.code !== undefined)
-              kept.set(underKey(row.code), true);
+          for (const one of sessions)
+            if (one.code !== undefined && !isClosed(one)) kept.set(underKey(one.code), true);
         keepOpened();
       }
       paint();

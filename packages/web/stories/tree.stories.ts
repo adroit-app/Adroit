@@ -15,6 +15,7 @@ import { shell } from "../src/shell.ts";
 import { type Heading, type Places, sidebar } from "../src/sidebar.ts";
 import { every, sidebarFrame } from "../src/sidebar-frame.ts";
 import type { Terminal } from "../src/terminals.ts";
+import type { Part } from "../src/tree-rows.ts";
 import type { Folder } from "../src/work.ts";
 import { deleteWorktreeAsked } from "../src/worktree-delete.ts";
 import { NOW } from "./machine.ts";
@@ -732,6 +733,47 @@ export const FoldingChildrenInTheList: StoryObj = {
     expect(again()).not.toContain("session:n3vb");
     toggle()?.click();
     expect(again()).toContain("session:n3vb");
+  },
+};
+
+const LATER = [terminal("later", MAP, { session: "c8wd" })];
+
+/**
+ * Unfold all opens every session of the list, one with nothing under it yet
+ * too: a terminal opened from it later shows, and shows still in another page
+ * with the same storage, until Fold all.
+ */
+export const UnfoldingWhatHangsLaterInTheList: StoryObj = {
+  render: () => {
+    const frame = shell();
+    const one = tree("workstation", () => {});
+    one.view("list");
+    one.update(SESSIONS, undefined, LATER);
+    one.fold(true);
+    frame.sidebar.append(one.element);
+    return frame.element;
+  },
+  play: () => {
+    const storage = memory(new Map());
+    const opened = (terminals: readonly Terminal[], hidden: readonly Part[] = []) => {
+      const one = tree("workstation", () => {}, [], storage);
+      one.view("list");
+      one.hide(new Set(hidden));
+      one.update(SESSIONS, undefined, terminals);
+      return one;
+    };
+    const shows = (one: ReturnType<typeof tree>) =>
+      one.element.querySelector('[data-key="session-terminal:later"]') !== null;
+    const bare = opened([]);
+    bare.fold(true);
+    bare.update(SESSIONS, undefined, LATER);
+    expect(shows(bare)).toBe(true);
+    const again = opened(LATER);
+    expect(shows(again)).toBe(true);
+    again.fold(false);
+    expect(shows(opened(LATER))).toBe(false);
+    opened(LATER, ["sessions"]).fold(true);
+    expect(shows(opened(LATER))).toBe(true);
   },
 };
 
