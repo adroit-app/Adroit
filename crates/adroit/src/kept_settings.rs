@@ -123,6 +123,7 @@ impl KeepSettings for SettingsFile {
             shell: settings.shell,
             neovim: settings.neovim,
             serve_page: settings.serve_page,
+            sites_address: settings.sites_address,
             announce: settings.link.announce,
             delegation: settings.delegation,
         })
@@ -140,6 +141,13 @@ impl KeepSettings for SettingsFile {
                     folder(root, "picker.roots")?;
                 }
             }
+            MachineChange::SitesAddress(address) => {
+                if !address.trim().is_empty() && crate::settings::origin(address).is_none() {
+                    return Err(format!(
+                        "sites_address: {address} is no https address with nothing after its host and port"
+                    ));
+                }
+            }
             MachineChange::KeepAwake(_)
             | MachineChange::ServePage(_)
             | MachineChange::Announce(_)
@@ -153,6 +161,10 @@ impl KeepSettings for SettingsFile {
             match change {
                 MachineChange::KeepAwake(on) => document["keep_awake"] = toml_edit::value(*on),
                 MachineChange::ServePage(on) => document["serve_page"] = toml_edit::value(*on),
+                MachineChange::SitesAddress(address) => {
+                    document["sites_address"] =
+                        toml_edit::value(crate::settings::origin(address).unwrap_or_default());
+                }
                 MachineChange::Announce(on) => {
                     table_of(document, "link")?["announce"] = toml_edit::value(*on);
                 }
@@ -657,6 +669,25 @@ mod tests {
         assert_eq!(read.scratch_dir, "~/scratch");
         assert_eq!(read.picker.roots, ["~/src", "/work"]);
         assert!(!read.delegation.enabled && read.delegation.requests);
+    }
+
+    #[test]
+    fn the_address_of_web_page_tabs_is_kept_as_an_origin_or_refused() {
+        use adroit_protocol::extension::MachineChange;
+        let dir = tempfile::tempdir().unwrap();
+        let file = SettingsFile::new(dir.path().join("settings.toml"));
+        let keep = |address: &str| file.keep_machine(&MachineChange::SitesAddress(address.into()));
+        let kept = || file.machine().unwrap().sites_address;
+
+        assert_eq!(kept(), "");
+        keep(" https://studio.example:8443/ ").unwrap();
+        assert_eq!(kept(), "https://studio.example:8443");
+        for refused in ["studio.example", "http://studio.example", "https://a/b"] {
+            assert!(keep(refused).is_err(), "{refused}");
+        }
+        assert_eq!(kept(), "https://studio.example:8443");
+        keep("").unwrap();
+        assert_eq!(kept(), "");
     }
 
     #[test]

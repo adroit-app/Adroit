@@ -4,6 +4,7 @@ import type { CloneOffer, RepositoryChoices } from "./folders.ts";
 import type { Action } from "./keys.ts";
 import { resourceKey } from "./layout.ts";
 import { type Folded, folded, type Matched, matchWords, type Target, wordsOf } from "./match.ts";
+import { isLocal, pageName, typedPage } from "./page-address.ts";
 import type { Session } from "./sessions.ts";
 import { homePath, isPath, startsIn } from "./start-folders.ts";
 import { terminalName } from "./terminals.ts";
@@ -71,6 +72,7 @@ export type PickerThing = Said &
     | { kind: "action"; action: Action; keys?: string }
     | { kind: "clone"; target: string }
     | { kind: "query"; query: string }
+    | { kind: "page"; url: string }
   );
 
 export type PickerRow = PickerThing & { matched: Pick<Matched, "name" | "path"> };
@@ -340,14 +342,38 @@ export function pickerQuery(typed: string): PickerQuery {
     : { kind: "words", words };
 }
 
+/** Whether `typed` is the address of what a machine serves itself, which names nothing else. */
+function servedPage(typed: string): boolean {
+  return isLocal(typedPage(typed) ?? "");
+}
+
 /** Whether the repositories of extensions are looked through for `typed`. */
 export function repositoryQuery(typed: string): boolean {
-  return pickerQuery(typed).kind === "words";
+  return pickerQuery(typed).kind === "words" && !servedPage(typed);
 }
 
 /** Whether `typed` names something its extension alone knows, such as `github:owner/`. */
 export function addressed(typed: string): boolean {
-  return /^\s*[a-z][\w.-]*:/i.test(typed);
+  return !servedPage(typed) && /^\s*[a-z][\w.-]*:/i.test(typed);
+}
+
+/** The pages `typed` can lead to: one of the web, or one each of `places` may serve to itself. */
+export function pageRows(typed: string, places: readonly PickerPlace[]): PickerRow[] {
+  const url = typedPage(typed);
+  if (url === undefined) return [];
+  const local = isLocal(url);
+  return (local ? places : places.slice(0, 1)).map((one) => ({
+    kind: "page",
+    key: `page:${url}@${one.key}`,
+    url,
+    title: `Open ${pageName(url)}`,
+    facts: [local ? `Served on ${one.name}` : "Web page"],
+    path: "",
+    cwd: null,
+    place: one.key,
+    waiting: false,
+    matched: NOWHERE,
+  }));
 }
 
 export interface PickerFound {

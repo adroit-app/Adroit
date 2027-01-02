@@ -36,6 +36,8 @@ export interface ProcessSource {
   details?(process: SessionProcess): Promise<ProcessDetails>;
   /** Where a port of the machine is reached from here; none when it is not. */
   address?(port: number): string | undefined;
+  /** Opens an address of the machine's own in the system's browser, where links open in tabs. */
+  browse?(url: string): void;
 }
 
 export interface ProcessReading {

@@ -32,11 +32,13 @@ const MARKS: Readonly<Record<ConversationLink["kind"], RowShown["mark"]>> = {
 
 /**
  * The links; `entry` shows an entry in the conversation, and `address` is
- * where what this machine serves is reached from here, or none.
+ * where what this machine serves is reached from here, or none; `browse`
+ * opens that in the system's browser, where it opens in a tab otherwise.
  */
 export function linksView(
   entry: ((id: string) => void) | undefined,
   address: (url: string) => string | undefined = (url) => url,
+  browse?: (url: string) => void,
 ): LinksView {
   let links: readonly ConversationLink[] = [];
   let filter: (typeof SHOWN)[number] = "All";
@@ -76,6 +78,15 @@ export function linksView(
   const row = (one: ConversationLink): KeyedRow => {
     const url = one.kind === "local" ? address(one.url) : one.url;
     const acts: RowAct[] = [
+      ...(browse && one.kind === "local"
+        ? [
+            {
+              icon: "external-link",
+              title: "Open in the browser",
+              run: () => browse(one.url),
+            } as const,
+          ]
+        : []),
       {
         icon: "copy",
         title: "Copy the address",

@@ -21,6 +21,8 @@ pub mod requests;
 mod scratch;
 pub mod serve;
 pub mod settings;
+mod sites;
+pub mod tailscale;
 pub mod terminals;
 mod timeline;
 mod watches;

@@ -54,6 +54,9 @@ getrandom = "0.4.3"
 hex = "0.4.3"
 hkdf = "0.13.0"
 hmac = "0.13.0"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["client", "http1"] }
+hyper-util = { version = "0.1.23", features = ["tokio"] }
 libc = "0.2.191"
 mdns-sd = { version = "0.23.1", default-features = false }
 regex = "1.13.2"

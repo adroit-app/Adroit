@@ -23,6 +23,9 @@ back to what was shown before.
 - `>` offers the actions alone.
 - `@waiting`, `@running`, `@idle` and the other states offer the sessions in
   that state.
+- The address of a [web page](pages.md), such as `localhost:5173`, offers to
+  open it, on each machine that may serve it. One of the web is offered after
+  what else it names.
 - A path from `/` or `~` is followed through the machine's folders, those the
   picker would not offer otherwise included. Tab goes on into the one selected.
 

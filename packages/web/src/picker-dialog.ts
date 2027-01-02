@@ -1,5 +1,6 @@
 import { element } from "./dom.ts";
 import type { FileReply, RepositoryChoices } from "./folders.ts";
+import { isLocal } from "./page-address.ts";
 import {
   addressed,
   fileItems,
@@ -9,6 +10,7 @@ import {
   type PickerQuery,
   type PickerRow,
   type PickerSources,
+  pageRows,
   pathRows,
   pickerItems,
   pickerQuery,
@@ -45,6 +47,7 @@ const SYMBOLS = {
   action: "bolt",
   clone: "folder-plus",
   query: "search",
+  page: "link",
 } as const;
 
 function symbolOf(row: PickerRow) {
@@ -70,6 +73,8 @@ function kindOf(row: PickerRow): string {
       return "Clone";
     case "query":
       return "More";
+    case "page":
+      return "Page";
   }
 }
 
@@ -109,6 +114,7 @@ export function showPicker(parts: PickerParts) {
   let items: PickerItem[] = [];
   let files: { of: PickerFiles; items: PickerItem[] } | undefined;
   let place: PickerSources["places"][number] | undefined;
+  let places: PickerSources["places"] = [];
   let listed: PickerListed | undefined;
   let matched = 0;
   let offered: RepositoryChoices = { handled: false, choices: [], truncated: false };
@@ -148,7 +154,8 @@ export function showPicker(parts: PickerParts) {
     parts.choose(row);
   };
   const openTerminal = async (row: PickerRow | undefined, command: string[] | null) => {
-    if (!row || row.kind === "query" || row.kind === "action" || busy) return;
+    if (!row || row.kind === "query" || row.kind === "action" || row.kind === "page" || busy)
+      return;
     busy = true;
     problem = "";
     draw();
@@ -170,7 +177,8 @@ export function showPicker(parts: PickerParts) {
   /** Takes what is offered afresh, as the page or a machine told more. */
   const gather = () => {
     const sources = parts.sources();
-    place = sources.places[0];
+    places = sources.places;
+    place = places[0];
     items = pickerItems(sources);
     const { files: of } = sources;
     if (of !== files?.of) files = of && { of, items: fileItems(of, sources) };
@@ -183,7 +191,12 @@ export function showPicker(parts: PickerParts) {
   const find = (query: PickerQuery) => {
     if (query.kind === "path")
       return { rows: place ? pathRows(items, query.path, place, listed) : [], start: 0 };
-    return pickerRows(files ? [...items, ...files.items] : items, query, offered);
+    const found = pickerRows(files ? [...items, ...files.items] : items, query, offered);
+    const pages = pageRows(input.value, places);
+    if (pages.some((row) => row.kind === "page" && isLocal(row.url)))
+      return { rows: [...pages, ...found.rows], start: 0 };
+    // An address of the web may name a repository first.
+    return { ...found, rows: [...found.rows, ...pages] };
   };
   const draw = (reset = false) => {
     if (closed) return;

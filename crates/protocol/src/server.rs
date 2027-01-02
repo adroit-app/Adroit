@@ -17,6 +17,46 @@ pub enum ServerRequest {
     /// Stops the terminal host, ending every terminal it holds, and starts
     /// it again from the program the server runs.
     RestartTerminalHost,
+    /// Where the frame a web page tab runs in is served, for a window whose
+    /// page is at `origin` to show.
+    Sites { origin: String },
+    /// Whether a browser on another device can show web pages, as it stands
+    /// on the machine now.
+    SitesAccess,
+    /// Lets browsers on other devices show web pages, or no longer.
+    SetSitesAccess { on: bool },
+}
+
+/// Whether a browser on another device reaches the frames web pages are shown
+/// in, where this machine's server serves its page.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SitesAccess {
+    /// Whether the machine gives them an address, whoever had it do so.
+    pub on: bool,
+    /// That address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// Whether it was turned on here, and so can be turned off here.
+    pub made_here: bool,
+    /// The address the machine's settings give instead, which is then the one
+    /// used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given: Option<String>,
+    /// What stands in the way, or what to know of how it stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advice: Option<Advice>,
+}
+
+/// Something to tell the user, and what they can do about it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Advice {
+    pub text: String,
+    /// A command that helps, to run on the machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// A page that helps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +80,16 @@ pub enum ServerReply {
     /// Sent before the server closes every link and starts again.
     Restarting,
     TerminalHostRestarted,
+    /// The port of the machine's loopback, and the address the machine's
+    /// settings give for browsers elsewhere.
+    Sites {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port: Option<u16>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        address: Option<String>,
+    },
+    /// How it stands, also after a change that could not be made.
+    SitesAccess(SitesAccess),
     Refused {
         reason: String,
     },
@@ -90,6 +140,56 @@ mod tests {
         assert_eq!(
             serde_json::to_value(ServerReply::Restarting).unwrap(),
             json!({"op": "restarting"})
+        );
+    }
+
+    #[test]
+    fn a_window_asks_where_the_frames_of_web_pages_are() {
+        assert_eq!(
+            serde_json::from_value::<ServerRequest>(
+                json!({"op": "sites", "origin": "https://studio.example"})
+            )
+            .unwrap(),
+            ServerRequest::Sites {
+                origin: "https://studio.example".into()
+            }
+        );
+        let sites = ServerReply::Sites {
+            port: Some(7415),
+            address: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&sites).unwrap(),
+            json!({"op": "sites", "port": 7415})
+        );
+    }
+
+    #[test]
+    fn a_window_turns_web_pages_on_for_browsers_elsewhere() {
+        assert_eq!(
+            serde_json::from_value::<ServerRequest>(json!({"op": "sites_access"})).unwrap(),
+            ServerRequest::SitesAccess
+        );
+        assert_eq!(
+            serde_json::from_value::<ServerRequest>(json!({"op": "set_sites_access", "on": true}))
+                .unwrap(),
+            ServerRequest::SetSitesAccess { on: true }
+        );
+        let refused = ServerReply::SitesAccess(SitesAccess {
+            advice: Some(Advice {
+                text: "It is not running".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        assert_eq!(
+            serde_json::to_value(&refused).unwrap(),
+            json!({
+                "op": "sites_access",
+                "on": false,
+                "made_here": false,
+                "advice": {"text": "It is not running"},
+            })
         );
     }
 

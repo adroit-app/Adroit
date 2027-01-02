@@ -99,7 +99,15 @@ import { followKept } from "./kept-follow.ts";
 import { useKeys } from "./kept-keys.ts";
 import { ACTIONS, type Action, type Area, does, keysOf } from "./keys.ts";
 import { KnownOptions } from "./known-options.ts";
-import { moveSession, openedFrom, panes, type Resource, resourceKey } from "./layout.ts";
+import {
+  describedBy,
+  moveSession,
+  openedFrom,
+  type PageResource,
+  panes,
+  type Resource,
+  resourceKey,
+} from "./layout.ts";
 import { keepLinked } from "./linked.ts";
 import { keepOpened, keptOpened } from "./list-folds.ts";
 import {
@@ -135,7 +143,8 @@ import { nativeSession } from "./native-session.ts";
 import { NEOVIM_EVENT, neovimLink } from "./neovim-link.ts";
 import { Notifier } from "./notifier.ts";
 import { drawnText, openFile, shownAs } from "./opened.ts";
-import { openLinksOutside } from "./outside-links.ts";
+import { asksOutside, openLinksOutside, openLocalLinks } from "./outside-links.ts";
+import { browserReaches, isLocal, pageName } from "./page-address.ts";
 import { areaNow, bindKeys, type Row } from "./page-keys.ts";
 import { pairScreen } from "./pair-screen.ts";
 import { pairWhenAccepted } from "./pairing-attempt.ts";
@@ -205,6 +214,16 @@ import { every, sidebarFrame } from "./sidebar-frame.ts";
 import { NARROW_QUERY } from "./sides.ts";
 import { profileSignIn, type SignIn, SignInRequired } from "./sign-in.ts";
 import { answerSignIn } from "./sign-in-card.ts";
+import {
+  answerFrames,
+  browserFrames,
+  SCHEME_REQUEST,
+  type SchemeRequest,
+  schemeFrames,
+} from "./site/frames.ts";
+import { machineLabel } from "./site/origins.ts";
+import { findFrames } from "./site/setup.ts";
+import { Site } from "./site/site.ts";
 import { completing, completions, recentFolders } from "./start-folders.ts";
 import { status } from "./status-line.ts";
 import { takeKept } from "./taken-name.ts";
@@ -239,6 +258,7 @@ import { showView } from "./view-dialog.ts";
 import { fitViewport, keepFocusUnzoomed } from "./viewport.ts";
 import { Visits } from "./visits.ts";
 import { WaitingNotices } from "./waiting-notices.ts";
+import { type DrawPage, pageView } from "./web-page.ts";
 import { WindowReadings } from "./window-readings.ts";
 import { followKeptZoom, keptNotify, zoomBy } from "./window-settings.ts";
 import {
@@ -272,16 +292,17 @@ if (desktop)
     void window.unminimize().then(() => window.setFocus());
     location.hash = on(place, `#/session/${encodeURIComponent(told.session)}`);
   }).catch((error: unknown) => console.debug("No notification can be chosen", error));
-if (desktop) {
-  const opener = systemOpener(shellHost(desktop));
-  openLinksOutside(document, location.origin, (url) => {
-    opener
-      .openLink(url)
-      .catch((error: unknown) =>
-        showView("The link could not be opened", element("p", {}, String(error))),
-      );
-  });
-}
+const opener = desktop ? systemOpener(shellHost(desktop)) : undefined;
+/** Opens `url` in the system's browser, or a tab of the one the page is in. */
+const browse = (url: string) => {
+  if (!opener) return void window.open(url, "_blank", "noopener");
+  opener
+    .openLink(url)
+    .catch((error: unknown) =>
+      showView("The link could not be opened", element("p", {}, String(error))),
+    );
+};
+if (desktop) openLinksOutside(document, location.origin, browse);
 let homeName = machineName(location.hostname);
 // The page's one link to the desktop app's Neovim, made as the first prompt is written in it.
 let neovim: Promise<NeovimLink> | undefined;
@@ -730,6 +751,7 @@ async function main(): Promise<void> {
         if (one?.editing) return baseName(one.editing.path);
         return one ? terminalName(one) : "Terminal";
       }
+      if (resource.kind === "page") return resource.title || pageName(resource.url);
       return "path" in resource ? baseName(resource.path) : "New session";
     },
     changed(layout) {
@@ -798,6 +820,7 @@ async function main(): Promise<void> {
               signal,
             })
           : undefined;
+      if (resource.kind === "page") return showPage(pane, place, resource);
       const linked = place.link;
       if (!linked) {
         if (resource.kind === "session") {
@@ -860,6 +883,11 @@ async function main(): Promise<void> {
               void openTerminal(place, folder, []).catch((error: unknown) =>
                 status.failed("The terminal could not be opened", error),
               ),
+          },
+          {
+            tab: (url, from) =>
+              openPage(place, url, { kind: "session", machine: place.key, id: from }),
+            ...(onThisComputer(place.machine) ? { browser: browse } : {}),
           },
           signal,
           preview,
@@ -1182,6 +1210,101 @@ async function main(): Promise<void> {
       if (reply === undefined) return;
       if (reply.op === "copies") carrying?.seen(reply.copies);
     }
+  };
+  /** Whether the computer the window is on is `machine`, whose localhost its browser reaches then. */
+  const onThisComputer = (machine: Held) =>
+    machine.home && (desktop !== undefined || isLocal(location.href));
+  /** Opens `url`, as the machine of `place` knows it, in a tab, unless one is at it already. */
+  const openPage = (place: Place, url: string, from?: Resource) => {
+    // What is served over https on localhost is not shown in a tab.
+    const secure = url.startsWith("https:") && onThisComputer(place.machine);
+    if (!isLocal(url) || secure) return browse(url);
+    const shown = contents
+      .resources()
+      .find((one) => one.kind === "page" && one.machine === place.key && one.url === url);
+    contents.open(
+      shown ?? openedFrom({ kind: "page", machine: place.key, id: crypto.randomUUID(), url }, from),
+      "tab",
+    );
+    if (narrow.matches) frame.toggle("sidebar", false, false);
+  };
+  const sites = new WeakMap<Held, Site>();
+  const siteOf = (machine: Held): Site => {
+    const known = sites.get(machine);
+    if (known) return known;
+    const made = new Site(() => machine.link);
+    sites.set(machine, made);
+    return made;
+  };
+  /** Where the frames are that this browser shows web pages in, which its page's server serves. */
+  const framesHere = async () => {
+    const server = machines.get(home);
+    if (!server?.link) throw new Error(`${homeName} is not linked`);
+    const reply = await server.link.ask<ServerReply>("server", {
+      op: "sites",
+      origin: location.origin,
+    });
+    if (reply.op !== "sites")
+      throw new Error(reply.op === "refused" ? reply.reason : `it answered ${reply.op}`);
+    const place = places.get(home);
+    return findFrames(location.href, reply, {
+      machine: server.name,
+      settings: place ? on(place, settingsHref("general")) : settingsHref("general"),
+      ask: async (request) => {
+        if (!server.link) throw new Error(`${server.name} is not linked`);
+        return server.link.ask<ServerReply>("server", request);
+      },
+    });
+  };
+  const drawPage = (machine: Held): DrawPage =>
+    desktop
+      ? schemeFrames(siteOf(machine), machine.server)
+      : browserFrames(siteOf(machine), framesHere);
+  if (desktop) {
+    const answer = answerFrames(desktop, (label) => {
+      const machine = [...machines.values()].find((one) => machineLabel(one.server) === label);
+      return machine && siteOf(machine);
+    });
+    void getCurrentWebviewWindow().listen<SchemeRequest>(SCHEME_REQUEST, ({ payload }) =>
+      answer(payload),
+    );
+  }
+  const showPage = (pane: Shell, place: Place, opened: PageResource): ContentView => {
+    let resource = opened;
+    const bar = barOf(pane, resource);
+    pane.describes(false);
+    const view = pageView(
+      {
+        url: resource.url,
+        machine: place.machine.name,
+        moved({ url, title }) {
+          const { title: _, ...rest } = resource;
+          resource = { ...rest, url, ...(title ? { title } : {}) };
+          drawn();
+          contents.retarget(pane.center, resource);
+        },
+        opens: (url) => openPage(place, url, describedBy(resource)),
+        browse,
+        reaches: (url) => browserReaches(url, onThisComputer(place.machine)),
+      },
+      drawPage(place.machine),
+    );
+    const drawn = () =>
+      bar.pane.winbar?.({
+        name: resource.title || pageName(resource.url),
+        menu: () => view.menu(),
+      });
+    drawn();
+    pane.center.replaceChildren(view.element);
+    return {
+      close: () => view.close(),
+      focus: () => view.focus(),
+      relinked: () => view.relinked(),
+      opened(now) {
+        if (now.kind === "page") resource = now;
+        bar.opened(now);
+      },
+    };
   };
   const barOf = (pane: Shell, resource: Resource) =>
     fileBar(pane, resource, (session) => contents.back(pane.center, session));
@@ -1706,6 +1829,7 @@ async function main(): Promise<void> {
         const there = places.get(row.place);
         if (!there) return;
         if (row.kind === "session") go(on(there, `#/session/${encodeURIComponent(row.id)}`), "tab");
+        else if (row.kind === "page") openPage(there, row.url);
         else if (row.kind === "folder" && row.cwd !== null)
           go(on(there, newSessionHref(row.cwd)), "tab");
         else if (row.kind === "file")
@@ -2344,7 +2468,9 @@ async function main(): Promise<void> {
             ? { kind: "session", machine: place.key, id }
             : edit !== undefined
               ? { kind: "edit", machine: place.key, path: edit }
-              : undefined;
+              : contents
+                  .resources()
+                  .find((one) => one.kind === "page" && addressOf(one) === location.hash);
       if (addressed) {
         contents.open(addressed, where, !choosingAView());
       } else if (settings !== undefined) {
@@ -3275,6 +3401,12 @@ async function showSession(
   forget: (session: Session) => void,
   signInOn: SignInOn,
   startIn: { session(folder: string): void; terminal(folder: string): void },
+  served: {
+    /** Opens what the session's machine serves in a tab. */
+    tab(url: string, session: string): void;
+    /** Opens it in the system's browser, where that reaches it. */
+    browser?(url: string): void;
+  },
   signal: AbortSignal,
   savedPreview?: Preview,
 ): Promise<ContentView | undefined> {
@@ -3428,10 +3560,28 @@ async function showSession(
   place.sessionLinks.add(links);
   signal.addEventListener("abort", () => place.sessionLinks.delete(links), { once: true });
   offerSessionPaths(chat, host, session.cwd);
+  // What a link leads to is asked for without the press that asked.
+  let pressedOutside = false;
+  for (const press of ["click", "auxclick"] as const)
+    chat.addEventListener(
+      press,
+      (event) => {
+        pressedOutside = asksOutside(event);
+      },
+      { capture: true, signal },
+    );
+  const openServed = (url: string, outside: boolean) =>
+    outside && served.browser ? served.browser(url) : served.tab(url, id);
+  openLocalLinks(frame.details, openServed);
   void offerWindowRequests(chat, {
     shell: desktop ? shellHost(desktop) : undefined,
     onThisMachine: place.machine.home,
     showFile: (path) => showFileFrom(path, id, "tab"),
+    openLocal(url) {
+      if (!isLocal(url)) return false;
+      openServed(url, pressedOutside);
+      return true;
+    },
     openTab: (url) => window.open(url, "_blank", "noopener"),
     share:
       typeof navigator.share === "function" ? (files) => navigator.share({ files }) : undefined,
@@ -3583,10 +3733,8 @@ async function showSession(
           throw new Error("The machine did not tell of the process.");
         return reply;
       },
-      address: (port) =>
-        place.machine.home
-          ? `http://${desktop ? "localhost" : location.hostname}:${port}`
-          : undefined,
+      address: (port) => `http://localhost:${port}`,
+      ...(served.browser ? { browse: served.browser } : {}),
     },
     native,
     work: () => watchWork(link.open("work")),

@@ -24,6 +24,7 @@ import type { Session } from "../src/sessions.ts";
 import type { Configured } from "../src/settings.ts";
 import type { AskSettings } from "../src/settings-fields.ts";
 import { type SettingsPlace, settingsPlace, settingsScreen } from "../src/settings-page.ts";
+import type { SitesAccess } from "../src/site/access.ts";
 import type { AskPairing, Peer } from "../src/settings-pairing.ts";
 import type { Shell } from "../src/shell.ts";
 import "../src/settings-window.css";
@@ -1394,6 +1395,100 @@ function servingSwitch(canvas: HTMLElement): HTMLInputElement {
   return generalSwitch(canvas, "Serve the web page");
 }
 const AT_LOGIN = "Start the server at login";
+const ELSEWHERE = "Web pages in browsers on other devices";
+/** Settings of a machine whose server answers `now` of web pages shown elsewhere, and `then` once it is switched. */
+function elsewhere(now: SitesAccess, then: SitesAccess = now) {
+  return settings("general", {
+    ask: async (request) => {
+      const reply = await ASK_SETTINGS(request);
+      return reply.op === "machine"
+        ? { ...reply, settings: { ...reply.settings, sites_address: now.given ?? "" } }
+        : reply;
+    },
+    askServer: async (request) => ({
+      op: "sites_access",
+      ...(request.op === "set_sites_access" ? then : now),
+    }),
+  });
+}
+async function elsewhereSwitch(canvas: HTMLElement) {
+  const input = await waitFor(() => {
+    const found = generalSwitch(canvas, ELSEWHERE);
+    expect(found.closest(".settings-row")?.querySelector(".settings-said")?.textContent).not.toBe(
+      "Looking…",
+    );
+    return found;
+  });
+  const said = input.closest(".settings-row")?.querySelector(".settings-said");
+  return { input, said: () => said?.textContent };
+}
+const AT_ELSEWHERE = "https://mac-studio.tail1234.ts.net:8443";
+export const SettingsWebPagesElsewhere: StoryObj = {
+  render: () =>
+    elsewhere(
+      { on: false, made_here: false },
+      { on: true, made_here: true, address: AT_ELSEWHERE },
+    ),
+  play: async ({ canvasElement }) => {
+    const { input, said } = await elsewhereSwitch(canvasElement);
+    expect([input.checked, input.disabled, said()]).toEqual([false, false, ""]);
+    input.click();
+    await waitFor(() => expect(said()).toBe(`On at ${AT_ELSEWHERE}`));
+    expect([input.checked, input.disabled]).toEqual([true, false]);
+  },
+};
+/** What could not be turned on stays off, and says what to do. */
+export const SettingsWebPagesElsewhereDenied: StoryObj = {
+  render: () =>
+    elsewhere(
+      { on: false, made_here: false },
+      {
+        on: false,
+        made_here: false,
+        advice: {
+          text: "Tailscale lets only an administrator change this on the machine, and Adroit does not run as one. Run this there once to allow your user, then try again:",
+          command: "sudo tailscale set --operator=$USER",
+        },
+      },
+    ),
+  play: async ({ canvasElement }) => {
+    const { input, said } = await elsewhereSwitch(canvasElement);
+    input.click();
+    await waitFor(() => expect(said()).toContain("--operator=$USER"));
+    // Still there for who comes back from running it.
+    dispatchEvent(new Event("focus"));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(said()).toContain("--operator=$USER");
+    expect([input.checked, input.disabled]).toEqual([false, false]);
+  },
+};
+/** What the user set up by hand is theirs to take away. */
+export const SettingsWebPagesElsewhereByHand: StoryObj = {
+  render: () =>
+    elsewhere({
+      on: true,
+      made_here: false,
+      address: AT_ELSEWHERE,
+      advice: {
+        text: "This was set up outside Adroit, so Adroit leaves it as it is. To remove it, run this on the machine:",
+        command: "tailscale serve --https=8443 --set-path=/ off",
+      },
+    }),
+  play: async ({ canvasElement }) => {
+    const { input } = await elsewhereSwitch(canvasElement);
+    expect([input.checked, input.disabled]).toEqual([true, true]);
+  },
+};
+/** An address given for a proxy of the user's own is used instead. */
+export const SettingsWebPagesElsewhereGiven: StoryObj = {
+  render: () => elsewhere({ on: false, made_here: false, given: "https://pages.example.net" }),
+  play: async ({ canvasElement }) => {
+    const { input, said } = await elsewhereSwitch(canvasElement);
+    expect([input.checked, input.disabled]).toEqual([false, true]);
+    expect(said()).toContain("https://pages.example.net");
+  },
+};
+
 /** In the desktop app, for the computer it runs on. */
 export const SettingsGeneralOfTheApp: StoryObj = {
   render: () => {

@@ -59,7 +59,13 @@ export async function connect(url: string, secret: Uint8Array, server: string): 
 }
 
 /** The streams that are a machine's own, whatever environment a window is in. */
-const MACHINE_WIDE: ReadonlySet<string> = new Set(["server", "metrics", "pairing", "environments"]);
+const MACHINE_WIDE: ReadonlySet<string> = new Set([
+  "server",
+  "metrics",
+  "pairing",
+  "environments",
+  "site",
+]);
 
 export class Link {
   readonly #raw: Carrier;

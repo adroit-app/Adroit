@@ -322,6 +322,10 @@ pub struct MachineSettings {
     /// Whether the machine serves the browser page built into its server.
     #[serde(default)]
     pub serve_page: bool,
+    /// Where browsers elsewhere reach the frames of web page tabs, as an
+    /// origin; empty for the page's own host at another port.
+    #[serde(default)]
+    pub sites_address: String,
     /// Whether the server announces itself on the local network.
     #[serde(default)]
     pub announce: bool,
@@ -360,6 +364,7 @@ pub enum MachineChange {
     Shell(Program),
     Neovim(Program),
     ServePage(bool),
+    SitesAddress(String),
     Announce(bool),
     /// Whether sessions may start others.
     DelegationEnabled(bool),
@@ -871,6 +876,7 @@ mod tests {
                     },
                     neovim: Program::default(),
                     serve_page: true,
+                    sites_address: "https://studio.example:8443".into(),
                     announce: true,
                     delegation: crate::delegation::Settings {
                         enabled: true,
@@ -885,6 +891,7 @@ mod tests {
                 "shell": {"command": ["fish", "-l"], "env": {"LANG": "C.UTF-8"}},
                 "neovim": {"command": [], "env": {}},
                 "serve_page": true,
+                "sites_address": "https://studio.example:8443",
                 "announce": true,
                 "delegation": {"enabled": true, "requests": false},
             }}),

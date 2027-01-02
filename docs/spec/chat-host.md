@@ -38,8 +38,9 @@ A path the user clicks in the conversation is shown in the window's own
 file view, on the session's machine. In the desktop app, a path of a
 session on the app's own machine opens in the system's app for it instead.
 
-A web or mail link the user clicks opens in the system's browser in the
-desktop app, and in a tab of its own in a browser.
+A link to `localhost` opens in a [web page tab](pages.md) of the session's
+machine. Any other web link, or a mail one, the user clicks opens in the
+system's browser in the desktop app, and in a tab of its own in a browser.
 
 Images may be attached by pasting or dropping them into a conversation's
 prompt or the draft that starts one. In the desktop app, choosing images

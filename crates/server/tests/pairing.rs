@@ -48,6 +48,8 @@ async fn start_with_web(state: &Path) -> (SocketAddr, SocketAddr) {
         tcp: Some(tcp),
         announce: None,
         web: Some(web),
+        sites: None,
+        tailscale: Vec::new(),
         page: None,
         service: false,
         installed: None,

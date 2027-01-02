@@ -170,6 +170,11 @@ enum Command {
         /// Admit no browser.
         #[arg(long, conflicts_with = "listen_web")]
         no_listen_web: bool,
+        /// Where the files that run the frame of a web page tab are served, on
+        /// this machine only, for a browser elsewhere to reach through an
+        /// HTTPS address of its own [default: 127.0.0.1:7415, when free].
+        #[arg(long, conflicts_with = "no_listen_web")]
+        listen_sites: Option<SocketAddr>,
         /// The folder of a browser page to serve where browsers link, whatever
         /// the settings say, instead of the one built into this program, which
         /// the `serve_page` setting turns on.
@@ -1300,6 +1305,10 @@ fn service(command: ServiceCommand) -> Result<(), String> {
     }
 }
 
+/// Where the frames of web page tabs are served unless told otherwise.
+const SITES: SocketAddr =
+    SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 7415);
+
 fn run(command: Command) -> Result<(), String> {
     // Run before any runtime of this program's: felis's daemon builds its
     // own, and sets up its own logging.
@@ -1318,6 +1327,7 @@ fn run(command: Command) -> Result<(), String> {
             no_listen,
             listen_web,
             no_listen_web,
+            listen_sites,
             page,
             service,
         } => {
@@ -1350,6 +1360,14 @@ fn run(command: Command) -> Result<(), String> {
             };
             let tcp = bind(listen, no_listen)?;
             let web = bind(listen_web, no_listen_web)?;
+            let sites = match listen_sites {
+                Some(address) => bind(address, false)?,
+                // Web page tabs in a browser are not worth refusing everything else for.
+                None => bind(SITES, no_listen_web).unwrap_or_else(|error| {
+                    eprintln!("web pages open in no browser's tab: {error}");
+                    None
+                }),
+            };
             // Listening first: the copy below reads the whole program, which
             // takes seconds for a large one, and a client linking meanwhile
             // waits to be admitted rather than finding no server.
@@ -1380,6 +1398,8 @@ fn run(command: Command) -> Result<(), String> {
                         tcp,
                         announce: Some(adroit_link::machine_name()),
                         web,
+                        sites,
+                        tailscale: adroit_server::tailscale::programs(),
                         page: page
                             .map(Page::Folder)
                             .or((!PAGE.is_empty()).then_some(Page::Built(PAGE))),

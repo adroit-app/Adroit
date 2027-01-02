@@ -6,7 +6,16 @@ export type Resource =
   | ({ readonly kind: "terminal"; readonly machine: string; readonly id: string } & OpenedFrom)
   | ({ readonly kind: "file"; readonly machine: string; readonly path: string } & OpenedFrom)
   /** A file in Adroit's own editor. */
-  | ({ readonly kind: "edit"; readonly machine: string; readonly path: string } & OpenedFrom);
+  | ({ readonly kind: "edit"; readonly machine: string; readonly path: string } & OpenedFrom)
+  | PageResource;
+/** A web page, at the address `machine` knows it by; it stays the same one as it goes elsewhere. */
+export type PageResource = {
+  readonly kind: "page";
+  readonly machine: string;
+  readonly id: string;
+  readonly url: string;
+  readonly title?: string;
+} & OpenedFrom;
 /** The session a file was opened from, whose details stay beside it. */
 interface OpenedFrom {
   readonly from?: string;
@@ -732,10 +741,15 @@ export function parseLayout(text: string | null): Layout {
       nonempty(one.machine) &&
       (one.from === undefined || nonempty(one.from)) &&
       (one.fromMachine === undefined || nonempty(one.fromMachine)) &&
-      (one.kind === "file" || one.kind === "edit"
-        ? nonempty(one.path)
-        : (one.kind === "session" || one.kind === "terminal" || one.kind === "draft") &&
-          nonempty(one.id));
+      (one.kind === "page"
+        ? typeof one.url === "string" &&
+          /^https?:/.test(one.url) &&
+          (one.title === undefined || typeof one.title === "string") &&
+          nonempty(one.id)
+        : one.kind === "file" || one.kind === "edit"
+          ? nonempty(one.path)
+          : (one.kind === "session" || one.kind === "terminal" || one.kind === "draft") &&
+            nonempty(one.id));
     const behind = (one: unknown): boolean =>
       object(one) &&
       one.kind === "pane" &&

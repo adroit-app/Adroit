@@ -26,6 +26,7 @@ import {
 } from "./detail-rows.ts";
 import type { DetailView } from "./details.ts";
 import { element } from "./dom.ts";
+import { icon } from "./icons.ts";
 import { askDialog } from "./machine-add.ts";
 import {
   memory,
@@ -153,13 +154,25 @@ export function activityView(
       { className: "detail-ports" },
       ...ports.map((port) => {
         const address = source?.address?.(port);
-        return address === undefined
-          ? `port ${port}`
-          : element(
-              "a",
-              { href: address, target: "_blank", rel: "noopener noreferrer" },
-              `localhost:${port}`,
-            );
+        if (address === undefined) return `port ${port}`;
+        const link = element(
+          "a",
+          { href: address, target: "_blank", rel: "noopener noreferrer" },
+          `localhost:${port}`,
+        );
+        if (!source?.browse) return link;
+        const outside = element(
+          "button",
+          {
+            type: "button",
+            className: "icon-button",
+            title: "Open in the browser",
+            ariaLabel: `Open port ${port} in the browser`,
+          },
+          icon("external-link", 12),
+        );
+        outside.addEventListener("click", () => source.browse?.(address));
+        return element("span", {}, link, outside);
       }),
     );
   const processContent = (node: ProcessNode, whole: boolean): string =>

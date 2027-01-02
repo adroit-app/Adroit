@@ -8,6 +8,7 @@
 //! The link itself needs no such care: Noise keeps it.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::io;
 use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
@@ -142,12 +143,8 @@ pub async fn answer(
 }
 
 async fn respond(head: &[u8], page: Option<&Page>, open: bool, peer: IpAddr) -> Vec<u8> {
-    let head = String::from_utf8_lossy(head);
-    let mut request = head.lines().next().unwrap_or_default().split(' ');
-    let (method, target) = (
-        request.next().unwrap_or_default(),
-        request.next().unwrap_or_default(),
-    );
+    let (method, target) = request_line(head);
+    let (method, target) = (method.as_str(), target.as_str());
     if method != "GET" && method != "HEAD" {
         return response(
             "405 Method Not Allowed",
@@ -193,6 +190,68 @@ async fn respond(head: &[u8], page: Option<&Page>, open: bool, peer: IpAddr) -> 
     }
 }
 
+/// Where the files of a web page tab's frame are, in the page and at the
+/// frame's own origin: under a name no site is likely to use itself.
+const FRAME_FILES: &str = "/site/";
+const FRAME_PATH: &str = "/.adroit/";
+
+/// `origin` as a browser writes the origin of a page, if it is one.
+pub fn window_origin(origin: &str) -> Option<String> {
+    let (scheme, host) = origin.split_once("://")?;
+    let plain = |c: char| c.is_ascii_alphanumeric() || ".-:[]".contains(c);
+    (matches!(scheme, "http" | "https") && !host.is_empty() && host.chars().all(plain))
+        .then(|| origin.to_ascii_lowercase())
+}
+
+/// Answers a request for one of the fixed files that run a web page tab's
+/// frame, which only the pages at `windows` may show, and for nothing else.
+pub async fn answer_frame(
+    mut stream: TcpStream,
+    head: &[u8],
+    page: Option<&Page>,
+    windows: &BTreeSet<String>,
+    peer: IpAddr,
+) {
+    let (method, target) = request_line(head);
+    let file = target
+        .strip_prefix(FRAME_PATH)
+        .filter(|_| serves_page(peer) && matches!(method.as_str(), "GET" | "HEAD"));
+    let read = match (page, file) {
+        (Some(page), Some(file)) => page.read(&format!("{FRAME_FILES}{file}")).await,
+        _ => None,
+    };
+    let response = match read {
+        Some((file, body)) => {
+            let shown = windows.iter().map(String::as_str).collect::<Vec<_>>();
+            let shown = if shown.is_empty() {
+                "'none'".into()
+            } else {
+                shown.join(" ")
+            };
+            let more = format!(
+                "Content-Security-Policy: frame-ancestors {shown}\r\n\
+                 Service-Worker-Allowed: /\r\nAccess-Control-Allow-Origin: *\r\n"
+            );
+            response_with("200 OK", content_type(&file), &more, &body, &method)
+        }
+        None => response(
+            "404 Not Found",
+            "text/plain; charset=utf-8",
+            b"not found\n",
+            &method,
+        ),
+    };
+    let _ = stream.write_all(&response).await;
+    let _ = stream.shutdown().await;
+}
+
+fn request_line(head: &[u8]) -> (String, String) {
+    let head = String::from_utf8_lossy(head);
+    let mut request = head.lines().next().unwrap_or_default().split(' ');
+    let mut next = || request.next().unwrap_or_default().to_string();
+    (next(), next())
+}
+
 async fn read_file(page: &Path, target: &str) -> Option<(PathBuf, Vec<u8>)> {
     let file = file_for(page, target)?;
     // Through links too, the file must be the page's.
@@ -206,9 +265,14 @@ async fn read_file(page: &Path, target: &str) -> Option<(PathBuf, Vec<u8>)> {
 }
 
 fn response(status: &str, kind: &str, body: &[u8], method: &str) -> Vec<u8> {
+    response_with(status, kind, "", body, method)
+}
+
+/// A response with `more` header lines, each with its end.
+fn response_with(status: &str, kind: &str, more: &str, body: &[u8], method: &str) -> Vec<u8> {
     let mut response = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
-         Cache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\n\
+         Cache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\n{more}\
          Connection: close\r\n\r\n",
         body.len()
     )
@@ -282,6 +346,29 @@ mod tests {
         assert!(serves_page("::1".parse().unwrap()));
         assert!(!serves_page("192.168.1.20".parse().unwrap()));
         assert!(!serves_page("100.64.0.7".parse().unwrap()));
+    }
+
+    #[test]
+    fn a_window_s_origin_holds_nothing_that_would_add_to_a_header() {
+        for origin in [
+            "https://studio.tail.ts.net",
+            "http://127.0.0.1:7414",
+            "http://[::1]:7414",
+        ] {
+            assert_eq!(window_origin(origin).as_deref(), Some(origin));
+        }
+        for other in [
+            "null",
+            "*",
+            "https://",
+            "https://a b",
+            "https://a; x",
+            "https://a\r\nX: y",
+            "https://a/b",
+            "data://a",
+        ] {
+            assert_eq!(window_origin(other), None, "{other}");
+        }
     }
 
     #[test]

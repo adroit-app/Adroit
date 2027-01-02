@@ -921,6 +921,7 @@ mod tests {
             shell: program(&["fish", "-l"], &[("LANG", "C.UTF-8")]),
             neovim: program(&["nvim", "--clean"], &[("NVIM_APPNAME", "work")]),
             serve_page: false,
+            sites_address: String::new(),
             announce: false,
             delegation: Default::default(),
         };
@@ -954,6 +955,7 @@ mod tests {
             shell: Program::default(),
             neovim: Program::default(),
             serve_page: false,
+            sites_address: String::new(),
             announce: false,
             delegation: Default::default(),
         };

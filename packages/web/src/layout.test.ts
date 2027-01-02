@@ -609,3 +609,21 @@ describe("a file opened in place of the session it was opened from", () => {
     expect(() => splitPane(inPlace, "p2", "rows", { split: "s1", pane: "p1" })).toThrow();
   });
 });
+
+describe("a web page", () => {
+  const page: Resource = { kind: "page", machine: "local", id: "a", url: "http://localhost:5173/" };
+  const open = (resource: Resource) =>
+    openResource(createLayout(), resource, { tab: "t", pane: "p" });
+
+  it("stays the page it is as it goes elsewhere", () => {
+    const moved: Resource = { ...page, url: "https://example.com/", title: "Example" };
+    expect(resourceKey(moved)).toBe(resourceKey(page));
+    const layout = replaceResource(open(page), "p", moved);
+    expect(parseLayout(serializeLayout(layout))).toEqual(layout);
+  });
+
+  it("is not read back at an address no page is at", () => {
+    const text = serializeLayout(open(page)).replace("http:", "file:");
+    expect(parseLayout(text)).toEqual(createLayout());
+  });
+});

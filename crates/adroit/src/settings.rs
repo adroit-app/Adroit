@@ -18,6 +18,9 @@
 //!
 //! # Whether browsers are served the page built into the program.
 //! serve_page = true
+//! # Where a browser on another device reaches the frames of web page tabs,
+//! # when that is not the page's own host at port 8443.
+//! sites_address = "https://studio.example:8443"
 //!
 //! [sessions]
 //! max_entry = 33554432
@@ -96,6 +99,9 @@ pub struct Settings {
     /// Serve browsers the page built into this program.
     #[serde(default)]
     pub serve_page: bool,
+    /// Where browsers elsewhere reach the frames of web page tabs.
+    #[serde(default)]
+    pub sites_address: String,
     /// The agents sessions can be started with, by id.
     #[serde(default = "agents", deserialize_with = "by_id")]
     pub agents: BTreeMap<String, Agent>,
@@ -137,6 +143,7 @@ impl Default for Settings {
             picker: PickerSettings::default(),
             keep_awake: keep_awake(),
             serve_page: false,
+            sites_address: String::new(),
             agents: agents(),
             sessions: SessionSettings::default(),
             link: LinkSettings::default(),
@@ -182,6 +189,13 @@ impl PickerSettings {
         }
         Ok(paths)
     }
+}
+
+/// `address` as the origin of an https address, if it is one and no more.
+pub(crate) fn origin(address: &str) -> Option<String> {
+    let address = address.trim();
+    let address = address.strip_suffix('/').unwrap_or(address);
+    adroit_server::page::window_origin(address).filter(|origin| origin.starts_with("https://"))
 }
 
 /// Whether `value` is a folder `setting` may name: absolute, under `~/`, or

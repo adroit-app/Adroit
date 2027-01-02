@@ -41,6 +41,7 @@ import database from "@tabler/icons/outline/database.svg?raw";
 import deviceDesktop from "@tabler/icons/outline/device-desktop.svg?raw";
 import deviceDesktopShare from "@tabler/icons/outline/device-desktop-share.svg?raw";
 import dots from "@tabler/icons/outline/dots.svg?raw";
+import externalLink from "@tabler/icons/outline/external-link.svg?raw";
 import eyeOff from "@tabler/icons/outline/eye-off.svg?raw";
 import file from "@tabler/icons/outline/file.svg?raw";
 import fileDiff from "@tabler/icons/outline/file-diff.svg?raw";
@@ -151,6 +152,7 @@ const SVGS = {
   database,
   "device-desktop": deviceDesktop,
   "device-desktop-share": deviceDesktopShare,
+  "external-link": externalLink,
   file,
   "file-text": fileText,
   files,

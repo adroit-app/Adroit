@@ -140,6 +140,8 @@ async fn start(dir: &Path, listed: Listed) -> (PathBuf, Connection) {
         tcp: None,
         announce: None,
         web: None,
+        sites: None,
+        tailscale: Vec::new(),
         page: None,
         service: false,
         installed: None,

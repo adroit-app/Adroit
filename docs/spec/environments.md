@@ -121,8 +121,8 @@ name = "Work"
 
 The settings of an environment are in `environments/<id>/settings.toml` in the
 folder of the default environment's file, in the same format. The tables
-`environments` and `link` and the boolean `serve_page` are the machine's and
-are read only from the default environment's file. An environment whose file
+`environments` and `link`, the boolean `serve_page` and the string
+`sites_address` are the machine's and are read only from the default environment's file. An environment whose file
 cannot be read is shown as unavailable with the reason, and the others stay
 usable.
 
@@ -151,8 +151,8 @@ again.
 An admitted client opens a stream in an environment by putting `@<id>/` before
 the stream's name, as in `@work/sessions`. A stream named without it is in the
 default environment. One in an environment the machine does not hold is reset
-with a reason. The `server`, `pairing` and `environments` streams are the
-machine's own and are opened without it.
+with a reason. The `server`, `pairing`, `environments` and `site` streams are
+the machine's own and are opened without it.
 
 The `environments` stream carries one request and its answer, each a JSON
 object followed by a newline:

@@ -237,6 +237,8 @@
               pkgs.nixfmt
               # Stands in for the filters of `gh` in the tests of scripts.
               pkgs.jq
+              # Makes the certificate the check of web page tabs serves HTTPS with.
+              pkgs.openssl
               # The TypeScript packages: installed, and every tool of theirs run,
               # with Bun.
               pkgs.bun

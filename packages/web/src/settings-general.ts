@@ -4,6 +4,7 @@
 
 import { element } from "./dom.ts";
 import { DEFAULT } from "./environments.ts";
+import type { AskServer } from "./server.ts";
 import type { MachineChange, MachineSettings, SettingsReply } from "./settings.ts";
 import type { AskSettings } from "./settings-fields.ts";
 import {
@@ -15,6 +16,14 @@ import {
   textField,
   toggle,
 } from "./settings-form.ts";
+import {
+  ACCESS_WHY,
+  type Advice,
+  accessOpens,
+  advised,
+  type SitesAccess,
+  sitesAccess,
+} from "./site/access.ts";
 
 /** The folders a field holding one a line names. */
 export function folderLines(text: string): string[] {
@@ -47,6 +56,7 @@ export function generalPage(
   environment?: string,
   servesThisWindow = false,
   atLogin?: AtLogin,
+  askServer?: AskServer,
 ): HTMLElement {
   const body = element("div", { className: "settings-general" }, settingsNote("Reading…"));
   void asked(ask, { op: "machine" }).then((reply) => {
@@ -55,7 +65,7 @@ export function generalPage(
       return;
     }
     body.replaceChildren(
-      ...rows(machine, reply.settings, ask, environment, servesThisWindow, atLogin),
+      ...rows(machine, reply.settings, ask, environment, servesThisWindow, atLogin, askServer),
     );
   });
   return body;
@@ -126,6 +136,92 @@ function atLoginRow(machine: string, atLogin: AtLogin): HTMLElement {
   );
 }
 
+const same = (one: Advice | undefined, other: Advice | undefined): boolean =>
+  JSON.stringify(one) === JSON.stringify(other);
+
+/** Turns web pages on for browsers on other devices, as it stands on the machine whoever changed it. */
+function accessRow(machine: string, ask: AskServer): { element: HTMLElement; read(): void } {
+  const said = saidLine();
+  /** How it stood when it was looked at or changed last. */
+  let known: SitesAccess | undefined;
+  /** What a change was refused for, where a look alone does not tell. */
+  let refused: Advice | undefined;
+  let turn = 0;
+  let turning = false;
+  let drawn: string | undefined;
+  const show = (access: SitesAccess) => {
+    const { on, address, made_here, given } = access;
+    const advice = refused ?? access.advice;
+    control.checked = on;
+    // What others made is theirs to take away, and an address given is used whatever this says.
+    control.disabled = on ? !made_here : given !== undefined;
+    const draws = JSON.stringify([on, address, given, advice]);
+    // Left as it is for a press on it that gave the window the focus.
+    if (draws === drawn) return;
+    drawn = draws;
+    said.classList.remove("wrong");
+    const stands = given
+      ? `The address below, ${given}, is used instead.`
+      : on && `On at ${address}`;
+    said.replaceChildren(
+      ...(stands ? [stands] : []),
+      ...(advice && (on || !given) ? [advised(advice)] : []),
+    );
+  };
+  const go = (on?: boolean) => {
+    const mine = ++turn;
+    turning = on !== undefined;
+    if (turning || !known) {
+      control.disabled = true;
+      drawn = undefined;
+      said.classList.remove("wrong");
+      said.textContent = on === undefined ? "Looking…" : on ? "Turning on…" : "Turning off…";
+    }
+    const change = async () => {
+      const access = await sitesAccess(ask, on);
+      if (on === undefined || access.on === on) return { access };
+      // What a look tells of by itself is not kept, as the next look may find it mended.
+      const look = await sitesAccess(ask);
+      return { access: look, advice: same(look.advice, access.advice) ? undefined : access.advice };
+    };
+    change().then(
+      ({ access, advice }) => {
+        if (mine !== turn) return;
+        turning = false;
+        const stays = access.on === known?.on && same(access.advice, known.advice);
+        if (on !== undefined || !stays) refused = advice;
+        known = access;
+        show(access);
+      },
+      (error: unknown) => {
+        if (mine !== turn) return;
+        turning = false;
+        if (known) show(known);
+        drawn = undefined;
+        said.classList.add("wrong");
+        said.textContent = error instanceof Error ? error.message : String(error);
+      },
+    );
+  };
+  const control = toggle(false, go);
+  const row = settingRow(
+    {
+      label: "Web pages in browsers on other devices",
+      hint: `See a site that runs on localhost, such as one an agent is building, in a tab on your iPhone or in another computer's browser. ${ACCESS_WHY} ${accessOpens(machine)} It is needed only on the machine whose address you open Adroit at, and the desktop app needs none of it.`,
+      said,
+    },
+    control,
+  );
+  // It may have been changed outside Adroit meanwhile.
+  const focused = () => {
+    if (!row.isConnected) removeEventListener("focus", focused);
+    else if (!turning) go();
+  };
+  addEventListener("focus", focused);
+  go();
+  return { element: row, read: () => go() };
+}
+
 function rows(
   machine: string,
   now: MachineSettings,
@@ -133,6 +229,7 @@ function rows(
   environment: string | undefined,
   servesThisWindow: boolean,
   atLogin: AtLogin | undefined,
+  askServer: AskServer | undefined,
 ): HTMLElement[] {
   const keep = keeper(ask);
 
@@ -160,6 +257,26 @@ function rows(
     void keep({ key: "announce", value: on }, announce, announceSaid, () => {
       announce.checked = !on;
     });
+  });
+
+  const access =
+    askServer && now.sites_address !== undefined ? accessRow(machine, askServer) : undefined;
+  const sitesSaid = saidLine();
+  let sitesKept = now.sites_address ?? "";
+  const sites = textField({
+    value: sitesKept,
+    placeholder: "https://<this machine>:8443",
+    mono: true,
+    changed: (value) => {
+      const address = value.trim();
+      void keep({ key: "sites_address", value: address }, sites, sitesSaid, () => {
+        sites.value = sitesKept;
+      }).then((kept) => {
+        if (!kept) return;
+        sitesKept = address;
+        access?.read();
+      });
+    },
   });
 
   const scratchSaid = saidLine();
@@ -237,6 +354,19 @@ function rows(
               },
               page,
             ),
+            ...(now.sites_address === undefined
+              ? []
+              : [
+                  ...(access ? [access.element] : []),
+                  settingRow(
+                    {
+                      label: "Own address for web pages",
+                      hint: `Only for an HTTPS proxy of your own, used instead of the switch above: the address it gives the port ${machine} serves web page tabs at. Leave it empty otherwise.`,
+                      said: sitesSaid,
+                    },
+                    sites,
+                  ),
+                ]),
             ...(now.announce === undefined
               ? []
               : [
