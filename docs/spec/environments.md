@@ -66,6 +66,8 @@ machine it is on, any that the window lists, or one to add first, and offers
 those already there that the tree leaves out. A new one starts with no sessions
 and the settings a new machine has; no profile or login is copied to it.
 
+A workspace is added to an environment from the menu of its heading.
+
 Renaming one from its heading names it in this browser or app. The name last
 given anywhere is what the machine offers windows that gave it none.
 

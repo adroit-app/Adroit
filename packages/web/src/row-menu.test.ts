@@ -131,7 +131,8 @@ describe("what a tree row's menu offers", () => {
         acts: [{ label: "Add a workspace…", icon: "folder-plus" }],
       }),
     ).toEqual([
-      { label: "Add a workspace…", act: "Add a workspace…", icon: "folder-plus" },
+      { label: "New scratch session", start: true },
+      { label: "Add a workspace…", act: "Add a workspace…", icon: "folder-plus", apart: true },
       { label: "Unfold", fold: true, apart: true },
       { label: "Restart server…", action: "server.restart", apart: true },
       { label: "Restart terminal host…", action: "terminal_host.restart" },

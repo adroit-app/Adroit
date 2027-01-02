@@ -145,10 +145,10 @@ function tree(
   storage?: DeviceStorage,
 ) {
   rememberAgentLabels({ op: "agents", agents: ["claude"], labels: { claude: "Claude Code" } });
-  return sidebar(
+  const made = sidebar(
     () => NOW,
     { name },
-    undefined,
+    () => log(`Start a scratch session in ${name}`),
     {
       at: (hash) => hash,
       open: (hash) => log(`Show ${hash}`),
@@ -169,6 +169,8 @@ function tree(
       keep: (opened) => keepOpened(storage, name, opened),
     },
   );
+  made.element.dataset.machine = name;
+  return made;
 }
 
 let bound: AbortController | undefined;
@@ -260,7 +262,7 @@ function page(width: number, names: readonly string[], storage?: DeviceStorage) 
   });
   bindRowMenu(trees, {
     run,
-    scratch: () => log("Start a scratch session"),
+    scratch: (machine) => log(`Start a scratch session in ${machine}`),
     reveal: () => ({
       label: (directory) => revealLabel(navigator.userAgent, directory),
       show: (path) => log(`Open ${path} in the file manager`),
@@ -757,6 +759,30 @@ export const SeveralEnvironments: StoryObj = {
   render: () => page(420, ["Default", "Work"]).frame.element,
 };
 
+/** A scratch session started in an environment from its heading, whose menu adds a workspace. */
+export const StartingInAnEnvironment: StoryObj = {
+  render: () => page(420, ["Default", "Work"]).frame.element,
+  play: async ({ canvasElement }) => {
+    const heading = [...canvasElement.querySelectorAll<HTMLElement>(".list-row.environment")][1];
+    if (!heading) throw new Error("the second environment has no heading");
+    const told = () => canvasElement.querySelector(".center-content")?.textContent;
+    const row = within(heading);
+    expect(row.queryByRole("button", { name: "Add a workspace" })).toBeNull();
+    await userEvent.click(row.getByRole("button", { name: "New scratch session" }));
+    expect(told()).toBe("Start a scratch session in Work");
+    for (const [name, does] of [
+      [/^Add a workspace/, "Add a workspace to Work"],
+      [/^New scratch session/, "Start a scratch session in Work"],
+    ] as const) {
+      await userEvent.click(row.getByRole("button", { name: "More" }));
+      const menu = document.querySelector<HTMLElement>(".context-menu");
+      if (!menu) throw new Error("the heading shows no menu");
+      await userEvent.click(within(menu).getByRole("menuitem", { name }));
+      expect(told()).toBe(does);
+    }
+  },
+};
+
 const HEADINGS: readonly { heading: Heading; standing?: string }[] = [
   { heading: { name: "Work", machine: "workstation", seen: "here" } },
   { heading: { name: "Default", machine: "someone-long-macbook-pro", seen: "remote" } },
@@ -773,10 +799,15 @@ export const OtherMachines: StoryObj = {
     frame.sidebar.append(all.element);
     all.list(
       HEADINGS.map(({ heading, standing }) => {
-        const one = sidebar(() => NOW, heading, undefined, {
-          at: (hash) => hash,
-          addWorkspace() {},
-        });
+        const one = sidebar(
+          () => NOW,
+          heading,
+          () => {},
+          {
+            at: (hash) => hash,
+            addWorkspace() {},
+          },
+        );
         one.linked(standing);
         return one;
       }),
