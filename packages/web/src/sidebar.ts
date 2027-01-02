@@ -109,7 +109,7 @@ export interface SidebarMachine {
   deleteArchived?(which: string, ids: readonly string[]): void;
   /** Deletes, after asking, the worktree `path` called `name`, closing first what `closes` names in it. */
   deleteWorktree?(path: string, name: string, closes: Closable): void;
-  /** Asks for a folder to add to the tree as a workspace. */
+  /** Asks for a folder to add to the tree as a workspace, from the menu of its heading. */
   addWorkspace?(): void;
   /** Opens the file `path` in `editor`, or the one the user takes by default, or shows it where it cannot be edited. */
   openFile?(path: string, where: OpenWhere, editor?: string): void;
@@ -165,13 +165,7 @@ export function sidebar(
     if (row && place.open) {
       event.preventDefault();
       place.open(row.hash, askedWhere(event));
-      return;
     }
-    if (!draft || event.shiftKey) return;
-    const anchor = event.target instanceof Element ? event.target.closest("a") : null;
-    if (anchor?.getAttribute("href") !== at(newSessionHref())) return;
-    event.preventDefault();
-    draft();
   };
   for (const part of [panel, inbox]) {
     part.addEventListener("mousedown", pressed);
@@ -265,6 +259,7 @@ export function sidebar(
     const listed = list({ turned, narrowed, unfolded });
     const folded = listed[0]?.kind === "environment" && !listed[0].open;
     const every = {
+      draft,
       at,
       standing,
       place,
@@ -440,6 +435,8 @@ export function sidebar(
 
 /** What a row is drawn from besides itself. */
 interface Around {
+  /** Drafts a scratch session in the environment. */
+  draft?: (() => void) | undefined;
   at(hash: string): string;
   standing?: string | undefined;
   place: SidebarMachine;
@@ -473,7 +470,7 @@ function drawnFrom(around: Around, row: TreeRow, shown: boolean, now: number): s
 }
 
 function drawRow(
-  { at, standing, place, headed, closable: every, archive }: Around,
+  { at, draft, standing, place, headed, closable: every, archive }: Around,
   row: TreeRow,
   shown: boolean,
   now: number,
@@ -648,7 +645,7 @@ function drawRow(
       );
       if (!row.open && row.waiting > 0)
         drawn.append(element("span", { className: "waiting-count" }, String(row.waiting)));
-      if (place.addWorkspace) drawn.append(action("plus", "Add a workspace", place.addWorkspace));
+      if (draft) drawn.append(action("plus", "New scratch session", draft));
       drawn.append(rowMenu());
       offerActs(drawn, [
         ...(place.addWorkspace

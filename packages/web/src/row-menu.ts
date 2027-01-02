@@ -75,6 +75,9 @@ const HERE: readonly Entry[] = [
   { label: "Terminal here", action: "terminal.new_tab" },
 ];
 
+// What starts in the environment a heading names, in no folder of its own.
+const SCRATCH: readonly Entry[] = [{ label: "New scratch session", start: true }];
+
 // What restarts on the machine a heading names, as the old Adroit's menu bar offered.
 const MACHINE: readonly Entry[] = [
   { label: "Restart server…", action: "server.restart", apart: true },
@@ -140,6 +143,7 @@ export function rowEntries(row: RowShape): Entry[] {
       ];
     default:
       return grouped([
+        row.kind === "environment" ? SCRATCH : [],
         row.starts === "all" ? HERE : row.starts === "terminals" ? HERE.slice(1) : [],
         acts(row, false),
         [
