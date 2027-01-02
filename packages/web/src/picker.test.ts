@@ -6,6 +6,7 @@ import {
   fileItems,
   type PickerPlace,
   type PickerSources,
+  pageRows,
   pathRows,
   pickable,
   pickerItems,
@@ -423,4 +424,32 @@ describe("a path typed", () => {
     expect(paths("~/sr")).toEqual(["/Users/me/src/api"]);
     expect(paths("/wo")).toEqual(["/work/api"]);
   });
+});
+
+describe("a page typed", () => {
+  const places = [place({ key: "here", name: "studio" }), place({ key: "there", name: "builder" })];
+
+  it("is offered on each machine that may serve it, the window's own first", () => {
+    const rows = pageRows("localhost:5173/a", places);
+    expect(rows.map((row) => [row.place, row.kind === "page" && row.url, ...row.facts])).toEqual([
+      ["here", "http://localhost:5173/a", "Served on studio"],
+      ["there", "http://localhost:5173/a", "Served on builder"],
+    ]);
+  });
+
+  it("is offered once when it is on the web", () =>
+    expect(pageRows("https://example.com/", places).map((row) => row.place)).toEqual(["here"]));
+
+  it("is looked up neither as an extension's address nor in its repositories", () => {
+    expect(addressed("localhost:5173")).toBe(false);
+    expect(repositoryQuery("localhost:5173")).toBe(false);
+    expect(addressed("github:owner/")).toBe(true);
+  });
+
+  it("is still looked up when it is on the web, where it may name a repository", () => {
+    expect(addressed("https://github.com/owner/name")).toBe(true);
+    expect(repositoryQuery("https://github.com/owner/name")).toBe(true);
+  });
+
+  it("is not seen in other words", () => expect(pageRows("fix login", places)).toEqual([]));
 });

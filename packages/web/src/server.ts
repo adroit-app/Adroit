@@ -2,15 +2,24 @@
 // its terminal host.
 
 import type { Asked } from "./machine-add.ts";
+import type { SitesAccess } from "./site/access.ts";
+import type { Served } from "./site/setup.ts";
 
 export type ServerReply =
   | { op: "about"; version: string; service: boolean; built?: number; replaced?: boolean }
   | { op: "restarting" }
   | { op: "terminal_host_restarted" }
+  | ({ op: "sites" } & Served)
+  | ({ op: "sites_access" } & SitesAccess)
   | { op: "refused"; reason: string };
 
 export type AskServer = (
-  request: { op: "about" } | { op: "restart" } | { op: "restart_terminal_host" },
+  request:
+    | { op: "about" }
+    | { op: "restart" }
+    | { op: "restart_terminal_host" }
+    | { op: "sites_access" }
+    | { op: "set_sites_access"; on: boolean },
 ) => Promise<ServerReply>;
 
 /** What a machine restarts: its server, or the terminal host its terminals run in. */

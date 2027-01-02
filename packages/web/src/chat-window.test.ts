@@ -230,6 +230,26 @@ describe("the Chat's window requests in a browser", () => {
   });
 });
 
+it("offers what the session's machine serves to the window before the browser", async () => {
+  const shown = chat();
+  const app = shell();
+  const local: string[] = [];
+  const openLocal = (url: string) => url.includes("localhost") && local.push(url) > 0;
+  await offerWindowRequests(shown, {
+    ...side(),
+    shell: app.transport,
+    openLocal,
+    onThisMachine: false,
+  });
+  app.asked.length = 0;
+
+  expect(shown.openLink?.("http://localhost:5173/")).toBe(true);
+  expect(app.asked).toEqual([]);
+  shown.openLink?.("https://example.com/");
+  expect(local).toEqual(["http://localhost:5173/"]);
+  expect(app.asked).toHaveLength(1);
+});
+
 describe("the desktop app's shell as the Chat's host", () => {
   it("asks the shell's chat_host command, the request named with its arguments", async () => {
     const asked: [string, unknown][] = [];

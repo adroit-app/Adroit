@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { openLinksOutside } from "./outside-links.ts";
+import { openLinksOutside, openLocalLinks } from "./outside-links.ts";
 
 const PAGE = "tauri://localhost";
 
@@ -69,4 +69,20 @@ it("opens no link twice that what it is drawn in already opened", () => {
   listen();
   press(new Press([{ href: "https://example.com/" }]));
   expect(opened).toEqual([]);
+});
+
+it("hands on what a machine serves to itself, telling a press that asks for the browser", () => {
+  const { view, press } = page();
+  const local: [string, boolean][] = [];
+  openLocalLinks(view, (url, outside) => local.push([url, outside]));
+  const link = [{ href: "http://localhost:5173/" }];
+  expect(press(new Press(link))).toBe(true);
+  expect(press(new Press(link, "auxclick", 1))).toBe(true);
+  expect(press(Object.assign(new Press(link), { metaKey: true }))).toBe(true);
+  expect(press(new Press([{ href: "https://example.com/" }]))).toBe(false);
+  expect(local).toEqual([
+    ["http://localhost:5173/", false],
+    ["http://localhost:5173/", true],
+    ["http://localhost:5173/", true],
+  ]);
 });

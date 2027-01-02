@@ -114,6 +114,11 @@ details-check: playwright-pin storybook-build
     bun scripts/check-terminal-composition.ts
     bun scripts/check-terminal-cursor.ts
 
+# Check web page tabs in a real browser, over a server and a site of their own.
+web-pages-check: playwright-pin page
+    cargo build --locked -p adroit
+    bun scripts/check-web-pages.ts
+
 # The bundling settings are kept out of `tauri.conf.json`, as building the
 # app checks every program it bundles is there.
 # Bundle the desktop app, with the `adroit` it starts, into target/release/bundle.
@@ -130,7 +135,7 @@ bundle-with program *args:
     cd crates/desktop-app && bun x tauri build --config tauri.bundle.json {{ args }}
 
 # Everything CI runs.
-ci: install fmt-check lint typecheck test details-check stories-check stamp-check
+ci: install fmt-check lint typecheck test details-check stories-check web-pages-check stamp-check
 
 # Lint and build for macOS what only macOS compiles, on Linux.
 # The browser cdylibs are built for a target of their own, not macOS.

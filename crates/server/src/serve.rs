@@ -110,6 +110,12 @@ pub struct Config {
     /// Where paired browsers link over WebSocket, if anywhere, and where the
     /// page is served.
     pub web: Option<std::net::TcpListener>,
+    /// Where the files that run the frame of a web page tab are served, if
+    /// anywhere: at an origin of its own, apart from the page's.
+    pub sites: Option<std::net::TcpListener>,
+    /// The programs that may give those an address for browsers elsewhere,
+    /// the preferred first.
+    pub tailscale: Vec<PathBuf>,
     /// The browser page, if there is one to serve.
     pub page: Option<crate::page::Page>,
     /// Whether it runs as the user's service, which starts it again once
@@ -174,6 +180,13 @@ pub(super) struct Served {
     /// Every link holds a receiver while it is routed, so the server knows
     /// when all are closed.
     closing: tokio::sync::watch::Sender<bool>,
+    /// The port the frames of web page tabs are served at.
+    sites: Option<u16>,
+    /// What gives that port an address for browsers elsewhere.
+    tailscale: crate::tailscale::Tailscale,
+    /// The origins of the windows that asked where those are, which alone may
+    /// show them.
+    windows: Mutex<std::collections::BTreeSet<String>>,
 }
 
 /// The server's announcement on the local network, while it is made.
@@ -188,6 +201,13 @@ impl Served {
     fn machine_settings(&self) -> Option<MachineSettings> {
         let (shared, _) = self.environments.get(DEFAULT).ok()?;
         shared.keep_settings.as_ref()?.machine().ok()
+    }
+
+    /// The address the settings give for the frames of web page tabs.
+    fn given_sites_address(&self) -> Option<String> {
+        self.machine_settings()
+            .map(|settings| settings.sites_address)
+            .filter(|address| !address.is_empty())
     }
 
     /// Announces the server on the local network, or withdraws that, as the
@@ -380,6 +400,7 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
     let agent = UnixListener::from_std(agent)?;
     let tcp = config.tcp.map(listener).transpose()?;
     let web = config.web.map(listener).transpose()?;
+    let sites = config.sites.map(listener).transpose()?;
     let announces = match (config.announce, &tcp) {
         (Some(name), Some(tcp)) => Some(Announces {
             name,
@@ -388,6 +409,10 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
         }),
         _ => None,
     };
+    let sites_port = sites
+        .as_ref()
+        .map(|sites| sites.local_addr().map(|at| at.port()))
+        .transpose()?;
     let served = Arc::new(Served {
         server: Server::new(identity, peers.clone()).with_limits(config.link),
         peers,
@@ -406,6 +431,9 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
         installed: config.installed,
         restarting: tokio::sync::watch::Sender::new(false),
         closing: tokio::sync::watch::Sender::new(false),
+        sites: sites_port,
+        tailscale: crate::tailscale::Tailscale::new(config.tailscale, &state, sites_port),
+        windows: Mutex::default(),
     });
     let listed = match &served.store {
         Some(store) => store.list().map_err(io::Error::other)?,
@@ -463,6 +491,30 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
     let ending = served.clone();
     let agents = crate::mcp::serve(agent, served.clone());
     let page = Arc::new(config.page);
+    let frames = {
+        let served = served.clone();
+        let page = page.clone();
+        async move {
+            let Some(sites) = sites else {
+                return std::future::pending().await;
+            };
+            loop {
+                let (mut stream, peer) = sites.accept().await?;
+                let served = served.clone();
+                let page = page.clone();
+                tokio::spawn(async move {
+                    let Ok(Ok(Some(head))) =
+                        tokio::time::timeout(UPGRADE, crate::page::read_head(&mut stream)).await
+                    else {
+                        return;
+                    };
+                    let windows = served.windows.lock().unwrap().clone();
+                    let page = page.as_ref().as_ref();
+                    crate::page::answer_frame(stream, &head, page, &windows, peer.ip()).await;
+                });
+            }
+        }
+    };
     let browser = async move {
         let Some(web) = web else {
             return std::future::pending().await;
@@ -507,6 +559,7 @@ pub async fn serve_on(listening: Listening, config: Config) -> io::Result<()> {
         result = local => result,
         result = remote => result,
         result = browser => result,
+        result = frames => result,
         result = agents => result,
         result = restart => result,
     }?;
@@ -771,6 +824,8 @@ async fn answer(stream: Stream, served: &Arc<Served>, device: Option<Fingerprint
             .await;
         }
         "environments" => answer_environments(stream, served).await,
+        // What a machine serves to itself is its own, whichever environment runs it.
+        adroit_protocol::site::STREAM => crate::sites::answer(stream).await,
         opened => {
             let (id, name) = opened_in(opened);
             let name = name.to_string();
@@ -795,6 +850,26 @@ async fn answer_server(stream: Stream, served: &Served) {
             built: BUILT.and_then(|built| built.parse().ok()),
             replaced: served.installed.as_ref().and_then(Installed::replaced),
         },
+        ServerRequest::Sites { origin } => match crate::page::window_origin(&origin) {
+            Some(origin) => {
+                served.windows.lock().unwrap().insert(origin);
+                ServerReply::Sites {
+                    port: served.sites,
+                    address: served
+                        .given_sites_address()
+                        .or_else(|| served.tailscale.turned_on_at()),
+                }
+            }
+            None => ServerReply::Refused {
+                reason: format!("{origin} is no origin of a page"),
+            },
+        },
+        ServerRequest::SitesAccess => {
+            ServerReply::SitesAccess(served.tailscale.access(served.given_sites_address()).await)
+        }
+        ServerRequest::SetSitesAccess { on } => {
+            ServerReply::SitesAccess(served.tailscale.set(on, served.given_sites_address()).await)
+        }
         ServerRequest::Restart => {
             restarting.store(true, std::sync::atomic::Ordering::Relaxed);
             ServerReply::Restarting

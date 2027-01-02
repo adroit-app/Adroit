@@ -75,6 +75,8 @@ export interface ContentView {
   images?: { attached(): readonly AttachedImage[]; attach(files: File[]): Promise<void> };
   /** Told the resource of its pane when another session opened the same one. */
   opened?(resource: Resource): void;
+  /** Told its machine is linked again, by a view that stays where others are mounted anew. */
+  relinked?(): void;
   waiting?: boolean;
 }
 
@@ -990,7 +992,9 @@ export function content(frame: Shell, parts: ContentParts) {
     /** Mounts again whatever shows `machine`, as its link came or went. */
     remount(machine: string) {
       for (const [id, one] of mounts) {
-        if (one.pane.resource.machine === machine) closeToReopen(id, one);
+        if (one.pane.resource.machine !== machine) continue;
+        if (one.view?.relinked) one.view.relinked();
+        else closeToReopen(id, one);
       }
       render();
     },

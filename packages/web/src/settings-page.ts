@@ -278,6 +278,7 @@ function page(
         parts.environment,
         parts.servesThisWindow,
         parts.atLogin,
+        parts.askServer,
       ),
     ];
   if (place === "programs") return [programsPage(parts.ask)];

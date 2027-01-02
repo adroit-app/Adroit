@@ -19,7 +19,8 @@ machine's page cannot turn that machine's off, only on. `adroit serve --page`
 serves a page from a folder instead, whatever the setting says.
 
 The page is served to browsers on the machine itself and to what proxies
-there, never over the local network's plain HTTP.
+there, never over the local network's plain HTTP. A browser on another device
+needs a second address of it to show [web pages](pages.md).
 
 ## Adding a machine
 

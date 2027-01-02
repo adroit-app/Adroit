@@ -19,6 +19,7 @@ mod clipboard;
 mod menu_bar;
 mod neovim;
 mod settings_window;
+mod sites;
 
 /// The state folder of this machine's server.
 struct Home(PathBuf);
@@ -255,6 +256,7 @@ fn stream_free(carrier: State<'_, Carrier>, stream: u64) {
 /// and the editors it left open.
 fn window_gone(app: &AppHandle, label: &str) {
     app.state::<Carrier>().let_go(label);
+    app.state::<sites::Asked>().let_go(label);
     neovim::close_editors(app, label);
 }
 
@@ -298,6 +300,15 @@ fn main() {
         .manage(settings_window::Place::default())
         .manage(menu_bar::PageKeys::default())
         .manage(menu_bar::LastFront::default())
+        .manage(sites::Asked::default())
+        .register_asynchronous_uri_scheme_protocol(sites::SCHEME, |context, request, responder| {
+            sites::ask(
+                context.app_handle(),
+                context.webview_label(),
+                request,
+                responder,
+            );
+        })
         .setup(|app| {
             neovim::start(app.handle());
             app.set_menu(menu_bar::build(app.handle(), &Default::default(), false)?)?;
@@ -326,6 +337,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             page_error,
             chat_host,
+            sites::site_body,
+            sites::site_answer,
             reveal,
             clipboard::clipboard_write_files,
             clipboard::clipboard_read_files,

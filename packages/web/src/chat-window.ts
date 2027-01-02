@@ -2,6 +2,7 @@
 // answered beside the window they look at: by the desktop app's shell, or by
 // the page itself in a browser.
 
+import type { Invoke } from "@adroit/link/shell";
 import type { OpenImage } from "@adroit-app/chat-core";
 import {
   type HostTransport,
@@ -10,7 +11,6 @@ import {
   systemOpener,
 } from "@adroit-app/chat-core/host";
 import type { ImageActions, OpenLocation } from "@adroit-app/chat-ui";
-import type { Invoke } from "@adroit/link/shell";
 
 /** What of `<adroit-chat>` the window's requests are answered through. */
 export interface WindowShown {
@@ -28,6 +28,8 @@ export interface WindowSide {
   onThisMachine: boolean;
   /** Shows a file of the session's machine in the window's own file view. */
   showFile(path: string): void;
+  /** Opens what the session's machine serves to itself, where the window can; whether it did. */
+  openLocal?(url: string): boolean;
   /** Opens a link in a tab of its own, as a page can. */
   openTab(url: string): void;
   /** Offers files to the system's share sheet, where the page can. */
@@ -58,6 +60,7 @@ export async function offerWindowRequests(chat: WindowShown, side: WindowSide): 
     return true;
   };
   chat.openLink = (url) => {
+    if (side.openLocal?.(url)) return true;
     if (opener) {
       opener.openLink(url).catch((error) => side.failed("The link could not be opened", error));
     } else {

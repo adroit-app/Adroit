@@ -51,6 +51,8 @@ export interface MachineSettings {
   serve_page?: boolean;
   /** Left out by a server older than the setting. */
   announce?: boolean;
+  /** Left out by a server older than the setting. */
+  sites_address?: string;
   /** Left out by a server that offers them on a session instead. */
   delegation?: { enabled: boolean; requests: boolean };
 }
@@ -65,6 +67,7 @@ export type MachineChange =
   | { key: "neovim"; value: Program }
   | { key: "serve_page"; value: boolean }
   | { key: "announce"; value: boolean }
+  | { key: "sites_address"; value: string }
   | { key: "delegation_enabled"; value: boolean }
   | { key: "delegation_requests"; value: boolean };
 

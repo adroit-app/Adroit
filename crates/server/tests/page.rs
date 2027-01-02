@@ -36,6 +36,7 @@ impl KeepSettings for Serving {
             shell: Default::default(),
             neovim: Default::default(),
             serve_page: self.0.load(Ordering::SeqCst),
+            sites_address: String::new(),
             announce: false,
             delegation: Default::default(),
         })
@@ -60,6 +61,17 @@ async fn start_with(
     page: Option<Page>,
     keep_settings: Option<Arc<dyn KeepSettings>>,
 ) -> SocketAddr {
+    start_both(state, page, keep_settings).await.0
+}
+
+/// Starts a server, and tells where it serves the page and the frames of web page tabs.
+async fn start_both(
+    state: &Path,
+    page: Option<Page>,
+    keep_settings: Option<Arc<dyn KeepSettings>>,
+) -> (SocketAddr, SocketAddr) {
+    let sites = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let frames = sites.local_addr().unwrap();
     let web = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = web.local_addr().unwrap();
     tokio::spawn(serve(Config {
@@ -86,13 +98,15 @@ async fn start_with(
         tcp: None,
         announce: None,
         web: Some(web),
+        sites: Some(sites),
+        tailscale: Vec::new(),
         page,
         service: false,
         installed: None,
     }));
     for _ in 0..250 {
         if state.join(local::SOCKET_FILE).exists() {
-            return address;
+            return (address, frames);
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -240,4 +254,54 @@ async fn a_folder_named_to_the_server_is_served_whatever_the_settings_say() {
     let (head, _) = get(address, "/").await;
 
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+}
+
+#[tokio::test]
+async fn the_frames_of_web_page_tabs_are_served_apart_to_the_windows_that_asked_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = page(dir.path());
+    std::fs::create_dir(page.join("site")).unwrap();
+    std::fs::write(page.join("site").join("worker.js"), "work()").unwrap();
+    let state = dir.path().join("state");
+    let (_, frames) = start_both(&state, Some(Page::Folder(page)), None).await;
+
+    let (head, body) = get(frames, "/.adroit/worker.js").await;
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(head.contains("Service-Worker-Allowed: /"), "{head}");
+    assert!(head.contains("frame-ancestors 'none'"), "{head}");
+    assert_eq!(body, b"work()");
+    for other in [
+        "/",
+        "/index.html",
+        "/site/worker.js",
+        "/.adroit/../index.html",
+        "/.adroit/none.js",
+    ] {
+        let (head, _) = get(frames, other).await;
+        assert!(head.starts_with("HTTP/1.1 404"), "{other}: {head}");
+    }
+
+    let stream = tokio::net::UnixStream::connect(state.join(local::SOCKET_FILE))
+        .await
+        .unwrap();
+    let (read, write) = adroit_link::byte_stream(stream);
+    let server = local::server_in(&state).unwrap();
+    let link = adroit_link::connect(read, write, &Identity::generate(), server)
+        .await
+        .unwrap();
+    let mut asked = link.open("server").unwrap();
+    asked
+        .send(br#"{"op":"sites","origin":"https://studio.example"}"#)
+        .await
+        .unwrap();
+    let reply: Value = serde_json::from_slice(&asked.recv().await.unwrap().unwrap()).unwrap();
+    assert_eq!(
+        reply,
+        serde_json::json!({"op": "sites", "port": frames.port()})
+    );
+    let (head, _) = get(frames, "/.adroit/worker.js").await;
+    assert!(
+        head.contains("frame-ancestors https://studio.example\r\n"),
+        "{head}"
+    );
 }

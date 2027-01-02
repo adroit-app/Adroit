@@ -100,6 +100,7 @@ impl KeepSettings for Kept {
             shell: Default::default(),
             neovim: Default::default(),
             serve_page: false,
+            sites_address: String::new(),
             announce: false,
             delegation: Default::default(),
         })
@@ -162,6 +163,8 @@ async fn start_with(
         tcp: None,
         announce: None,
         web: None,
+        sites: None,
+        tailscale: Vec::new(),
         page: None,
         service: false,
         installed: None,

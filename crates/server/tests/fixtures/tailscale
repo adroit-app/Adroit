@@ -1,0 +1,21 @@
+#!/bin/sh
+# Stands in for the command line of Tailscale, run by a link to it: it answers
+# with the files beside the link, notes in `log` what it is run with, and
+# serves as it is told, unless one of the files has it do otherwise.
+cd "$(dirname "$0")" || exit 9
+[ "$TAILSCALE_BE_CLI" = 1 ] || exit 8
+if [ -e down ]; then cat down >&2; exit 1; fi
+case "$*" in
+"status --json --peers=false") cat status; exit ;;
+"serve status --json") cat config; exit ;;
+esac
+echo "$*" >> log
+if [ -e refuses ]; then cat refuses >&2; exit 1; fi
+if [ -e stops ]; then mv stops down; cat down >&2; exit 1; fi
+if [ -e waits ]; then cat waits; [ -e idles ] || exec sleep 60; fi
+if [ -e idles ]; then exit 0; fi
+case "$*" in
+*" off") echo null > config ;;
+*) port=${3#--https=}
+   echo "{\"TCP\":{\"$port\":{\"HTTPS\":true}},\"Web\":{\"$(cat host):$port\":{\"Handlers\":{\"/\":{\"Proxy\":\"$4\"}}}}}" > config ;;
+esac

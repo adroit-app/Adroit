@@ -573,7 +573,7 @@ export function sessionScreen(frame: Shell, machine: string, parts: SessionParts
       return paused(made);
     }
     if (component === "links") {
-      const made = linksView(reach.entry, servedAt);
+      const made = linksView(reach.entry, servedAt, parts.processes?.browse);
       linked.push(made);
       made.update(digest?.links ?? []);
       followDigest();
