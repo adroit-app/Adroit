@@ -59,6 +59,7 @@ import gitMerge from "@tabler/icons/outline/git-merge.svg?raw";
 import gitPullRequest from "@tabler/icons/outline/git-pull-request.svg?raw";
 import gitPullRequestDraft from "@tabler/icons/outline/git-pull-request-draft.svg?raw";
 import gpu from "@tabler/icons/outline/gpu.svg?raw";
+import hierarchy from "@tabler/icons/outline/hierarchy.svg?raw";
 import history from "@tabler/icons/outline/history.svg?raw";
 import inbox from "@tabler/icons/outline/inbox.svg?raw";
 import infoCircle from "@tabler/icons/outline/info-circle.svg?raw";
@@ -195,6 +196,7 @@ const SVGS = {
   "chevron-left": chevronLeft,
   clock,
   "file-diff": fileDiff,
+  hierarchy,
   history,
   inbox,
   list,

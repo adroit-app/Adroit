@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { familyOf, possibleParents } from "./family.ts";
+import { familyOf, markDelegating, possibleParents } from "./family.ts";
 import type { Session } from "./sessions.ts";
+import { sessionState } from "./tree-rows.ts";
 
 const session = (code: string, more: Partial<Session> = {}): Session => ({
   id: `s-${code}`,
@@ -45,6 +46,75 @@ describe("a session's family", () => {
       session("a", { ...under("top"), id: "after", started: 2 }),
     ];
     expect(familyOf(session("top"), all).children.map((one) => one.id)).toEqual(["after"]);
+  });
+});
+
+describe("a parent at rest", () => {
+  const stands = (...all: Session[]) =>
+    Object.fromEntries(markDelegating(all).map((one) => [one.code, sessionState(one)]));
+  const asleep = { running: false, state: "sleeping" } as const;
+
+  it.each<[string, Partial<Session>]>([
+    ["works", { state: "working" }],
+    ["starts", { state: "starting" }],
+    ["left work running in the background", { background: true }],
+  ])("has its children working while one %s", (_, child) => {
+    const all = [session("top"), session("idle", under("top"))];
+    expect(stands(...all, session("a", { ...under("top"), ...child })).top).toBe("delegating");
+  });
+
+  it.each<[string, Partial<Session>]>([
+    ["is idle", {}],
+    ["completed", { ending: "finished", unread: true }],
+    ["asks", { state: "waiting", waiting: true }],
+    ["asks in the middle of its turn", { state: "working", waiting: true }],
+    ["ended its turn with a question", { ending: "asked" }],
+    ["sleeps", asleep],
+    ["failed", { state: "failed" }],
+    ["was interrupted", { running: false, state: "suspended" }],
+    ["is closed", { running: false, state: "stopped" }],
+    ["went on elsewhere", { running: false, state: "released", released: true }],
+  ])("has none working when its only child %s", (_, child) => {
+    expect(stands(session("top"), session("a", { ...under("top"), ...child })).top).toBe("idle");
+  });
+
+  it("has them working while only a child of its child does", () => {
+    const low = session("low", { ...under("mid"), state: "working" });
+    for (const mid of [{}, asleep])
+      expect(stands(session("top"), session("mid", { ...under("top"), ...mid }), low)).toEqual({
+        top: "delegating",
+        mid: "delegating",
+        low: "run",
+      });
+    const asks = session("mid", { ...under("top"), ending: "asked" });
+    expect(stands(session("top"), asks, low)).toMatchObject({ top: "idle", mid: "wait" });
+  });
+
+  it("follows its children though nothing of its own changes", () => {
+    const top = session("top", { ending: "finished", completed: 2 });
+    const child = (state: Session["state"]) => session("a", { ...under("top"), state });
+    expect(stands(top, child("idle")).top).toBe("done");
+    expect(stands(top, child("working")).top).toBe("delegating");
+    expect(stands(top, child("failed")).top).toBe("done");
+  });
+
+  it("takes nothing for work from the earlier session of a child that goes on in a later one", () => {
+    const before = { ...under("top"), id: "before", running: false, started: 1 };
+    const after = session("a", { ...under("top"), id: "after", started: 2 });
+    expect(stands(session("top"), after, session("a", { ...before, state: "starting" })).top).toBe(
+      "idle",
+    );
+  });
+
+  it("is found though sessions answer to each other in a ring, or to one not listed", () => {
+    const ring = [session("a", under("b")), session("b", under("a"))];
+    expect(stands(...ring)).toEqual({ a: "idle", b: "idle" });
+    expect(stands(...ring, session("c", { ...under("a"), state: "working" }))).toEqual({
+      a: "delegating",
+      b: "delegating",
+      c: "run",
+    });
+    expect(stands(session("a", { ...under("gone"), state: "working" }))).toEqual({ a: "run" });
   });
 });
 

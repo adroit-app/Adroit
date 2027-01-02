@@ -1,6 +1,7 @@
 // The sessions one manages and the one that manages it, among those a machine lists.
 
 import { isClosed, type Session, withoutContinued } from "./sessions.ts";
+import { type SessionState, sessionState } from "./tree-rows.ts";
 
 export interface Family {
   parent: { code: string; session: Session | undefined } | null;
@@ -19,6 +20,27 @@ export function familyOf(session: Session, sessions: readonly Session[]): Family
     children:
       code === undefined ? [] : each.filter((one) => one.parent?.code === code && !isClosed(one)),
   };
+}
+
+const WORKING: ReadonlySet<SessionState> = new Set(["run", "start", "background"]);
+
+/** `sessions`, those marked that are at rest while a session under them works. */
+export function markDelegating(sessions: readonly Session[]): Session[] {
+  const each = withoutContinued(sessions);
+  const byCode = new Map(each.flatMap((one) => (one.code === undefined ? [] : [[one.code, one]])));
+  const marked = new Set<string>();
+  for (const working of each.filter((one) => WORKING.has(sessionState(one)))) {
+    let parent = working.parent && byCode.get(working.parent.code);
+    while (parent?.code !== undefined && !marked.has(parent.code)) {
+      // One that waits or failed holds its work up, which its own parent is not to take for going on.
+      if (sessionState({ ...parent, delegating: true }) !== "delegating") break;
+      marked.add(parent.code);
+      parent = parent.parent && byCode.get(parent.parent.code);
+    }
+  }
+  return sessions.map((one) =>
+    one.code !== undefined && marked.has(one.code) ? { ...one, delegating: true } : one,
+  );
 }
 
 /** Those of `sessions` that may manage `session`, which none it manages itself can, those of its workspace first. */

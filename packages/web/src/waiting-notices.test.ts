@@ -131,6 +131,40 @@ describe("what the user is told of sessions", () => {
     expect(notices.seen(all(false)).map((one) => one.need)).toEqual(["wait", "fail", "done"]);
   });
 
+  it("leaves a turn that ended while the session's children worked to the one they bring about", () => {
+    const notices = new WaitingNotices();
+    const done = { state: "idle", ending: "finished", completed: 4, unread: true } as const;
+    const asleep = { ...done, running: false, state: "sleeping" } as const;
+    notices.seen([session("a"), session("b")]);
+    const stands = (more: Partial<Session>) =>
+      notices.seen([session("a", { ...done, ...more }), session("b", { ...asleep, ...more })]);
+    expect(stands({ delegating: true })).toEqual([]);
+    // The children ended, and the parent is yet to be told of it.
+    expect(stands({})).toEqual([]);
+    expect(stands({})).toEqual([]);
+    expect(stands({ completed: 9 }).map((one) => one.session)).toEqual(["a", "b"]);
+  });
+
+  it("tells once of a turn whose session's children work again after it", () => {
+    const notices = new WaitingNotices();
+    const done = { state: "idle", ending: "finished", completed: 4, unread: true } as const;
+    notices.seen([session("a")]);
+    expect(notices.seen([session("a", done)])).toHaveLength(1);
+    expect(notices.seen([session("a", { ...done, delegating: true })])).toEqual([]);
+    expect(notices.seen([session("a", done)])).toEqual([]);
+  });
+
+  it("tells of a question or a failure right after the session's children worked", () => {
+    const notices = new WaitingNotices();
+    const rest = { state: "idle", completed: 4, delegating: true } as const;
+    notices.seen([session("a", rest), session("b", rest)]);
+    const needs = notices.seen([
+      session("a", { state: "waiting", completed: 4 }),
+      session("b", { state: "failed", completed: 5, unread: true }),
+    ]);
+    expect(needs.map((one) => one.need)).toEqual(["wait", "fail"]);
+  });
+
   it("names a session by its folder when it has neither title nor code", () => {
     const notices = new WaitingNotices();
     notices.seen([session("a")]);

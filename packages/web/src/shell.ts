@@ -434,6 +434,7 @@ const GLYPHS: Record<SessionState, [IconName, string]> = {
   wait: ["bell-filled", "Waiting on you"],
   run: ["loader", "Working"],
   background: ["activity", "Running in background"],
+  delegating: ["hierarchy", "Children working"],
   idle: ["point-filled", "Idle"],
   sleep: ["moon-filled", "Sleeping; send a prompt to wake"],
   stopped: ["player-stop-filled", "Stopped; continue to resume"],

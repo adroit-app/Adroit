@@ -961,6 +961,31 @@ it("tells an idle agent that left work running in the background from one with n
   expect(standing([session(left)])).toEqual({ waiting: 0, working: 0 });
 });
 
+it("tells an agent at rest whose children work from one with nothing to do", () => {
+  const rest = { running: true, state: "idle", delegating: true } as const;
+  const asleep = { ...rest, running: false, state: "sleeping" } as const;
+  expect(sessionState(session(rest))).toBe("delegating");
+  expect(sessionState(session({ ...rest, ending: "finished", unread: true }))).toBe("delegating");
+  expect(sessionState(session({ ...asleep, ending: "finished" }))).toBe("delegating");
+  expect(standing([session(rest)])).toEqual({ waiting: 0, working: 0 });
+});
+
+it.each<[string, Partial<Session>]>([
+  ["background", { background: true }],
+  ["wait", { ending: "asked" }],
+  ["wait", { waiting: true }],
+  ["run", { state: "working" }],
+  ["start", { state: "starting" }],
+  ["fail", { state: "failed" }],
+  ["suspended", { running: false, state: "suspended" }],
+  ["stopped", { running: false, state: "stopped" }],
+  ["moved", { running: false, state: "released" }],
+  ["sleep", { running: false, state: "sleeping", ending: "asked" }],
+])("says %s of a session before that its children work", (stands, own) => {
+  const parent = session({ running: true, state: "idle", delegating: true, ...own });
+  expect(sessionState(parent)).toBe(stands);
+});
+
 it.each([true, false])(
   "tells how the last turn ended whether or not it is unread: %s",
   (unread) => {

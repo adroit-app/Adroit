@@ -50,6 +50,15 @@ them, its children need the user as any session does. So does a child that
 waits for an answer once its parent was told and came to rest without giving
 one or asking the user, until the child is answered.
 
+A parent that is idle, completed or sleeps while a child works is shown with an
+icon of its own until none does, as its work goes on without it. A child works
+while it starts, is at a turn, left work running in the background, or has a
+working child itself; one that waits for an answer does not. Meanwhile the
+parent's unread turn is not among what needs the user; it is once no child
+works, if it is still unread then. No notification tells of a turn a child
+worked on after: the parent is told how the child ended, and the turn it takes
+then is told of.
+
 The tree keeps a child folded under its parent, from where the user can open
 it, and in its own workspace once its parent is closed. A session's status in
 its details names its parent and its children, with how each stands, and leads
